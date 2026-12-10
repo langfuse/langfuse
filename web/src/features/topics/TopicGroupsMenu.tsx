@@ -125,15 +125,7 @@ export function TopicGroupsMenu({
                 <MenuRow
                   name={unassigned.name}
                   color={unassigned.color}
-                  // Hidden, shares count assigned traces only; Unassigned stays a share of all traces.
-                  value={
-                    topicValue(
-                      unassigned.count,
-                      controls.showUnassigned
-                        ? total
-                        : total + unassigned.count,
-                    ).primary
-                  }
+                  value={value(unassigned.count)}
                   shown={controls.showUnassigned}
                   onShownChange={controls.setShowUnassigned}
                 />

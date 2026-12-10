@@ -117,6 +117,7 @@ export type TopicGroupControls = {
   /** The group shown full size; null shows every shown group. */
   openGroupId: string | null;
   layout: TopicGroupLayout;
+  /** Unassigned drawn on the map; otherwise it waits in the rail. */
   showUnassigned: boolean;
   setGroupShown: (groupId: string, shown: boolean) => void;
   openGroup: (groupId: string | null) => void;
@@ -148,15 +149,11 @@ export function useTopicGroupView({
   projectId,
   viewKey,
   groups,
-  showUnassigned,
-  onShowUnassignedChange,
 }: {
   projectId: string;
   /** The map and facet the switches belong to. */
   viewKey: string;
   groups: readonly TopicGroupDisplay[];
-  showUnassigned: boolean;
-  onShowUnassignedChange: (shown: boolean) => void;
 }): TopicGroupControls {
   const [stored, setStored] = useSessionStorage<Record<string, GroupOverrides>>(
     `topics-groups:${projectId}`,
@@ -191,18 +188,17 @@ export function useTopicGroupView({
         Object.entries(current).filter(([key]) => key !== viewKey),
       ),
     );
-    onShowUnassignedChange(true);
     setOpen(null);
   }
   return {
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
-    showUnassigned,
+    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
     setGroupShown,
     openGroup,
     setLayout,
-    setShowUnassigned: onShowUnassignedChange,
+    setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,
   };
 }

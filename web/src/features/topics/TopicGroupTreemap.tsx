@@ -69,6 +69,7 @@ export function TopicGroupTreemap({
   const shown = groups
     .filter((group) => controls.shownGroupIds.has(group.id))
     .toSorted((a, b) => b.count - a.count);
+  const mapUnassigned = controls.showUnassigned ? unassigned : undefined;
   const items = railItems({
     groups,
     total,
@@ -89,7 +90,7 @@ export function TopicGroupTreemap({
           onSelectTopic={onSelectTopic}
         />
       );
-    if (shown.length === 0)
+    if (shown.length === 0 && !mapUnassigned)
       return (
         <TopicsCenteredState
           icon={<EyeOff size="lg" color="muted" aria-hidden />}
@@ -110,6 +111,7 @@ export function TopicGroupTreemap({
           controls.layout === "topics" ? (
             <NestedGroups
               groups={shown}
+              unassigned={mapUnassigned}
               size={size}
               total={total}
               selectedTopicId={selectedTopicId}
@@ -119,8 +121,11 @@ export function TopicGroupTreemap({
           ) : (
             <GroupTiles
               groups={shown}
+              unassigned={mapUnassigned}
               size={size}
               total={total}
+              selectedTopicId={selectedTopicId}
+              onSelectTopic={onSelectTopic}
               onOpenGroup={controls.openGroup}
             />
           )
@@ -245,30 +250,92 @@ function GroupArea({
   );
 }
 
-function layoutGroups(groups: TopicGroupDisplay[], size: Size, gap: number) {
-  const total = groups.reduce((sum, group) => sum + group.count, 0);
+/** Group areas plus Unassigned as a plain tile when it is on the map. */
+function layoutGroups(
+  groups: TopicGroupDisplay[],
+  unassigned: TopicDisplay | undefined,
+  size: Size,
+) {
+  const entries = [
+    ...groups.map((group) => ({ group, count: group.count })),
+    ...(unassigned ? [{ topic: unassigned, count: unassigned.count }] : []),
+  ];
+  const total = entries.reduce((sum, entry) => sum + entry.count, 0);
   const floor = total * MIN_GROUP_SHARE;
   return layoutTreemap(
-    groups.map((group) => ({ group, count: Math.max(group.count, floor, 1) })),
+    entries.map((entry) => ({
+      entry,
+      count: Math.max(entry.count, floor, 1),
+    })),
     size.width,
     size.height,
-    gap,
+    TILE_GAP,
+  );
+}
+
+function UnassignedTile({
+  topic,
+  total,
+  rect,
+  selectedTopicId,
+  onSelectTopic,
+}: {
+  topic: TopicDisplay;
+  total: number;
+  rect: { left: number; top: number; width: number; height: number };
+  selectedTopicId: string | null;
+  onSelectTopic: (topicId: string) => void;
+}) {
+  return (
+    <TopicTreemap.Tile
+      topic={topic}
+      total={total}
+      colors={
+        rect.width * rect.height > BIG_TILE_AREA
+          ? topic.tiles.big
+          : topic.tiles.small
+      }
+      isSelected={topic.id === selectedTopicId}
+      onSelect={onSelectTopic}
+      rect={rect}
+      tier={tileTier(rect.width, rect.height)}
+      previewOnSelect={false}
+      capped={false}
+    />
   );
 }
 
 function GroupTiles({
   groups,
+  unassigned,
   size,
   total,
+  selectedTopicId,
+  onSelectTopic,
   onOpenGroup,
 }: {
   groups: TopicGroupDisplay[];
+  unassigned?: TopicDisplay;
   size: Size;
   total: number;
+  selectedTopicId: string | null;
+  onSelectTopic: (topicId: string) => void;
   onOpenGroup: (groupId: string) => void;
 }) {
-  return layoutGroups(groups, size, TILE_GAP).map(
-    ({ item: { group }, x, y, width, height }) => {
+  return layoutGroups(groups, unassigned, size).map(
+    ({ item: { entry }, x, y, width, height }) => {
+      if (!("group" in entry))
+        return (
+          <UnassignedTile
+            key={entry.topic.id}
+            topic={entry.topic}
+            total={total}
+            rect={{ left: x, top: y, width, height }}
+            selectedTopicId={selectedTopicId}
+            onSelectTopic={onSelectTopic}
+          />
+        );
+      const { group } = entry;
       const tier = tileTier(width, height);
       const colors =
         width * height > BIG_TILE_AREA ? group.tiles.big : group.tiles.small;
@@ -327,7 +394,7 @@ function GroupTiles({
               >
                 {value.primary}
               </span>
-              {tier === "large" && (
+              {(tier === "large" || height >= 120) && (
                 <span className="text-xs">{value.secondary}</span>
               )}
             </span>
@@ -340,6 +407,7 @@ function GroupTiles({
 
 function NestedGroups({
   groups,
+  unassigned,
   size,
   total,
   selectedTopicId,
@@ -347,14 +415,27 @@ function NestedGroups({
   onOpenGroup,
 }: {
   groups: TopicGroupDisplay[];
+  unassigned?: TopicDisplay;
   size: Size;
   total: number;
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   onOpenGroup: (groupId: string) => void;
 }) {
-  return layoutGroups(groups, size, TILE_GAP).map(
-    ({ item: { group }, x, y, width, height }) => {
+  return layoutGroups(groups, unassigned, size).map(
+    ({ item: { entry }, x, y, width, height }) => {
+      if (!("group" in entry))
+        return (
+          <UnassignedTile
+            key={entry.topic.id}
+            topic={entry.topic}
+            total={total}
+            rect={{ left: x, top: y, width, height }}
+            selectedTopicId={selectedTopicId}
+            onSelectTopic={onSelectTopic}
+          />
+        );
+      const { group } = entry;
       const inner = {
         width: width - 2 * FRAME_PADDING - 2,
         height: height - FRAME_HEADER - FRAME_PADDING - 2,

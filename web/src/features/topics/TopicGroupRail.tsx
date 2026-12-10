@@ -1,4 +1,7 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { useElementSize } from "@/src/hooks/useElementSize";
 import { cn } from "@/src/utils/tailwind";
 import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
@@ -51,18 +54,18 @@ export function railItems({
     items.push({
       id: group.id,
       name: group.name,
-      detail: `${value(group.count)} · collapsed`,
+      detail: value(group.count),
       count: group.count,
       counts: counts(group.count),
       color: group.color,
       onClick: () => controls.openGroup(group.id),
     });
   }
-  if (unassigned && controls.showUnassigned && onSelectTopic)
+  if (unassigned && !controls.showUnassigned && onSelectTopic)
     items.push({
       id: unassigned.id,
       name: unassigned.name,
-      detail: `${value(unassigned.count)} · shown smaller`,
+      detail: value(unassigned.count),
       count: unassigned.count,
       counts: counts(unassigned.count),
       color: unassigned.color,
@@ -76,14 +79,46 @@ export function topicCountLabel(count: number) {
   return `${count.toLocaleString()} ${count === 1 ? "topic" : "topics"}`;
 }
 
-/** Beside the treemap, filling its height by dampened trace counts. */
+const RAIL_BUTTON =
+  "bg-muted hover:bg-accent text-muted-foreground hover:text-foreground flex min-h-0 w-full overflow-hidden rounded-md p-2 text-left";
+
+function Swatch({ color }: { color: string }) {
+  return (
+    <span
+      aria-hidden
+      className="size-2 shrink-0 rounded-full"
+      style={{ backgroundColor: color }}
+    />
+  );
+}
+
+/** Rail items are at least 56px tall with 8px between them, inside 16px of vertical padding. */
+const RAIL_ITEM = 56;
+const RAIL_GAP = 8;
+const RAIL_PADDING = 32;
+
+/** Beside the treemap, filling its height by dampened trace counts; what does not fit goes behind "N more". */
 export function TopicGroupRail({ items }: { items: RailItem[] }) {
+  const [ref, size] = useElementSize<HTMLUListElement>();
+  const sorted = items.toSorted((a, b) => b.count - a.count);
+  const fit = size
+    ? Math.max(
+        1,
+        Math.floor(
+          (size.height - RAIL_PADDING + RAIL_GAP) / (RAIL_ITEM + RAIL_GAP),
+        ),
+      )
+    : sorted.length;
+  const overflowing = sorted.length > fit;
+  const visible = overflowing ? sorted.slice(0, fit - 1) : sorted;
+  const hidden = overflowing ? sorted.slice(fit - 1) : [];
   return (
     <ul
+      ref={ref}
       aria-label="Other groups"
-      className="flex min-h-0 w-33 shrink-0 flex-col gap-2 py-4 pr-4"
+      className="flex min-h-0 w-33 shrink-0 flex-col gap-2 overflow-hidden py-4 pr-4"
     >
-      {items.map((item) => (
+      {visible.map((item) => (
         <li
           key={item.id}
           className="flex min-h-14 min-w-0"
@@ -108,19 +143,13 @@ export function TopicGroupRail({ items }: { items: RailItem[] }) {
                 onClick={item.onClick}
                 aria-pressed={item.selected}
                 className={cn(
-                  "bg-muted hover:bg-accent text-muted-foreground hover:text-foreground flex min-h-0 w-full flex-col items-start gap-0.5 overflow-hidden rounded-md p-2 text-left",
-                  item.selected &&
-                    "text-foreground outline-foreground outline-2",
+                  RAIL_BUTTON,
+                  "flex-col items-start gap-0.5",
+                  item.selected && "bg-accent text-foreground",
                 )}
               >
                 <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-bold">
-                  {item.color && (
-                    <span
-                      aria-hidden
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: item.color }}
-                    />
-                  )}
+                  {item.color && <Swatch color={item.color} />}
                   <span className="truncate" title={item.name}>
                     {item.name}
                   </span>
@@ -131,6 +160,35 @@ export function TopicGroupRail({ items }: { items: RailItem[] }) {
           </CustomTooltip>
         </li>
       ))}
+      {hidden.length > 0 && (
+        <li className="flex h-14 min-w-0 shrink-0">
+          <DropdownMenu
+            noCapture
+            ariaLabel="More groups"
+            items={hidden.map((item) => ({
+              id: item.id,
+              type: "item" as const,
+              title: item.name,
+              badge: item.detail,
+              onClick: item.onClick,
+            }))}
+          >
+            {({ getTriggerProps }) => (
+              <button
+                {...getTriggerProps()}
+                type="button"
+                className={cn(
+                  RAIL_BUTTON,
+                  "items-center gap-1 text-xs font-bold",
+                )}
+              >
+                {hidden.length} more
+                <DropdownIndicator />
+              </button>
+            )}
+          </DropdownMenu>
+        </li>
+      )}
     </ul>
   );
 }

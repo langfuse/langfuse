@@ -579,8 +579,6 @@ function TopicsWorkspaceContent({
     projectId,
     viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
     groups: facetGroups.groups,
-    showUnassigned,
-    onShowUnassignedChange: setShowUnassigned,
   });
   const groupKind = (groupId: string) =>
     facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
@@ -739,11 +737,7 @@ function TopicsWorkspaceContent({
           facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
-              total={
-                showUnassigned
-                  ? groupFacet.counts.total
-                  : groupFacet.counts.assigned
-              }
+              total={groupFacet.counts.total}
               controls={groupControls}
               unassigned={facetGroups.unassigned}
               showLayout={resultsView === "treemap"}
@@ -1115,7 +1109,10 @@ function TopicsWorkspaceContent({
                           view={resultsView}
                           traceFilters={traceFilters}
                           tracePanelRef={setTracePanel}
-                          showUnassigned={showUnassigned}
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed.
+                          showUnassigned={
+                            facetGroups.groups.length > 0 || showUnassigned
+                          }
                           groupControls={
                             facetGroups.groups.length > 0
                               ? groupControls

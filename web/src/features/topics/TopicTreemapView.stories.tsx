@@ -1,3 +1,4 @@
+import { cn } from "@/src/utils/tailwind";
 import { PINCH_ZOOM_RATE } from "@/src/utils/panZoomGestures";
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -382,13 +383,18 @@ const storyTraces = new Map(
 
 function GroupedTreemap({
   story,
+  height,
   ...args
 }: ComponentProps<typeof TopicTreemapView> & {
   story: typeof sentimentGroupsStory;
+  height?: number;
 }) {
   const { groups, unassigned, controls } = useStoryGroupView(story.facet);
   return (
-    <div className="flex h-screen flex-col p-2">
+    <div
+      className={cn("flex flex-col p-2", !height && "h-screen")}
+      style={{ height }}
+    >
       <div className="flex justify-end gap-2 pb-2">
         <TopicGroupsMenu
           groups={groups}
@@ -403,23 +409,22 @@ function GroupedTreemap({
         {...args}
         facet={story.facet}
         useTraces={storyTraces.get(story) ?? args.useTraces}
-        showUnassigned={controls.showUnassigned}
         groupControls={controls}
       />
     </div>
   );
 }
 
-const groupedStory = (story: typeof sentimentGroupsStory) => ({
+const groupedStory = (story: typeof sentimentGroupsStory, height?: number) => ({
   beforeEach: resetTopicGroupView,
   render: (args: ComponentProps<typeof TopicTreemapView>) => (
-    <GroupedTreemap {...args} story={story} />
+    <GroupedTreemap {...args} story={story} height={height} />
   ),
 });
 
-/** Labels first: Neutral is collapsed by default and waits in the rail. */
+/** Labels first: Neutral and Unassigned are collapsed by default and wait in the rail; the menu puts Unassigned on the map. */
 export const GroupedLabels = meta.story({
-  name: "(Test) Labels first, with a collapsed label in the rail",
+  name: "(Test) Labels first, with collapsed items in the rail",
   ...groupedStory(sentimentGroupsStory),
   play: async ({ canvas }) => {
     await expect(
@@ -430,8 +435,22 @@ export const GroupedLabels = meta.story({
       within(rail).getByRole("button", { name: /^Neutral/ }),
     ).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
+      within(rail).getByRole("button", { name: /^Unassigned/ }),
     ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
+    );
+    await userEvent.click(
+      await within(document.body).findByRole("button", {
+        name: "Show Unassigned in map",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("button", { name: /^Unassigned, 24 traces/ }),
+    ).toBeVisible();
+    await expect(
+      within(rail).queryByRole("button", { name: /^Unassigned/ }),
+    ).not.toBeInTheDocument();
   },
 });
 
@@ -565,6 +584,40 @@ export const HideGroupFromMenu = meta.story({
     );
     await expect(
       canvas.getByRole("button", { name: /Labels: 1 of 3 shown/ }),
+    ).toBeVisible();
+  },
+});
+
+/** A short rail puts what does not fit behind "N more"; picking one there opens it. */
+export const RailOverflow = meta.story({
+  name: "(Test) A full rail moves the rest behind N more",
+  ...groupedStory(outcomeGroupsStory, 420),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+    );
+    const body = within(document.body);
+    for (const name of [
+      "Interrupted before a response",
+      "Plan and quota restrictions",
+    ])
+      await userEvent.click(
+        await body.findByRole("button", { name: `Hide ${name} from map` }),
+      );
+    await userEvent.keyboard("{Escape}");
+    const rail = await canvas.findByRole("list", { name: "Other groups" });
+    await userEvent.click(
+      await within(rail).findByRole("button", { name: /^\d+ more/ }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", {
+        name: /Plan and quota restrictions/,
+      }),
+    );
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^Groups: Plan and quota restrictions/,
+      }),
     ).toBeVisible();
   },
 });
