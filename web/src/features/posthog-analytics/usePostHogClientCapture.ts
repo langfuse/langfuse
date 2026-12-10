@@ -11,6 +11,8 @@ import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
+import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
+import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -414,6 +416,8 @@ const events = {
     "create_new_button_click",
   ],
   onboarding: [
+    "empty_state_viewed",
+    "empty_state_action_clicked",
     "code_example_tab_switch",
     "tracing_check_active",
     "tracing_api_key_create_clicked",
@@ -426,10 +430,16 @@ const events = {
     "tracing_agent_install_copy_clicked",
     "tracing_keys_copy_clicked",
     "tracing_first_trace_seen",
+    "tracing_next_step_clicked",
+    "tracing_next_step_dismissed",
+    "tracing_next_step_learn_more_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
   members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Plan locks: what a lock showed and what was clicked. Props are typed in
+  // PlanLockEventMap: lock and plan ids only.
+  plan_lock: ["shown", "action_clicked"],
   // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
   public_share: [
     "dialog_open",
@@ -654,6 +664,8 @@ type TypedEventMap = AnnotationEventMap &
   MembersEventMap &
   TracingSetupEventMap &
   OpenInAgentEventMap &
+  FeatureStateEventMap &
+  PlanLockEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {

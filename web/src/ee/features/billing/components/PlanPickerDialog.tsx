@@ -26,6 +26,8 @@ type PlanChangeDirection = "upgrade" | "downgrade";
 
 type PlanPickerDialogProps = {
   currentPlan: CloudPlan;
+  /** The plan a link asked the picker to open on; used when it is above the current plan. */
+  linkedPlan: CloudPlan | null;
   subscription: PlanPickerSubscription;
   isProcessing: boolean;
   onClose: () => void;
@@ -57,6 +59,7 @@ type OpenConfirm = (confirming: Confirming) => void;
  */
 export function PlanPickerDialog({
   currentPlan,
+  linkedPlan,
   subscription,
   isProcessing,
   onClose,
@@ -70,7 +73,8 @@ export function PlanPickerDialog({
   // Until a person picks, the picker follows the plan it opens on, also when billing details arrive after it opened.
   const [personsPick, setPersonsPick] = useState<CloudPlan | null>(null);
   const pickedPlan =
-    personsPick ?? defaultPickedPlan(currentPlan, subscription.pending);
+    personsPick ??
+    defaultPickedPlan(currentPlan, subscription.pending, linkedPlan);
   const container = useLayerContainer("modal");
   const contentRef = useRef<HTMLDivElement>(null);
   const [popoverContainer, setPopoverContainer] =
