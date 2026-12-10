@@ -32,87 +32,29 @@ export const createThread = (): ThreadState => ({
   replayEnrichments: new WeakSet(),
 });
 
-function isResponseTo(callMessage: PreparedMessage, message: PreparedMessage) {
-  if (callMessage.source !== "output") return false;
-  const callIds = new Set(
-    callMessage.parts.flatMap((part) =>
-      part.type === "tool-call" && part.toolCallId ? [part.toolCallId] : [],
-    ),
-  );
-  return (
-    callIds.size > 0 &&
-    message.parts.length > 0 &&
-    message.parts.every(
-      (part) =>
-        part.type === "tool-result" &&
-        typeof part.toolCallId === "string" &&
-        callIds.has(part.toolCallId),
-    )
-  );
-}
-
-function matchesWithReplacedMedia(
-  defining: PreparedMessage[],
-  incoming: PreparedMessage[],
-) {
-  let i = 0;
-  let j = 0;
-  let pendingReplaced = false;
-
-  while (i < defining.length) {
-    // Skip interleaved tool-result messages in raw input whose responses are
-    // attached without identity keys on the thread.
-    if (!pendingReplaced && i > 0) {
-      while (
-        j < incoming.length &&
-        defining[i]!.identityKey !== incoming[j]!.identityKey &&
-        isResponseTo(defining[i - 1]!, incoming[j]!)
-      ) {
-        j++;
-      }
-    }
-    if (j >= incoming.length) return false;
-
-    const prev = defining[i]!;
-    const next = incoming[j]!;
-    if (prev.identityKey === next.identityKey) {
-      pendingReplaced = false;
-      i++;
-      j++;
-      continue;
-    }
-
-    if (hasMedia(prev) && !hasMedia(next) && prev.role === next.role) {
-      pendingReplaced = true;
-      i++;
-      j++;
-      continue;
-    }
-
-    return false;
-  }
-
-  return !pendingReplaced;
-}
-
 /**
- * Fallback thread lookup for threads whose historical media messages were
- * replaced in place with non-media placeholders (for example, sliding-window
- * screenshot pruning). Aligns continuity messages 1-to-1 while skipping
- * tool-result messages that respond to the preceding output tool call.
+ * Fallback thread lookup when historical media messages were replaced by
+ * placeholders (for example, sliding-window screenshot pruning). Matches a
+ * thread whose non-media continuity messages all appear in the input and whose
+ * missing media messages are followed by at least one non-media anchor.
  */
 function findThreadWithReplacedMedia(
   threads: ThreadState[],
-  incoming: PreparedMessage[],
+  incomingKeys: Set<string | undefined>,
 ) {
-  if (incoming.length === 0) return undefined;
-
   return threads.findLast(({ messages }) => {
     const defining = messages.filter(contributesToContinuity);
+    const lastMissingMedia = defining.findLastIndex(
+      (message) => hasMedia(message) && !incomingKeys.has(message.identityKey),
+    );
+    if (lastMissingMedia === -1) return false;
     return (
-      defining.length > 0 &&
-      defining.some(hasMedia) &&
-      matchesWithReplacedMedia(defining, incoming)
+      defining
+        .slice(lastMissingMedia + 1)
+        .some((message) => !hasMedia(message)) &&
+      defining
+        .filter((message) => !hasMedia(message))
+        .every((message) => incomingKeys.has(message.identityKey))
     );
   });
 }
@@ -124,8 +66,9 @@ function findThreadWithReplacedMedia(
 export function findThread(threads: ThreadState[], input: PreparedMessage[]) {
   if (threads.length === 0) return undefined;
 
-  const incoming = input.filter(contributesToContinuity);
-  const incomingKeys = new Set(incoming.map((message) => message.identityKey));
+  const incomingKeys = new Set(
+    input.filter(contributesToContinuity).map((message) => message.identityKey),
+  );
   const exact = threads.findLast(({ messages }) => {
     const defining = messages.filter(contributesToContinuity);
     return (
@@ -133,7 +76,7 @@ export function findThread(threads: ThreadState[], input: PreparedMessage[]) {
       defining.every((message) => incomingKeys.has(message.identityKey))
     );
   });
-  return exact ?? findThreadWithReplacedMedia(threads, incoming);
+  return exact ?? findThreadWithReplacedMedia(threads, incomingKeys);
 }
 
 /**

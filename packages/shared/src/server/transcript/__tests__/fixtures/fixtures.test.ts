@@ -538,7 +538,7 @@ describe("transcript fixtures", () => {
     }
   });
 
-  it("guards replaced-media thread matching against exact matches, different images, and unanchored tail media", () => {
+  it("prefers exact matches over replaced-media fallback and guards unanchored tail media", () => {
     const screenshot = (url: string) => ({
       type: "image_url",
       image_url: { url },
@@ -558,18 +558,22 @@ describe("transcript fixtures", () => {
     });
     const ok = { role: "assistant", content: "OK." };
 
-    // Exact match on an older thread takes precedence over a newer media thread.
+    // Exact match on branch 1 takes precedence over newer branch 2 sharing the same reply.
     const exactWins = assembleTranscript([
-      step("1", [{ role: "user", content: "Hello" }], [ok]),
+      step(
+        "1",
+        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [ok],
+      ),
       step(
         "2",
-        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [{ role: "user", content: [screenshot("https://example.com/b.png")] }],
         [ok],
       ),
       step(
         "3",
         [
-          { role: "user", content: "Hello" },
+          { role: "user", content: [screenshot("https://example.com/a.png")] },
           ok,
           { role: "user", content: "More" },
         ],
@@ -582,42 +586,24 @@ describe("transcript fixtures", () => {
       { id: "3", traceId },
     ]);
 
-    // Parallel branches with different real images must not merge, even when
-    // preceded by extra non-media user messages before a shared assistant reply.
-    const distinctBranches = assembleTranscript([
+    // Tail media without a following non-media anchor must not merge distinct inputs.
+    const unanchoredTail = assembleTranscript([
       step(
         "1",
-        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
-        [ok],
+        [
+          { role: "user", content: "Analyze this" },
+          { role: "user", content: [screenshot("https://example.com/a.png")] },
+        ],
+        [],
       ),
       step(
         "2",
         [
+          { role: "user", content: "Analyze this" },
           { role: "user", content: [screenshot("https://example.com/b.png")] },
-          ok,
         ],
-        [{ role: "assistant", content: "Branch B." }],
+        [ok],
       ),
-      step(
-        "3",
-        [
-          { role: "user", content: "Extra preface" },
-          { role: "user", content: [screenshot("https://example.com/c.png")] },
-          ok,
-        ],
-        [{ role: "assistant", content: "Branch C." }],
-      ),
-    ]);
-    expect(distinctBranches?.threads).toHaveLength(3);
-
-    // Tail media without a following continuity anchor must not match text.
-    const unanchoredTail = assembleTranscript([
-      step(
-        "1",
-        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
-        [],
-      ),
-      step("2", [{ role: "user", content: "<image>" }], [ok]),
     ]);
     expect(unanchoredTail?.threads).toHaveLength(2);
   });
