@@ -163,14 +163,9 @@ const KNOWN_WIDGET_AGGREGATIONS = new Set<string>(metricAggregations.options);
 const KNOWN_WIDGET_CHART_TYPES = new Set<string>(
   Object.values(DashboardWidgetChartType),
 );
-/** @internal */
-export const INVALID_SENTINEL = "__invalid__";
+const INVALID_SENTINEL = "__invalid__";
 
-/** @internal */
-export const allowlisted = (
-  value: unknown,
-  allowlist: Set<string>,
-): string | null => {
+const allowlisted = (value: unknown, allowlist: Set<string>): string | null => {
   if (value == null) {
     return null;
   }
@@ -447,8 +442,7 @@ export const mapInAppAgentRunToCoreDataRow = ({
   textMessageEndCount: _count.events,
 });
 
-/** @internal */
-export const KNOWN_SUPPORTED_MODELS = new Set<string>(
+const KNOWN_SUPPORTED_MODELS = new Set<string>(
   Object.values(supportedModels).flat(),
 );
 

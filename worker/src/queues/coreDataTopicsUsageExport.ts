@@ -4,15 +4,10 @@ import {
   getTopicFacetSummariesHourlyForProject,
   type TopicFacetSummaryHourlyUsageRow,
 } from "@langfuse/shared/topics/server";
-import {
-  allowlisted,
-  INVALID_SENTINEL,
-  KNOWN_SUPPORTED_MODELS,
-  uploadTableCoreDataJsonl,
-} from "./coreDataS3ExportQueue";
+import { uploadTableCoreDataJsonl } from "./coreDataS3ExportQueue";
 
 // Mirrors coreDataMediaUsageExport: one JSONL object per closed UTC day,
-// written once, with hourly counts, tokens, and costs from ClickHouse
+// written once, with hourly summary counts from ClickHouse
 // `topic_facet_summaries` grouped by `created_at` UTC hour.
 const TOPICS_USAGE_TABLE_NAME = "topicsFacetSummariesHourly";
 const TOPICS_USAGE_PROJECT_BATCH_SIZE = 100;
@@ -61,23 +56,11 @@ const topicsUsageDayExists = async (
 const mapTopicsUsageHourlyRow = (row: TopicFacetSummaryHourlyUsageRow) => ({
   projectId: row.projectId,
   hour: row.hour,
-  facetId: row.facetId,
-  facetVersion: row.facetVersion,
   unitType: row.unitType,
   triggerType: row.triggerType,
   processingState: row.processingState,
-  summaryModel: allowlisted(row.summaryModel, KNOWN_SUPPORTED_MODELS),
-  embeddingModel: allowlisted(row.embeddingModel, KNOWN_SUPPORTED_MODELS),
   summaryCount: row.summaryCount,
   billableSummaryCount: row.billableSummaryCount,
-  uniqueTraceCount: row.uniqueTraceCount,
-  uniqueSessionCount: row.uniqueSessionCount,
-  transcriptBytesSum: row.transcriptBytesSum,
-  inputTokensSum: row.inputTokensSum,
-  outputTokensSum: row.outputTokensSum,
-  inputCostSum: row.inputCostSum,
-  outputCostSum: row.outputCostSum,
-  totalCostSum: row.totalCostSum,
 });
 
 // Walks Topics-configured projects in `projectId` order, querying one project's
@@ -85,11 +68,9 @@ const mapTopicsUsageHourlyRow = (row: TopicFacetSummaryHourlyUsageRow) => ({
 // worker memory stays bounded by one page plus at most one project's day rows.
 const createTopicsUsageDayPageFetcher = ({
   day,
-  supportedModels,
   projectBatchSize,
 }: {
   day: Date;
-  supportedModels: string[];
   projectBatchSize: number;
 }) => {
   const from = day;
@@ -141,8 +122,6 @@ const createTopicsUsageDayPageFetcher = ({
         projectId,
         start: from,
         end: to,
-        supportedModels,
-        invalidModelSentinel: INVALID_SENTINEL,
       });
       if (projectRows.length === 0) {
         continue;
@@ -163,15 +142,14 @@ const createTopicsUsageDayPageFetcher = ({
 
 /**
  * Writes one JSONL object per closed UTC day with hourly Topics facet summary
- * volume, billable summary counts, token totals, and calculated costs per
- * project, facet version, unit type, trigger type, processing state, and
- * allowlisted models.
+ * counts and billable summary counts per project, unit type, trigger type, and
+ * processing state.
  *
  * Each run checks yesterday and the two days before it and writes every day
  * whose object does not exist yet, so a day missed by a failed run is filled in
  * by the next one. Existing day objects are never rewritten and no history
  * before the look-back window is exported. No customer-authored text, prompts,
- * summaries, topic labels, environments, trace names, or custom model names are
+ * summaries, topic labels, environments, trace names, or model names are
  * exported.
  */
 export const exportTopicsUsageHourly = async ({
@@ -185,7 +163,6 @@ export const exportTopicsUsageHourly = async ({
   now?: Date;
   projectBatchSize?: number;
 }): Promise<void> => {
-  const supportedModels = Array.from(KNOWN_SUPPORTED_MODELS);
   let exportedDays = 0;
 
   for (const day of getTopicsUsageLookbackDays(now)) {
@@ -195,7 +172,6 @@ export const exportTopicsUsageHourly = async ({
 
     const fetchPage = createTopicsUsageDayPageFetcher({
       day,
-      supportedModels,
       projectBatchSize,
     });
 

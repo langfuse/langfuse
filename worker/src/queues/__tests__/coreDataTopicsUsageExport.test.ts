@@ -8,7 +8,6 @@ import {
   it,
   vi,
 } from "vitest";
-import { supportedModels } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createOrgProjectAndApiKey,
@@ -36,28 +35,14 @@ const isoDay = (day: Date) => day.toISOString().slice(0, 10);
 const atHour = (offset: number, hour: number, minute = 0) =>
   new Date(dayAt(offset).getTime() + (hour * 60 + minute) * 60 * 1000);
 
-const KNOWN_MODEL = supportedModels.openai[0];
-
 const EXPECTED_COLUMNS = [
   "projectId",
   "hour",
-  "facetId",
-  "facetVersion",
   "unitType",
   "triggerType",
   "processingState",
-  "summaryModel",
-  "embeddingModel",
   "summaryCount",
   "billableSummaryCount",
-  "uniqueTraceCount",
-  "uniqueSessionCount",
-  "transcriptBytesSum",
-  "inputTokensSum",
-  "outputTokensSum",
-  "inputCostSum",
-  "outputCostSum",
-  "totalCostSum",
 ];
 
 describe("exportTopicsUsageHourly", () => {
@@ -120,17 +105,15 @@ describe("exportTopicsUsageHourly", () => {
     transcriptId: "transcript-1",
     transcriptVersion: "1",
     transcriptBytes: 500,
-    summaryModel: KNOWN_MODEL,
-    embeddingModel: KNOWN_MODEL,
-    providedUsageDetails: {},
+    summaryModel: "acme-private-summary-v1",
+    embeddingModel: "acme-private-embed-v1",
     usageDetails: {
       summary_input: 100,
-      summary_input_cache_read: 20,
       summary_output: 30,
+      summary_input_cached: 20,
       embedding_input: 50,
       total: 200,
     },
-    providedCostDetails: {},
     costDetails: {
       summary_input: 0.001,
       summary_output: 0.002,
@@ -171,7 +154,7 @@ describe("exportTopicsUsageHourly", () => {
     return uploadedDays;
   };
 
-  it("exports closed UTC days with deterministic dedup, billable state parity, allowlisted models, and zero PII", async () => {
+  it("exports closed UTC days with deterministic dedup, billable state parity, and zero PII", async () => {
     const sharedTraceId = randomUUID();
     const otherTraceId = randomUUID();
     const sessionId = randomUUID();
@@ -182,36 +165,19 @@ describe("exportTopicsUsageHourly", () => {
       makeSummary({
         createdAt: atHour(-3, 10, 5).toISOString(),
         traceId: sharedTraceId,
-        transcriptBytes: 999,
       }),
       makeSummary({
         createdAt: atHour(-3, 10, 20).toISOString(),
         traceId: sharedTraceId,
-        transcriptBytes: 500,
       }),
-      // Distinct second trace in the same hour:
+      // Distinct second trace in the same hour (different facet still collapses
+      // into the same hour/unitType/triggerType/processingState bucket):
       makeSummary({
         createdAt: atHour(-3, 10, 45).toISOString(),
+        facetId: "facet-2",
         traceId: otherTraceId,
       }),
-      // Two distinct custom models in the same bucket collapse into one "__invalid__" row:
-      makeSummary({
-        createdAt: atHour(-3, 10, 15).toISOString(),
-        facetId: "facet-custom",
-        summaryModel: "acme-private-summary-v1",
-        embeddingModel: "acme-private-embed-v1",
-        usageDetails: { summary_input: 10, summary_output: 5, total: 15 },
-        costDetails: { summary_input: 0.01, summary_output: 0.02, total: 0.03 },
-      }),
-      makeSummary({
-        createdAt: atHour(-3, 10, 30).toISOString(),
-        facetId: "facet-custom",
-        summaryModel: "acme-private-summary-v2",
-        embeddingModel: "acme-private-embed-v2",
-        usageDetails: { summary_input: 20, summary_output: 15, total: 35 },
-        costDetails: { summary_input: 0.03, summary_output: 0.04, total: 0.07 },
-      }),
-      // Session summary with empty embedding_model -> uniqueTraceCount 0, uniqueSessionCount 1, embeddingModel null:
+      // Session summary with not_applicable is billable:
       makeSummary({
         createdAt: atHour(-3, 11, 0).toISOString(),
         traceId: null,
@@ -222,8 +188,6 @@ describe("exportTopicsUsageHourly", () => {
         summary: "",
         embedding: [],
         embeddingModel: "",
-        usageDetails: { summary_input: 40, summary_output: 10, total: 50 },
-        costDetails: { summary_input: 0.004, summary_output: 0.001 },
       }),
       // insufficient_input is still billable:
       makeSummary({
@@ -232,10 +196,8 @@ describe("exportTopicsUsageHourly", () => {
         summary: "",
         embedding: [],
         embeddingModel: "",
-        usageDetails: { summary_input: 12, summary_output: 3 },
-        costDetails: {},
       }),
-      // Non-billable states (written without a model call) have billableSummaryCount = 0 and null models:
+      // Non-billable states (written without a model call) have billableSummaryCount = 0:
       makeSummary({
         createdAt: atHour(-3, 13, 0).toISOString(),
         state: "empty_input",
@@ -282,9 +244,9 @@ describe("exportTopicsUsageHourly", () => {
     expect(await readDayRows(dayAt(-2))).toEqual([]);
 
     const dayMinus3 = await readDayRows(dayAt(-3));
-    expect(dayMinus3).toHaveLength(6);
+    expect(dayMinus3).toHaveLength(5);
 
-    // Strict zero-PII column check: exact 19 columns, no customer text/models/envs.
+    // Strict zero-PII column check: exact 7 columns, no customer text/models/envs.
     for (const row of dayMinus3) {
       expect(Object.keys(row)).toEqual(EXPECTED_COLUMNS);
       const serialized = JSON.stringify(row);
@@ -293,83 +255,60 @@ describe("exportTopicsUsageHourly", () => {
       expect(serialized).not.toContain("customer-secret");
       expect(serialized).not.toContain("must-not-export");
       expect(serialized).not.toContain("rule-secret");
+      expect(serialized).not.toContain("facet-");
     }
 
-    const byKey = (facetId: string, state: string) =>
-      dayMinus3.find(
-        (row) => row.facetId === facetId && row.processingState === state,
-      );
+    const byState = (state: string) =>
+      dayMinus3.find((row) => row.processingState === state);
 
-    // Same-day duplicate write for sharedTraceId was deduplicated to its latest
-    // version (transcriptBytes 500), yielding 2 distinct summaries total.
-    const completeRow = byKey("facet-1", "complete");
-    expect(completeRow).toMatchObject({
+    // Same-day duplicate write for sharedTraceId was deduplicated to one write,
+    // plus otherTraceId -> 2 distinct summaries total.
+    expect(byState("complete")).toEqual({
       projectId,
       hour: `${isoDay(dayAt(-3))}T10:00:00.000Z`,
-      facetId: "facet-1",
-      facetVersion: 1,
       unitType: "trace",
       triggerType: "rule",
       processingState: "complete",
-      summaryModel: KNOWN_MODEL,
-      embeddingModel: KNOWN_MODEL,
       summaryCount: 2,
       billableSummaryCount: 2,
-      uniqueTraceCount: 2,
-      uniqueSessionCount: 0,
-      transcriptBytesSum: 1000,
-      inputTokensSum: 340, // (100 + 20 + 50) * 2
-      outputTokensSum: 60, // 30 * 2
     });
-    expect(completeRow?.inputCostSum).toBeCloseTo(0.003, 9);
-    expect(completeRow?.outputCostSum).toBeCloseTo(0.004, 9);
-    expect(completeRow?.totalCostSum).toBeCloseTo(0.007, 9);
 
-    // Two distinct custom models collapsed to one "__invalid__" row (no duplicate keys).
-    const customRow = byKey("facet-custom", "complete");
-    expect(customRow).toMatchObject({
-      summaryModel: "__invalid__",
-      embeddingModel: "__invalid__",
-      summaryCount: 2,
-      billableSummaryCount: 2,
-      inputTokensSum: 30,
-      outputTokensSum: 20,
-    });
-    expect(customRow?.inputCostSum).toBeCloseTo(0.04, 9);
-    expect(customRow?.outputCostSum).toBeCloseTo(0.06, 9);
-    expect(customRow?.totalCostSum).toBeCloseTo(0.1, 9);
-
-    // Session summary with not_applicable is billable, trace count is 0, session count is 1.
-    expect(byKey("facet-1", "not_applicable")).toMatchObject({
+    expect(byState("not_applicable")).toEqual({
+      projectId,
+      hour: `${isoDay(dayAt(-3))}T11:00:00.000Z`,
       unitType: "session",
       triggerType: "snapshot",
-      summaryModel: KNOWN_MODEL,
-      embeddingModel: null,
+      processingState: "not_applicable",
       summaryCount: 1,
       billableSummaryCount: 1,
-      uniqueTraceCount: 0,
-      uniqueSessionCount: 1,
-      inputTokensSum: 40,
-      outputTokensSum: 10,
     });
 
-    // insufficient_input is billable.
-    expect(byKey("facet-1", "insufficient_input")).toMatchObject({
+    expect(byState("insufficient_input")).toEqual({
+      projectId,
+      hour: `${isoDay(dayAt(-3))}T12:00:00.000Z`,
+      unitType: "trace",
+      triggerType: "rule",
+      processingState: "insufficient_input",
       summaryCount: 1,
       billableSummaryCount: 1,
-      embeddingModel: null,
     });
 
     // empty_input and input_too_large are excluded from billableSummaryCount.
-    expect(byKey("facet-1", "empty_input")).toMatchObject({
-      summaryModel: null,
-      embeddingModel: null,
+    expect(byState("empty_input")).toEqual({
+      projectId,
+      hour: `${isoDay(dayAt(-3))}T13:00:00.000Z`,
+      unitType: "trace",
+      triggerType: "rule",
+      processingState: "empty_input",
       summaryCount: 1,
       billableSummaryCount: 0,
     });
-    expect(byKey("facet-1", "input_too_large")).toMatchObject({
-      summaryModel: null,
-      embeddingModel: null,
+    expect(byState("input_too_large")).toEqual({
+      projectId,
+      hour: `${isoDay(dayAt(-3))}T13:00:00.000Z`,
+      unitType: "trace",
+      triggerType: "rule",
+      processingState: "input_too_large",
       summaryCount: 1,
       billableSummaryCount: 0,
     });

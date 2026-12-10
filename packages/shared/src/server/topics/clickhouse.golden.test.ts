@@ -107,8 +107,6 @@ describeWithClickhouse("golden: topics lookups", () => {
       projectId: FIXED_PROJECT_ID,
       start: FIXED_RANGE.from,
       end: FIXED_RANGE.to,
-      supportedModels: ["gpt-4o-mini"],
-      invalidModelSentinel: "__invalid__",
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

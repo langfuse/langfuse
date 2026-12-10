@@ -25,18 +25,14 @@ export function dateDiff<S, E>(
 }
 
 /**
- * ClickHouse `formatDateTime(value, format[, timezone])`. Pass the format
- * (and optional timezone) as `literal(...)`: ClickHouse requires constants.
+ * ClickHouse `formatDateTime(value, format)`. Pass the format as
+ * `literal(...)`: ClickHouse requires a constant.
  */
 export function formatDateTime(
   value: Expression<Date>,
   format: Expression<string>,
-  timezone?: Expression<string>,
 ): ChExpression<string> {
-  return functionCall(
-    "formatDateTime",
-    timezone ? [value, format, timezone] : [value, format],
-  );
+  return functionCall("formatDateTime", [value, format]);
 }
 
 function dateArg(value: Expression<Date> | Date): OperationNodeSource {

@@ -469,9 +469,6 @@ const TABLE_REGISTRY = {
       usage_details: "Map(String, UInt64)",
       provided_cost_details: "Map(String, Decimal(18,12))",
       cost_details: "Map(String, Decimal(18,12))",
-      calculated_input_cost: "Decimal(18,12)",
-      calculated_output_cost: "Decimal(18,12)",
-      calculated_total_cost: "Decimal(18,12)",
       total_cost: "Decimal(18,12)",
       created_at: "DateTime64(3, 'UTC')",
       metadata: "String",
@@ -670,7 +667,12 @@ export const UNMODELED_COLUMNS: Record<
     "ingestion_sdk_version",
   ],
   topics: [],
-  topic_facet_summaries: [],
+  // The `calculated_*_cost` columns stay out until a read needs them.
+  topic_facet_summaries: [
+    "calculated_input_cost",
+    "calculated_output_cost",
+    "calculated_total_cost",
+  ],
   topic_assignments: [],
   billable_events: ["event_time", "event_bytes"],
 };
