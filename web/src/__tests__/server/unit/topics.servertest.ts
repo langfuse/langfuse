@@ -1,3 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  context,
+  ROOT_CONTEXT,
+  type Context,
+  type ContextManager,
+} from "@opentelemetry/api";
+import { normalizeClickHouseQueryTags } from "@langfuse/shared/src/server";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { env } from "@/src/env.mjs";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
@@ -98,7 +106,10 @@ vi.mock("@/src/features/posthog-analytics/server/backendActivity", () => ({
 
 import { topicsRouter } from "@/src/features/topics/server/topicsRouter";
 import {} from "@/src/features/topics/server/slices";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const projectId = "project-a";
@@ -1662,5 +1673,69 @@ describe("Topics creation while off", () => {
       facetIds: [facetId],
     });
     expect(mocks.saveTopicRule).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Topics tRPC ClickHouse attribution", () => {
+  it("propagates trpc surface and route tags into active OTel context", async () => {
+    const storage = new AsyncLocalStorage<Context>();
+    const contextManager: ContextManager = {
+      active: () => storage.getStore() ?? ROOT_CONTEXT,
+      with: (ctx, fn, thisArg, ...args) =>
+        storage.run(ctx, () => fn.apply(thisArg, args)),
+      bind: (_ctx, target) => target,
+      enable() {
+        return this;
+      },
+      disable() {
+        storage.disable();
+        return this;
+      },
+    };
+    context.disable();
+    context.setGlobalContextManager(contextManager.enable());
+
+    let defaultTags:
+      | ReturnType<typeof normalizeClickHouseQueryTags>
+      | undefined;
+    let routeTaggedTags:
+      | ReturnType<typeof normalizeClickHouseQueryTags>
+      | undefined;
+
+    mocks.listTopicFacets.mockImplementationOnce(async () => {
+      defaultTags = normalizeClickHouseQueryTags();
+      routeTaggedTags = normalizeClickHouseQueryTags({
+        route: "topics-counts",
+        projectId,
+      });
+      return [];
+    });
+
+    const session = createSession({
+      user: { id: "user-a", featureFlags: testFeatureFlags() },
+      organizations: [
+        { id: "org-a", role: "ADMIN", projects: [{ id: projectId }] },
+      ],
+    });
+    const rootCaller = createTRPCRouter({ topics: topicsRouter }).createCaller(
+      createInnerTRPCContext({ session, headers: {} }),
+    );
+
+    try {
+      await rootCaller.topics.currentResults({ projectId });
+    } finally {
+      context.disable();
+    }
+
+    expect(defaultTags).toMatchObject({
+      surface: "trpc",
+      route: "topics.currentResults",
+      projectId,
+    });
+    expect(routeTaggedTags).toMatchObject({
+      surface: "trpc",
+      route: "topics-counts",
+      projectId,
+    });
   });
 });

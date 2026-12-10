@@ -1,0 +1,36 @@
+# Shared Harbor task setup. `bench` copies this template into every generated
+# task and fills the double-brace placeholders; values arrive TOML-quoted.
+schema_version = "1.4"
+artifacts = [{ source = "/logs/agent", destination = "agent" }]
+
+[task]
+name = {{TASK_NAME}}
+description = {{DESCRIPTION}}
+keywords = ["mcp-bench", {{EXPERIMENT}}, {{CATEGORY}}]
+
+[metadata]
+experiment = {{EXPERIMENT}}
+experiment_version = {{EXPERIMENT_VERSION}}
+question = {{QUESTION}}
+category = {{CATEGORY}}
+tier = {{TIER}}
+
+[agent]
+timeout_sec = 600.0
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 1
+memory_mb = 2048
+
+# The agent's only Langfuse access: the MCP endpoint of the tier's seeded
+# project, with that project's keys.
+[[environment.mcp_servers]]
+name = "langfuse"
+transport = "streamable-http"
+url = {{MCP_URL}}
+headers = { Authorization = "Basic ${LANGFUSE_MCP_TOKEN}" }
+
+[verifier]
+environment_mode = "separate"
+timeout_sec = 120.0
