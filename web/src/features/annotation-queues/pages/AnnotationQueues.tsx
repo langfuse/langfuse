@@ -5,10 +5,9 @@ import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/Suppo
 import Page from "@/src/components/layouts/Page";
 import { AnnotationQueuesOnboarding } from "@/src/components/onboarding/AnnotationQueuesOnboarding";
 import { api } from "@/src/utils/api";
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { PlusIcon } from "@langfuse/icons";
 import { ConnectedAnnotationQueueFormDialogController } from "@/src/features/annotation-queues/components/ConnectedAnnotationQueueFormDialogController";
-import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 
 export default function AnnotationQueues() {
   const router = useRouter();
@@ -21,15 +20,10 @@ export default function AnnotationQueues() {
     projectId,
     scope: "annotationQueues:CUD",
   });
-  const queueLimit = useEntitlementLimit("annotation-queue-count");
   const queueCount = api.annotationQueues.count.useQuery(
     { projectId },
     { enabled: !!projectId && canCreateQueues },
   );
-  const usageLimit =
-    typeof queueLimit === "number"
-      ? { current: queueCount.data, max: queueLimit }
-      : undefined;
 
   // Check if the user has any annotation queues
   const { data: hasAnyQueue, isLoading } = api.annotationQueues.hasAny.useQuery(
@@ -65,15 +59,17 @@ export default function AnnotationQueues() {
               href: "https://langfuse.com/docs/evaluation/evaluation-methods/annotation-queues",
             },
             actionButtonsRight: (
-              <ActionButton
+              <LockedActionButton
+                lock="annotation-queues"
                 hasAccess={!disabled}
-                usageLimit={usageLimit}
+                used={queueCount.data}
+                showUsage
                 onClick={openDialog}
                 icon={<PlusIcon size="base" aria-hidden="true" />}
                 variant="default"
               >
                 <span className="ml-1 text-sm font-normal">New queue</span>
-              </ActionButton>
+              </LockedActionButton>
             ),
           }}
           scrollable={showOnboarding}
@@ -82,7 +78,7 @@ export default function AnnotationQueues() {
           {showOnboarding ? (
             <AnnotationQueuesOnboarding
               disabled={disabled}
-              usageLimit={usageLimit}
+              queueCount={queueCount.data}
               onClick={openDialog}
             />
           ) : (
