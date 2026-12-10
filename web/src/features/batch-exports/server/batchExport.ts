@@ -127,18 +127,6 @@ export const batchExportRouter = createTRPCRouter({
 
         const { projectId, format, name } = input;
 
-        // Only on create, so stored jobs stay valid; the worker caps the limit itself.
-        const { options } = rowLimitChoices(env.BATCH_EXPORT_ROW_LIMIT);
-        if (
-          input.query.rowLimit !== undefined &&
-          !options.includes(input.query.rowLimit)
-        ) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Row limit must be one of ${options.join(", ")}`,
-          });
-        }
-
         // Snapshot the user's v4 beta flag into the persisted query so the
         // worker reads events-aware data sources from the dispatch-time
         // snapshot, never the live user record. Overrides any client-sent value.
