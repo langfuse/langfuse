@@ -87,7 +87,6 @@ type SeedOverrides = Partial<{
         intervalMinutes: number;
       };
   renotify: { mode: "OFF" } | { mode: "EVERY"; intervalMinutes: number };
-  notifyOnRecovery: boolean;
   severity: MonitorSeverity;
   severityChangedAt: Date | null;
   alertedAt: Date | null;
@@ -103,7 +102,7 @@ type MonitorSeed = { id: string } & SeedOverrides;
 type TriggerSeed = {
   filter: { column: string; operator: string; value: unknown; type: string }[];
   eventActions?: string[];
-  automations?: { id: string; actionId: string; actionType?: string }[];
+  automations?: { id: string; actionId: string }[];
 };
 
 type ExpectedRow = {
@@ -200,7 +199,6 @@ async function seedMonitor(projectId: string, seed: MonitorSeed) {
       renotify: (seed.renotify ?? {
         mode: "OFF",
       }) as unknown as Prisma.InputJsonValue,
-      notifyOnRecovery: seed.notifyOnRecovery ?? true,
       status: seed.status ?? MonitorStatusSchema.enum.ACTIVE,
       schedulerBatchId: seed.schedulerBatchId ?? 0n,
       nextRunAt: new Date("2099-01-01T00:00:00.000Z"),
@@ -1076,63 +1074,6 @@ const cases: ProcessCase[] = [
         {
           id: monitorAId,
           severity: MonitorSeveritySchema.enum.ALERT,
-          severityChangedAt: justAfterRunAt,
-          alertedAt: justAfterRunAt,
-          lastClaimedAt: justAfterRunAt,
-          lastCompletedAt: justAfterRunAt,
-        },
-      ],
-    },
-  },
-  {
-    name: "recovery with notifyOnRecovery off: publishes only to PagerDuty so it resolves the incident",
-    monitors: [
-      {
-        id: monitorAId,
-        severity: MonitorSeveritySchema.enum.ALERT,
-        severityChangedAt: tenMinutesAgo,
-        alertedAt: tenMinutesAgo,
-        notifyOnRecovery: false,
-        lastPublishedAt: runAt,
-      },
-    ],
-    ch: [{ count_count: 50 }],
-    triggers: [
-      {
-        filter: [
-          {
-            column: "severity",
-            operator: "any of",
-            value: [
-              MonitorSeveritySchema.enum.OK,
-              MonitorSeveritySchema.enum.ALERT,
-            ],
-            type: "stringOptions",
-          },
-        ],
-        automations: [
-          { id: "auto_slack", actionId: "act_slack", actionType: "SLACK" },
-          { id: "auto_hook", actionId: "act_hook", actionType: "WEBHOOK" },
-          { id: "auto_pd", actionId: "act_pd", actionType: "PAGERDUTY" },
-        ],
-      },
-    ],
-    expect: {
-      publishCallCount: 1,
-      publishMatch: {
-        automationId: "auto_pd",
-        payload: {
-          type: "monitor-alert",
-          payload: {
-            monitorId: monitorAId,
-            severity: MonitorSeveritySchema.enum.OK,
-          },
-        },
-      },
-      rows: [
-        {
-          id: monitorAId,
-          severity: MonitorSeveritySchema.enum.OK,
           severityChangedAt: justAfterRunAt,
           alertedAt: justAfterRunAt,
           lastClaimedAt: justAfterRunAt,

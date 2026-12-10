@@ -1,11 +1,6 @@
 import { randomUUID } from "crypto";
 
-import {
-  ActionType,
-  JobConfigState,
-  Prisma,
-  type PrismaClient,
-} from "../../../db";
+import { JobConfigState, Prisma, type PrismaClient } from "../../../db";
 import { TriggerEventSource } from "../../../domain/automations";
 import { matchesTriggerFilter } from "../../../server/automations";
 import {
@@ -43,11 +38,6 @@ import { computeSeverity } from "./computeSeverity";
 import { buildAlertMessage } from "./buildAlertMessage";
 
 export { monitorEvaluationOffsetMs } from "../types";
-
-/** recoveryResolvingActionTypes are the actions that still receive a silenced recovery, so they can resolve the incident a breach opened. */
-const recoveryResolvingActionTypes: ReadonlySet<string> = new Set([
-  ActionType.PAGERDUTY,
-]);
 
 /** ErrorBadQuery sentinels a metric rejected by monitor query validation. */
 export const ErrorBadQuery = Symbol("ErrorBadQuery");
@@ -373,19 +363,7 @@ function getAutomations(args: {
   };
   return args.triggers
     .filter((trigger) => matchesTriggerFilter(filterData, trigger))
-    .flatMap((trigger) => trigger.automations)
-    .filter((automation) => isDeliverable({ ...args, automation }));
-}
-
-/** isDeliverable drops a recovery for every automation but those that resolve an open incident when the monitor silences recovery notifications. */
-function isDeliverable(args: {
-  monitor: Monitor;
-  completion: MonitorCompletion;
-  automation: TriggerDomainWithActions["automations"][number];
-}): boolean {
-  if (args.monitor.notifyOnRecovery) return true;
-  if (args.completion.severity !== MonitorSeveritySchema.enum.OK) return true;
-  return recoveryResolvingActionTypes.has(args.automation.actionType);
+    .flatMap((trigger) => trigger.automations);
 }
 
 /** buildAlert assembles the MonitorAlert payload from the monitor row and state-machine completion. */

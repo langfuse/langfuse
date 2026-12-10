@@ -697,7 +697,7 @@ export const MonitorForm = ({
                                 </Label>
                                 <SwitchInput
                                   id="monitor-notify-on-recovery"
-                                  description="Notify when the alert returns to OK. PagerDuty incidents are resolved either way."
+                                  description="Notify when the alert returns to OK."
                                   name={field.name}
                                   checked={field.value ?? true}
                                   onBlur={field.onBlur}
