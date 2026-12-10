@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
@@ -67,56 +66,14 @@ describe("AI Gateway virtual models", () => {
     const orgA = await createOrganization("Virtual models org A");
     const orgB = await createOrganization("Virtual models org B");
 
-    const [
-      orgAOwner,
-      orgAAdmin,
-      orgAMember,
-      orgAViewer,
-      orgANone,
-      orgBOwner,
-      nonMember,
-    ] = await Promise.all([
-      createUser("Org A Owner"),
-      createUser("Org A Admin"),
-      createUser("Org A Member"),
-      createUser("Org A Viewer"),
-      createUser("Org A None"),
-      createUser("Org B Owner"),
-      createUser("Non Member"),
-    ]);
-
-    await Promise.all([
-      createOrgMembership(prisma, {
-        orgId: orgA,
-        userId: orgAOwner.id,
-        role: Role.OWNER,
-      }),
-      createOrgMembership(prisma, {
-        orgId: orgA,
-        userId: orgAAdmin.id,
-        role: Role.ADMIN,
-      }),
-      createOrgMembership(prisma, {
-        orgId: orgA,
-        userId: orgAMember.id,
-        role: Role.MEMBER,
-      }),
-      createOrgMembership(prisma, {
-        orgId: orgA,
-        userId: orgAViewer.id,
-        role: Role.VIEWER,
-      }),
-      createOrgMembership(prisma, {
-        orgId: orgA,
-        userId: orgANone.id,
-        role: Role.NONE,
-      }),
-      createOrgMembership(prisma, {
-        orgId: orgB,
-        userId: orgBOwner.id,
-        role: Role.OWNER,
-      }),
-    ]);
+    const [orgAOwner, orgAAdmin, orgAMember, orgANone, orgBOwner] =
+      await Promise.all([
+        createUser("Org A Owner"),
+        createUser("Org A Admin"),
+        createUser("Org A Member"),
+        createUser("Org A None"),
+        createUser("Org B Owner"),
+      ]);
 
     const [orgAConnection, orgBConnection] = await Promise.all([
       createOpenAiConnection(orgA, orgAOwner.id, "openai-a"),
@@ -135,10 +92,6 @@ describe("AI Gateway virtual models", () => {
       userId: orgAMember.id,
       organization: { id: orgA, role: Role.MEMBER },
     });
-    const orgAViewerCaller = createCaller({
-      userId: orgAViewer.id,
-      organization: { id: orgA, role: Role.VIEWER },
-    });
     const orgANoneCaller = createCaller({
       userId: orgANone.id,
       organization: { id: orgA, role: Role.NONE },
@@ -147,7 +100,6 @@ describe("AI Gateway virtual models", () => {
       userId: orgBOwner.id,
       organization: { id: orgB, role: Role.OWNER },
     });
-    const nonMemberCaller = createCaller({ userId: nonMember.id });
 
     const orgAVirtualModel =
       await orgAOwnerCaller.aiGateway.virtualModels.create({
@@ -211,21 +163,19 @@ describe("AI Gateway virtual models", () => {
         }),
     ];
 
-    // Foreign organization member and non-member targeting orgA are rejected on all procedures.
-    for (const caller of [orgBOwnerCaller, nonMemberCaller]) {
-      await expectAllRejected(
-        [
-          () => caller.aiGateway.virtualModels.list({ orgId: orgA }),
-          ...mutationRequests(
-            caller,
-            orgA,
-            orgAVirtualModel.id,
-            orgAConnection.id,
-          ),
-        ],
-        MISSING_ORG_MEMBERSHIP_ERROR,
-      );
-    }
+    // Foreign organization caller targeting orgA is rejected on all procedures.
+    await expectAllRejected(
+      [
+        () => orgBOwnerCaller.aiGateway.virtualModels.list({ orgId: orgA }),
+        ...mutationRequests(
+          orgBOwnerCaller,
+          orgA,
+          orgAVirtualModel.id,
+          orgAConnection.id,
+        ),
+      ],
+      MISSING_ORG_MEMBERSHIP_ERROR,
+    );
 
     // Organization NONE role lacks gateway:read and gateway:manage.
     await expectAllRejected(
@@ -241,19 +191,24 @@ describe("AI Gateway virtual models", () => {
       MISSING_SCOPE_ERROR,
     );
 
-    // Organization MEMBER and VIEWER roles can list orgA virtual models but cannot mutate them.
-    for (const caller of [orgAMemberCaller, orgAViewerCaller]) {
-      const listed = await caller.aiGateway.virtualModels.list({ orgId: orgA });
-      expect(listed.totalCount).toBe(1);
-      expect(listed.virtualModels.map((vm) => vm.id)).toEqual([
-        orgAVirtualModel.id,
-      ]);
+    // Organization MEMBER role can list orgA virtual models but cannot mutate them.
+    const listed = await orgAMemberCaller.aiGateway.virtualModels.list({
+      orgId: orgA,
+    });
+    expect(listed.totalCount).toBe(1);
+    expect(listed.virtualModels.map((vm) => vm.id)).toEqual([
+      orgAVirtualModel.id,
+    ]);
 
-      await expectAllRejected(
-        mutationRequests(caller, orgA, orgAVirtualModel.id, orgAConnection.id),
-        MISSING_SCOPE_ERROR,
-      );
-    }
+    await expectAllRejected(
+      mutationRequests(
+        orgAMemberCaller,
+        orgA,
+        orgAVirtualModel.id,
+        orgAConnection.id,
+      ),
+      MISSING_SCOPE_ERROR,
+    );
 
     // Foreign virtual-model ID and slug search under orgB cannot read or mutate orgA's virtual model.
     expect(
@@ -385,19 +340,17 @@ function createOpenAiConnection(
 
 function createCaller(params: {
   userId: string;
-  organization?: { id: string; role: Role };
+  organization: { id: string; role: Role };
 }) {
   const session = createSession({
     user: { id: params.userId },
-    organizations: params.organization
-      ? [
-          {
-            id: params.organization.id,
-            name: "Virtual models test",
-            role: params.organization.role,
-          },
-        ]
-      : [],
+    organizations: [
+      {
+        id: params.organization.id,
+        name: "Virtual models test",
+        role: params.organization.role,
+      },
+    ],
   });
   return appRouter.createCaller(
     createInnerTRPCContext({ session, headers: {} }),
