@@ -63,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -91,6 +90,7 @@ export const BatchExportJobSchema = z.object({
 export const InAppAgentRunQueueEventSchema = z.object({
   projectId: z.string(),
   runId: z.string(),
+  automationRunId: z.string().optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
@@ -380,6 +380,11 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
         email: z.string(),
       }),
       z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
+      }),
+      z.object({
         type: z.literal("ORGANIZATION"),
       }),
     ]),
@@ -658,11 +663,12 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.TopicsSetup;
-    // A rule's setup, a snapshot's summarizing before it groups, or a one-shot cost estimate.
+    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, or a facet update's backfill.
     payload:
       | { projectId: string; ruleId: string }
       | { projectId: string; executionId: string }
-      | { projectId: string; estimateKey: string };
+      | { projectId: string; estimateKey: string }
+      | { projectId: string; facetBackfillId: string };
   };
   [QueueName.TraceUpsert]: {
     timestamp: Date;

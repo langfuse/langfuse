@@ -1,11 +1,10 @@
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import * as React from "react";
-import { Check, Loader2, Plus } from "@langfuse/icons";
+import { Check, Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { cn } from "@/src/utils/tailwind";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
-import { Button } from "@/src/components/ui/button";
 import {
   InputCommand,
   InputCommandGroup,
@@ -19,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { Separator } from "@/src/components/ui/separator";
 import { type FilterOption } from "@langfuse/shared";
 import { useState, useMemo, useCallback } from "react";
@@ -27,9 +27,6 @@ import { PropertyHoverCard } from "@/src/features/widgets/components/WidgetPrope
 /** Rows span the menu edge to edge, so their hover meets the separators. */
 const groupClassName = "p-0";
 const itemClassName = "rounded-none px-3";
-
-/** compactSelectAllLimit is the most options a compact select shows Select All for. */
-const compactSelectAllLimit = 100;
 
 export function MultiSelect({
   title,
@@ -41,9 +38,6 @@ export function MultiSelect({
   disabled,
   isCustomSelectEnabled = false,
   labelTruncateCutOff = 2,
-  chipsOnly = false,
-  onOpenChange,
-  isLoading = false,
 }: {
   title?: string;
   label?: string;
@@ -55,10 +49,6 @@ export function MultiSelect({
   /** isCustomSelectEnabled offers the typed search text as a custom value. */
   isCustomSelectEnabled?: boolean;
   labelTruncateCutOff?: number;
-  /** chipsOnly hides the placeholder/separator once values are selected, showing just the chips and chevron. */
-  chipsOnly?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  isLoading?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const selectedValues = useMemo(() => new Set(values), [values]);
@@ -94,7 +84,6 @@ export function MultiSelect({
   // (case-sensitively) or an existing display label.
   const showCustomValue =
     isCustomSelectEnabled &&
-    !isLoading &&
     trimmedSearch.length > 0 &&
     !selectableOptions.some(
       (option) =>
@@ -103,10 +92,7 @@ export function MultiSelect({
           option.displayValue.toLowerCase() === query),
     );
 
-  const showSelectAll =
-    !query &&
-    selectableOptions.length > 0 &&
-    !(chipsOnly && selectableOptions.length > compactSelectAllLimit);
+  const showSelectAll = !query && selectableOptions.length > 0;
 
   const allSelectedState = useMemo(() => {
     if (selectableOptions.length === 0) return false;
@@ -117,7 +103,6 @@ export function MultiSelect({
 
   const handleOpenChange = (open: boolean) => {
     if (!open) setSearch("");
-    onOpenChange?.(open);
   };
 
   const handleSelectAll = useCallback(() => {
@@ -169,41 +154,31 @@ export function MultiSelect({
   return (
     <Popover onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Button
-          variant="outline"
+        <button
+          type="button"
           className={cn(
+            selectTriggerButtonClassName,
             // min-w-0 + overflow-hidden: the trigger must never grow past its
             // container — wide selected values truncate instead.
-            "border-input ring-offset-background placeholder:text-muted-foreground focus:ring-ring flex h-8 w-full min-w-0 items-center justify-between gap-x-2 overflow-hidden rounded-md border px-3 py-2 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "min-w-0 gap-x-2 overflow-hidden",
             className,
           )}
           disabled={disabled}
         >
-          {chipsOnly && selectedValues.size > 0 ? (
+          {label ?? "Select"}
+          <DropdownIndicator />
+          {selectedValues.size > 0 && (
             <>
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+              <Separator orientation="vertical" className="mr-auto h-4" />
+              <span className="flex lg:hidden">
+                <Tag text={String(selectedValues.size)} />
+              </span>
+              <div className="hidden min-w-0 space-x-1 overflow-hidden lg:flex">
                 {selectedBadges}
               </div>
-              <DropdownIndicator />
-            </>
-          ) : (
-            <>
-              {label ?? "Select"}
-              <DropdownIndicator />
-              {selectedValues.size > 0 && (
-                <>
-                  <Separator orientation="vertical" className="mr-auto h-4" />
-                  <span className="flex lg:hidden">
-                    <Tag text={String(selectedValues.size)} />
-                  </span>
-                  <div className="hidden min-w-0 space-x-1 overflow-hidden lg:flex">
-                    {selectedBadges}
-                  </div>
-                </>
-              )}
             </>
           )}
-        </Button>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="ph-no-capture w-[200px] p-0" align="center">
         <InputCommand shouldFilter={false}>
@@ -212,23 +187,9 @@ export function MultiSelect({
             variant="bottom"
             value={search}
             onValueChange={setSearch}
-            disabled={isLoading}
           />
           <InputCommandList>
-            {isLoading && (
-              <div
-                role="status"
-                className="text-muted-foreground flex items-center gap-2 px-3 py-2 text-sm"
-              >
-                <Loader2
-                  size="base"
-                  __rawClassName="animate-spin"
-                  aria-hidden="true"
-                />
-                Loading…
-              </div>
-            )}
-            {!isLoading && filteredOptions.length === 0 && !showCustomValue && (
+            {filteredOptions.length === 0 && !showCustomValue && (
               <div className="text-muted-foreground py-6 text-center text-sm">
                 {isCustomSelectEnabled
                   ? "Enter custom value"
@@ -243,7 +204,6 @@ export function MultiSelect({
                     value="__select-all__"
                     className={itemClassName}
                     onSelect={handleSelectAll}
-                    disabled={isLoading}
                   >
                     <div
                       className={cn(
@@ -271,7 +231,6 @@ export function MultiSelect({
                     key={option.value}
                     value={option.value}
                     className={itemClassName}
-                    disabled={isLoading}
                     onSelect={() => {
                       const nextSelectedValues = new Set(selectedValues);
                       if (isSelected) {
@@ -331,7 +290,6 @@ export function MultiSelect({
                   key="__custom__"
                   value={trimmedSearch}
                   className={itemClassName}
-                  disabled={isLoading}
                   onSelect={handleAddCustomValue}
                 >
                   <Plus size="base" __rawClassName="mr-2 opacity-50" />
@@ -347,7 +305,6 @@ export function MultiSelect({
                 <InputCommandGroup className={groupClassName}>
                   <InputCommandItem
                     value="__clear__"
-                    disabled={isLoading}
                     onSelect={() => onValueChange([])}
                     className={cn(itemClassName, "justify-center text-center")}
                   >

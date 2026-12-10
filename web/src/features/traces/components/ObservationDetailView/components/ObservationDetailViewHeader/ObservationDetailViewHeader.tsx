@@ -44,7 +44,7 @@ import {
   isGenerationMissingUsage,
   resolveObservationCostSource,
 } from "./costSource";
-import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/traceAggregation";
+import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { resolveEvaluatorIdMetadata } from "@/src/features/traces/fns/resolveEvaluatorIdMetadata";
 import { api } from "@/src/utils/api";
 import {

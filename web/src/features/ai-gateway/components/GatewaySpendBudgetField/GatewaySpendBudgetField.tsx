@@ -18,7 +18,7 @@ import { Info } from "@langfuse/icons";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
@@ -34,12 +34,17 @@ import type { GatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/type
 const requestsBySubject = {
   key: "requests with this key",
   user: "requests with this user's keys",
+  group: "requests from members of this group",
+  groupMemberDefault:
+    "requests from each member of this group without a custom user budget",
   organization: "requests in this organization",
 } as const;
 
 const alertRecipientsBySubject = {
   key: "the key owner and organization owners",
   user: "the user and organization owners",
+  group: "organization owners",
+  groupMemberDefault: "the affected group member and organization owners",
   organization: "organization owners",
 } as const;
 

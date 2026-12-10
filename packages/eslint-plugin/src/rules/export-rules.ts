@@ -6,7 +6,7 @@ import {
 } from "../react-components.js";
 import { createRule } from "../util.js";
 
-const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
+const SOURCE_EXTENSION = /(?:\.pure)?\.(?:[cm]?[jt]sx?)$/;
 const KINDS = [
   "type",
   "reexport",

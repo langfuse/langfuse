@@ -1,16 +1,22 @@
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStreamRawText,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   upsertClickhouse,
 } from "./clickhouse";
 import { logger } from "../logger";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { InternalServerError } from "../../errors/InternalServerError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
@@ -19,12 +25,17 @@ import { prisma } from "../../db";
 import { ObservationRecordReadType } from "./definitions";
 import { FilterState } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
 import { FullObservations } from "../queries/createGenerationsQuery";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
   observationsTableTraceUiColumnDefinitions,
@@ -41,6 +52,7 @@ import {
   convertObservation,
   enrichObservationWithModelData,
 } from "./observations_converters";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseSearchCondition } from "../queries/clickhouse-sql/search";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
@@ -62,42 +74,52 @@ import { DEFAULT_RENDERING_PROPS, RenderingProps } from "../utils/rendering";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../queries/clickhouse-sql/query-options";
+} from "../clickhouse/queryOptions";
 
 /**
- * Checks if observation exists in clickhouse.
+ * Whether the legacy `observations` table holds an observation with this id.
+ * Takes the lookup bounds of {@link getObservationByIdFromObservationsTable}.
  *
- * @param {string} projectId - Project ID for the observation
- * @param {string} id - ID of the observation
- * @param {Date} startTime - Timestamp for time-based filtering, uses event payload or job timestamp
- * @returns {Promise<boolean>} - True if observation exists
- *
- * Notes:
- * • Filters with two days lookback window subject to startTime
- * • Used for validating observation references before eval job creation
+ * Reads only the filter columns: ClickHouse loads the marks of every column a
+ * query reads for each part it selects, and an id lookup without a time bound
+ * selects every part that holds the project's data.
  */
-export const checkObservationExists = async (
-  projectId: string,
-  id: string,
-  startTime: Date | undefined,
-): Promise<boolean> => {
+export const checkObservationExists = async ({
+  projectId,
+  id,
+  startTime,
+  startTimeLowerBound,
+}: {
+  projectId: string;
+  id: string;
+  /** Matches the observation's start time at minute resolution. */
+  startTime?: Date;
+  /** Skips observations that start more than the trace skew before it. */
+  startTimeLowerBound?: Date;
+}): Promise<boolean> => {
   const query = `
-    SELECT id, project_id
-    FROM observations o
+    SELECT 1 AS one
+    FROM observations
     WHERE project_id = {projectId: String}
     AND id = {id: String}
-    ${startTime ? `AND start_time >= {startTime: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
-    ORDER BY event_ts DESC
-    LIMIT 1 BY id, project_id
+    ${startTime ? `AND toStartOfMinute(start_time) = toStartOfMinute({startTime: DateTime64(3)})` : ""}
+    ${startTimeLowerBound ? `AND start_time >= {startTimeLowerBound: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+    LIMIT 1
   `;
 
-  const rows = await queryClickhouse<{ id: string; project_id: string }>({
+  const rows = await queryClickhouse<{ one: number }>({
     query,
     params: {
       id,
       projectId,
       ...(startTime
         ? { startTime: convertDateToClickhouseDateTime(startTime) }
+        : {}),
+      ...(startTimeLowerBound
+        ? {
+            startTimeLowerBound:
+              convertDateToClickhouseDateTime(startTimeLowerBound),
+          }
         : {}),
     },
     tags: { projectId },
@@ -1465,7 +1487,7 @@ export const getObservationMetricsForPrompts = async (
     median_input_usage: string;
     median_output_usage: string;
     median_total_cost: string;
-    median_latency_ms: string;
+    median_latency_ms: string | null;
   }>({
     query: query,
     params: {
@@ -1491,7 +1513,8 @@ export const getObservationMetricsForPrompts = async (
     medianInputUsage: Number(r.median_input_usage),
     medianOutputUsage: Number(r.median_output_usage),
     medianTotalCost: Number(r.median_total_cost),
-    medianLatencyMs: Number(r.median_latency_ms),
+    medianLatencyMs:
+      r.median_latency_ms === null ? null : Number(r.median_latency_ms),
   }));
 };
 

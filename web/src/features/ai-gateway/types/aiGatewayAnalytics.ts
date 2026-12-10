@@ -132,7 +132,10 @@ export type AiGatewayEventMap = {
   "ai_gateway:budget_removed": GatewayBudgetChange;
   "ai_gateway:budget_reset": OrganizationContext & {
     surface: "budgets_page" | "api_keys_page";
-    scope: Extract<GatewaySpendLimitScope, "API_KEY" | "USER">;
+    scope: Extract<
+      GatewaySpendLimitScope,
+      "API_KEY" | "USER" | "GROUP" | "GROUP_MEMBER_DEFAULT"
+    >;
   };
   /** The user expanded a tool's setup steps ("Show all steps") after creating a key. */
   "ai_gateway:agent_setup_instructions_viewed": OrganizationContext & {

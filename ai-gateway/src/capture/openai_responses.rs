@@ -1,7 +1,10 @@
 //! `OpenAI` Responses request, JSON response and completed SSE item capture.
 use super::{
     InputOmission, MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest,
-    bounded_string, error_detail, facts::ProviderFacts, response::ResponseBody,
+    bounded_string, error_detail,
+    estimate::{self, TokenEstimate},
+    facts::ProviderFacts,
+    response::ResponseBody,
 };
 use crate::{resolution::IngestionMode, telemetry};
 use axum::http::HeaderMap;
@@ -24,6 +27,8 @@ pub(super) struct OpenAiResponsesCapture {
     request_complete: bool,
     response_valid: bool,
     client_metadata: Option<Map<String, Value>>,
+    /// Generated text of a stream whose final usage has not arrived.
+    unreported_output: Option<TokenEstimate>,
 }
 
 impl OpenAiResponsesCapture {
@@ -39,6 +44,7 @@ impl OpenAiResponsesCapture {
             request_complete: false,
             response_valid: true,
             client_metadata: None,
+            unreported_output: None,
         };
         match request {
             Ok(request) => {
@@ -55,9 +61,31 @@ impl OpenAiResponsesCapture {
 
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = ResponseBody::from_headers(headers);
+        self.unreported_output =
+            matches!(self.body, ResponseBody::Sse(_)).then(TokenEstimate::default);
         if matches!(self.body, ResponseBody::Unavailable) {
             self.response_valid = false;
         }
+    }
+
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        let Some(output) = self.unreported_output.as_ref() else {
+            return false;
+        };
+        // Usage before a terminal event, such as Vercel's zeros on
+        // `response.created`, is not the final count; its non-zero counts are kept.
+        let mut usage = match self.facts.usage_details.take() {
+            Some(Value::Object(usage)) => usage,
+            _ => Map::new(),
+        };
+        estimate::complete_usage(
+            &mut usage,
+            ("input_tokens", input),
+            ("output_tokens", output),
+            Some("total_tokens"),
+        );
+        self.facts.usage_details = Some(Value::Object(usage));
+        true
     }
 
     pub(super) fn push_bytes(&mut self, bytes: &[u8], parse_limit: usize) -> bool {
@@ -193,10 +221,20 @@ impl OpenAiResponsesCapture {
                 | "response.audio.transcript.delta"
                 | "response.shell_call_command.delta",
             ) => {
-                return event
+                let Some(delta) = event
                     .get("delta")
                     .and_then(Value::as_str)
-                    .is_some_and(|delta| !delta.is_empty());
+                    .filter(|delta| !delta.is_empty())
+                else {
+                    return false;
+                };
+                // Audio deltas are base64, which the provider bills as audio tokens.
+                if let Some(output) = self.unreported_output.as_mut()
+                    && event.get("type").and_then(Value::as_str) != Some("response.audio.delta")
+                {
+                    output.add(delta);
+                }
+                return true;
             }
             Some("response.image_generation_call.partial_image") => {
                 return event
@@ -229,6 +267,9 @@ impl OpenAiResponsesCapture {
                     self.capture_response_facts(response);
                     if terminal {
                         self.terminal = true;
+                        if response.get("usage").is_some_and(Value::is_object) {
+                            self.unreported_output = None;
+                        }
                         self.expected_items = response
                             .get("output")
                             .and_then(Value::as_array)
@@ -548,6 +589,22 @@ const STREAMED_ITEM: Node = Object::new(&[])
 const OUTPUT_TEXT_PART: Node = text_part!("output_text");
 const REASONING_TEXT_PART: Node = text_part!("reasoning_text");
 const SUMMARY_TEXT_PART: Node = text_part!("reasoning_summary");
+
+/// Where Responses (and compatible Chat Completions) requests carry reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["reasoning"], &["effort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[&["reasoning"], &["max_tokens"]],
+        crate::policy_limits::Check::Budget,
+    ),
+    (
+        &[&["reasoning"], &["enabled"]],
+        crate::policy_limits::Check::EnableBool,
+    ),
+];
 
 #[cfg(test)]
 mod tests;

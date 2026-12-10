@@ -28,8 +28,12 @@ Outside contributions use the code and `CONTRIBUTING.md`. For maintainer work, c
 - Prefill local test data with the seed CLI (`pnpm run seed -- list` shows
   scenarios; runs print UI deep links) — never with ad-hoc scripts or raw
   ClickHouse inserts.
-- Every PR auto-builds (via GitHub Actions) a disposable, full-stack preview at
-  `pr-<N>.preview.langfuse.com` — nothing to spin up. Use the `langfuse-previews`
+- A same-repo PR gets a disposable, full-stack preview at
+  `pr-<N>.preview.langfuse.com` only once it has the `preview` label; nothing
+  adds it automatically. Preview slots are capped, so add the label
+  (`gh pr edit <N> --add-label preview`) only when a live deployment helps
+  verify the change, such as a UI or end-to-end flow change, not for docs, CI,
+  refactors, or backend changes that tests cover. Use the `langfuse-previews`
   skill to use or debug one, e.g. read a preview's web/worker error logs with
   `kubectl`.
 - For documentation screenshots in Markdown, avoid fixed `height` on `<img>`
@@ -67,7 +71,7 @@ Outside contributions use the code and `CONTRIBUTING.md`. For maintainer work, c
   video, or before/after) — not only in chat. Humans can ask for more
   detail.
 - Open PRs as reviewable, not as drafts, unless a human asks for a draft.
-- When Bugbot, Claude, Greptile, or Codex (`chatgpt-codex-connector[bot]`) review comments appear on a PR you own, resolve each bot thread you fixed or skipped after the fix is pushed, even when the prompt only says to fix, address, or reply (see `git-workflow`). Skip only when you are sure it is wrong: tell the human in plain language, invite them to doubt that skip, then resolve it. If the task asked for a reply, post it and then resolve. Do not post `@claude review` again unless a human asks for another pass. Resolving threads does not supply PR approval; a skipped Bugbot finding requires teammate approval under `git-workflow`.
+- Follow `git-workflow` for the cloud or interactive PR review loop, trusted feedback, review requests, thread resolution, and the current-head completion check. Never approve, merge, enable auto-merge, or enqueue the PR as part of that loop.
 
 ## Project Structure
 
@@ -129,9 +133,10 @@ langfuse/
   not be used to interpolate container service configuration.
 - After changing web or worker production code, rerun
   `bash scripts/agents/start-cursor-cloud.sh` before browser signoff.
-- Open a same-repo reviewable PR after local verification (not a draft) and
-  test the resulting `pr-<N>.preview.langfuse.com` deployment with synthetic
-  data. Previews normally run Mon-Fri 08:00-24:00 Europe/Berlin.
+- Open a same-repo reviewable PR after local verification (not a draft). When
+  a preview is useful (see above), add the `preview` label and test the
+  resulting `pr-<N>.preview.langfuse.com` deployment with synthetic data.
+  Previews normally run Mon-Fri 08:00-24:00 Europe/Berlin.
 - After opening a PR, apply the GitHub `cursor` label. Do not wait for a
   human to add it.
 - Follow the branch naming guidance in `git-workflow`, using an issue-provided name only when it is already available. Never create a `cursor/` branch or require a tracker lookup just to name one.

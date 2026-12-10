@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 
 type PersonalEnablementWarningProps = {
   canOpenPersonalPreviews: boolean;
@@ -21,9 +21,7 @@ export function PersonalEnablementWarning({
   return (
     <p className="text-destructive text-xs">
       Enable this preview in your{" "}
-      <Button
-        variant="text"
-        size="sm"
+      <InlineButton
         text="personal Feature Preview settings"
         onClick={onOpenPersonalPreviews}
       />{" "}

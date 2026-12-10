@@ -41,7 +41,7 @@ const createRequestSpan = () =>
   };
 
 describe("request span project tagging", () => {
-  it("tags the request span with the authorized project and org", async () => {
+  it("tags the request span with the authorized project, org and plan", async () => {
     const requestSpan = createRequestSpan();
     const caller = router.createCaller(
       createInnerTRPCContext({ session, headers: {}, requestSpan }),
@@ -58,6 +58,10 @@ describe("request span project tagging", () => {
     expect(requestSpan.setAttribute).toHaveBeenCalledWith(
       "langfuse.org.id",
       "org-1",
+    );
+    expect(requestSpan.setAttribute).toHaveBeenCalledWith(
+      "langfuse.org.plan",
+      "cloud:hobby",
     );
   });
 

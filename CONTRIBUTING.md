@@ -48,7 +48,7 @@ pnpm exec knip       # unused files, exports and dependencies
 pnpm run test        # see "Running Unit Tests" below for the setup this needs
 ```
 
-`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — every pull request gets a full preview deployment at `pr-<N>.preview.langfuse.com`.
+`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — maintainers can add the `preview` label to a same-repo pull request to get a full preview deployment at `pr-<N>.preview.langfuse.com`.
 
 Repository formatting uses [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html). Run `pnpm run format` to format JavaScript, TypeScript, and CSS, or `pnpm run format:check` to check them. The configuration keeps 80-column lines and uses Oxfmt's default Tailwind class sorting in `web`; extra helper-call sorting (`cn`/`clsx`) is not enabled. VS Code and Cursor use the recommended Oxc extension. The web app still uses Prettier standalone in the browser for code evaluator editing.
 
@@ -134,8 +134,8 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 
 Requirements
 
-- Node.js 24 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. The Docker setup uses Corepack 0.36.0; CI reads the same pin through `pnpm/setup`.
+- Node.js 26 as specified in the [.nvmrc](.nvmrc)
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`.
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -154,7 +154,7 @@ bootstrap is versioned in:
 Recommended Codex UI configuration:
 
 1. Create a new cloud environment for this repository in the Codex UI.
-2. Choose a base environment with Node.js 24 support.
+2. Choose a base environment with Node.js 26 support.
 3. Set the setup script to:
 
    ```bash
@@ -202,7 +202,8 @@ inside Cloud should also set secret `LINEAR_API_KEY` (personal Linear API key)
 in the Cloud Agents dashboard; Linear MCP OAuth does not complete in Cloud.
 
 After local verification, a Cursor agent should open a same-repo reviewable
-PR (not a draft), apply the GitHub `cursor` label, and test its
+PR (not a draft) and apply the GitHub `cursor` label. When a live deployment
+helps verify the change, it also adds the `preview` label and tests the
 `pr-<N>.preview.langfuse.com` deployment.
 Follow the [Git workflow branch guidance](.agents/skills/git-workflow/SKILL.md#branch-names), including its tracker-free fallback. Do not require a tracker lookup just to name a branch, and never use a `cursor/` prefix.
 When handing work to a human, give a one-sentence TL;DR, a preview URL with

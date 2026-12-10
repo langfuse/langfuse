@@ -15,6 +15,7 @@ import {
 import { arrayJoin, literal } from "../../../server/query-ast/extensions";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import { eventsObservationsView } from "../dataModel";
+import type { ViewDeclarationType } from "../types";
 import {
   expressionBuilder,
   type AliasableExpression,
@@ -60,7 +61,7 @@ type Case = {
   build: (eb: QueryBuilder) => AliasableExpression<unknown>;
 };
 
-const view = eventsObservationsView;
+const view: ViewDeclarationType = eventsObservationsView;
 
 /** The view's alias in the legacy strings; the registry reads it as `e`. */
 const LEGACY_ALIAS = "events_observations";

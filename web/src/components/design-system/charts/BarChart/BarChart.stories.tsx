@@ -88,9 +88,7 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Alpha");
     await expect(tooltip).toHaveTextContent("12");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(firstBar);
@@ -207,7 +205,7 @@ export const UnicodeLabelTruncation = meta.story({
   args: { data: [{ label: "A🚀 long category", value: 10 }] },
   decorators: [
     (Story) => (
-      <div className="h-40 w-[124px]">
+      <div className="h-40 w-[62px]">
         <Story />
       </div>
     ),

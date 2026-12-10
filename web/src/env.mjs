@@ -358,8 +358,10 @@ export const env = createEnv({
     // web/src/ee/features/ui-customization/instanceLinks.ts so a bad value
     // disables the instance switcher instead of failing the deployment.
     LANGFUSE_UI_INSTANCE_LINKS: z.string().optional(),
-    // Hides the "Book a call" links to the Langfuse booking page.
-    LANGFUSE_UI_HIDE_BOOK_A_CALL: z.enum(["true", "false"]).optional(),
+    // Target of the "Book a call" links, or NONE to hide them.
+    LANGFUSE_UI_BOOK_A_CALL_HREF: z
+      .union([z.literal("NONE"), z.url()])
+      .optional(),
     // Forces public sharing of traces and sessions off for every organization.
     // Only takes effect with the self-host-ui-customization entitlement.
     LANGFUSE_DISABLE_PUBLIC_SHARING: z.enum(["true", "false"]).optional(),
@@ -466,11 +468,8 @@ export const env = createEnv({
       .enum(["true", "false"])
       .default("false"),
 
-    API_AUTH_MIGRATION: z
-      .enum(["legacy", "shadow", "enforce"])
-      .default("enforce"),
     API_KEY_PROJECT_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
-    API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("false"),
+    API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
 
     // Multimodal media upload to S3
     LANGFUSE_S3_MEDIA_MAX_CONTENT_LENGTH: z.coerce
@@ -647,8 +646,14 @@ export const env = createEnv({
     LANGFUSE_INIT_PROJECT_ID: z.string().optional(),
     LANGFUSE_INIT_PROJECT_NAME: z.string().optional(),
     LANGFUSE_INIT_PROJECT_RETENTION: z.coerce.number().int().gte(3).optional(),
-    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: z.string().optional(),
-    LANGFUSE_INIT_PROJECT_SECRET_KEY: z.string().optional(),
+    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: z
+      .string()
+      .startsWith("pk-lf-", "Public keys must start with 'pk-lf-'.")
+      .optional(),
+    LANGFUSE_INIT_PROJECT_SECRET_KEY: z
+      .string()
+      .startsWith("sk-lf-", "Secret keys must start with 'sk-lf-'.")
+      .optional(),
     LANGFUSE_INIT_USER_EMAIL: z
       .union([z.email(), z.string().length(0)])
       .optional(),
@@ -1311,7 +1316,7 @@ export const env = createEnv({
     LANGFUSE_UI_DEFAULT_BASE_URL_AZURE:
       process.env.LANGFUSE_UI_DEFAULT_BASE_URL_AZURE,
     LANGFUSE_UI_INSTANCE_LINKS: process.env.LANGFUSE_UI_INSTANCE_LINKS,
-    LANGFUSE_UI_HIDE_BOOK_A_CALL: process.env.LANGFUSE_UI_HIDE_BOOK_A_CALL,
+    LANGFUSE_UI_BOOK_A_CALL_HREF: process.env.LANGFUSE_UI_BOOK_A_CALL_HREF,
     LANGFUSE_DISABLE_PUBLIC_SHARING:
       process.env.LANGFUSE_DISABLE_PUBLIC_SHARING,
     LANGFUSE_UI_VISIBLE_PRODUCT_MODULES:
@@ -1361,7 +1366,6 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS,
     LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED:
       process.env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED,
-    API_AUTH_MIGRATION: process.env.API_AUTH_MIGRATION,
     API_KEY_PROJECT_ROLES_ENABLE: process.env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: process.env.API_KEY_ORG_ROLES_ENABLE,
     LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST:

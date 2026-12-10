@@ -6,12 +6,12 @@ import {
   createTraceTranscriptStorage,
   getCurrentSpan,
   getEventsDispatchEventStream,
+  getTraceTranscriptMaxCharacters,
   instrumentAsync,
   isInternalEvalEnvironment,
   logger,
   orderObservations,
   recordIncrement,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
@@ -198,12 +198,13 @@ function dispatchTrace(
         stored.jsonLength,
       );
       if (stored.outcome === "too_large") {
-        traceException(
-          new Error(
-            `Transcript exceeds ${TRACE_TRANSCRIPT_MAX_CHARACTERS} characters`,
-          ),
-          span,
-        );
+        logger.warn("Events dispatch skipped oversized trace transcript", {
+          projectId,
+          traceId,
+          revision,
+          transcriptJsonCharacters: stored.jsonLength,
+          maxTranscriptCharacters: getTraceTranscriptMaxCharacters(),
+        });
         return finish({ outcome: "too_large" });
       }
 

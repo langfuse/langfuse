@@ -42,6 +42,7 @@ import {
 import {
   getObservationByIdFromEventsTable,
   getTraceByIdFromEventsTable,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   redis,
   UsageDetails,
@@ -1451,7 +1452,7 @@ function stopGatewayProcess(child: ChildProcess) {
   });
 }
 
-function assertLocalTestTarget() {
+export function assertLocalTestTarget() {
   const allowedHosts = new Set([
     "localhost",
     "127.0.0.1",

@@ -108,9 +108,23 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayModelAccessPolicy: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "default",
+            allowedModels: ["*"],
+            onlyPricedModels: false,
+            allowFastMode: true,
+            maxReasoningLevel: null,
+            assignments: [{ scope: "ORGANIZATION" }],
+          },
+        ]),
+    },
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
+    groupMembership: { findMany: () => Promise.resolve([]) },
     roleAssignment: {
       findMany: () =>
         Promise.resolve([
@@ -239,6 +253,10 @@ describe("GatewayResolveService", () => {
       spend_limits: [],
       guardrails: [],
       response_guardrails: [],
+      request_limits: {
+        allow_fast_mode: true,
+        max_reasoning_level: null,
+      },
       pricing: null,
     });
   });
@@ -836,6 +854,20 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "default",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
       roleAssignment: {
         findMany: () =>
           Promise.resolve([
@@ -952,6 +984,20 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayModelAccessPolicy: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                id: "default",
+                allowedModels: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+                assignments: [{ scope: "ORGANIZATION" }],
+              },
+            ]),
+        },
+        groupMembership: { findMany: () => Promise.resolve([]) },
         roleAssignment: {
           findMany: () =>
             Promise.resolve([
@@ -1189,5 +1235,335 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("merges matching policy request_limits onto the resolve response", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-1",
+            orgId: "org-1",
+            userId: "user-1",
+            scope: "ORGANIZATION",
+            note: "dev-key",
+            createdAt: new Date(0),
+            expiresAt: null,
+            user: {
+              name: "Alice",
+              email: "alice@example.com",
+              createdAt: new Date(0),
+              gatewaySpendLimits: [],
+            },
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-1",
+                  name: "openai-prod",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+            {
+              id: "pol-group-base",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: false,
+              maxReasoningLevel: "LOW",
+              assignments: [{ scope: "GROUP" }],
+            },
+            {
+              id: "pol-group-extra",
+              allowedModels: ["openai-prod:*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: "MEDIUM",
+              assignments: [{ scope: "GROUP" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const service = new GatewayResolveService();
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "openai-prod:gpt-5",
+    });
+    const resolved = await service.resolve({
+      context,
+      apiFormat: "openai.responses",
+      pricing: Promise.resolve(null),
+    });
+
+    expect(GatewayResolveResponseSchema.parse(resolved).request_limits).toEqual(
+      {
+        allow_fast_mode: true,
+        max_reasoning_level: "medium",
+      },
+    );
+  });
+
+  it("falls back to an existing connection named route when no virtual model matches", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-route-legacy",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "legacy-route-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-route",
+                  name: "route",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "route:gpt-4o",
+    });
+
+    expect(context.virtualModelRoute).toBeNull();
+    expect(context.connection?.id).toBe("conn-route");
+    expect(context.providerModel).toBe("gpt-4o");
+  });
+
+  it("routes virtual models targeting Vercel embedding models on openai.embeddings", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-vercel-embed",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "vercel-embed-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-vercel",
+                  name: "vercel",
+                  provider: "VERCEL",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayVirtualModel: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "vm-embed",
+              slug: "embed",
+              steps: [
+                {
+                  strategy: "weighted",
+                  targets: [
+                    {
+                      connectionId: "conn-vercel",
+                      model: "openai/text-embedding-3-small",
+                      weight: 100,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.embeddings",
+      model: "route:embed",
+    });
+
+    expect(context.connection?.id).toBe("conn-vercel");
+    expect(context.providerModel).toBe("openai/text-embedding-3-small");
+    expect(context.virtualModelRoute?.steps).toHaveLength(1);
+    expect(context.virtualModelRoute?.steps[0]?.targets[0]?.providerModel).toBe(
+      "openai/text-embedding-3-small",
+    );
+
+    const service = new GatewayResolveService();
+    const v1 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 1,
+      }),
+    );
+    expect(v1.version).toBe(1);
+    expect("connection" in v1).toBe(true);
+    expect("steps" in v1).toBe(false);
+
+    const v2 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2.version).toBe(2);
+    expect("connection" in v2).toBe(false);
+    expect("pricing" in v2).toBe(false);
+    if (v2.version === 2) {
+      expect(v2.virtual_model).toEqual({ id: "vm-embed", slug: "embed" });
+      expect(v2.steps).toHaveLength(1);
+      expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
+        "openai/text-embedding-3-small",
+      );
+    }
   });
 });

@@ -57,7 +57,6 @@ export const RemoteExperimentUpsertForm = ({
   datasetId,
   existingRemoteExperiment,
   setShowRemoteExperimentUpsertForm,
-  onBack,
 }: {
   projectId: string;
   datasetId: string;
@@ -69,7 +68,6 @@ export const RemoteExperimentUpsertForm = ({
     displayHeaders?: Record<string, { secret: boolean; value: string }>;
   } | null;
   setShowRemoteExperimentUpsertForm: (show: boolean) => void;
-  onBack?: () => void;
 }) => {
   const dataset = api.datasets.byId.useQuery({
     projectId,
@@ -247,13 +245,7 @@ export const RemoteExperimentUpsertForm = ({
       <DialogHeader>
         <Button
           variant="ghost"
-          onClick={() => {
-            if (onBack) {
-              onBack();
-            } else {
-              setShowRemoteExperimentUpsertForm(false);
-            }
-          }}
+          onClick={() => setShowRemoteExperimentUpsertForm(false)}
           className="inline-block self-start"
         >
           ← Back

@@ -10,8 +10,11 @@ import {
 } from "@langfuse/shared/src/server";
 import { initializeEventByteAccounting } from "./services/ClickhouseWriter/eventByteAccounting";
 import { env, v4WritesToEventsTable } from "./env";
+import { assertEncryptionConfig } from "@langfuse/shared/src/server/ee/encryption/policy";
 
 export const initializeWorker = async (): Promise<void> => {
+  // Stop instead of writing plaintext when encryption is on without its key or license.
+  assertEncryptionConfig();
   initializeNativeAddon();
 
   await initializeClickhouseAuth();

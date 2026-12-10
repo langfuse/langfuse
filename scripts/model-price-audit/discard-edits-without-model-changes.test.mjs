@@ -79,17 +79,15 @@ function runDiscard(edits) {
   return { files, result, summary };
 }
 
-test("discards reference and workflow edits when no prices or pickers changed", () => {
+test("discards reference edits when no prices or pickers changed", () => {
   const { files, result, summary } = runDiscard({
     [referencePath]:
       "# Provider Sources\n\n- October 31 2026 audit: no drift\n",
     [newReferencePath]: "# Audit notes\n",
-    [workflowPath]: "name: Default Model Price Audit\n# tweak\n",
   });
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(files[referencePath], checkedIn[referencePath]);
-  assert.equal(files[workflowPath], checkedIn[workflowPath]);
   assert.equal(files[newReferencePath], null);
   assert.match(result.stdout, /October 31 2026 audit: no drift/);
   assert.match(
@@ -129,10 +127,15 @@ test("keeps reference edits that accompany a selectable-model change", () => {
 test("leaves edits outside the audit surface for the allowlist check", () => {
   const { files, result } = runDiscard({
     [referencePath]: "# Provider Sources\n\n- Note\n",
+    [workflowPath]: "name: Default Model Price Audit\n# tweak\n",
     [outsidePath]: "# Langfuse\n\nInjected\n",
   });
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(files[referencePath], checkedIn[referencePath]);
+  assert.equal(
+    files[workflowPath],
+    "name: Default Model Price Audit\n# tweak\n",
+  );
   assert.equal(files[outsidePath], "# Langfuse\n\nInjected\n");
 });

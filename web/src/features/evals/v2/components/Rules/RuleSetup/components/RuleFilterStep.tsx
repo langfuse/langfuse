@@ -7,7 +7,9 @@ import { RuleSampleObservationSelector } from "@/src/features/evals/v2/component
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { ruleScopeCopy } from "@/src/features/evals/v2/constants/ruleScopeCopy";
 import { env } from "@/src/env.mjs";
+import { TraceRuleDelayedTrafficWarning } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleDelayedTrafficWarning/TraceRuleDelayedTrafficWarning";
 import { TraceRuleIdleTime } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleIdleTime/TraceRuleIdleTime";
+import { useHasRecentDelayedTraceTraffic } from "@/src/features/evals/v2/hooks/useHasRecentDelayedTraceTraffic";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { RuleSamplingSection } from "./RuleSamplingSection";
 
@@ -36,6 +38,10 @@ export function RuleFilterStep({
   });
   const scopeGroupName = useId();
   const isTraceTranscript = targetObject === TopicsTargetObject;
+  const showDelayedTrafficWarning = useHasRecentDelayedTraceTraffic({
+    projectId,
+    enabled: isTraceTranscript,
+  });
   // Trace scope exists for event rules only, so experiment rules keep the
   // observation-only step and the observation option always means events.
   const scopeSelectable =
@@ -86,6 +92,7 @@ export function RuleFilterStep({
           ) : null}
         </div>
       )}
+      {showDelayedTrafficWarning ? <TraceRuleDelayedTrafficWarning /> : null}
       <RuleSampleObservationSelector
         projectId={projectId}
         timeRange={timeRange}

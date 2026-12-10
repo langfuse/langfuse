@@ -1,5 +1,3 @@
-import type { Expression, ExpressionBuilder, QueryCreator } from "kysely";
-
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { POSITION_IN_TRACE_EXPORT_MESSAGE } from "../../../features/batchExport/types";
 import type { TracingSearchType } from "../../../interfaces/search";
@@ -12,31 +10,23 @@ import type {
   PredicateCondition,
   PredicateSearch,
 } from "../../../query-ast/predicate";
+import {
+  AliasNode,
+  IdentifierNode,
+  TableNode,
+  type KyselyPlugin,
+  type OperationNode,
+  type PluginTransformQueryArgs,
+  type PluginTransformResultArgs,
+  type QueryId,
+  type ReferenceNode,
+  type RootOperationNode,
+} from "kysely";
 import type { FilterCondition } from "../../../types";
 import { compileClickhouseQuery } from "../../query-ast/compile";
 import { getClickhouseKysely } from "../../query-ast/dialect";
-import {
-  concat,
-  groupArrayIf,
-  groupUniqArray,
-  groupUniqArrayIf,
-  interval,
-  type IntervalValue,
-  limitBy,
-  literal,
-  lowerUTF8,
-  minusInterval,
-  notEmpty,
-  toStartOfMinute,
-  tuple,
-  typedValue,
-  useFinal,
-} from "../../query-ast/extensions";
-import type { ClickHouseDatabase } from "../../query-ast/schema";
-import {
-  OBSERVATIONS_TO_TRACE_INTERVAL_DAYS,
-  SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
-} from "../../repositories/constants";
+import { limitBy, toStartOfMinute } from "../../query-ast/extensions";
+import { ClickHouseOperationNodeTransformer } from "../../query-ast/transformer";
 import { eventsFieldSetKeys } from "../../repositories/events-field-sets";
 import {
   lowerEventsPredicate,
@@ -46,17 +36,21 @@ import { lowerEventsScoreCondition } from "../../repositories/events-score-predi
 import { eventsRowFieldSelects } from "../../repositories/events-selects";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import type { EventsQueryBuilder } from "./event-query-builder";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 import {
   assertEventsRowSelectionLowerable,
-  buildEventsObservationRowSelection,
   type EventsObservationFilterGroups,
   groupEventsObservationFilters,
+  resolveLegacyScoreFilterColumn,
   startTimeBoundsOf,
   startTimeFromOf,
   withoutPositionInTrace,
-} from "./events-observation-row-selection";
-import { resolveLegacyScoreFilterColumn } from "./factory";
-import { shouldSkipScoresDedup } from "./query-options";
+} from "../../repositories/events-row-selection";
+import { shouldSkipScoresDedup } from "../../clickhouse/queryOptions";
+import {
+  observationScoresAggregate,
+  traceScoresAggregate,
+} from "../../repositories/events-score-aggregates";
 
 export type EventsStreamQueryInput = {
   projectId: string;
@@ -68,6 +62,7 @@ export type EventsStreamQueryInput = {
 };
 
 export type EventsStreamQuery = {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
 };
 
@@ -189,9 +184,80 @@ export const buildEventsBlobExportStreamQuery = ({
     skipScoresDedup: shouldSkipScoresDedup(projectId),
     rowLimit,
   });
-  const { sql, params } = compileClickhouseQuery(query, projectId);
+  const { sql, params } = compileClickhouseQuery(
+    query.withPlugin(new ExportEventsRelationPlugin()),
+    projectId,
+  );
   return { query: sql, params, startTimeFrom };
 };
+
+/**
+ * The events relation's name in the export. Score names become output
+ * aliases of the formatted export, which drops those equal to a relation
+ * name (`EVENTS_BATCH_EXPORT_RELATION_NAMES`), so no score column can
+ * shadow it.
+ */
+const EXPORT_EVENTS_RELATION = "__lf_e";
+
+/**
+ * Renames the relation `e` to {@link EXPORT_EVENTS_RELATION} before the
+ * compiler passes run, which then scope, route and type the renamed tree:
+ *
+ *     from events as e where e.name = …
+ *     →  from events as __lf_e where __lf_e.name = …
+ *
+ * The shared events selects and predicates write `e.…`; only the export
+ * renames it. Renamed: a table aliased `e` and every reference qualified by
+ * `e` (`e.col`, `e.*`). A select output named `e` is no relation and stays.
+ */
+class ExportEventsRelationPlugin implements KyselyPlugin {
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    return new ExportEventsRelationTransformer().transformNode(args.node);
+  }
+
+  async transformResult(args: PluginTransformResultArgs) {
+    return args.result;
+  }
+}
+
+/** `e`, the alias the shared events selects and predicates qualify by. */
+const isEventsRelation = (node: OperationNode): boolean =>
+  IdentifierNode.is(node) && node.name === "e";
+
+class ExportEventsRelationTransformer extends ClickHouseOperationNodeTransformer {
+  protected override transformAlias(
+    node: AliasNode,
+    queryId?: QueryId,
+  ): AliasNode {
+    const transformed = super.transformAlias(node, queryId);
+    return TableNode.is(transformed.node) && isEventsRelation(transformed.alias)
+      ? AliasNode.create(
+          transformed.node,
+          IdentifierNode.create(EXPORT_EVENTS_RELATION),
+        )
+      : transformed;
+  }
+
+  protected override transformReference(
+    node: ReferenceNode,
+    queryId?: QueryId,
+  ): ReferenceNode {
+    const transformed = super.transformReference(node, queryId);
+    const table = transformed.table;
+    return table && isEventsRelation(table.table.identifier)
+      ? {
+          ...transformed,
+          table: {
+            ...table,
+            table: {
+              ...table.table,
+              identifier: IdentifierNode.create(EXPORT_EVENTS_RELATION),
+            },
+          },
+        }
+      : transformed;
+  }
+}
 
 /**
  * The export rows, uncompiled: events with both score aggregates joined,
@@ -215,33 +281,39 @@ function blobExportRowsQuery({
 }) {
   return (
     getClickhouseKysely()
-      .with("scores_agg", (qb) =>
-        observationScoresAggregate(qb, startTimeFrom, skipScoresDedup),
+      .with("__lf_scores_agg", (qb) =>
+        observationScoresAggregate(qb, {
+          startTimeFrom,
+          skipDedup: skipScoresDedup,
+        }),
       )
-      .with("trace_scores_agg", (qb) =>
-        traceScoresAggregate(qb, startTimeFrom, skipScoresDedup),
+      .with("__lf_trace_scores_agg", (qb) =>
+        traceScoresAggregate(qb, {
+          startTimeFrom,
+          skipDedup: skipScoresDedup,
+        }),
       )
       .selectFrom("events as e")
       // On the trace too, unlike the planner's join on `s.observation_id` alone.
-      .leftJoin("scores_agg as s", (join) =>
+      .leftJoin("__lf_scores_agg as __lf_s", (join) =>
         join
-          .onRef("s.trace_id", "=", "e.trace_id")
-          .onRef("s.observation_id", "=", "e.span_id"),
+          .onRef("__lf_s.trace_id", "=", "e.trace_id")
+          .onRef("__lf_s.observation_id", "=", "e.span_id"),
       )
-      .leftJoin("trace_scores_agg as ts", (join) =>
+      .leftJoin("__lf_trace_scores_agg as __lf_ts", (join) =>
         join
-          .onRef("ts.trace_id", "=", "e.trace_id")
-          .onRef("ts.project_id", "=", "e.project_id"),
+          .onRef("__lf_ts.trace_id", "=", "e.trace_id")
+          .onRef("__lf_ts.project_id", "=", "e.project_id"),
       )
       .select(eventsRowFieldSelects(eventsFieldSetKeys("export", "metadata")))
       .select([
         "e.input as input",
         "e.output as output",
-        "s.scores_avg as scores_avg",
-        "s.score_categories as score_categories",
-        "s.score_categories_tuples as score_categories_tuples",
-        "ts.scores_avg as trace_scores_avg",
-        "ts.score_categories_tuples as trace_score_categories_tuples",
+        "__lf_s.scores_avg as scores_avg",
+        "__lf_s.score_categories as score_categories",
+        "__lf_s.score_categories_tuples as score_categories_tuples",
+        "__lf_ts.scores_avg as trace_scores_avg",
+        "__lf_ts.score_categories_tuples as trace_score_categories_tuples",
       ])
       .$if(predicate.children.length > 0, (qb) =>
         qb.where((eb) => lowerEventsPredicate(eb, predicate)),
@@ -250,7 +322,7 @@ function blobExportRowsQuery({
         qb.where((eb) =>
           eb.and(
             scoreConditions.map((condition) =>
-              lowerEventsScoreCondition(eb, condition),
+              lowerEventsScoreCondition(eb, condition, ["__lf_s", "__lf_ts"]),
             ),
           ),
         ),
@@ -287,201 +359,4 @@ function scoreConditionsOf(filterGroups: EventsObservationFilterGroups) {
         ),
       }),
   );
-}
-
-/** The per-score rows a score aggregate groups, as its subquery `tmp`. */
-type ScoreRowsBuilder = ExpressionBuilder<
-  {
-    tmp: {
-      name: string;
-      data_type: string;
-      string_value: string | null;
-      avg_value: number;
-    };
-  },
-  "tmp"
->;
-
-/**
- * The score arrays of one score aggregate, as `buildScoresAggregationCTE`
- * (query-fragments.ts) builds them with its tuple encoding. One array each:
- *
- * - `scores_avg`: numeric and boolean scores, `(name, avg_value, data_type,
- *   string_value)`.
- * - `score_categories`: categorical and text scores, `'<name>:<value>'`.
- * - `score_booleans`: boolean scores, `'<name>:true|false'`, deduplicated.
- * - `score_categories_tuples`: categorical and text scores, `(name, value,
- *   data_type)`, safe to parse when a name contains a colon.
- *
- * Renders as:
- *
- *     groupArrayIf(tuple(name, avg_value, data_type, string_value),
- *       (data_type IN ('NUMERIC', 'BOOLEAN'))) AS scores_avg,
- *     groupArrayIf(concat(name, ':', string_value),
- *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
- *       AS score_categories,
- *     groupUniqArrayIf(concat(name, ':', lowerUTF8(string_value)),
- *       ((data_type = 'BOOLEAN') AND notEmpty(string_value))) AS score_booleans,
- *     groupArrayIf(tuple(name, string_value, data_type),
- *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
- *       AS score_categories_tuples
- */
-const scoreArraySelects = (eb: ScoreRowsBuilder) => {
-  const categorical = eb.and([
-    eb("data_type", "in", [literal("CATEGORICAL"), literal("TEXT")]),
-    notEmpty(eb.ref("string_value")),
-  ]);
-  return [
-    groupArrayIf(
-      tuple(
-        eb.ref("name"),
-        eb.ref("avg_value"),
-        eb.ref("data_type"),
-        eb.ref("string_value"),
-      ),
-      eb("data_type", "in", [literal("NUMERIC"), literal("BOOLEAN")]),
-    ).as("scores_avg"),
-    groupArrayIf(
-      concat(eb.ref("name"), literal(":"), eb.ref("string_value")),
-      categorical,
-    ).as("score_categories"),
-    // Encoded like `encodeBooleanScoreEntry`, which the score filters match
-    // with `has`; `scoreBooleansAggregation` (query-fragments.ts) is the
-    // raw-SQL copy. BOOLEAN scores also stay in `scores_avg`, for numeric
-    // filters.
-    groupUniqArrayIf(
-      concat(eb.ref("name"), literal(":"), lowerUTF8(eb.ref("string_value"))),
-      eb.and([
-        eb("data_type", "=", literal("BOOLEAN")),
-        notEmpty(eb.ref("string_value")),
-      ]),
-    ).as("score_booleans"),
-    groupArrayIf(
-      tuple(eb.ref("name"), eb.ref("string_value"), eb.ref("data_type")),
-      categorical,
-    ).as("score_categories_tuples"),
-  ];
-};
-
-/** The builder of a select over the `scores` table alone, unaliased. */
-type ScoresTableBuilder = ExpressionBuilder<ClickHouseDatabase, "scores">;
-
-/**
- * `timestamp >= <startTimeFrom> - <lookback…>` over `scores`, from
- * `scoreTimestampLowerBound` (query-fragments.ts): `startTimeFrom` binds as
- * the legacy `DateTime64(3)` text, and the lookback stays SQL arithmetic.
- */
-const scoreTimestampLowerBoundCondition = (
-  eb: ScoresTableBuilder,
-  startTimeFrom: string,
-  lookback: ReadonlyArray<Expression<IntervalValue>>,
-) =>
-  eb(
-    "timestamp",
-    ">=",
-    lookback.reduce<Expression<Date>>(
-      minusInterval,
-      typedValue<Date>(startTimeFrom, "DateTime64(3)"),
-    ),
-  );
-
-/**
- * The observation score aggregate `scores_agg`: one row per
- * (`observation_id`, `trace_id`) with {@link scoreArraySelects}, over scores
- * from an hour before `startTimeFrom` on, FINAL unless `skipDedup`.
- */
-function observationScoresAggregate(
-  qb: QueryCreator<ClickHouseDatabase>,
-  startTimeFrom: string | null,
-  skipDedup: boolean,
-) {
-  return qb
-    .selectFrom((eb) =>
-      eb
-        .selectFrom("scores")
-        .$if(!skipDedup, useFinal(["scores"]))
-        .select([
-          "observation_id",
-          "trace_id",
-          "comment",
-          "name",
-          "data_type",
-          "string_value",
-        ])
-        .select((inner) => inner.fn.avg("value").as("avg_value"))
-        .$if(startTimeFrom !== null, (inner) =>
-          inner.where((web) =>
-            scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
-              interval(SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS, "hour"),
-            ]),
-          ),
-        )
-        .groupBy([
-          "observation_id",
-          "trace_id",
-          "comment",
-          "name",
-          "data_type",
-          "string_value",
-        ])
-        .orderBy("trace_id")
-        .as("tmp"),
-    )
-    .select(["trace_id", "observation_id"])
-    .select(scoreArraySelects)
-    .groupBy(["observation_id", "trace_id"]);
-}
-
-/**
- * The trace score aggregate `trace_scores_agg`: one row per (`project_id`,
- * `trace_id`) of the scores without an observation, with their ids and
- * {@link scoreArraySelects}, over scores from two days and an hour before
- * `startTimeFrom` on (trace-to-observation skew, then the score lookback),
- * FINAL unless `skipDedup`.
- */
-function traceScoresAggregate(
-  qb: QueryCreator<ClickHouseDatabase>,
-  startTimeFrom: string | null,
-  skipDedup: boolean,
-) {
-  return qb
-    .selectFrom((eb) =>
-      eb
-        .selectFrom("scores")
-        .$if(!skipDedup, useFinal(["scores"]))
-        .select([
-          "project_id",
-          "trace_id",
-          "id",
-          "name",
-          "data_type",
-          "string_value",
-        ])
-        .select((inner) => inner.fn.avg("value").as("avg_value"))
-        .where("observation_id", "is", null)
-        .$if(startTimeFrom !== null, (inner) =>
-          inner.where((web) =>
-            scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
-              interval(OBSERVATIONS_TO_TRACE_INTERVAL_DAYS, "day"),
-              interval(SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS, "hour"),
-            ]),
-          ),
-        )
-        .groupBy([
-          "project_id",
-          "trace_id",
-          "id",
-          "name",
-          "data_type",
-          "string_value",
-        ])
-        .as("tmp"),
-    )
-    .select((eb) => [
-      "trace_id",
-      "project_id",
-      groupUniqArray(eb.ref("id")).as("score_ids"),
-    ])
-    .select(scoreArraySelects)
-    .groupBy(["project_id", "trace_id"]);
 }

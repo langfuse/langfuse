@@ -16,19 +16,17 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Slider } from "@/src/components/ui/Slider";
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import {
   toDecisionModelQuestionDrafts,
   type DecisionModelQuestionFormDraft,
 } from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import {
   GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
@@ -129,14 +127,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
     hasLoadedConnections &&
     connections.length === 0 &&
     !isSavedConnectionUnavailable;
-  const isSavedModelDisabled =
-    isEditMode &&
-    Boolean(selectedConnection) &&
-    selectedModel.length > 0 &&
-    !isGatewayModelAllowed(
-      toGatewayAllowedModelsSet(selectedConnection?.allowedModels ?? null),
-      selectedModel,
-    );
 
   const hasDiscoveredModels = Boolean(
     connections?.some((connection) => connection.models.length > 0),
@@ -149,7 +139,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
   const isSavedCustomOrUnavailable =
     hasLoadedConnections &&
     (isSavedConnectionUnavailable ||
-      isSavedModelDisabled ||
       (selectedConnectionId.length > 0 &&
         selectedModel.length > 0 &&
         !selectedMatchesDiscovered));
@@ -289,13 +278,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
         </Banner>
       ) : null}
 
-      {isSavedModelDisabled ? (
-        <Banner variant="warning">
-          The saved model is disabled on this connection. This guardrail fails
-          closed until you enable the model or select another one.
-        </Banner>
-      ) : null}
-
       <div className="flex flex-col gap-3">
         <CustomTooltip
           content={
@@ -324,7 +306,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                   }
                   value={selectedPickerValue}
                   options={discoveredModelGroups}
-                  customOption={
+                  getAdditionalOption={() =>
                     connections && connections.length > 0
                       ? CUSTOM_MODEL_OPTION
                       : undefined

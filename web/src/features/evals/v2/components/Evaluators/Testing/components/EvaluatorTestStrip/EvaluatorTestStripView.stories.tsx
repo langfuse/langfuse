@@ -122,6 +122,16 @@ export const DecisionAnswers = meta.story({
         },
         {
           questionId: "q2",
+          scoreName: "customer_frustration",
+          instructions: "How frustrated is the customer in `input`?",
+          type: "score",
+          score: 1.28,
+          levels: ["Calm", "Frustrated but civil", "Very angry"],
+          probabilities: { "0": 0.08, "1": 0.56, "2": 0.36 },
+          confidence: 0.61,
+        },
+        {
+          questionId: "q3",
           scoreName: "refund_request",
           instructions: "Does `input` request a refund?",
           type: "noul",
@@ -227,5 +237,78 @@ export const NoShowMoreWhenReasoningFits = meta.story({
     await expect(
       canvas.queryByRole("button", { name: "Show more" }),
     ).not.toBeInTheDocument();
+  },
+});
+
+const agentTurnQuestions = [
+  {
+    scoreName: "final_answer_state",
+    instructions:
+      "Does the final answer state a specific fact (number, date, name) that no tool result supports?",
+    probability: 0.03,
+  },
+  {
+    scoreName: "agent_repeat_same",
+    instructions:
+      "Did the agent repeat the same tool call with the same arguments without new information?",
+    probability: 0,
+  },
+  {
+    scoreName: "final_answer_claim",
+    instructions:
+      "Does the final answer claim an action was completed that no tool call performed?",
+    probability: 0,
+  },
+  {
+    scoreName: "tool_call_return",
+    instructions:
+      "Did a tool call return an error or failure, and the agent carry on as if it succeeded?",
+    probability: 0,
+  },
+  {
+    scoreName: "tool_outputs_contain",
+    instructions:
+      "Did the tool outputs contain the specific information the final answer leaves out?",
+    probability: 0,
+  },
+  {
+    scoreName: "agent_use_tool",
+    instructions:
+      "Did the agent use a tool that doesn't fit the request, skipping a better-suited one?",
+    probability: 0,
+  },
+];
+
+export const ScrollsManyDecisionAnswers = meta.story({
+  name: "(Test) Scrolls many decision answers",
+  args: {
+    ...baseArgs,
+    executionTraceId: "trace-1",
+    state: {
+      status: "decision-success",
+      results: agentTurnQuestions.map((question, index) => ({
+        ...question,
+        questionId: `q${index + 1}`,
+        type: "noul" as const,
+      })),
+    },
+  },
+  // The test panel caps the strip's height; the answers scroll inside it.
+  render: (args) => (
+    <div className="flex h-120 w-160 flex-col">
+      <EvaluatorTestStripView {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const { scoreName } of agentTurnQuestions) {
+      await expect(canvas.getByText(scoreName)).toBeInTheDocument();
+    }
+    const results = canvas
+      .getByText("final_answer_state")
+      .closest("ul")?.parentElement;
+    await expect(results?.scrollHeight ?? 0).toBeGreaterThan(
+      results?.clientHeight ?? 0,
+    );
   },
 });

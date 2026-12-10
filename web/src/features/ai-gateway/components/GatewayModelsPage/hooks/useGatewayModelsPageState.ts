@@ -16,11 +16,19 @@ export function useGatewayModelsPageState(): {
   const { tab, connectionId, price } = router.query;
 
   return {
-    activeTab:
-      tab === GATEWAY_MODELS_TABS.models
-        ? GATEWAY_MODELS_TABS.models
-        : GATEWAY_MODELS_TABS.providers,
+    activeTab: toGatewayModelsTab(tab),
     connectionId: typeof connectionId === "string" ? connectionId : undefined,
     priceFilter: price === "unpriced" ? "unpriced" : "all",
   };
+}
+
+function toGatewayModelsTab(
+  tab: string | string[] | undefined,
+): GatewayModelsTab {
+  if (tab === GATEWAY_MODELS_TABS.models) return GATEWAY_MODELS_TABS.models;
+  if (tab === GATEWAY_MODELS_TABS.policies) return GATEWAY_MODELS_TABS.policies;
+  if (tab === GATEWAY_MODELS_TABS.virtualModels) {
+    return GATEWAY_MODELS_TABS.virtualModels;
+  }
+  return GATEWAY_MODELS_TABS.providers;
 }

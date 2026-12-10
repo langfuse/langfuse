@@ -22,14 +22,7 @@ export const VariantMatrix = meta.story({
   render: () => (
     <div className="grid grid-cols-2 items-center gap-3">
       {(
-        [
-          "primary",
-          "secondary",
-          "outline",
-          "destructive",
-          "ghost",
-          "text",
-        ] as const
+        ["primary", "secondary", "outline", "destructive", "ghost"] as const
       ).map((variant) =>
         (["default", "sm"] as const).map((size) => (
           <Button
@@ -138,6 +131,23 @@ export const KeepsItsWidthWhileLoading = meta.story({
     await expect(loading.getBoundingClientRect().width).toBe(
       idle.getBoundingClientRect().width,
     );
+  },
+});
+
+const onAnalyticsEvent = fn();
+
+export const TestLinkAnalytics = meta.story({
+  name: "(Test) Link Analytics",
+  args: {
+    href: "/docs",
+    text: "View docs",
+    onAnalyticsEvent,
+  },
+  play: async ({ canvasElement }) => {
+    onAnalyticsEvent.mockClear();
+    await userEvent.click(within(canvasElement).getByRole("link"));
+    await expect(onAnalyticsEvent).toHaveBeenCalledOnce();
+    await expect(onAnalyticsEvent).toHaveBeenCalledWith("click");
   },
 });
 

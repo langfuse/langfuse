@@ -14,7 +14,7 @@ import {
 } from "@/src/features/sessions/sessionDetailPageTypes";
 import { useState, useMemo, useCallback } from "react";
 import { Button } from "@/src/components/ui/button";
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { ItemBadge } from "@/src/components/ItemBadge";
 import { CopyIdsPopover } from "@/src/features/traces/components/CopyIdsPopover";
@@ -396,12 +396,12 @@ export const SessionAnnotationProcessor: React.FC<
             {(!isV4 || tracesFromEventsQuery.isSuccess) &&
               traces.length > visibleTraces && (
                 <div className="flex justify-center py-4">
-                  <DsButton
-                    variant="text"
-                    size="sm"
-                    text={`Load ${Math.min(traces.length - visibleTraces, PAGE_SIZE)} More`}
-                    onClick={handleLoadMoreTraces}
-                  />
+                  <span className="inline-flex text-xs">
+                    <InlineButton
+                      text={`Load ${Math.min(traces.length - visibleTraces, PAGE_SIZE)} More`}
+                      onClick={handleLoadMoreTraces}
+                    />
+                  </span>
                 </div>
               )}
           </div>

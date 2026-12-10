@@ -29,8 +29,11 @@ import { useMemo } from "react";
 
 export function TracePanelNavigation() {
   const { searchQuery } = useSearch();
-  const { isGraphViewAvailable, isLoading: isGraphLoading } =
-    useTraceGraphData();
+  const {
+    isGraphViewAvailable,
+    isLoading: isGraphLoading,
+    agentGraphData,
+  } = useTraceGraphData();
   const [viewParam] = useQueryParam("view", StringParam);
   // Embeds have no view switch, so they show the tree whatever the URL says.
   const { isEmbedded } = useTracePresentation();
@@ -39,9 +42,11 @@ export function TracePanelNavigation() {
   const hasQuery = searchQuery.trim().length > 0;
   const isTimelineView = viewMode === "timeline";
   // Availability is false while the graph query loads, so hold the view until it
-  // resolves. Stale ?view=graph then falls back to tree.
+  // resolves. Stale ?view=graph then falls back to tree. TraceGraphView mounts
+  // only once data is present; loading UI lives here.
   const isGraphView =
-    viewMode === "graph" && (isGraphViewAvailable || isGraphLoading);
+    viewMode === "graph" &&
+    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
 
   // Memoize to prevent recreation when deps haven't changed
   const content = useMemo(() => {
@@ -54,7 +59,10 @@ export function TracePanelNavigation() {
     // The Tree still hands a query to the flat list; highlighting it is its own
     // change.
     if (isGraphView) {
-      return <TraceGraphView />;
+      if (isGraphLoading) {
+        return <TraceGraphView variant="loading" />;
+      }
+      return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
     }
     if (isTimelineView) {
       return <TraceTimeline />;
@@ -63,7 +71,7 @@ export function TracePanelNavigation() {
       return <TraceSearchList />;
     }
     return <TraceTree />;
-  }, [hasQuery, isGraphView, isTimelineView]);
+  }, [agentGraphData, hasQuery, isGraphLoading, isGraphView, isTimelineView]);
 
   return content;
 }

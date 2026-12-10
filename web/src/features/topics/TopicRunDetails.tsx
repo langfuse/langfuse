@@ -69,7 +69,6 @@ function formatCount(count: number) {
 }
 
 function canResume(execution: Run) {
-  if (execution.input.operation === "process") return false;
   return (
     execution.status === "failed" ||
     (execution.status === "completed_with_errors" &&
@@ -79,22 +78,18 @@ function canResume(execution: Run) {
   );
 }
 
-/** Regenerate topics groups stored summaries, so its counts are summaries, not traces summarized by the run. */
+/** A snapshot groups stored summaries, so its counts are summaries, not traces summarized by the run. */
 function questionStats(progress: FacetProgress, execution: Run) {
   const c = progress.counts;
   const runStatus = execution.status;
-  const isUpdate = execution.input.operation === "update";
-  if (isUpdate && busy(runStatus) && progress.outcome === "pending")
+  if (busy(runStatus) && progress.outcome === "pending")
     return c.requested > 0
       ? `Grouping ${formatCount(c.complete)} summaries into topics`
       : null;
-  if (!isUpdate && runStatus === "failed")
-    return `${formatCount(c.complete)} of ${formatCount(c.requested)} summarized · ${formatCount(Math.max(0, c.requested - c.complete))} left`;
-  const summaryNoun = isUpdate ? "summaries" : "summarized";
   const parts = [
     c.assigned > 0
       ? `${formatCount(c.assigned)} in topics`
-      : `${formatCount(c.complete)} ${summaryNoun}`,
+      : `${formatCount(c.complete)} summaries`,
   ];
   if (c.outlier > 0) parts.push(`${formatCount(c.outlier)} didn’t fit a topic`);
   if (c.insufficientInput > 0)
@@ -180,10 +175,8 @@ export function TopicRunDetails({
   retry,
   onBack,
 }: TopicRunDetailsProps) {
-  const isUpdate = execution.input.operation === "update";
-  // A summarizing snapshot counts traces, as a process run does.
-  const summarizing = execution.phase === "summarizing";
-  const perTrace = !isUpdate || summarizing;
+  // A summarizing snapshot counts traces.
+  const perTrace = execution.phase === "summarizing";
   const counts = execution.facets.map((facet) => facet.counts);
   const total = perTrace
     ? Math.max(0, ...counts.map((c) => c.requested))
@@ -198,26 +191,14 @@ export function TopicRunDetails({
     ? formatTopicCost(costs == null ? costs : costs.summaries)
     : "No new summaries";
   const namingCost = costs == null ? costs : costs.naming;
-  const namingValue =
-    !isUpdate && namingCost == null
-      ? "Not part of this run"
-      : formatTopicCost(namingCost);
+  const namingValue = formatTopicCost(namingCost);
   const failed = execution.status === "failed";
   const resumable = canWrite && !isBusy && canResume(execution);
-  const exploratory =
-    execution.input.operation === "update" && execution.input.exploratory;
-  const defaultMinimum = exploratory ? 10 : 100;
-  const minimum =
-    execution.input.operation === "update"
-      ? (execution.input.minimumTraceCount ?? defaultMinimum)
-      : null;
+  const minimum = execution.input.minimumTraceCount ?? 100;
   const name = runLabel(execution.input);
   const meta = [
     format(new Date(execution.createdAt), "MMM d, HH:mm"),
-    isUpdate
-      ? `${formatCount(total)} summaries`
-      : `${formatCount(total)} traces`,
-    ...(exploratory ? ["small sample"] : []),
+    `${formatCount(total)} summaries`,
   ].join(" · ");
   const showBar = perTrace && total > 0 && (isBusy || failed);
   const summaryLabel = (() => {
@@ -225,8 +206,7 @@ export function TopicRunDetails({
       return (
         phaseLabels[execution.phase] ?? execution.phase.replaceAll("_", " ")
       );
-    if (failed) return isUpdate ? "Summaries" : "Summarized before it stopped";
-    return isUpdate ? "Summaries" : "Summarized";
+    return "Summaries";
   })();
   const summaryValue = (() => {
     if (!perTrace) return formatCount(total);
@@ -283,12 +263,6 @@ export function TopicRunDetails({
               {execution.error && (
                 <p className="break-words">{execution.error}</p>
               )}
-              {!isUpdate && complete > 0 && (
-                <p>
-                  {formatCount(complete)} traces are already summarized and will
-                  be kept.
-                </p>
-              )}
             </div>
           </Banner>
         </div>
@@ -320,8 +294,8 @@ export function TopicRunDetails({
           )}
         </div>
         <dl className="grid grid-cols-[1fr_auto] gap-x-2.5 gap-y-1 text-xs">
-          <dt className="font-medium">{estimatedTopicCostLabel}</dt>
-          <dd className="text-right font-mono font-medium">
+          <dt className="font-bold">{estimatedTopicCostLabel}</dt>
+          <dd className="text-right font-mono font-bold">
             {formatTopicRunCost(costs)}
           </dd>
           <dt className="text-muted-foreground">Summaries and embeddings</dt>

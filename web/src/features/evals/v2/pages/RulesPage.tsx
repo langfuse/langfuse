@@ -35,7 +35,7 @@ export function RulesPage() {
         titleBadges: <V4MigrationUpdateRequiredBadge />,
         help: {
           description:
-            "Rules define which incoming observations reusable evaluators run on.",
+            "Rules define which incoming tracing data reusable evaluators run on.",
         },
         actionButtonsRight: (
           <Button

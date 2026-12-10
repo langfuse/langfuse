@@ -68,16 +68,16 @@ import {
   toJsonUnicodeEscaped,
 } from "../utils/searchText";
 import { escapeSqlLikePattern } from "../utils/sqlLike";
-import { clickhouseCompliantRandomCharacters } from "./clickhouse";
 import {
-  EVENTS_FIELD_LOWERINGS,
+  eventsFieldLowering,
   type EventsFieldLowering,
   type FieldLowering,
   type ScalarFieldLowering,
 } from "./events-predicate-fields";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
 
-type Condition = Expression<SqlBool>;
+/** A boolean expression for a WHERE clause. */
+export type Condition = Expression<SqlBool>;
 
 /**
  * Combines values a host query's builder already built (`ops(a, "=", b)`,
@@ -118,7 +118,13 @@ export const lowerEventsSearch = scopedToEvents(
   },
 );
 
-const paramPrefix = () => `pred${clickhouseCompliantRandomCharacters()}_`;
+/**
+ * One placeholder prefix per splice point, so the same filter yields the same
+ * SQL text on every call and the predicate and the search, spliced into one
+ * query, never share a name. A host query splices at most one of each.
+ */
+const PREDICATE_PARAM_PREFIX = "evpred_";
+const SEARCH_PARAM_PREFIX = "evsearch_";
 
 /**
  * A builder typed like the one of `selectFrom("events as e")`, for the
@@ -144,7 +150,7 @@ const eventsConditionQuery = () =>
  * `FilterList` text for a conjunction of conditions, or `true` for an empty
  * one. Never empty, so callers splice `AND ${sql}`.
  * `requiresEventsFull` is the routing pass's verdict.
- * Placeholder names are unique per call.
+ * Placeholders are named `evpred_<n>`.
  */
 export function compileEventsPredicate(
   predicate: Predicate,
@@ -158,7 +164,7 @@ export function compileEventsPredicate(
   for (const part of parts.length === 0 ? [literal(true)] : parts) {
     query = query.where(part);
   }
-  return compileClickhouseCondition(query, projectId, paramPrefix());
+  return compileClickhouseCondition(query, projectId, PREDICATE_PARAM_PREFIX);
 }
 
 /**
@@ -166,7 +172,7 @@ export function compileEventsPredicate(
  * builders: the project condition the tenancy pass injects, then the
  * parenthesized disjunction `eventSearchCondition` emits after its `AND`.
  * `requiresEventsFull` is the routing pass's verdict.
- * Placeholder names are unique per call.
+ * Placeholders are named `evsearch_<n>`.
  */
 export function compileEventsSearch(
   search: PredicateSearch,
@@ -175,7 +181,7 @@ export function compileEventsSearch(
   const query = eventsConditionQuery().where((eb) =>
     lowerEventsSearch(eb, search),
   );
-  return compileClickhouseCondition(query, projectId, paramPrefix());
+  return compileClickhouseCondition(query, projectId, SEARCH_PARAM_PREFIX);
 }
 
 /**
@@ -242,7 +248,7 @@ function resolveCondition(condition: PredicateCondition): {
       `Invalid filter '${condition.type}' '${condition.op}' for column '${condition.field.id}'.`,
     );
   }
-  const lowering = EVENTS_FIELD_LOWERINGS[field.id];
+  const lowering = eventsFieldLowering(field.id);
   if (!lowering) {
     throw new QueryCompileError(
       `Conditions on '${field.id}' have no events predicate lowering; score and comment conditions compile through their own filters.`,
@@ -373,24 +379,28 @@ export function lowerFieldCondition<B>(
  * A `stringObject` condition on one key of a `Map(String, String)` column
  * `map`, as `FilterList` renders it on a map: the key must be present
  * (`mapContains(map, k)`, else the lookup reads `''`), then `map[k]` is
- * compared; `is not set` is `not (mapContains(map, k))`. Throws
- * `InvalidRequestError` for an empty `contains` / `starts with` / `ends with`
- * value, and `QueryCompileError` for `matches` (a map has no text index)
- * and for any other condition type.
+ * compared; `is not set` is `not (mapContains(map, k))`. A `numberObject`
+ * condition compares `toFloat64OrNull(map[k])`, so a value that does not
+ * parse matches nothing. Throws `InvalidRequestError` for an empty
+ * `contains` / `starts with` / `ends with` value, and `QueryCompileError`
+ * for `matches` (a map has no text index) and for any other condition type.
  */
 function lowerMapMetadataCondition(
   map: Expression<Record<string, string>>,
   condition: PredicateCondition,
 ): Condition[] {
   const keyed = checkMetadataKeyCondition(condition);
-  if (keyed.type !== "stringObject" || keyed.op === FTS_MATCH_OPERATOR) {
+  const hasKey = mapContains(map, ops.val(keyed.field.key));
+  const entry = mapValue(map, keyed.field.key);
+  if (keyed.type === "numberObject") {
+    return numericEntryConditions(hasKey, entry, keyed.op, keyed.value);
+  }
+  if (keyed.op === FTS_MATCH_OPERATOR) {
     throw new QueryCompileError(
       `'${keyed.type}' '${keyed.op}' conditions on a metadata map are not lowered.`,
     );
   }
-  const { field, op, value: search } = keyed;
-  const hasKey = mapContains(map, ops.val(field.key));
-  const entry = mapValue(map, field.key);
+  const { op, value: search } = keyed;
   const bound = ops.val(search);
   switch (op) {
     case "=":
@@ -689,6 +699,8 @@ function checkMetadataKeyCondition(
  * A value that does not parse (NULL) matches neither the comparison nor its
  * `not`. `'inf'` and `'1e400'` parse to `inf` and compare as infinity;
  * `'nan'` parses to `nan`, which no comparison matches but `not` does.
+ * Reads events_core, whose metadata values are cut at 200 code points, so a
+ * longer value parses from its cut. This is an accepted approximation.
  */
 function lowerNumericMetadata(
   eb: EventsExpressionBuilder,
@@ -697,9 +709,22 @@ function lowerNumericMetadata(
   const names = eb.ref("e.metadata_names");
   const key = eb.val(field.key);
   const entry = firstMetadataValue(names, eb.ref("e.metadata_values"), key);
+  return numericEntryConditions(has(names, key), entry, op, value);
+}
+
+/**
+ * `presence AND toFloat64OrNull(entry) <op> value`, the numeric comparison of
+ * one metadata entry guarded by the presence of its key.
+ */
+function numericEntryConditions(
+  presence: Condition,
+  entry: Expression<string>,
+  op: ConditionOf<"numberObject">["op"],
+  value: number,
+): Condition[] {
   return [
-    has(names, key),
-    eb(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
+    presence,
+    ops(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
   ];
 }
 

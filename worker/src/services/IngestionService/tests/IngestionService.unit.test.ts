@@ -103,6 +103,36 @@ describe("IngestionService unit tests", () => {
     );
   });
 
+  it("normalizes inline input and output after field overflow", async () => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      { addToQueue: vi.fn() } as any,
+      {} as any,
+    );
+    const row = await service.createEventRecord(
+      {
+        projectId: "project",
+        traceId: "trace",
+        spanId: "span",
+        startTimeISO: "2026-07-22T00:00:00Z",
+        endTimeISO: "2026-07-22T00:00:01Z",
+        metadata: {},
+        source: "otel",
+        input: "left\ud83d\nright",
+        output: "😀\\ud83d\\n\udfff\n",
+      },
+      "event.json",
+    );
+
+    const persisted = await service.writeEventRecord(row);
+    expect(mocks.applyObservationFieldOverflow).toHaveBeenCalledWith(
+      expect.objectContaining({ input: "left\ud83d\nright" }),
+    );
+    expect(persisted.input).toBe("left\ufffd\nright");
+    expect(persisted.output).toBe("😀\\ud83d\\n\ufffd\n");
+  });
+
   describe("AI gateway attribution", () => {
     const createGatewayLikeEventRecord = (overrides: {
       ingestionApiKey: string;

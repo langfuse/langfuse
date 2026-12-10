@@ -103,4 +103,7 @@ type ExperimentFilterSidebarProps = Pick<
   | "legacyDefaultTarget"
   | "optionsError"
   | "onRetryOptions"
-> & { onChange: (filters: FilterState) => void; layout?: "panel" | "inline" };
+> & {
+  onChange: (filters: FilterState) => void;
+  layout?: "panel" | "inline";
+};

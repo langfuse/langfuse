@@ -1,13 +1,8 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure, @typescript-eslint/no-use-before-define */
-import {
-  OpenAIContentParts,
-  OpenAIContentSchema,
-  type OpenAIOutputAudioType,
-} from "@langfuse/shared";
+/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+import { OpenAIContentParts, OpenAIContentSchema } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
-import { type MediaReturnType } from "@/src/features/media/validation";
 import { Check, Copy } from "@langfuse/icons";
 import { useMemo, useState } from "react";
 import { type z } from "zod";
@@ -16,7 +11,6 @@ import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 
 type MarkdownJsonViewHeaderProps = {
   title: string | React.ReactNode;
-  titleIcon?: React.ReactNode;
   copyButton?: {
     onCopy: (event: React.MouseEvent<HTMLButtonElement>) => void;
   };
@@ -25,7 +19,6 @@ type MarkdownJsonViewHeaderProps = {
 
 export function MarkdownJsonViewHeader({
   title,
-  titleIcon,
   copyButton,
   controlButtons,
 }: MarkdownJsonViewHeaderProps) {
@@ -35,10 +28,7 @@ export function MarkdownJsonViewHeader({
     <div className="io-message-header flex h-8 flex-row items-center justify-between px-1 text-sm font-bold capitalize">
       {/* Masked from session recordings: the title can be a customer-provided
           message `name` (or tool name) rather than a fixed role string. */}
-      <div className="ph-no-capture flex items-center gap-2">
-        {titleIcon}
-        {title}
-      </div>
+      <div className="ph-no-capture flex items-center gap-2">{title}</div>
       <div className="mr-1 flex min-w-0 shrink flex-row items-center gap-1 opacity-0 transition-opacity group-hover/iosection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         {controlButtons}
         {copyButton && (
@@ -110,17 +100,7 @@ const isOpenAIContentWithExternalS3Image = (content: unknown) => {
   return hasExternalS3Image && hasOnlyRenderableParts;
 };
 
-export function MarkdownJsonView({
-  content,
-  className,
-  audio,
-  media,
-}: {
-  content?: unknown;
-  className?: string;
-  audio?: OpenAIOutputAudioType;
-  media?: MediaReturnType[];
-}) {
+export function MarkdownJsonView({ content }: { content?: unknown }) {
   const characterLimit = useMarkdownRenderCharacterLimit();
   // Boxed so a renderable `null` content stays distinguishable from
   // "not renderable as markdown", without re-widening the narrowed type.
@@ -133,18 +113,10 @@ export function MarkdownJsonView({
   );
 
   return markdownContent ? (
-    <MarkdownView
-      markdown={markdownContent.value}
-      audio={audio}
-      media={media}
-    />
+    <MarkdownView markdown={markdownContent.value} />
   ) : (
-    <div className={className}>
-      <PrettyJsonView
-        json={content ?? (audio ? { audio } : null)}
-        media={media}
-        currentView="pretty"
-      />
+    <div>
+      <PrettyJsonView json={content ?? null} currentView="pretty" />
     </div>
   );
 }

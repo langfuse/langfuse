@@ -1,3 +1,4 @@
+import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { useCallback, useMemo } from "react";
 import { Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
 import startCase from "lodash/startCase";
@@ -67,6 +68,8 @@ export type WidgetTableRow = {
   description: string;
   view: string;
   chartType: string;
+  definition?: WidgetDefinition | null;
+  invalid?: boolean;
   createdAt: Date;
   updatedAt: Date;
   owner: "PROJECT" | "LANGFUSE";
@@ -116,7 +119,9 @@ export function DashboardWidgetTable({
             : undefined,
       }),
       createTextTableColumn<WidgetTableRow>({
-        accessorKey: "description",
+        id: "description",
+        accessorFn: (widget) =>
+          widget.definition?.kind === "markdown" ? "" : widget.description,
         header: "Description",
         size: 300,
       }),
@@ -126,8 +131,11 @@ export function DashboardWidgetTable({
         header: "View Type",
         enableSorting: true,
         size: TYPE_COLUMN_SIZE,
-        getBadge: (view) => ({
-          value: startCase(view.toLowerCase()),
+        getBadge: (view, { row }) => ({
+          value:
+            row.original.definition?.kind === "markdown"
+              ? "Text"
+              : startCase(view.toLowerCase()),
           variant:
             viewBadgeVariants[view as keyof typeof viewBadgeVariants] ?? "blue",
         }),
@@ -138,8 +146,11 @@ export function DashboardWidgetTable({
         header: "Chart Type",
         enableSorting: true,
         size: TYPE_COLUMN_SIZE,
-        getBadge: (chartType) => ({
-          value: chartTypeLabels[chartType as DashboardWidgetChartType],
+        getBadge: (chartType, { row }) => ({
+          value:
+            row.original.definition?.kind === "markdown"
+              ? "Markdown"
+              : chartTypeLabels[chartType as DashboardWidgetChartType],
           variant:
             chartTypeBadgeVariants[chartType as DashboardWidgetChartType],
           icon: dashboardWidgetChartTypeIcons[
@@ -149,8 +160,13 @@ export function DashboardWidgetTable({
       }),
       createBadgeTableColumn<WidgetTableRow>({
         range: "decorative",
-        accessorFn: (row) =>
-          chartDisplayModes[row.chartType as DashboardWidgetChartType],
+        accessorFn: (row) => {
+          if (row.invalid) return "Invalid configuration";
+          if (row.definition?.kind === "markdown") return "Text";
+          if (row.definition?.kind === "multiQuery")
+            return `${row.definition.config.queries.length} series`;
+          return chartDisplayModes[row.chartType as DashboardWidgetChartType];
+        },
         id: "displayMode",
         header: "Display Mode",
         enableSorting: true,
@@ -190,6 +206,9 @@ export function DashboardWidgetTable({
         type: "item",
         title: "Copy widget",
         icon: Copy,
+        disabled: row.invalid
+          ? { reason: "Repair this widget's configuration before copying it" }
+          : undefined,
         onClick: () => onCopy(row),
       },
       {
@@ -197,9 +216,15 @@ export function DashboardWidgetTable({
         type: "item",
         title: "Clone",
         icon: CopyPlus,
-        disabled: hasCUDAccess
-          ? undefined
-          : { reason: "You do not have permission to clone widgets" },
+        disabled: (() => {
+          if (row.invalid)
+            return {
+              reason: "Repair this widget's configuration before cloning it",
+            };
+          if (!hasCUDAccess)
+            return { reason: "You do not have permission to clone widgets" };
+          return undefined;
+        })(),
         onClick: () => onDuplicate(row),
       },
       {
@@ -207,6 +232,9 @@ export function DashboardWidgetTable({
         type: "item",
         title: "Download as JSON",
         icon: FileJson,
+        disabled: row.invalid
+          ? { reason: "This widget's configuration cannot be exported" }
+          : undefined,
         onClick: () => onDownload(row),
       },
       { id: "delete-separator", type: "separator" },

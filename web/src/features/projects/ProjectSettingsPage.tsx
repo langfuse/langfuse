@@ -1,3 +1,4 @@
+import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
@@ -47,15 +48,20 @@ import { useBlobStorageIntegration } from "@/src/features/blobstorage-integratio
 import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
+  const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
@@ -72,6 +78,20 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
+  const canReadGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+  const showGroups = canReadGroups;
+  const hasInternalFeatures = useInternalFeaturesEnabled();
+  const canReadAutomations = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "haloAutomations:read",
+  });
+  const showHaloAutomations =
+    hasInternalFeatures &&
+    session?.environment?.inAppAgentEnabled === true &&
+    canReadAutomations;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -86,6 +106,8 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProjectNotificationChannels,
     showScoreConfigSettings,
     showV4Migration,
+    showGroups,
+    showHaloAutomations,
   });
 }
 
@@ -99,6 +121,8 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels,
   showScoreConfigSettings,
   showV4Migration,
+  showGroups,
+  showHaloAutomations,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -109,6 +133,8 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
+  showGroups: boolean;
+  showHaloAutomations: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -272,6 +298,13 @@ const getProjectSettingsPages = ({
     ),
   },
   {
+    title: "Groups",
+    slug: "groups",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "idp"],
+    content: <ProjectGroupsSettings projectId={project.id} />,
+    show: showGroups,
+  },
+  {
     title: "Integrations",
     slug: "integrations",
     cmdKKeywords: ["posthog", "mixpanel", "analytics", "callback", "webhook"],
@@ -294,6 +327,15 @@ const getProjectSettingsPages = ({
     slug: "audit-logs",
     cmdKKeywords: ["trail"],
     content: <AuditLogsSettingsPage projectId={project.id} />,
+  },
+  {
+    title: "Halo automations",
+    slug: "halo-automations",
+    isInternalFeature: true,
+    content: (
+      <ConnectedHaloAutomations key={project.id} projectId={project.id} />
+    ),
+    show: showHaloAutomations,
   },
   {
     title: "Notifications",

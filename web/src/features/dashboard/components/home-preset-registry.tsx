@@ -1,4 +1,5 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
+import type { HomeWidgetRecipeContext } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
@@ -14,6 +15,11 @@ import { LatencyTableCard } from "@/src/features/dashboard/components/LatencyTab
 import { GenerationLatencyCard } from "@/src/features/dashboard/components/GenerationLatencyCard";
 import { ScoreAnalytics } from "@/src/features/dashboard/components/score-analytics/ScoreAnalytics";
 
+export type PresetSelection = Omit<HomeWidgetRecipeContext, "version">;
+export type PresetSelectionActions = (
+  selection: PresetSelection,
+) => DataCardActions;
+
 /**
  * Props bag a "preset" dashboard placement is rendered with. Derived by
  * PresetDashboardWidget from the surrounding dashboard's state (time range,
@@ -22,6 +28,7 @@ import { ScoreAnalytics } from "@/src/features/dashboard/components/score-analyt
  */
 export interface PresetWidgetContext {
   actions?: DataCardActions;
+  actionsForSelection?: PresetSelectionActions;
   projectId: string;
   /** Page-level filters WITHOUT the time window (time arrives as timestamps). */
   globalFilterState: FilterState;
@@ -40,6 +47,8 @@ export interface PresetWidgetContext {
     onActiveKeyChange: (key: string | undefined) => void;
   };
   className: string;
+  /** Intrinsic content wrapper measured in content-sized grid mode so the outer card can still fill its cell. */
+  contentRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -55,7 +64,7 @@ const HOME_PRESETS: Record<
   "home-traces": (ctx) => (
     <TracesBarListCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -68,7 +77,7 @@ const HOME_PRESETS: Record<
   "home-model-costs": (ctx) => (
     <ModelCostTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -91,6 +100,7 @@ const HOME_PRESETS: Record<
   "home-traces-obs-time-series": (ctx) => (
     <TracesAndObservationsTimeSeriesCard
       actions={ctx.actions}
+      actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
@@ -107,7 +117,8 @@ const HOME_PRESETS: Record<
   "home-model-usage": (ctx) => (
     <ModelUsageCard
       actions={ctx.actions}
-      className={ctx.className}
+      actionsForSelection={ctx.actionsForSelection}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -124,6 +135,7 @@ const HOME_PRESETS: Record<
   "home-users": (ctx) => (
     <UserConsumptionCard
       actions={ctx.actions}
+      actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
@@ -195,6 +207,7 @@ const HOME_PRESETS: Record<
   "home-generation-latency": (ctx) => (
     <GenerationLatencyCard
       actions={ctx.actions}
+      actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
       projectId={ctx.projectId}
       agg={ctx.agg}
@@ -211,7 +224,9 @@ const HOME_PRESETS: Record<
   "home-score-analytics": (ctx) => (
     <ScoreAnalytics
       actions={ctx.actions}
+      actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
+      contentRef={ctx.contentRef}
       agg={ctx.agg}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
@@ -234,7 +249,7 @@ type HomePresetMetadata = {
 
 /**
  * Display metadata for the preset picker (Add Widget dialog). `illustration`
- * keys into ChartTypeIllustration. `v2` overrides the label for a card that
+ * chart-type illustration keys. `v2` overrides the label for a card that
  * measures something else on the v2 read path.
  */
 const HOME_PRESET_METADATA: Record<
@@ -249,7 +264,7 @@ const HOME_PRESET_METADATA: Record<
     illustration: "HORIZONTAL_BAR",
   },
   "home-model-costs": {
-    name: "Model Costs",
+    name: "Model costs",
     description: "Cost and token usage per model",
     illustration: "PIVOT_TABLE",
   },
@@ -259,17 +274,17 @@ const HOME_PRESET_METADATA: Record<
     illustration: "PIVOT_TABLE",
   },
   "home-traces-obs-time-series": {
-    name: "Traces & Observations over time",
-    description: "Traffic volume with tabbed trace/observation views",
+    name: "Traces and observations over time",
+    description: "Traffic volume by day",
     illustration: "BAR_TIME_SERIES",
   },
   "home-model-usage": {
-    name: "Model Usage",
+    name: "Model usage",
     description: "Cost and usage over time, by model or by type",
     illustration: "AREA_TIME_SERIES",
   },
   "home-users": {
-    name: "User Consumption",
+    name: "User consumption",
     description: "Token cost and trace counts per user",
     illustration: "HORIZONTAL_BAR",
   },
@@ -279,31 +294,31 @@ const HOME_PRESET_METADATA: Record<
     illustration: "LINE_TIME_SERIES",
   },
   "home-latency-table-traces": {
-    name: "Trace Latency Percentiles",
+    name: "Trace latency percentiles",
     description: "p50–p99 latencies per trace name",
     illustration: "PIVOT_TABLE",
     v2: {
-      name: "Root Observation Latency Percentiles",
+      name: "Root observation latency percentiles",
       description: "p50–p99 root observation latencies per trace name",
     },
   },
   "home-latency-table-generations": {
-    name: "Generation Latency Percentiles",
+    name: "Generation latency percentiles",
     description: "p50–p99 latencies per generation name",
     illustration: "PIVOT_TABLE",
   },
   "home-latency-table-observations": {
-    name: "Observation Latency Percentiles",
+    name: "Observation latency percentiles",
     description: "p50–p99 latencies per observation type and name",
     illustration: "PIVOT_TABLE",
   },
   "home-generation-latency": {
-    name: "Model Latencies",
-    description: "Latency percentiles per LLM, tabbed by percentile",
+    name: "Model latencies",
+    description: "Latency percentiles per model",
     illustration: "LINE_TIME_SERIES",
   },
   "home-score-analytics": {
-    name: "Score Analytics",
+    name: "Score analytics",
     description: "Per-score charts and distributions for selected scores",
     illustration: "HISTOGRAM",
   },

@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary */
+import type { AgentScope } from "../../../query-ast/agentScope";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { UNKNOWN_INGESTION_SDK_VALUE } from "../../ingestion/ingestionAttribution";
 import {
@@ -476,6 +477,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
     return `arrayJoin(${optionValuesArrayExpression(definition)})`;
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",
@@ -497,6 +499,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
 export const buildEventsFilterOptionsForColumnsQuery = (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -514,6 +517,7 @@ export const buildEventsFilterOptionsForColumnsQuery = (params: {
   const { queryBuilder: aggregatedOptionsBuilder } =
     buildEventsObservationRowSelection({
       projectId: params.projectId,
+      agentScope: params.agentScope,
       filter: withoutPositionInTrace(params.filter),
     });
 
@@ -778,6 +782,7 @@ export const buildEventsMetadataValuesQuery = (params: {
 
   const valueAccessor =
     "e.metadata_values[indexOf(e.metadata_names, {metadataKey: String})]";
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",

@@ -49,12 +49,14 @@ export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
         ref={ref}
         className={cn(
           // Reserve the Clear control's height before a selection is active.
-          "group/facet text-foreground-secondary hover:bg-accent aria-expanded:bg-muted relative flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-bold transition-colors [&[aria-expanded=true]>svg:first-child]:rotate-90",
+          "group/facet text-foreground-secondary hover:bg-accent aria-expanded:bg-muted relative flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-bold transition-colors",
           isDisabled &&
             "text-muted-foreground/60 hover:text-muted-foreground/60 cursor-not-allowed hover:bg-transparent aria-expanded:bg-transparent",
         )}
       >
-        <DropdownIndicator direction="right" nudge />
+        <span className="flex size-4 shrink-0 translate-y-px items-center justify-center transition-transform group-aria-expanded/facet:rotate-90">
+          <DropdownIndicator direction="right" />
+        </span>
         <div className="flex min-w-0 grow items-center gap-1.5">
           {children}
           {summary && (

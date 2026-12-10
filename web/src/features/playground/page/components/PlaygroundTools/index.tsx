@@ -3,7 +3,8 @@ import React, { useCallback, useEffect } from "react";
 
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import { Button } from "@/src/components/ui/button";
-import { ScrollArea } from "@/src/components/ui/scroll-area";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { PlusIcon, PencilIcon, MinusCircle, WrenchIcon } from "@langfuse/icons";
 import { type LlmTool } from "@prisma/client";
 import { api } from "@/src/utils/api";
@@ -41,6 +42,10 @@ export const PlaygroundToolsPopover = ({
 }: PlaygroundToolsPopoverProps) => {
   const { setTools } = usePlaygroundContext();
   const projectId = useProjectIdFromURL();
+  const canCreateTools = useHasProjectAccess({
+    projectId,
+    scope: "llmTools:CUD",
+  });
 
   const { data: savedTools = [] } = api.llmTools.getAll.useQuery(
     {
@@ -145,6 +150,7 @@ export const PlaygroundToolsPopover = ({
           variant="outline"
           size="default"
           className="w-full"
+          disabled={!canCreateTools}
           onClick={() =>
             onOpenToolDialog({
               onSave: handleSelectTool,
@@ -154,6 +160,11 @@ export const PlaygroundToolsPopover = ({
           <PlusIcon size="base" color="default" __rawClassName="mr-2" />
           Create new tool
         </Button>
+        {!canCreateTools && (
+          <p className="text-muted-foreground mt-1 text-xs">
+            You don&apos;t have permission to create project tools.
+          </p>
+        )}
       </div>
     </Command>
   );
@@ -252,7 +263,7 @@ export const PlaygroundTools = ({ onOpenToolDialog }: PlaygroundToolsProps) => {
   };
 
   return (
-    <ScrollArea className="[&>[data-radix-scroll-area-viewport]]:max-h-[min(45vh,18rem)]">
+    <ScrollArea layout="viewportConstrained">
       {tools.length === 0 ? (
         <div className="flex h-16 flex-col items-center justify-center p-4 text-center">
           <p className="text-muted-foreground text-xs">No tools attached.</p>

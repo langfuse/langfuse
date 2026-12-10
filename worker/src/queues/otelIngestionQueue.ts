@@ -1,7 +1,9 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import type { EarlyOtelBatch } from "@langfuse/native";
 import { z } from "zod";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   createIngestionEventSchema,
   getClickhouseEntityType,
@@ -36,6 +38,7 @@ import {
   v4WritesToEventsTable,
   v4WritesToLegacyTables,
 } from "../env";
+import { isProjectSelected } from "../utils/projectSelection";
 import { IngestionService } from "../services/IngestionService";
 import { prisma } from "@langfuse/shared/src/db";
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
@@ -620,10 +623,10 @@ export const otelIngestionQueueProcessorBuilder = (
 
       const earlyMediaEnabled =
         env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED === "true" &&
-        (env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes("*") ||
-          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes(
-            projectId,
-          ));
+        isProjectSelected(
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+          projectId,
+        );
       mediaPath = earlyMediaEnabled ? "early" : "reference";
       span?.setAttribute("langfuse.ingestion.otel.media_path", mediaPath);
       // Count selection once per queue attempt, including jobs that later fail.
@@ -1049,6 +1052,15 @@ export const otelIngestionQueueProcessorBuilder = (
         source: "otel_ingestion_queue",
         reason: "processing_error",
       });
+
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt OTel event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message, fileKey },
+        );
+        throw new UnrecoverableError(e.message);
+      }
 
       logRetryableJobFailure({
         message: `Failed job otel ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,

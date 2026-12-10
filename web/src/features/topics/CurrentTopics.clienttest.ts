@@ -2,8 +2,13 @@ import { type ComponentProps, createElement, type ReactNode } from "react";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { decodeFiltersGeneric } from "@langfuse/shared";
+import {
+  decodeFiltersGeneric,
+  encodeFiltersGeneric,
+  MAX_URL_FILTER_QUERY_LENGTH,
+} from "@langfuse/shared";
 import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { __test, CurrentTopics } from "./CurrentTopics";
 import {
   type Facet,
@@ -264,35 +269,35 @@ describe("trace selection", () => {
 });
 
 describe("Open in Tracing", () => {
-  it("filters by the topic over a window the tracing topic filter accepts", () => {
+  it("filters by the topic and optionally root observations over a window the tracing topic filter accepts", () => {
     const to = new Date("2026-09-23T00:00:00Z");
     const facet = {
       name: "Intent",
       window: { from: new Date(to.getTime() - TOPICS_MAX_TIME_RANGE_MS), to },
     } as Facet;
+    const topicFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["topic-billing"],
+    };
+
+    const gatedOffUrl = new URL(
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, false)!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(gatedOffUrl.searchParams.get("filter")!),
+    ).toEqual([topicFilter]);
+
     const url = new URL(
-      topicTracesHref("p1", true, {
-        facet,
-        filters: [
-          {
-            column: "topics",
-            type: "categoryOptions",
-            key: "Intent",
-            operator: "any of",
-            value: ["topic-billing"],
-          },
-        ],
-      })!,
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, true)!,
       "http://localhost",
     );
     expect(decodeFiltersGeneric(url.searchParams.get("filter")!)).toEqual([
-      {
-        column: "topics",
-        type: "categoryOptions",
-        key: "Intent",
-        operator: "any of",
-        value: ["topic-billing"],
-      },
+      topicFilter,
+      APP_ROOT_OBSERVATION_FILTER,
     ]);
     // The server adds 1 ms to the inclusive upper bound before checking the maximum.
     const [from, until] = url.searchParams
@@ -303,37 +308,30 @@ describe("Open in Tracing", () => {
     expect(until + 1 - from).toBe(TOPICS_MAX_TIME_RANGE_MS);
 
     const crossFacetUrl = new URL(
-      topicTracesHref("p1", true, {
-        facet,
-        filters: [
-          {
-            column: "topics",
-            type: "categoryOptions",
-            key: "Intent",
-            operator: "any of",
-            value: ["topic-billing"],
-          },
-          {
-            column: "topics",
-            type: "categoryOptions",
-            key: "Sentiment",
-            operator: "any of",
-            value: ["topic-negative"],
-          },
-        ],
-      })!,
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [
+            topicFilter,
+            {
+              column: "topics",
+              type: "categoryOptions",
+              key: "Sentiment",
+              operator: "any of",
+              value: ["topic-negative"],
+            },
+          ],
+        },
+        true,
+      )!,
       "http://localhost",
     );
     expect(
       decodeFiltersGeneric(crossFacetUrl.searchParams.get("filter")!),
     ).toEqual([
-      {
-        column: "topics",
-        type: "categoryOptions",
-        key: "Intent",
-        operator: "any of",
-        value: ["topic-billing"],
-      },
+      topicFilter,
       {
         column: "topics",
         type: "categoryOptions",
@@ -341,7 +339,41 @@ describe("Open in Tracing", () => {
         operator: "any of",
         value: ["topic-negative"],
       },
+      APP_ROOT_OBSERVATION_FILTER,
     ]);
+
+    // A topic filter near the URL length cap still opens in Tracing without the root default.
+    const prefixLength = encodeFiltersGeneric([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: [""],
+      },
+    ]).length;
+    const nearLimitFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["x".repeat(MAX_URL_FILTER_QUERY_LENGTH - prefixLength - 1)],
+    };
+    const nearLimitUrl = new URL(
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [nearLimitFilter],
+        },
+        true,
+      )!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(nearLimitUrl.searchParams.get("filter")!),
+    ).toEqual([nearLimitFilter]);
   });
 });
 

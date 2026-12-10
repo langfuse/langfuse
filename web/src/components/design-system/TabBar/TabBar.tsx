@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { Plus, Settings2, EllipsisVertical } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -5,7 +6,6 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 export function TabBar({
   label,
@@ -16,7 +16,7 @@ export function TabBar({
   label: string;
   tabs: (Pick<
     ComponentProps<typeof Tabs.Trigger>,
-    "value" | "label" | "internal" | "disabled" | "tooltip" | "icon"
+    "value" | "label" | "releaseStatus" | "disabled" | "tooltip" | "icon"
   > & {
     value: string;
     label: string;
@@ -37,7 +37,7 @@ export function TabBar({
           {tabs.map(({ menu, noCapture, ...tab }) => (
             <div
               key={tab.value}
-              className={cn(
+              className={clsx(
                 "group/tab relative flex h-full shrink-0 items-center",
                 noCapture && "ph-no-capture",
               )}
@@ -53,7 +53,7 @@ export function TabBar({
                     const triggerProps = getTriggerProps();
                     return (
                       <div
-                        className={cn(
+                        className={clsx(
                           "bg-background before:to-background absolute top-1/2 right-1 -translate-y-1/2 rounded-sm before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-linear-to-r before:from-transparent",
                           // Without hover the button stays visible, so it takes
                           // its own slot after the label at a touch-sized target.

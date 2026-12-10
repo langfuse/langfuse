@@ -1,6 +1,7 @@
 import { removeEmptyEnvVariables } from "@langfuse/shared";
 import { langfuseS3EventKeyMaxSegmentBytesSchema } from "@langfuse/shared/src/env";
 import { z } from "zod";
+import { isProjectSelected } from "./utils/projectSelection";
 
 /** A comma-separated list of project IDs. */
 const projectIdList = z
@@ -12,6 +13,15 @@ const projectIdList = z
       .map((id) => id.trim())
       .filter(Boolean),
   );
+
+/** A comma-separated list of project IDs, or "*" alone for every project. */
+const projectIdListOrAll = projectIdList.refine(
+  (ids) => !ids.includes("*") || ids.length === 1,
+  {
+    message:
+      'Use "*" alone to select all projects, or a comma-separated list of project IDs',
+  },
+);
 
 const EnvSchema = z.object({
   BUILD_ID: z.string().optional(),
@@ -117,6 +127,11 @@ const EnvSchema = z.object({
     .positive()
     .default(24),
   BATCH_EXPORT_S3_PART_SIZE_MIB: z.coerce.number().min(5).max(100).default(10),
+  // ClickHouse formats events CSV/JSON/JSONL exports (no comments column) for
+  // all projects except these, which keep the JS format with comments.
+  // "*" turns it off for all projects.
+  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
+    projectIdListOrAll,
   LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT: z.coerce
     .number()
     .positive()
@@ -148,13 +163,7 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdList.refine(
-    (ids) => !ids.includes("*") || ids.length === 1,
-    {
-      message:
-        'Use "*" alone to select all projects, or a comma-separated list of project IDs',
-    },
-  ),
+  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdListOrAll,
   // Records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
   LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED: z
@@ -183,13 +192,10 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
-  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(23)
-    .default(4),
+  // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
+  LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   // Rendered transcript characters per Topics summary request; ~135k-150k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
@@ -350,6 +356,13 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED: z
+    .enum(["true", "false"])
+    .optional(),
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: z.enum(["true", "false"]).optional(),
+  LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: z
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
@@ -887,9 +900,9 @@ const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
   // early-media selection would stay on TypeScript without a sign of it.
   const earlyMediaProjects =
     parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS;
-  const withoutEarlyMedia = earlyMediaProjects.includes("*")
-    ? []
-    : rustProjects.filter((id) => !earlyMediaProjects.includes(id));
+  const withoutEarlyMedia = rustProjects.filter(
+    (id) => !isProjectSelected(earlyMediaProjects, id),
+  );
   if (withoutEarlyMedia.length > 0) {
     throw new Error(
       `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS lists projects that LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS does not select: ${withoutEarlyMedia.join(", ")}`,

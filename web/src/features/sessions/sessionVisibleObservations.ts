@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import isEqual from "lodash/isEqual";
 
 // Display copy for the per-card observation cap; the authoritative limit is
@@ -77,12 +76,13 @@ export const getVisibleSessionObservations = <
           observation.outputLength === syntheticRow.outputLength),
     );
 
+  const visibleObservations =
+    syntheticRowIsRedundant && realObservations.length > 0
+      ? realObservations
+      : page;
+
   return {
-    visibleObservations: !syntheticRowIsRedundant
-      ? page
-      : realObservations.length > 0
-        ? realObservations
-        : page,
+    visibleObservations,
     hasMoreObservations: realCount > SESSION_CARD_OBSERVATIONS_NOTICE_COUNT,
   };
 };

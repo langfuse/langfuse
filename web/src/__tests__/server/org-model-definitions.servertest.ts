@@ -1,5 +1,6 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { type Session } from "next-auth";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   makeAPICall,
@@ -16,6 +17,7 @@ import {
 import { GetTraceV1Response } from "@/src/features/public-api/types/traces";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { type Action } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -72,6 +74,7 @@ const createCaller = (
   orgId: string,
   projectId: string,
   role: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" = "OWNER",
+  deniedActions: Action[] = [],
 ) => {
   const session = createSession({
     user: { id: `user-${v4()}`, name: "Org models test user" },
@@ -92,7 +95,10 @@ const createCaller = (
       },
     ],
   });
-  const ctx = createInnerTRPCContext({ session, headers: {} });
+  const ctx = createInnerTRPCContext({
+    session: withoutActions(session, deniedActions),
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 };
 
@@ -512,6 +518,102 @@ describe("organization model definitions", () => {
       expect(listed.has(ids.orgBOnly)).toBe(false);
     });
 
+    it("filters listed models by scope with accurate pagination totals and rejects invalid scopes", async () => {
+      const projectOnly = await makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        "/api/public/models?scope=PROJECT&limit=100",
+        undefined,
+        orgA.auth,
+      );
+      expect(projectOnly.body.data.map((m) => m.id)).toEqual([
+        ids.projectA1Shared,
+      ]);
+      expect(projectOnly.body.data.every((m) => m.scope === "PROJECT")).toBe(
+        true,
+      );
+      expect(projectOnly.body.meta).toEqual({
+        page: 1,
+        limit: 100,
+        totalItems: 1,
+        totalPages: 1,
+      });
+
+      const emptyProjectOnly = await makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        "/api/public/models?scope=PROJECT",
+        undefined,
+        orgB.auth,
+      );
+      expect(emptyProjectOnly.body.data).toEqual([]);
+      expect(emptyProjectOnly.body.meta).toEqual({
+        page: 1,
+        limit: 50,
+        totalItems: 0,
+        totalPages: 0,
+      });
+
+      const [orgPage1, orgPage2] = await Promise.all([
+        makeZodVerifiedAPICall(
+          GetModelsV1Response,
+          "GET",
+          "/api/public/models?scope=ORGANIZATION&page=1&limit=1",
+          undefined,
+          orgA.auth,
+        ),
+        makeZodVerifiedAPICall(
+          GetModelsV1Response,
+          "GET",
+          "/api/public/models?scope=ORGANIZATION&page=2&limit=1",
+          undefined,
+          orgA.auth,
+        ),
+      ]);
+      expect(orgPage1.body.meta).toEqual({
+        page: 1,
+        limit: 1,
+        totalItems: 2,
+        totalPages: 2,
+      });
+      expect(orgPage2.body.meta).toEqual({
+        page: 2,
+        limit: 1,
+        totalItems: 2,
+        totalPages: 2,
+      });
+      const orgModels = [...orgPage1.body.data, ...orgPage2.body.data];
+      expect(orgModels.every((m) => m.scope === "ORGANIZATION")).toBe(true);
+      expect(orgModels.map((m) => m.id).sort()).toEqual(
+        [ids.orgAShared, ids.orgAOnly].sort(),
+      );
+
+      const langfuseOnly = await makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        "/api/public/models?scope=LANGFUSE&limit=100",
+        undefined,
+        orgA.auth,
+      );
+      expect(langfuseOnly.body.data.length).toBeGreaterThan(0);
+      expect(langfuseOnly.body.data.every((m) => m.scope === "LANGFUSE")).toBe(
+        true,
+      );
+      const langfuseIds = new Set(langfuseOnly.body.data.map((m) => m.id));
+      expect(langfuseIds.has(ids.projectA1Shared)).toBe(false);
+      expect(langfuseIds.has(ids.orgAShared)).toBe(false);
+      expect(langfuseIds.has(ids.orgAOnly)).toBe(false);
+      expect(langfuseIds.has(ids.orgBOnly)).toBe(false);
+
+      const invalid = await makeAPICall(
+        "GET",
+        "/api/public/models?scope=INVALID",
+        undefined,
+        orgA.auth,
+      );
+      expect(invalid.status).toBe(400);
+    });
+
     it("forbids replacing or deleting own organization definitions, and hides another organization's", async () => {
       const body = {
         modelName: orgOnlyName,
@@ -796,6 +898,37 @@ describe("organization model definitions", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
+    it("rejects an admin reading another organization's gateway model prices", async () => {
+      const adminA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+
+      await expect(
+        adminA.aiGateway.getModelPrices({
+          orgId: orgB.orgId,
+          models: [orgBName],
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+    });
+
+    // ADMIN passes the gateway:manage gate (see the batch lookup above), so only the model-read gate can deny.
+    it("denies gateway managers without organizationModels:read", async () => {
+      const adminWithoutModelRead = createCaller(
+        orgA.orgId,
+        orgA.projectId,
+        "ADMIN",
+        ["organizationModels:read"],
+      );
+
+      await expect(
+        adminWithoutModelRead.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
     it("caches org price lookups in Redis and invalidates on org model writes", async () => {
       const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
       sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";
@@ -873,3 +1006,18 @@ describe("organization model definitions", () => {
     });
   });
 });
+
+/** withoutActions drops the denied actions from every policy the session binds. */
+function withoutActions(session: Session, deniedActions: Action[]): Session {
+  return {
+    ...session,
+    policies: session.policies.map((policies) =>
+      policies.map((policy) => ({
+        ...policy,
+        actions: policy.actions.filter(
+          (action) => !deniedActions.includes(action),
+        ),
+      })),
+    ),
+  };
+}
