@@ -1,4 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { AgentScope } from "../../query-ast/agentScope";
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { isTopicFilter } from "../../topics";
@@ -71,6 +72,7 @@ import {
   toMonday,
   toStartOfMinute,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleIn,
   typedValue,
   uniq,
@@ -354,7 +356,11 @@ type ObservationToolCounts = {
  */
 export type EventsToolData = "full" | "counts" | "none";
 
-type EventsObservationListQuery = ObservationTableQuery & {
+type EventsObservationQuery = ObservationTableQuery & {
+  agentScope?: AgentScope;
+};
+
+type EventsObservationListQuery = EventsObservationQuery & {
   /** Defaults to `"none"`. */
   toolData?: EventsToolData;
 };
@@ -722,7 +728,7 @@ export const getObservationsForTraceFromEventsTable = async (params: {
 };
 
 export const getObservationsCountFromEventsTable = async (
-  opts: ObservationTableQuery,
+  opts: EventsObservationQuery,
 ) => {
   const count = await getObservationsFromEventsTableInternal<{
     count: string;
@@ -740,7 +746,7 @@ export const getObservationsCountFromEventsTable = async (
  * batch-delete confirmation ("N items spanning M unique traces").
  */
 export const getObservationsCountsFromEventsTable = async (
-  opts: ObservationTableQuery,
+  opts: EventsObservationQuery,
 ): Promise<{ totalCount: number; uniqueTraceCount: number }> => {
   const counts = await getObservationsFromEventsTableInternal<{
     count: string;
@@ -1049,6 +1055,7 @@ async function getObservationsFromEventsTableInternal<T>(
   const { queryBuilder, filterGroups, rowConditions } =
     buildEventsObservationRowSelection({
       projectId,
+      agentScope: opts.agentScope,
       filter: baseFilter,
       searchQuery: opts.searchQuery,
       searchType: opts.searchType,
@@ -2828,6 +2835,7 @@ const queryEventsFilterOptionRows = async (
 
 const queryEventsFilterOptionsForColumns = async (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -2836,6 +2844,7 @@ const queryEventsFilterOptionsForColumns = async (params: {
 }) => {
   const queryWithParams = buildEventsFilterOptionsForColumnsQuery({
     projectId: params.projectId,
+    agentScope: params.agentScope,
     filter: params.filter,
     columns: params.columns,
     limit: params.limit,
@@ -2884,6 +2893,7 @@ const queryEventsFilterOptionColumn = async (params: {
 
 export const getEventsFilterOptionsForColumns = async (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   topN?: number;
@@ -3392,10 +3402,7 @@ export const getObservationsBatchIOFromEventsTable = async <
     fullReadCharLimit ? leftUTF8(expression, fullReadCharLimit) : expression;
   const capEachOnFullRead = (values: Expression<string[]>) =>
     fullReadCharLimit
-      ? arrayMap<string, string>(
-          (value) => leftUTF8(value, fullReadCharLimit),
-          values,
-        )
+      ? arrayMap((value) => leftUTF8(value, fullReadCharLimit), [values])
       : values;
 
   // Keep the individual filters for primary-key pruning and the tuple filter
@@ -4435,7 +4442,7 @@ export const getGatewaySpendSinceFromEvents = async (params: {
 
   const sinceCondition = (eb: GatewaySpendBuilder) =>
     eb(
-      eb.fn<number>("toUnixTimestamp64Milli", [eb.ref("e.start_time")]),
+      toUnixTimestamp64Milli(eb.ref("e.start_time")),
       ">=",
       eb.fn<number>("arrayElement", [
         sinceMs,

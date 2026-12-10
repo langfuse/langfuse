@@ -5,7 +5,7 @@ import { widgetDefinitionSaveSchema } from "@langfuse/shared/dashboards";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import type { McpFeatureModule } from "../tools";
-import { getDashboardAuthoringUser } from "./authoringAccess";
+import { getDashboardUser } from "./authoringAccess";
 import {
   widgetDefinitionInput,
   widgetSaveInput,
@@ -93,9 +93,17 @@ const [guideTool, guideHandler] = defineTool({
   inputSchema: z.object({}),
   annotations: { readOnlyHint: true },
   handler: async (_input, context) => {
-    if (context.inAppAgent && !(await getDashboardAuthoringUser(context)))
+    if (
+      context.inAppAgent &&
+      !(await getDashboardUser(
+        context,
+        context.inAppAgent.permissions === "automation"
+          ? "dashboards:read"
+          : "dashboards:CUD",
+      ))
+    )
       throw new ForbiddenError(
-        "New dashboard widget authoring is not enabled for this user.",
+        "You do not have permission to edit dashboard widgets.",
       );
     const metricsAvailable =
       env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" &&
@@ -110,7 +118,7 @@ const [guideTool, guideHandler] = defineTool({
         "Prefer one supported breakdown with a filter restricting it to a small discovered set of values. Check the view's highCardinality restrictions and validate the intended query; a small project or row limit does not automatically make a restricted time-series breakdown supported. If the breakdown is unavailable, separately filtered queries can compare a small fixed set of known populations. Discover the values once, then use exact filters; do not generate a query for every user or invent metadata GROUP BY support. Explain population overlap: their sum is not necessarily a distinct total.",
         "The widget contract permits at most 5 queries and 5 formulas. Prefer one aggregate and at most one breakdown per query, matching the editor. Each query adds analytics work; hidden inputs still execute, while formulas do not add backend queries. The costPerObservationByTenant example uses 4 queries and 2 formulas for 2 tenants. Do not expand it into unbounded fan-out or spread hundreds of queries across widgets to evade the cap. Ask for a narrower comparison or explain the missing backend capability.",
         metricsAvailable
-          ? "Check each query with queryMetrics over the exact intended time range, filters and time granularity before saving. Use metric fields measure and aggregation (without the widget's local metric id), and explicit fromTimestamp/toTimestamp. Preserve any dashboard filters when validating. Inspect returned aliases and rows before calculating a formula. This verifies query results, not visual layout. When renderWidget is available, pass definition with that same range to preview the full widget; MCP App hosts can display it, other hosts show text. Halo does not expose renderWidget, so never claim to have visually inspected a chart there. queryMetrics and renderWidget use v2 views; they cannot validate a legacy v1 trace-table query."
+          ? "Check each query with queryMetrics over the exact intended time range, filters and time granularity before saving. Use metric fields measure and aggregation (without the widget's local metric id), and explicit fromTimestamp/toTimestamp. Preserve any dashboard filters when validating. Inspect returned aliases and rows before calculating a formula. This verifies query results, not visual layout. When renderWidget is available, pass definition with that same range to preview the full widget; Halo displays the preview natively, MCP App hosts display the chart, and other hosts show text. Calling renderWidget does not mean you have visually inspected the chart; only claim visual verification if you actually inspected the rendered result. queryMetrics and renderWidget use v2 views; they cannot validate a legacy v1 trace-table query."
           : "Validate saved definitions and read them back. Ask the user to verify chart values in the dashboard when analytics preview tools are unavailable; distinguish a successful save from verified query results.",
         "Formulas reference stable queryId.metricId identifiers, e.g. A.count / B.count; keep IDs stable when renaming labels. Use +, -, *, / and parentheses; no functions, joins or formula-to-formula references. Labels are required strings: use a descriptive name, or an empty string to display the expression. Arithmetic runs on returned aggregates in the browser, not raw records. Percent format expects a dimensionless ratio (0.6 renders 60%), not a value already multiplied by 100. Missing inputs and zero denominators yield null, not fabricated zero values.",
         "For a formula-only chart, set hidden: true on its input queries and leave formulas visible. Inputs remain available to calculations. Only visible outputs must share compatible units and grouping: cost and count inputs can produce a visible cost-per-observation formula. A big-number widget needs one visible ungrouped result, so hide its inputs and other formulas; use a time series or separate widgets to compare several outputs. Never silently change an unplottable chart to a table.",
@@ -201,7 +209,15 @@ export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
   description: "Dashboard chart and Markdown authoring",
   isEnabled: async (context) =>
-    !context.inAppAgent || Boolean(await getDashboardAuthoringUser(context)),
+    !context.inAppAgent ||
+    Boolean(
+      await getDashboardUser(
+        context,
+        context.inAppAgent.permissions === "automation"
+          ? "dashboards:read"
+          : "dashboards:CUD",
+      ),
+    ),
   tools: [
     { definition: guideTool, handler: guideHandler },
     { definition: saveTool, handler: saveHandler },

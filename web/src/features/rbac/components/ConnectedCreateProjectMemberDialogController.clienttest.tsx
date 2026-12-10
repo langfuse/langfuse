@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import type * as ApiModule from "@/src/utils/api";
+import type { LockState } from "@/src/features/plan-locks/types";
 
 const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
   vi.hoisted(() => ({
@@ -54,10 +55,22 @@ vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
 }));
 
+const { lockState, hasEntitlement } = vi.hoisted(() => ({
+  lockState: { current: { kind: "open" } as LockState },
+  hasEntitlement: { current: true },
+}));
+
 vi.mock("@/src/features/entitlements/hooks", () => ({
-  useHasEntitlement: () => true,
+  useHasEntitlement: () => hasEntitlement.current,
   useEntitlementLimit: () => false,
   usePlan: () => "cloud:hobby",
+}));
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: () => ({
+    state: lockState.current,
+    plan: lockState.current.kind === "plan" ? "cloud:hobby" : "oss",
+    organizationId: lockState.current.kind === "plan" ? "org-1" : undefined,
+  }),
 }));
 
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
@@ -358,5 +371,39 @@ describe("the role the dialog opens with", () => {
         expect.objectContaining({ orgRole: "NONE", projectRole: "VIEWER" }),
       ),
     );
+  });
+});
+
+describe("project role lock", () => {
+  afterEach(() => {
+    lockState.current = { kind: "open" };
+    hasEntitlement.current = true;
+    hasOrganizationAccess.mockImplementation(() => true);
+    cleanup();
+  });
+
+  it.each([
+    {
+      who: "people who manage the organization's members",
+      orgAccess: true,
+      shown: true,
+    },
+    {
+      who: "nobody who manages only a project's members",
+      orgAccess: false,
+      shown: false,
+    },
+  ])("shows the locked project role to $who", ({ orgAccess, shown }) => {
+    lockState.current = {
+      kind: "plan",
+      liftingPlan: "cloud:team",
+      via: "upgrade",
+    };
+    hasEntitlement.current = false;
+    hasOrganizationAccess.mockImplementation(() => orgAccess);
+    renderInviteDialog();
+    expect(
+      screen.queryByRole("button", { name: "Set a project role" }) !== null,
+    ).toBe(shown);
   });
 });

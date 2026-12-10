@@ -542,6 +542,9 @@ describe("AI gateway provider registry", () => {
             { id: "connection-1", name: "bedrock", allowedModels: null },
           ]),
       },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     } as unknown as PrismaClient;
     const service = new GatewayModelsService(prisma, redis);
     const context = {
@@ -600,6 +603,9 @@ describe("AI gateway provider registry", () => {
           customModels: [],
           updatedAt: new Date(0),
         }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
     } as unknown as PrismaClient;
 
@@ -1199,6 +1205,69 @@ describe("AI gateway provider registry", () => {
       }),
     ).resolves.toMatchObject({
       models: ["codex-auto-review", "gpt-5", "ft:gpt-4o:acme::abc"],
+    });
+  });
+
+  it("includes built-in OpenAI custom models only for official OpenAI endpoints while keeping connection custom models", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      Response.json({
+        data: [{ id: "Qwen/Qwen4-35B-A3B-FP8", created: 10 }],
+      }),
+    );
+    const connectionsById = {
+      "connection-vllm": {
+        id: "connection-vllm",
+        organizationId: "org-1",
+        provider: "OPENAI",
+        baseURL: "https://vllm.example.com/v1",
+        encryptedCredential: encrypt("sk-test"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [{ id: "custom-vllm-model" }],
+      },
+      "connection-regional": {
+        id: "connection-regional",
+        organizationId: "org-1",
+        provider: "OPENAI",
+        baseURL: "https://CA.api.openai.com/v1",
+        encryptedCredential: encrypt("sk-test"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+      },
+    } as const;
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi
+          .fn()
+          .mockImplementation(
+            async ({
+              where,
+            }: {
+              where: { id: keyof typeof connectionsById };
+            }) => connectionsById[where.id] ?? null,
+          ),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+    const service = new GatewayModelCatalogService(prisma, null);
+
+    await expect(
+      service.refreshModels({
+        organizationId: "org-1",
+        connectionId: "connection-vllm",
+      }),
+    ).resolves.toMatchObject({
+      models: ["Qwen/Qwen4-35B-A3B-FP8", "custom-vllm-model"],
+    });
+
+    await expect(
+      service.refreshModels({
+        organizationId: "org-1",
+        connectionId: "connection-regional",
+      }),
+    ).resolves.toMatchObject({
+      models: ["Qwen/Qwen4-35B-A3B-FP8", "codex-auto-review"],
     });
   });
 

@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
-import { createOrgMembership } from "@langfuse/shared/memberships";
+import {
+  createOrgMembership,
+  deleteOrgMembership,
+} from "@langfuse/shared/memberships";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
@@ -56,6 +59,7 @@ type AgentScenario = (ctx: {
     threadId: string;
     runId: string;
     context: Array<{ description: string; value: string }>;
+    messages: Array<{ role: string; content?: unknown }>;
     forwardedProps: unknown;
   };
   signal: AbortSignal;
@@ -65,6 +69,7 @@ type AgentScenario = (ctx: {
       modelId: string;
     };
     awsProfile?: string;
+    automation?: { assertActive: () => Promise<void> };
     langfuseClient?: unknown;
     useLocalPrompt: boolean;
     skillSource: InAppAgentSkillSource;
@@ -296,6 +301,40 @@ const getRun = (projectId: string, runId: string) =>
 const getInAppAgentApiKeys = (projectId: string) =>
   prisma.apiKey.findMany({ where: { projectId, isInAppAgentKey: true } });
 
+async function linkHaloAutomation(
+  seeded: Awaited<ReturnType<typeof seedBackgroundRun>>,
+) {
+  const { projectId, user, run } = seeded;
+  await prisma.inAppAgentConversation.update({
+    where: { id_projectId: { id: run.conversationId, projectId } },
+    data: { createdByUserId: null },
+  });
+  await prisma.inAppAgentRun.update({
+    where: { id_projectId: { id: run.id, projectId } },
+    data: { model: null, triggeredByUserId: null },
+  });
+  const automation = await prisma.haloAutomation.create({
+    data: {
+      projectId,
+      createdByUserId: user.id,
+      name: "Test automation",
+      instruction: "Summarize activity",
+      scheduleCursor: new Date(),
+    },
+  });
+  await prisma.haloAutomationRun.create({
+    data: {
+      id: run.id,
+      automationId: automation.id,
+      instruction: automation.instruction,
+      status: "QUEUED",
+      agentRunId: run.id,
+      agentRunProjectId: projectId,
+    },
+  });
+  return automation;
+}
+
 /** A run resuming an approved tool call whose interrupt event is persisted on a parked parent run. */
 async function seedApprovedContinuation(opts?: {
   context?: Array<{ description: string; value: string }>;
@@ -361,6 +400,124 @@ describe("executeInAppAgentRun", () => {
     scenarioRef.instanceEnabled = true;
     scenarioRef.failFinishClaimedRun = false;
     observabilityRef.traceException.mockClear();
+  });
+
+  it("executes linked automations through the shared driver with read-only policy", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, run } = seeded;
+    await linkHaloAutomation(seeded);
+    scenarioRef.current = async (params) => {
+      expect(params.input.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: "user",
+            content: "Summarize activity",
+          }),
+        ]),
+      );
+      expect(
+        params.options.langfuseMcp.toolPolicy.available.has("createComment"),
+      ).toBe(false);
+      const key = (await getInAppAgentApiKeys(projectId))[0];
+      expect(key.createdByUserId).toBeNull();
+      await completingScenario(params);
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).status,
+    ).toBe("SUCCEEDED");
+    expect(await getInAppAgentApiKeys(projectId)).toHaveLength(0);
+  });
+
+  it("rechecks the automation owner's access before tool execution", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, orgId, user, run } = seeded;
+    await linkHaloAutomation(seeded);
+    const execute = vi.fn(async ({ options }: Parameters<AgentScenario>[0]) => {
+      expect(options.automation).toBeDefined();
+      await options.automation!.assertActive();
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+      await expect(options.automation!.assertActive()).rejects.toThrow();
+      await options.onError(new Error("owner access revoked"));
+      await options.onFinish();
+    });
+    scenarioRef.current = execute;
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect((await getRun(projectId, run.id)).status).toBe("FAILED");
+  });
+
+  it("does not fall back to an ordinary claim when automation owner access is revoked", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, orgId, user, run } = seeded;
+    await linkHaloAutomation(seeded);
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    const executed = vi.fn();
+    scenarioRef.current = async () => {
+      executed();
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect(executed).not.toHaveBeenCalled();
+    expect((await getRun(projectId, run.id)).status).not.toBe("RUNNING");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).reason,
+    ).toBe("OWNER_ACCESS_REVOKED");
+  });
+
+  it("fences transcript and finalization after the automation lease expires", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, run } = seeded;
+    await linkHaloAutomation(seeded);
+    scenarioRef.current = async ({ options }) => {
+      await prisma.inAppAgentRun.update({
+        where: { id_projectId: { id: run.id, projectId } },
+        data: { heartbeatAt: new Date(0) },
+      });
+      await options.onEvent(textChunk("must not persist"));
+      await options.onComplete();
+      await options.onFinish();
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect((await getRun(projectId, run.id)).status).toBe("RUNNING");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).status,
+    ).toBe("RUNNING");
+    const events = await prisma.inAppAgentEvent.findMany({
+      where: { projectId, runId: run.id },
+    });
+    expect(events.map((event) => event.type)).toEqual(["RUN_STARTED"]);
   });
 
   it("passes repository skills when no managed tag is configured", async () => {

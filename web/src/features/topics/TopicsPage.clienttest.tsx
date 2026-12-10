@@ -29,7 +29,7 @@ const state = vi.hoisted(() => ({
   hasStoredSummaries: true,
   resultsDataAvailable: true,
   mobileHeader: false,
-  resultFacets: [] as Array<{ facetId: string; name: string }>,
+  resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
   push: vi.fn(),
   replace: vi.fn(),
   openConfigure: vi.fn(),
@@ -430,7 +430,7 @@ it("shows Not found instead of the workspace when the Topics gate is closed", ()
 
 it("keeps the question picker reachable with the mobile header", () => {
   state.mobileHeader = true;
-  state.resultFacets = [{ facetId: "intent", name: "Intent" }];
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   state.rules = [{ facetIds: ["intent"] }];
   renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();

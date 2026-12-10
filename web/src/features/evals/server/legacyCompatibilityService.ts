@@ -137,7 +137,13 @@ type LegacyManagedTemplate = ManagedTemplate & {
 function isLegacyManagedTemplate(
   template: ManagedTemplate,
 ): template is LegacyManagedTemplate {
-  return template.evaluator.type !== EvalTemplateType.DECISION_MODEL;
+  return (
+    template.evaluator.type !== EvalTemplateType.DECISION_MODEL &&
+    !(
+      template.evaluator.type === EvalTemplateType.CODE &&
+      template.target === "trace"
+    )
+  );
 }
 
 function legacyManagedTemplates(): LegacyManagedTemplate[] {
@@ -163,7 +169,8 @@ function toLegacyManagedTemplate(template: LegacyManagedTemplate) {
       modelParams: null,
       vars: [...CODE_EVAL_TEMPLATE_VARIABLES],
       outputDefinition: null,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }
@@ -263,7 +270,8 @@ function definitionFromManagedTemplate(
   if (template.evaluator.type === EvalTemplateType.CODE) {
     return {
       type: EvalTemplateType.CODE,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }

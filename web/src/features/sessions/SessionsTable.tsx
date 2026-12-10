@@ -119,6 +119,8 @@ export type SessionTableProps = {
    * of a `Page`.
    */
   showControlsInPageHeader?: boolean;
+  /** Holds back the session peek, which renders outside the table, while the table is out of sight. */
+  isPeekHeld?: boolean;
 };
 
 function SessionTraceTags({
@@ -142,6 +144,7 @@ export default function SessionsTable({
   omittedFilter = [],
   isV4 = false,
   showControlsInPageHeader = false,
+  isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
   const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
@@ -1088,7 +1091,7 @@ export default function SessionsTable({
           </div>
         </StickySearchableTableFilterLayout>
       </div>
-      {useSessionPeek && (
+      {useSessionPeek && !isPeekHeld && (
         <TablePeekViewSessionDetail
           projectId={projectId}
           tableName="sessions"

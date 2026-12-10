@@ -1,46 +1,22 @@
-import React from "react";
 import { useRouter } from "next/router";
 import SessionsTable from "@/src/features/sessions/SessionsTable";
 import Page from "@/src/components/layouts/Page";
-import { SessionsOnboarding } from "@/src/components/onboarding/SessionsOnboarding";
-import { api } from "@/src/utils/api";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { TableReveal } from "@/src/features/onboarding/featureState/components/TableReveal/TableReveal";
+import { ConnectedFeatureEmptyState } from "@/src/features/onboarding/featureState/ConnectedFeatureEmptyState";
+import { FEATURE_ENTRIES } from "@/src/features/onboarding/featureState/constants/featureEntries";
+import { resolveFeatureState } from "@/src/features/onboarding/featureState/fns/resolveFeatureState";
+import { useFeatureFacts } from "@/src/features/onboarding/featureState/hooks/useFeatureFacts";
 
 export default function SessionsPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const { isV4 } = useReadPath();
 
-  const { data: hasAnySession, isLoading } = api.sessions.hasAny.useQuery(
-    { projectId },
-    {
-      enabled: !!projectId && !isV4,
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-      refetchInterval: 10_000,
-    },
-  );
-
-  const { data: hasAnySessionFromEvents, isLoading: isLoadingFromEvents } =
-    api.sessions.hasAnyFromEvents.useQuery(
-      { projectId },
-      {
-        enabled: !!projectId && isV4,
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-        refetchInterval: 10_000,
-      },
-    );
-
-  const hasSessions = isV4 ? hasAnySessionFromEvents : hasAnySession;
-  const isLoadingSessions = isV4 ? isLoadingFromEvents : isLoading;
-  const showOnboarding = !isLoadingSessions && !hasSessions;
+  const { facts, retry } = useFeatureFacts("sessions", projectId);
+  const state = resolveFeatureState(FEATURE_ENTRIES.sessions, facts);
+  // The table loads while the checks answer, hidden; only an answer shows the empty state.
+  const isTableMounted = state.name === "loading" || state.name === "ready";
 
   return (
     <Page
@@ -68,16 +44,26 @@ export default function SessionsPage() {
           href: "https://langfuse.com/docs/observability/features/sessions",
         },
       }}
-      scrollable={showOnboarding}
+      scrollable={!isTableMounted}
     >
-      {/* Show onboarding screen if user has no sessions */}
-      {showOnboarding ? (
-        <SessionsOnboarding />
-      ) : (
-        <SessionsTable
+      {isTableMounted && (
+        <TableReveal key={projectId} isAnswered={state.name === "ready"}>
+          {(isShown) => (
+            <SessionsTable
+              projectId={projectId}
+              isV4={isV4}
+              showControlsInPageHeader={isShown}
+              isPeekHeld={!isShown}
+            />
+          )}
+        </TableReveal>
+      )}
+      {!isTableMounted && (
+        <ConnectedFeatureEmptyState
+          feature="sessions"
           projectId={projectId}
-          isV4={isV4}
-          showControlsInPageHeader
+          state={state}
+          onRetry={retry}
         />
       )}
     </Page>

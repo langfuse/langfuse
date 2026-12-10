@@ -242,7 +242,7 @@ export function CreateRuleDialogContent({
             <DialogDescription>
               {isTraceTranscript
                 ? "Select which traces should trigger this evaluator."
-                : "Select which incoming observations should trigger evaluators."}
+                : "Select which incoming tracing data should trigger evaluators."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>

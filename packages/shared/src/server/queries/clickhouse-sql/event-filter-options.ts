@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary */
+import type { AgentScope } from "../../../query-ast/agentScope";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { UNKNOWN_INGESTION_SDK_VALUE } from "../../ingestion/ingestionAttribution";
 import {
@@ -498,6 +499,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
 export const buildEventsFilterOptionsForColumnsQuery = (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -515,6 +517,7 @@ export const buildEventsFilterOptionsForColumnsQuery = (params: {
   const { queryBuilder: aggregatedOptionsBuilder } =
     buildEventsObservationRowSelection({
       projectId: params.projectId,
+      agentScope: params.agentScope,
       filter: withoutPositionInTrace(params.filter),
     });
 

@@ -8,7 +8,6 @@ const findAssignments = vi.hoisted(() => vi.fn());
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
-  isTraceEvalsEnabled: () => true,
   CodeEvalExecutionQueue: { getInstance: () => ({ add: codeAdd }) },
   LLMAsJudgeExecutionQueue: { getInstance: () => ({ add: judgeAdd }) },
 }));

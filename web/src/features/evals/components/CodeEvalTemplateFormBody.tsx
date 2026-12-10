@@ -16,14 +16,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { EvalTemplateSourceCodeLanguageEnum } from "@langfuse/shared";
 import { useTheme } from "next-themes";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
@@ -59,7 +52,6 @@ type CodeEvalTemplateFormBodyProps = {
   editable: boolean;
   validationResult: CodeEvalValidationResult | null;
   ctxSample: string | null;
-  headerAction?: ReactNode;
 };
 
 const FORMAT_SHORTCUT_ARIA = "Alt+Shift+F";
@@ -231,7 +223,6 @@ export function CodeEvalTemplateFormBody({
   editable,
   validationResult,
   ctxSample,
-  headerAction,
 }: CodeEvalTemplateFormBodyProps) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const tooltipLayer = useLayerContainer("popover");
@@ -449,7 +440,6 @@ export function CodeEvalTemplateFormBody({
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted-foreground text-sm">{languageLabel}</span>
-          {headerAction}
         </div>
         {shouldShowFormatButton ? (
           formatDisabledReason ? (

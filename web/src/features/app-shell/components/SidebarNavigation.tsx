@@ -4,10 +4,7 @@ import { useId } from "react";
 import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { SidebarNavItem } from "@/src/components/nav/SidebarNavItem";
-import {
-  ROUTE_GROUP_BADGES,
-  type RouteGroup,
-} from "@/src/components/layouts/routes";
+import { type RouteGroup } from "@/src/components/layouts/routes";
 import { type NavigationItem } from "@/src/components/layouts/utilities/routes";
 import { useAppShellSidebarActions } from "@/src/features/app-shell/contexts/AppShellSidebarProvider";
 
@@ -118,7 +115,6 @@ function NavigationGroup({
           )}
         >
           {title}
-          {ROUTE_GROUP_BADGES[title as RouteGroup]}
         </span>
       </div>
       <NavigationList items={items} isCollapsed={isCollapsed} />

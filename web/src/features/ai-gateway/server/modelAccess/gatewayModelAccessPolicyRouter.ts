@@ -16,6 +16,7 @@ import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/serve
 import {
   GatewayModelAccessPolicyAssignmentsInputSchema,
   GatewayModelAccessPolicyPatternsSchema,
+  GatewayReasoningLevelSchema,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -138,6 +139,8 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
         onlyPricedModels: z.boolean().default(false),
+        allowFastMode: z.boolean().default(true),
+        maxReasoningLevel: GatewayReasoningLevelSchema.nullable().default(null),
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
       }),
     )
@@ -153,6 +156,8 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: input.name,
         allowedModels: input.allowedModels,
         onlyPricedModels: input.onlyPricedModels,
+        allowFastMode: input.allowFastMode,
+        maxReasoningLevel: input.maxReasoningLevel,
         assignments: input.assignments,
         session: ctx.session,
       });
@@ -164,6 +169,8 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
         onlyPricedModels: z.boolean().default(false),
+        allowFastMode: z.boolean().optional(),
+        maxReasoningLevel: GatewayReasoningLevelSchema.nullable().optional(),
         expectedUpdatedAt: z.date().optional(),
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
       }),
@@ -181,6 +188,8 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: input.name,
         allowedModels: input.allowedModels,
         onlyPricedModels: input.onlyPricedModels,
+        allowFastMode: input.allowFastMode,
+        maxReasoningLevel: input.maxReasoningLevel,
         expectedUpdatedAt: input.expectedUpdatedAt,
         assignments: input.assignments,
         session: ctx.session,

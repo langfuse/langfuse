@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary */
 import {
   assertUnreachable,
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
   InternalServerError,
@@ -8,6 +9,8 @@ import {
   parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
   type ObservationVariableMapping,
@@ -37,6 +40,7 @@ import {
   type LegacyPromptVariableMappingType,
   type PromptVariableMappingInputType,
   type PromptVariableMappingReadType,
+  type PublicEvaluationRuleTargetType,
   type PublicEvaluatorOutputDefinitionType,
 } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 
@@ -50,6 +54,7 @@ const PUBLIC_MAPPING_SOURCE_TO_INTERNAL_COLUMN: Record<
   tool_calls: "toolCalls",
   expected_output: "experimentItemExpectedOutput",
   experiment_item_metadata: "experimentItemMetadata",
+  threads: TRACE_TRANSCRIPT_EVAL_COLUMN,
 };
 
 const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
@@ -67,7 +72,34 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   experimentItemExpectedOutput: "expected_output",
   experimentItemMetadata: "experiment_item_metadata",
   experiment_item_metadata: "experiment_item_metadata",
+  [TRACE_TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
+
+type RuleTargetObject = EvalTargetObject | typeof TopicsTargetObject;
+
+const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
+  RuleTargetObject,
+  PublicEvaluationRuleTargetType
+> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "observation",
+  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE]: "legacy_trace",
+  [EvalTargetObject.DATASET]: "legacy_dataset",
+};
+
+const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
+  observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+  trace: [TopicsTargetObject],
+  legacy_trace: [EvalTargetObject.TRACE],
+  legacy_dataset: [EvalTargetObject.DATASET],
+} satisfies Record<PublicEvaluationRuleTargetType, RuleTargetObject[]>;
+
+export function toRuleTargetObjects(
+  target: PublicEvaluationRuleTargetType,
+): RuleTargetObject[] {
+  return RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target];
+}
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
@@ -103,6 +135,33 @@ export function toStoredMappingList(
   );
 }
 
+function toPublicMappingSource(selectedColumnId: string) {
+  return Object.hasOwn(
+    INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
+    selectedColumnId,
+  )
+    ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[selectedColumnId]
+    : undefined;
+}
+
+// The mapping a client would store by sending back what GET returns; null when
+// an entry has no public source.
+export function toRoundTrippedStoredMappingList(mappings: unknown) {
+  const parsed = observationVariableMappingList.safeParse(mappings);
+  if (!parsed.success) return null;
+  const publicMappings: PromptVariableMappingInputType[] = [];
+  for (const mapping of parsed.data) {
+    const source = toPublicMappingSource(mapping.selectedColumnId);
+    if (!source) return null;
+    publicMappings.push({
+      variable: mapping.templateVariable,
+      source,
+      ...(mapping.jsonSelector ? { jsonPath: mapping.jsonSelector } : {}),
+    });
+  }
+  return toStoredMappingList(publicMappings);
+}
+
 export function toApiReadMappings(
   mappings: unknown,
 ): PromptVariableMappingReadType[] {
@@ -115,12 +174,7 @@ export function toApiReadMappings(
   }
 
   return parsed.data.map((mapping) => {
-    const source = Object.hasOwn(
-      INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
-      mapping.selectedColumnId,
-    )
-      ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[mapping.selectedColumnId]
-      : undefined;
+    const source = toPublicMappingSource(mapping.selectedColumnId);
     // One unknown column must not fail a whole page of evaluators or rules.
     if (!source && mapping.selectedColumnId.trim()) {
       logger.warn("Unknown column in public evaluation mapping", {
@@ -443,10 +497,27 @@ export function toInternalAssignments(
 
 type ServiceRule = Awaited<ReturnType<RuleService["get"]>>;
 
+// A rule written by a newer release can carry a target this release does not
+// know, for example during a rollback.
+export function toPublicRuleTarget(
+  rule: Pick<ServiceRule, "id" | "projectId" | "targetObject">,
+) {
+  if (Object.hasOwn(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT, rule.targetObject)) {
+    return PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject];
+  }
+  logger.warn("Unknown evaluation rule target object", {
+    projectId: rule.projectId,
+    ruleId: rule.id,
+    targetObject: rule.targetObject,
+  });
+  return undefined;
+}
+
 export function toPublicRule(rule: ServiceRule) {
   return EvaluationRule.parse({
     id: rule.id,
     name: rule.name,
+    target: toPublicRuleTarget(rule),
     createdBy: toCreator(rule.createdByUser),
     enabled: rule.enabled,
     sampling: rule.sampling,

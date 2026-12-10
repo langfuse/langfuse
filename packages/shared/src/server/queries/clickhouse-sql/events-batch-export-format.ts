@@ -7,6 +7,26 @@ type OutputColumn = { name: string; sql: string; jsonTextInCsv?: boolean };
 
 const SCORE_NAME_PARAM_PREFIX = "exportScoreName";
 
+/**
+ * Every relation name of the export query: this wrapper's and
+ * `buildEventsBlobExportStreamQuery`'s. A score name becomes an output alias,
+ * so a score named like one of these gets no column, as it would shadow the
+ * relation. All carry the `__lf_` prefix, so a real score rarely matches.
+ *
+ * @knipignore Keep this export; the guard test checks it against the compiled query.
+ */
+export const EVENTS_BATCH_EXPORT_RELATION_NAMES: ReadonlySet<string> = new Set([
+  "__lf_e",
+  "__lf_s",
+  "__lf_ts",
+  "__lf_scores_agg",
+  "__lf_trace_scores_agg",
+  "__lf_scores",
+  "__lf_tmp",
+  "__lf_export_rows",
+  "__lf_r",
+]);
+
 /** The score array of one name, as either of the two types it can take. */
 const SCORE_VARIANT_TYPE = "Variant(Array(Float64), Array(String))";
 
@@ -46,42 +66,42 @@ const FILE_FORMATS = {
  * JSON text, like the JS CSV transform.
  */
 const FIXED_COLUMNS: OutputColumn[] = [
-  { name: "id", sql: "r.id" },
-  { name: "traceId", sql: "r.trace_id" },
+  { name: "id", sql: "__lf_r.id" },
+  { name: "traceId", sql: "__lf_r.trace_id" },
   // `normalizeEventsTraceName`: an empty trace name exports as null.
-  { name: "traceName", sql: "nullIf(r.trace_name, '')" },
-  { name: "type", sql: "r.type" },
-  { name: "name", sql: "r.name" },
-  { name: "startTime", sql: "r.start_time" },
-  { name: "endTime", sql: "r.end_time" },
-  { name: "completionStartTime", sql: "r.completion_start_time" },
-  { name: "environment", sql: "r.environment" },
-  { name: "version", sql: "r.version" },
-  { name: "userId", sql: "r.user_id" },
-  { name: "sessionId", sql: "r.session_id" },
-  { name: "level", sql: "r.level" },
-  { name: "statusMessage", sql: "r.status_message" },
-  { name: "promptName", sql: "r.prompt_name" },
-  { name: "promptId", sql: "r.prompt_id" },
-  { name: "promptVersion", sql: "r.prompt_version" },
-  { name: "modelId", sql: "r.model_id" },
-  { name: "providedModelName", sql: "r.provided_model_name" },
-  { name: "modelParameters", sql: "r.model_parameters" },
-  { name: "usageDetails", sql: "r.usage_details", jsonTextInCsv: true },
-  { name: "costDetails", sql: "r.cost_details", jsonTextInCsv: true },
-  { name: "totalCost", sql: "r.total_cost" },
-  { name: "input", sql: "r.input" },
-  { name: "output", sql: "r.output" },
+  { name: "traceName", sql: "nullIf(__lf_r.trace_name, '')" },
+  { name: "type", sql: "__lf_r.type" },
+  { name: "name", sql: "__lf_r.name" },
+  { name: "startTime", sql: "__lf_r.start_time" },
+  { name: "endTime", sql: "__lf_r.end_time" },
+  { name: "completionStartTime", sql: "__lf_r.completion_start_time" },
+  { name: "environment", sql: "__lf_r.environment" },
+  { name: "version", sql: "__lf_r.version" },
+  { name: "userId", sql: "__lf_r.user_id" },
+  { name: "sessionId", sql: "__lf_r.session_id" },
+  { name: "level", sql: "__lf_r.level" },
+  { name: "statusMessage", sql: "__lf_r.status_message" },
+  { name: "promptName", sql: "__lf_r.prompt_name" },
+  { name: "promptId", sql: "__lf_r.prompt_id" },
+  { name: "promptVersion", sql: "__lf_r.prompt_version" },
+  { name: "modelId", sql: "__lf_r.model_id" },
+  { name: "providedModelName", sql: "__lf_r.provided_model_name" },
+  { name: "modelParameters", sql: "__lf_r.model_parameters" },
+  { name: "usageDetails", sql: "__lf_r.usage_details", jsonTextInCsv: true },
+  { name: "costDetails", sql: "__lf_r.cost_details", jsonTextInCsv: true },
+  { name: "totalCost", sql: "__lf_r.total_cost" },
+  { name: "input", sql: "__lf_r.input" },
+  { name: "output", sql: "__lf_r.output" },
   {
     name: "metadata",
-    sql: mapWithFirstValuePerKey("r.metadata"),
+    sql: mapWithFirstValuePerKey("__lf_r.metadata"),
     jsonTextInCsv: true,
   },
-  { name: "latencyMs", sql: "r.latency" },
-  { name: "timeToFirstTokenMs", sql: "r.time_to_first_token" },
-  { name: "tags", sql: "r.tags", jsonTextInCsv: true },
-  { name: "release", sql: "r.release" },
-  { name: "parentObservationId", sql: "r.parent_observation_id" },
+  { name: "latencyMs", sql: "__lf_r.latency" },
+  { name: "timeToFirstTokenMs", sql: "__lf_r.time_to_first_token" },
+  { name: "tags", sql: "__lf_r.tags", jsonTextInCsv: true },
+  { name: "release", sql: "__lf_r.release" },
+  { name: "parentObservationId", sql: "__lf_r.parent_observation_id" },
 ];
 
 /** The JS path's `comments` column, left out here; a score of that name takes its slot. */
@@ -138,7 +158,9 @@ function scoreMapColumnsSql(fileFormat: BatchExportFileFormat): string {
  * - CSV quotes strings only, not numbers, and writes a header for zero rows;
  * - the order of values inside one score array may differ (it is unordered
  *   in both paths);
- * - a score name that is empty or holds a NUL byte gets no column.
+ * - a score name that is empty, holds a NUL byte or equals one of the
+ *   query's relation names ({@link EVENTS_BATCH_EXPORT_RELATION_NAMES})
+ *   gets no column.
  *
  * Each of `scoreNames` becomes a column after the fixed ones; a score named
  * like a fixed column replaces that column's value at its position, as the
@@ -165,9 +187,12 @@ export function buildEventsBatchExportFormattedQuery({
   const scoreParams: Record<string, string> = {};
 
   // A Set keeps the first position of a duplicated name, like object keys.
-  // The identifier quoter rejects empty names and NUL bytes.
+  // `quoteClickhouseIdentifier` rejects empty names and NUL bytes.
   const columnScoreNames = [...new Set(scoreNames)].filter(
-    (name) => name.length > 0 && !name.includes("\0"),
+    (name) =>
+      name.length > 0 &&
+      !name.includes("\0") &&
+      !EVENTS_BATCH_EXPORT_RELATION_NAMES.has(name),
   );
   columnScoreNames.forEach((scoreName, index) => {
     const paramName = `${SCORE_NAME_PARAM_PREFIX}${index}`;
@@ -175,7 +200,7 @@ export function buildEventsBatchExportFormattedQuery({
     // An absent score is null in JSON and `""` in CSV.
     const column = {
       name: scoreName,
-      sql: `r.__scores[{${paramName}: String}]`,
+      sql: `__lf_r.__scores[{${paramName}: String}]`,
     };
     const existing = columns.findIndex((c) => c.name === scoreName);
     if (existing >= 0) columns[existing] = column;
@@ -196,7 +221,7 @@ export function buildEventsBatchExportFormattedQuery({
     .join(",\n  ");
 
   // The middle select builds the score map once per row, so each score column
-  // is a small lookup. Columns are read as `r.<column>` because an output
+  // is a small lookup. Columns are read as `__lf_r.<column>` because an output
   // alias, which a score name controls, would shadow an unqualified column.
   const formattedQuery = `SELECT
   ${projection}
@@ -206,8 +231,8 @@ FROM (
     ${scoreMapColumnsSql(fileFormat)}
   FROM (
 ${query}
-  ) AS export_rows
-) AS r`;
+  ) AS __lf_export_rows
+) AS __lf_r`;
 
   return {
     query: formattedQuery,

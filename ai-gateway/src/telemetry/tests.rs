@@ -33,6 +33,8 @@ fn facts(project: &str) -> InferenceFacts {
         response_body_bytes: 0,
         metadata: json!({"key_id": project, "ingestion_mode": "usage"}),
         outcome: RelayOutcome::Eof,
+        client_disconnected: false,
+        usage_estimated: false,
         charged_cost_details: None,
         rejection: None,
         inference: crate::capture::ProviderFacts::default(),

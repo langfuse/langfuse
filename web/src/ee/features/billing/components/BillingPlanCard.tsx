@@ -18,7 +18,7 @@ import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPane
 
 import { BillingDiscountView } from "./BillingDiscountView";
 import { BillingQuietLink } from "./BillingQuietLink";
-import { BillingSwitchPlanDialog } from "./BillingSwitchPlanDialog";
+import { PlanPickerDialogController } from "./PlanPickerDialogController";
 import { StripeCancellationButton } from "./StripeCancellationButton";
 import { StripeCustomerPortalButton } from "./StripeCustomerPortalButton";
 import { useBillingInformation } from "./useBillingInformation";
@@ -115,6 +115,7 @@ export function BillingPlanCard({
   );
   const isManualPlan = Boolean(organization?.cloudConfig?.plan);
   const isTopPlan = (product?.orderKey ?? 0) >= topPlanOrderKey;
+  // Details that failed to load also hide a scheduled change, which a new pick would drop unseen.
   const isPlanChangeDisabled =
     isActivating || (hasActiveSubscription && !hasValidPaymentMethod);
   // A plan set by the Langfuse team has no badge.
@@ -174,11 +175,17 @@ export function BillingPlanCard({
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {!isManualPlan && isCancelScheduled ? (
-            <BillingSwitchPlanDialog
-              disabled={isPlanChangeDisabled}
-              label="Change plan"
-              variant="ghost"
-            />
+            <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
+              {({ openDialog }) => (
+                <Button
+                  variant="ghost"
+                  disabled={isPlanChangeDisabled}
+                  onClick={openDialog}
+                >
+                  Change plan
+                </Button>
+              )}
+            </PlanPickerDialogController>
           ) : null}
           {isManualPlan ? (
             <Button
@@ -195,18 +202,26 @@ export function BillingPlanCard({
             />
           ) : null}
           {!isManualPlan && !isCancelScheduled && isTopPlan ? (
-            <BillingSwitchPlanDialog
-              disabled={isPlanChangeDisabled}
-              label="Change plan"
-              variant="secondary"
-            />
+            <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
+              {({ openDialog }) => (
+                <Button
+                  variant="secondary"
+                  disabled={isPlanChangeDisabled}
+                  onClick={openDialog}
+                >
+                  Change plan
+                </Button>
+              )}
+            </PlanPickerDialogController>
           ) : null}
           {!isManualPlan && !isCancelScheduled && !isTopPlan ? (
-            <BillingSwitchPlanDialog
-              disabled={isPlanChangeDisabled}
-              label="Upgrade plan"
-              variant="default"
-            />
+            <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
+              {({ openDialog }) => (
+                <Button disabled={isPlanChangeDisabled} onClick={openDialog}>
+                  Upgrade plan
+                </Button>
+              )}
+            </PlanPickerDialogController>
           ) : null}
         </div>
       </div>

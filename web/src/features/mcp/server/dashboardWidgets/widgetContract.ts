@@ -21,8 +21,8 @@ import {
   partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
-import type { ServerContext } from "@/src/features/mcp/types";
-import { getDashboardAuthoringUser } from "./authoringAccess";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { getDashboardUser } from "./authoringAccess";
 
 // MCP clients consume a plain object schema; the full kind-specific schema
 // validates calls and is available through getDashboardWidgetGuide.
@@ -100,7 +100,7 @@ export function toMcpWidget(widget: WidgetReadDomain) {
 
 export async function saveMcpWidget(
   input: z.infer<typeof widgetSaveInput>,
-  context: ServerContext,
+  context: AuthorizedServerContext,
   toolName:
     | "createDashboardWidget"
     | "updateDashboardWidget"
@@ -108,10 +108,10 @@ export async function saveMcpWidget(
 ) {
   let userId: string | undefined;
   if (context.inAppAgent) {
-    const user = await getDashboardAuthoringUser(context);
+    const user = await getDashboardUser(context);
     if (!user)
       throw new ForbiddenError(
-        "New dashboard widget authoring is not enabled for this user.",
+        "You do not have permission to edit dashboard widgets.",
       );
     if (
       context.inAppAgent.permissions !== "tool-allowlist" ||

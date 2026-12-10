@@ -20,9 +20,12 @@ import {
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
   GatewayResolveSpendLimitsSchema,
+  GatewayResolveUserGroupsSchema,
   gatewayApiFormats,
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
 
@@ -35,6 +38,24 @@ const invalidatedEntryTtlSeconds = 5;
  */
 export const GATEWAY_RESOLVE_KEY_NON_EXISTENT = "gateway-key-non-existent";
 
+const CachedVirtualModelStepSchema = z.object({
+  strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
+  targets: z.array(
+    z.object({
+      connectionId: z.string(),
+      model: z.string(),
+      weight: z.number(),
+    }),
+  ),
+});
+
+const CachedVirtualModelSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  steps: z.array(CachedVirtualModelStepSchema),
+});
+export type CachedVirtualModel = z.infer<typeof CachedVirtualModelSchema>;
+
 export const CachedResolveContext = z.object({
   organizationId: z.string(),
   apiKeyId: z.string(),
@@ -43,6 +64,7 @@ export const CachedResolveContext = z.object({
   apiKeyName: z.string().nullable().default(null),
   userName: z.string().nullable().default(null),
   userEmail: z.string().nullable().default(null),
+  userGroups: GatewayResolveUserGroupsSchema.default([]),
   keyMetadata: GatewayMetadataSchema,
   /**
    * Model patterns of the key; null allows every model the admin enabled.
@@ -59,6 +81,8 @@ export const CachedResolveContext = z.object({
       z.object({
         allowedModels: z.array(z.string()),
         onlyPricedModels: z.boolean(),
+        allowFastMode: z.boolean(),
+        maxReasoningLevel: GatewayReasoningLevelSchema.nullable(),
       }),
     )
     .nullable(),
@@ -99,6 +123,9 @@ const CachedResolveEntry = z.union([
 
 const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
   createGatewayResolveContextCacheKey(apiFormat, fastHashedSecretKey);
+
+const virtualModelsCacheKey = (organizationId: string) =>
+  `${CACHE_PREFIX}:vm:${organizationId}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -212,6 +239,70 @@ export class GatewayResolveCache {
     }
   }
 
+  async getVirtualModel(params: {
+    organizationId: string;
+    slug: string;
+  }): Promise<
+    { hit: true; virtualModel: CachedVirtualModel | null } | { hit: false }
+  > {
+    if (!this.enabled) return { hit: false };
+
+    const key = virtualModelsCacheKey(params.organizationId);
+    try {
+      const cached = await this.redis!.get(key);
+      if (!cached) return { hit: false };
+
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) return { hit: false };
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      const record = entry as Record<string, unknown>;
+      if (!Object.hasOwn(record, params.slug)) {
+        return { hit: true, virtualModel: null };
+      }
+
+      const parsed = CachedVirtualModelSchema.safeParse(record[params.slug]);
+      if (!parsed.success) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      return { hit: true, virtualModel: parsed.data };
+    } catch (error) {
+      logger.error("Error reading gateway virtual model resolve cache", error);
+      return { hit: false };
+    }
+  }
+
+  async setVirtualModels(params: {
+    organizationId: string;
+    virtualModels: readonly CachedVirtualModel[];
+  }) {
+    if (!this.enabled) return;
+
+    const key = virtualModelsCacheKey(params.organizationId);
+    const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    const bySlug: Record<string, CachedVirtualModel> = Object.create(
+      null,
+    ) as Record<string, CachedVirtualModel>;
+    for (const vm of params.virtualModels) {
+      bySlug[vm.slug] = vm;
+    }
+    try {
+      // NX so a stale read cannot overwrite an invalidation marker.
+      await this.redis!.set(
+        key,
+        JSON.stringify(bySlug),
+        "EX",
+        configuredTtl,
+        "NX",
+      );
+    } catch (error) {
+      logger.error("Error writing gateway virtual model resolve cache", error);
+    }
+  }
+
   /**
    * Drops every cached resolve context for an organization. Call this after any
    * change that alters what /resolve would answer: connections, credentials,
@@ -226,6 +317,11 @@ export class GatewayResolveCache {
       await Promise.all([
         this.redis!.del(index),
         ...keys.map((key) => this.redis!.del(key)),
+        markCacheEntriesInvalidated(
+          this.redis!,
+          [virtualModelsCacheKey(organizationId)],
+          invalidatedEntryTtlSeconds,
+        ),
       ]);
     } catch (error) {
       logger.error("Error invalidating gateway resolve cache", error);

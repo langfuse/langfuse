@@ -28,7 +28,7 @@ env:
   # Keep the test job node-version matrices in sync. GitHub does not allow the
   # env context in jobs.<job_id>.name, so matrix jobs use matrix.node-version
   # for their display names.
-  NODE_VERSION: 24
+  NODE_VERSION: 26
   # golang-migrate release installed for ClickHouse migrations. The cache key
   # and scripts/ci/install-golang-migrate.sh both read this value.
   GOLANG_MIGRATE_VERSION: v4.19.1
@@ -78,6 +78,7 @@ jobs:
     if: github.event_name == 'push'
     outputs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
+      skip_docker_build: ${{ steps.skip_check.outputs.skip_docker_build }}
     timeout-minutes: 15
     permissions:
       actions: read
@@ -129,6 +130,16 @@ jobs:
           if [[ -n "$MATCH" ]]; then
             echo "::notice::Tree $CURRENT_TREE already tested in successful run $MATCH — skipping"
             echo "should_skip=true" >> "$GITHUB_OUTPUT"
+            # A run whose test-docker-build fell back to public UBI9 never
+            # tested the Iron Bank image, so test-docker-build reruns here.
+            if FALLBACK_STEPS=$(timeout 10s gh api --paginate "repos/$REPOSITORY/actions/runs/$MATCH/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("test-docker-build")) | .steps[]
+                | select(.name == "Fall back to public UBI9 bases" and .conclusion == "success") | .name') \
+              && [[ -z "$FALLBACK_STEPS" ]]; then
+              echo "skip_docker_build=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::Run $MATCH did not verify the Iron Bank image; running test-docker-build"
+            fi
           else
             echo "::notice::No verified duplicate after $ATTEMPTS lookup(s); running CI"
             echo "should_skip=false" >> "$GITHUB_OUTPUT"
@@ -770,9 +781,11 @@ jobs:
     # pre-job only runs on push events; everywhere else it resolves as skipped
     # at run creation, so this job starts immediately (!cancelled() lets the
     # condition evaluate despite the skipped dependency).
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.pre-job.outputs.should_skip != 'true') }}
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.pre-job.outputs.skip_docker_build != 'true') }}
     env:
       DOCKER_COMPOSE_FILE: docker-compose.build.yml
+      PUBLIC_UBI9_BASE: registry.access.redhat.com/ubi9/ubi:9.9
+      PUBLIC_UBI9_MICRO: registry.access.redhat.com/ubi9/ubi-micro:9.9
     strategy:
       fail-fast: false
       matrix:
@@ -822,16 +835,32 @@ jobs:
           else
             echo "Fork run without Registry1 access, building on Red Hat's public UBI9." >&2
             echo "ironbank=false" >> "$GITHUB_OUTPUT"
-            echo "base=registry.access.redhat.com/ubi9/ubi:9.9" >> "$GITHUB_OUTPUT"
-            echo "micro=registry.access.redhat.com/ubi9/ubi-micro:9.9" >> "$GITHUB_OUTPUT"
+            echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
+            echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
           fi
+      # Registry1 outages (unreachable from GitHub runners) would otherwise
+      # block every PR and the merge queue, so pull_request and merge_group test
+      # builds tolerate a failed login and fall back to public UBI9. Trade-off:
+      # a green test build may have been tested on public UBI9 rather than the
+      # Iron Bank image; content and FIPS OpenSSL are the same. Pushes stay
+      # strict, and pre-job reruns this job on main when the queue run fell
+      # back (it matches the fallback step's name below).
       - name: Login to Iron Bank
+        id: ironbank-login
         if: steps.bases.outputs.ironbank == 'true'
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: registry1.dso.mil
           username: ${{ secrets.IRONBANK_USER }}
           password: ${{ secrets.IRONBANK_PASS }}
+      - name: Fall back to public UBI9 bases
+        id: fallback-bases
+        if: steps.ironbank-login.outcome == 'failure'
+        run: |
+          echo "::warning::Iron Bank login failed, building this test image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
+          echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
+          echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
       - name: Setup Blacksmith Builder
         uses: useblacksmith/setup-docker-builder@1e75355f81cbb3f93cba1eb5dd5e5b05110ca8f9 # v2.0.1
         with:
@@ -846,8 +875,8 @@ jobs:
       - name: Build images
         # Type-checking runs in the lint job; release builds retain it.
         env:
-          BASE_IMAGE: ${{ steps.bases.outputs.base }}
-          MICRO_BASE_IMAGE: ${{ steps.bases.outputs.micro }}
+          BASE_IMAGE: ${{ steps.fallback-bases.outputs.base || steps.bases.outputs.base }}
+          MICRO_BASE_IMAGE: ${{ steps.fallback-bases.outputs.micro || steps.bases.outputs.micro }}
         run: |
           docker compose -f "$DOCKER_COMPOSE_FILE" build --print > /tmp/bake.json
           if [ "${{ matrix.component }}" = "web" ]; then
@@ -917,7 +946,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [26]
         postgres-version: [15]
         deploy-mode: ["", "-azure", "-redis-cluster"]
     steps:
@@ -995,6 +1024,35 @@ jobs:
           (set +e; docker compose --env-file .env.runtime -f docker-compose.dev${{ matrix.deploy-mode }}.yml up -d --wait --wait-timeout 180 > /tmp/compose-up.log 2>&1; echo $? > /tmp/compose-up.exit) &
         env:
           POSTGRES_VERSION: ${{ matrix.postgres-version }}
+      - name: Provide ClickHouse client via dev container for dev-tables setup
+        if: matrix.deploy-mode == ''
+        # The clickhouse-server container already ships the client binary;
+        # a shim avoids re-downloading the ~300MB client package every run.
+        run: |
+          sudo tee /usr/local/bin/clickhouse > /dev/null <<'EOF'
+          #!/bin/bash
+          exec docker exec -i langfuse-clickhouse clickhouse "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/clickhouse
+      - name: Migrate ClickHouse in background
+        # Independent of the build and of Postgres, so let the build overlap
+        # the ClickHouse migrations and dev tables. Every deploy mode uses the
+        # same ClickHouse settings as the default .env. The wait is unbounded
+        # here: "Wait for dev containers" and "Migrate DB" bound both
+        # prerequisites and collect the result.
+        run: |
+          (set +e
+            until [ -f /tmp/compose-up.exit ] && [ -f /tmp/migrate-installed ]; do sleep 1; done
+            if [ "$(cat /tmp/compose-up.exit)" != 0 ]; then
+              echo "Skipped: docker compose up failed"
+              echo 1 > /tmp/ch-migrate.exit
+              exit
+            fi
+            pnpm --filter=shared ch:up \
+              && { [ "$SETUP_DEV_TABLES" != true ] || pnpm --filter=shared ch:dev-tables; }
+            echo $? > /tmp/ch-migrate.exit) > /tmp/ch-migrate.log 2>&1 &
+        env:
+          SETUP_DEV_TABLES: ${{ matrix.deploy-mode == '' }}
       - name: Build
         run: pnpm turbo run build:test
         env:
@@ -1005,7 +1063,8 @@ jobs:
           NEXT_IGNORE_BUILD_ERRORS: "true"
       - name: Finalize build for runtime environment
         run: |
-          cp .env.runtime .env
+          # Atomic, as the background ClickHouse migration may be reading .env.
+          cp .env.runtime .env.next && mv .env.next .env
           pnpm --filter web exec dotenv -e ../.env -- next build --experimental-build-mode generate
         env:
           NEXT_DISABLE_BUILD_CACHE: "true"
@@ -1025,21 +1084,10 @@ jobs:
           timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
             || { cat /tmp/migrate-install.log; exit 1; }
           pnpm run db:migrate
-          pnpm --filter=shared ch:up
-      - name: Provide ClickHouse client via dev container for dev-tables setup
-        if: matrix.deploy-mode == ''
-        # The clickhouse-server container already ships the client binary;
-        # a shim avoids re-downloading the ~300MB client package every run.
-        run: |
-          sudo tee /usr/local/bin/clickhouse > /dev/null <<'EOF'
-          #!/bin/bash
-          exec docker exec -i langfuse-clickhouse clickhouse "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/clickhouse
-      - name: Setup Dev Tables
-        if: matrix.deploy-mode == ''
-        run: |
-          pnpm --filter=shared ch:dev-tables
+          timeout 300 bash -c 'until [ -f /tmp/ch-migrate.exit ]; do sleep 1; done' \
+            || echo "Timed out waiting for background ClickHouse migration"
+          cat /tmp/ch-migrate.log
+          exit "$(cat /tmp/ch-migrate.exit 2>/dev/null || echo 1)"
       - name: Start Langfuse
         # Backgrounded, so this step reports success as soon as it has forked
         # and says nothing about whether the server came up. Keep the output so
@@ -1075,12 +1123,14 @@ jobs:
         # The server tests are I/O-bound (Postgres/ClickHouse/HTTP roundtrips),
         # but still need one runner vCPU per worker to avoid oversubscribing the
         # local databases when several DB-heavy files run concurrently. Worker
-        # isolation is configured per project in vitest.config.mts. The
-        # CPU-bound client (jsdom) tests measured slower when merged into this
-        # invocation, so they run in their own parallel job below.
+        # isolation is configured per project in vitest.server.config.mts,
+        # loaded directly so vitest does not also resolve the client and
+        # Storybook projects. The CPU-bound client (jsdom) tests measured
+        # slower when merged into this invocation, so they run in their own
+        # parallel job below.
         env:
           NODE_COMPILE_CACHE: /tmp/node-compile-cache
-        run: npx dotenv -e ../.env.test -e ../.env -- vitest run --project server --project server-isolated --project server-shared-source --project server-unit --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
+        run: npx dotenv -e ../.env.test -e ../.env -- vitest run -c vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
         # when something failed — a test that fails for a server-side reason is
@@ -1146,7 +1196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [26]
         postgres-version: [15]
         deploy-mode: ["", "-azure", "-redis-cluster"]
     steps:
@@ -1300,17 +1350,17 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME_READ }}
           password: ${{ secrets.DOCKERHUB_TOKEN_READ }}
-      - name: Use Node.js 24 without cache
+      - name: Use Node.js ${{ env.NODE_VERSION }} without cache
         if: env.CI_CACHE_ALLOWED != 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
-      - name: Use Node.js 24 with pnpm cache
+      - name: Use Node.js ${{ env.NODE_VERSION }} with pnpm cache
         if: env.CI_CACHE_ALLOWED == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # zizmor: ignore[cache-poisoning] test job dependency cache only; no released artifacts are built or published from this cached state
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
           cache-dependency-path: "pnpm-lock.yaml"
       - name: install dependencies
@@ -1396,7 +1446,7 @@ jobs:
       - llm-connections-filter
     # Fork pull requests get no provider secrets, so the live suites cannot run there.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (startsWith(github.ref, 'refs/tags/') || ((github.event_name != 'push' || needs.pre-job.outputs.should_skip != 'true') && (needs.llm-connections-filter.outputs.llm_connections == 'true' || needs.llm-connections-filter.outputs.topics_llm == 'true' || github.event_name == 'workflow_dispatch'))) }}
-    name: test-worker-llm-connections (node24, pg15)
+    name: test-worker-llm-connections (node26, pg15)
     env:
       NODE_ENV: test
     steps:
@@ -2024,6 +2074,7 @@ jobs:
     permissions:
       packages: write
       contents: read
+      id-token: write # assume the Iron Bank mirror role via OIDC
 
     steps:
       - name: Checkout
@@ -2046,11 +2097,43 @@ jobs:
       # Released images always build on the Iron Bank bases. Both ubi9 and
       # ubi9-micro publish an OCI index covering linux/amd64 and linux/arm64,
       # so every leg of the platform matrix resolves there.
+      #
+      # When vars.IRONBANK_MIRROR_ROLE_ARN is set, the bases come from an ECR
+      # mirror of registry1 instead of registry1 itself. The mirror copies
+      # signature-verified images with their digests preserved, so they are the
+      # same images. Set the variable while registry1 is unavailable and unset
+      # it to go back to registry1.
+      - name: Assume Iron Bank mirror role
+        if: vars.IRONBANK_MIRROR_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          role-to-assume: ${{ vars.IRONBANK_MIRROR_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Log in to Iron Bank mirror
+        id: ironbank-mirror
+        if: vars.IRONBANK_MIRROR_ROLE_ARN != ''
+        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
+      - name: Log in to Iron Bank
+        if: vars.IRONBANK_MIRROR_ROLE_ARN == ''
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: registry1.dso.mil
+          username: ${{ secrets.IRONBANK_USER }}
+          password: ${{ secrets.IRONBANK_PASS }}
       - name: Resolve FIPS base images
         id: bases
         env:
           IRONBANK_USER: ${{ secrets.IRONBANK_USER }}
+          MIRROR_REGISTRY: ${{ steps.ironbank-mirror.outputs.registry }}
         run: |
+          # The base.name label always names the registry1 image, which the
+          # mirror's copy is identical to.
+          echo "label_micro=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9" >> "$GITHUB_OUTPUT"
+          if [ -n "$MIRROR_REGISTRY" ]; then
+            echo "base=${MIRROR_REGISTRY}/ironbank/ubi9:9.9" >> "$GITHUB_OUTPUT"
+            echo "micro=${MIRROR_REGISTRY}/ironbank/ubi9-micro:9.9" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$IRONBANK_USER" ]; then
             # Releases only ever build in this repo, so a missing credential is
             # a misconfiguration. Publishing images that claim Iron Bank
@@ -2061,12 +2144,6 @@ jobs:
           fi
           echo "base=registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.9" >> "$GITHUB_OUTPUT"
           echo "micro=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9" >> "$GITHUB_OUTPUT"
-      - name: Log in to Iron Bank
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: registry1.dso.mil
-          username: ${{ secrets.IRONBANK_USER }}
-          password: ${{ secrets.IRONBANK_PASS }}
       # build-push-action v2 requires this step; it no longer sets up buildkit
       # itself. Both inputs are load-bearing, do not drop them:
       # - cache-key is required as of setup-docker-builder v2. Without it the
@@ -2084,7 +2161,7 @@ jobs:
         id: image-labels
         env:
           COMPONENT: ${{ matrix.component }}
-          MICRO_BASE_IMAGE: ${{ steps.bases.outputs.micro }}
+          MICRO_BASE_IMAGE: ${{ steps.bases.outputs.label_micro }}
         run: |
           {
             echo "labels<<IMAGE_LABELS_EOF"

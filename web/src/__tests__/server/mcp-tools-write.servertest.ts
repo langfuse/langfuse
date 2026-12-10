@@ -55,6 +55,7 @@ import {
   LLMAdapter,
   PROMPT_LABELS_MAX_COUNT,
   SkillVersionSchema,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
@@ -91,6 +92,8 @@ import {
   updateEvaluatorTool,
   handleUpdateEvaluator,
 } from "@/src/features/mcp/server/evals/tools/updateEvaluator";
+import { handleGetEvaluator } from "@/src/features/mcp/server/evals/tools/getEvaluator";
+import { handleListEvaluators } from "@/src/features/mcp/server/evals/tools/listEvaluators";
 import {
   McpEvaluatorInput,
   McpUpdateEvaluatorInput,
@@ -101,6 +104,7 @@ import {
 } from "@/src/features/mcp/server/evals/tools/createEvaluationRule";
 import { handleUpdateEvaluationRule } from "@/src/features/mcp/server/evals/tools/updateEvaluationRule";
 import { handleDeleteEvaluationRule } from "@/src/features/mcp/server/evals/tools/deleteEvaluationRule";
+import { handleListEvaluationRules } from "@/src/features/mcp/server/evals/tools/listEvaluationRules";
 import { handleDeleteEvaluator } from "@/src/features/mcp/server/evals/tools/deleteEvaluator";
 import {
   handleTestEvaluator,
@@ -709,6 +713,57 @@ describe("MCP Write Tools", () => {
       }
     });
 
+    it("tests an evaluator against a whole trace when observationId is omitted", async () => {
+      const setup = await createMcpTestSetup();
+      const traceId = nanoid();
+      const startTime = "2026-08-11T12:00:00.000Z";
+      const traceResult = {
+        success: false as const,
+        error: "Code eval dispatcher is not configured",
+        durationMs: 25,
+      };
+      const testEvaluatorSpy = vi.spyOn(
+        EvaluatorService.prototype,
+        "testEvaluator",
+      );
+      const testEvaluatorOnTraceSpy = vi
+        .spyOn(EvaluatorService.prototype, "testEvaluatorOnTrace")
+        .mockResolvedValue({
+          ...traceResult,
+          variables: [{ var: "threads", value: [{ messages: [] }] }],
+        });
+
+      try {
+        await expect(
+          handleTestEvaluator(
+            {
+              type: "CODE",
+              sourceCode: "return { score: 1 };",
+              sourceCodeLanguage: "TYPESCRIPT",
+              traceId,
+              startTime,
+            } as never,
+            setup.context,
+          ),
+        ).resolves.toEqual(traceResult);
+        expect(testEvaluatorOnTraceSpy).toHaveBeenCalledExactlyOnceWith({
+          orgId: setup.orgId,
+          projectId: setup.projectId,
+          definition: {
+            type: "CODE",
+            sourceCode: "return { score: 1 };",
+            sourceCodeLanguage: "TYPESCRIPT",
+          },
+          traceId,
+          timestamp: new Date(startTime),
+        });
+        expect(testEvaluatorSpy).not.toHaveBeenCalled();
+      } finally {
+        testEvaluatorSpy.mockRestore();
+        testEvaluatorOnTraceSpy.mockRestore();
+      }
+    });
+
     it("documents required evaluator inputs with an example that validates", () => {
       for (const [tool, schema] of [
         [createEvaluatorTool, McpEvaluatorInput],
@@ -1006,6 +1061,198 @@ describe("MCP Write Tools", () => {
       ).rejects.toThrow(
         "Code evaluator mappings are managed by Langfuse and cannot be provided.",
       );
+    });
+
+    it("creates, lists, and updates trace rules whose mappings read threads", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator, rule: observationRule } =
+        await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const threadsMapping = [
+        {
+          variable: "input",
+          source: "threads" as const,
+          jsonPath: "$[0].messages",
+        },
+        {
+          variable: "output",
+          source: "threads" as const,
+          jsonPath: "$[-1:].messages",
+        },
+      ];
+
+      const traceRule = (await handleCreateEvaluationRule(
+        {
+          name: `mcp-trace-rule-${nanoid()}`,
+          target: "trace",
+          evaluatorAssignments: [
+            { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+          ],
+          enabled: true,
+          sampling: 1,
+          filter: [
+            {
+              column: "environment",
+              operator: "=",
+              value: "production",
+              type: "string",
+            },
+          ],
+        },
+        setup.context,
+      )) as { id: string };
+
+      expect(traceRule).toMatchObject({
+        target: "trace",
+        evaluators: [
+          { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+        ],
+      });
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({
+          where: { id: traceRule.id },
+          select: { targetObject: true },
+        }),
+      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+
+      const listedIds = async (target: "observation" | "trace") =>
+        (
+          (await handleListEvaluationRules(
+            { page: 1, limit: 50, target },
+            setup.context,
+          )) as { data: Array<{ id: string }> }
+        ).data.map(({ id }) => id);
+      await expect(listedIds("trace")).resolves.toEqual([traceRule.id]);
+      await expect(listedIds("observation")).resolves.toEqual([
+        observationRule.id,
+      ]);
+
+      await expect(
+        handleUpdateEvaluationRule(
+          {
+            evaluationRuleId: traceRule.id,
+            sampling: 0.5,
+            evaluatorAssignments: [
+              {
+                evaluatorId: evaluator.id,
+                variableMapping: [
+                  { variable: "input", source: "threads" },
+                  { variable: "output", source: "threads" },
+                ],
+              },
+            ],
+          },
+          setup.context,
+        ),
+      ).resolves.toMatchObject({
+        id: traceRule.id,
+        target: "trace",
+        sampling: 0.5,
+      });
+    });
+
+    it("includes trace rules in evaluator references", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator, rule: observationRule } =
+        await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const traceRule = (await handleCreateEvaluationRule(
+        {
+          name: `mcp-trace-rule-${nanoid()}`,
+          target: "trace",
+          evaluatorAssignments: [
+            {
+              evaluatorId: evaluator.id,
+              variableMapping: [
+                { variable: "input", source: "threads" },
+                { variable: "output", source: "threads" },
+              ],
+            },
+          ],
+          enabled: true,
+          sampling: 1,
+        },
+        setup.context,
+      )) as { id: string };
+      const expectedReferences = expect.arrayContaining([
+        expect.objectContaining({
+          evaluationRule: { id: traceRule.id, target: "trace" },
+        }),
+        expect.objectContaining({
+          evaluationRule: { id: observationRule.id, target: "observation" },
+        }),
+      ]);
+
+      const fetched = await handleGetEvaluator(
+        { evaluatorId: evaluator.id },
+        setup.context,
+      );
+      expect(fetched).toMatchObject({ assignments: expectedReferences });
+      expect(JSON.stringify(fetched)).not.toContain(TopicsTargetObject);
+
+      const listed = (await handleListEvaluators(
+        { page: 1, limit: 50 },
+        setup.context,
+      )) as { data: Array<{ id: string; assignedRuleIds: string[] }> };
+      expect(
+        listed.data.find(({ id }) => id === evaluator.id)?.assignedRuleIds,
+      ).toEqual(expect.arrayContaining([traceRule.id, observationRule.id]));
+
+      const updated = await handleUpdateEvaluator(
+        {
+          evaluatorId: evaluator.id,
+          name: `${evaluator.name}-renamed`,
+          type: "LLM_AS_JUDGE",
+          prompt: "Judge {{input}} against {{output}}",
+          outputDefinition: mcpEvalOutputDefinition,
+          variableMapping: [
+            { templateVariable: "input", selectedColumnId: "input" },
+            { templateVariable: "output", selectedColumnId: "output" },
+          ],
+        },
+        setup.context,
+      );
+      expect(updated).toMatchObject({ assignments: expectedReferences });
+      expect(JSON.stringify(updated)).not.toContain(TopicsTargetObject);
+    });
+
+    it("rejects trace rules in legacy write mode", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator } = await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const previousWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+      Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "legacy" });
+      try {
+        await expect(
+          handleCreateEvaluationRule(
+            {
+              name: `mcp-legacy-trace-rule-${nanoid()}`,
+              target: "trace",
+              evaluatorAssignments: [
+                {
+                  evaluatorId: evaluator.id,
+                  variableMapping: [
+                    { variable: "input", source: "threads" },
+                    { variable: "output", source: "threads" },
+                  ],
+                },
+              ],
+              enabled: true,
+              sampling: 1,
+            },
+            setup.context,
+          ),
+        ).rejects.toThrow("LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy");
+      } finally {
+        Object.assign(env, {
+          LANGFUSE_MIGRATION_V4_WRITE_MODE: previousWriteMode,
+        });
+      }
+      await expect(
+        prisma.evaluationRule.count({
+          where: {
+            projectId: setup.projectId,
+            targetObject: TopicsTargetObject,
+          },
+        }),
+      ).resolves.toBe(0);
     });
   });
 

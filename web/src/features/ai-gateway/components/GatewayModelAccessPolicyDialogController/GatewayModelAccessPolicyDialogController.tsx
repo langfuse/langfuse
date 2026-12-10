@@ -8,7 +8,10 @@ import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/GatewayModelAccessPolicyFormDialog";
-import { GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import {
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+} from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
@@ -174,9 +177,16 @@ function PolicyDialogContent({
     enabled: isOpen && needsModels,
   });
   const nonBilledModels = enabledModels
-    ? enabledModels.models
-        .filter((model) => !providerReportsBilledCost(model.provider))
-        .map((model) => model.model)
+    ? [
+        ...new Set([
+          ...enabledModels.models
+            .filter((model) => !providerReportsBilledCost(model.provider))
+            .map((model) => model.model),
+          ...(enabledModels.virtualModels ?? []).flatMap(
+            (vm) => vm.nonBilledTargetModels ?? [],
+          ),
+        ]),
+      ]
     : [];
   const pricedModels = useGatewayPricedModels({
     organizationId,
@@ -236,6 +246,8 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           onlyPricedModels: values.onlyPricedModels,
+          allowFastMode: values.allowFastMode,
+          maxReasoningLevel: values.maxReasoningLevel,
           assignments,
         });
       } else {
@@ -245,6 +257,8 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           onlyPricedModels: values.onlyPricedModels,
+          allowFastMode: values.allowFastMode,
+          maxReasoningLevel: values.maxReasoningLevel,
           expectedUpdatedAt: state.policy.updatedAt,
           assignments,
         });
@@ -262,12 +276,15 @@ function PolicyDialogContent({
           name: "",
           allowedModels: [],
           onlyPricedModels: false,
+          ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
           targets: [],
         }
       : {
           name: state.policy.name,
           allowedModels: state.policy.allowedModels,
           onlyPricedModels: state.policy.onlyPricedModels,
+          allowFastMode: state.policy.allowFastMode,
+          maxReasoningLevel: state.policy.maxReasoningLevel,
           targets: assignmentsToTargetOptions(state.policy.assignments, {
             everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
           }),

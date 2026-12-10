@@ -17,6 +17,7 @@ import {
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
@@ -1428,6 +1429,18 @@ export const eventsObservationsView = {
       type: "string",
       description:
         "Identifier of the user an AI Gateway key is bound to. Empty for service keys and for traffic that did not pass through the gateway.",
+      highCardinality: true,
+      uiHidden: true,
+    },
+    aiGatewayGroupId: {
+      // Group membership is stamped on gateway spans as
+      // `langfuse.gateway.groups.<groupId> = "<name>"`.
+      sql: `arrayMap(name -> substring(name, ${AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1}), arrayFilter(name -> (events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}') AND startsWith(name, '${AI_GATEWAY_GROUP_METADATA_PREFIX}'), events_observations.metadata_names))`,
+      alias: "aiGatewayGroupId",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Identifiers of the organization groups the AI Gateway key owner belonged to at request time.",
       highCardinality: true,
       uiHidden: true,
     },

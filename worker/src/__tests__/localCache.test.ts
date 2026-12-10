@@ -1,8 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalCache } from "../../../packages/shared/src/server";
 
 describe("LocalCache", () => {
-  it("should expire entries after ttl", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("should expire entries after ttl", () => {
+    // lru-cache holds the original performance object, so spy on it rather than fake it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
     const cache = new LocalCache<{ value: string }>({
       namespace: "test",
       enabled: true,
@@ -11,10 +19,12 @@ describe("LocalCache", () => {
     });
 
     cache.set("entry", { value: "cached" });
+    now.mockReturnValue(1_050);
+    vi.advanceTimersByTime(50);
     expect(cache.get("entry")).toEqual({ value: "cached" });
 
-    await new Promise((resolve) => setTimeout(resolve, 75));
-
+    now.mockReturnValue(1_051);
+    vi.advanceTimersByTime(1);
     expect(cache.get("entry")).toBeUndefined();
   });
 

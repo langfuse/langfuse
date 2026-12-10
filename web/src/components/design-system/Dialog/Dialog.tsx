@@ -1,6 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
+import { clsx } from "clsx";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronLeft, X, type IconComponent } from "@langfuse/icons";
@@ -14,21 +15,20 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
-import { cn } from "@/src/utils/tailwind";
 
 import motionStyles from "./Dialog.module.css";
 
 // `--surface-context` names the surface the dialog paints, so `bg-surface` children (sticky table header, pagination bar, chart loading overlay) match it instead of the page background.
 const dialogContentVariants = cva(
-  "fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg [--surface-context:hsl(var(--modal))] sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[85vh] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg",
+  "fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg [--surface-context:hsl(var(--modal))] sm:top-[50%] sm:left-[50%] sm:max-h-[85vh] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg",
   {
     variants: {
       size: {
-        sm: "sm:max-w-md",
-        default: "sm:max-w-lg",
-        md: "sm:max-w-2xl",
-        lg: "sm:max-w-4xl",
-        xl: "sm:max-w-6xl",
+        sm: "sm:h-auto sm:max-w-md",
+        default: "sm:h-auto sm:max-w-lg",
+        md: "sm:h-auto sm:max-w-2xl",
+        lg: "sm:h-auto sm:max-w-4xl",
+        xl: "sm:h-auto sm:max-w-6xl",
         xxl: "sm:h-[90vh] sm:max-w-[95vw]",
       },
     },
@@ -130,7 +130,7 @@ function DialogRoot({
   return (
     <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Overlay
-        className={cn(
+        className={clsx(
           motionStyles.overlay,
           "fixed inset-0 bg-black/25 dark:bg-black/45",
         )}
@@ -141,7 +141,7 @@ function DialogRoot({
         onCloseAutoFocus={handleCloseAutoFocus}
         // Without a description, Radix would warn about the missing one.
         {...(description === undefined && { "aria-describedby": undefined })}
-        className={cn(
+        className={clsx(
           motionStyles.content,
           dialogContentVariants({ size }),
           noCapture && "ph-no-capture",
@@ -344,20 +344,16 @@ function DialogRoot({
 function DialogBody({
   children,
   separators = "none",
-  spacing = "default",
 }: {
   children: React.ReactNode;
   /** Separates the scrolling body from the header and footer with borders. */
   separators?: "none" | "both";
-  /** "compact" starts the body right under the header, for short forms. */
-  spacing?: "default" | "compact";
 }) {
   return (
     <div
-      className={cn(
+      className={clsx(
         "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm leading-relaxed",
         separators === "both" && "border-y",
-        spacing === "compact" && separators === "none" && "pt-0",
       )}
     >
       {children}
