@@ -18,14 +18,14 @@ import {
   useContext,
   type ReactNode,
 } from "react";
-import { PanelRightOpen } from "lucide-react";
+import { PanelRightOpen } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
-import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesContext";
-import { useSelection } from "@/src/features/traces/contexts/SelectionContext";
+import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
+import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { TraceReviewLayout } from "./TraceReviewLayout";
 import { resolveEffectiveWidthFraction } from "@/src/components/table/peek/store/peekPanelStore";
-import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateContext";
+import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 
 const RESIZABLE_PANEL_HANDLE_ID = "trace-layout-handle";
 const RESIZABLE_PANEL_NAVIGATION_ID = "trace-layout-panel-navigation";
@@ -170,6 +170,8 @@ type TraceLayoutDesktopProps = {
   children: ReactNode;
   groupId: string;
   defaultNavigationCollapsed: boolean;
+  /** Tree share of the width on first open; otherwise sized from the container. */
+  defaultNavigationPercent?: number;
   reviewOpen: boolean;
   reviewPanel: ReactNode;
 };
@@ -200,12 +202,17 @@ function TraceNavigationDetailLayout({
   children,
   groupId,
   defaultNavigationCollapsed,
+  defaultNavigationPercent,
   reviewOpen,
   reviewNavigationCollapsed,
   toggleReviewNavigation,
 }: Pick<
   TraceLayoutDesktopProps,
-  "children" | "groupId" | "defaultNavigationCollapsed" | "reviewOpen"
+  | "children"
+  | "groupId"
+  | "defaultNavigationCollapsed"
+  | "defaultNavigationPercent"
+  | "reviewOpen"
 > & {
   reviewNavigationCollapsed: boolean;
   toggleReviewNavigation: () => void;
@@ -229,13 +236,14 @@ function TraceNavigationDetailLayout({
   // first open (no saved layout); memoized so the Group sees a stable prop.
   // Undefined during SSR.
   const computedDefaultLayout = useMemo(() => {
-    const navPercent = computeNavPercent(containerWidthPx);
+    const navPercent =
+      defaultNavigationPercent ?? computeNavPercent(containerWidthPx);
     if (navPercent === undefined) return undefined;
     return {
       [RESIZABLE_PANEL_NAVIGATION_ID]: navPercent,
       [RESIZABLE_PANEL_PREVIEW_ID]: 100 - navPercent,
     };
-  }, [containerWidthPx]);
+  }, [containerWidthPx, defaultNavigationPercent]);
 
   // Restored layout for this group. Read before the collapse flags so we can
   // seed them from what the library is about to restore on mount — otherwise the
@@ -680,7 +688,7 @@ TraceLayoutDesktop.DetailPanel = function Detail({
             onClick={expandDetailPanel}
             className="h-7 w-7 shrink-0"
           >
-            <PanelRightOpen className="icon-base text-icon-foreground" />
+            <PanelRightOpen size="base" color="default" />
           </Button>
         </div>
       )}

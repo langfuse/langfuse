@@ -1,10 +1,13 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import {
+  buildDashboardPath,
   buildDashboardWidgetPath,
   buildDashboardsPath,
   buildExperimentPath,
   buildMonitorsPath,
   buildSessionPath,
+  buildTopicsPath,
   buildTracePath,
 } from "../../utils/productUrl";
 import { getProductBaseUrl } from "./baseUrl";
@@ -205,13 +208,12 @@ export const buildDashboardWidgetUrl = (params: {
   widgetId: string;
 }) => buildProductUrl(buildDashboardWidgetPath(params));
 
-export const buildDashboardUrl = (params: {
-  projectId: string;
-  dashboardId: string;
-}) =>
-  buildProductUrl(
-    `${buildDashboardsPath(params)}/${encodeURIComponent(params.dashboardId)}`,
-  );
+export const buildDashboardsUrl = (params: { projectId: string }) =>
+  buildProductUrl(buildDashboardsPath(params));
+
+export const buildDashboardUrl = (
+  params: Parameters<typeof buildDashboardPath>[0],
+) => buildProductUrl(buildDashboardPath(params));
 
 export const buildEvaluatorUrl = (params: {
   projectId: string;
@@ -220,3 +222,9 @@ export const buildEvaluatorUrl = (params: {
   buildProductUrl(
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
+
+export const buildTopicMapUrl = (params: {
+  projectId: string;
+  mapId: string;
+  facetId?: string;
+}) => buildProductUrl(buildTopicsPath(params));

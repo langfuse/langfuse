@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type ZodType } from "zod";
 
 import {
@@ -8,6 +9,7 @@ import {
   streamText,
   tool,
   type GenerateTextAbortEvent,
+  type GenerateTextInclude,
   type GenerateTextOnAbortCallback,
   type GenerateTextOnEndCallback,
   type GenerateTextResult,
@@ -34,9 +36,14 @@ import { translateBedrockProviderOptions } from "./ai-sdk/providers/bedrock";
 import { translateGoogleProviderOptions } from "./ai-sdk/providers/google";
 import {
   isOpenAICompatibleEndpoint,
-  isOpenRouterEndpoint,
   translateOpenAIProviderOptions,
 } from "./ai-sdk/providers/openai";
+import {
+  translateAnthropicProviderTools,
+  translateOpenAIProviderTools,
+  type TranslatedProviderTools,
+} from "./ai-sdk/providers/providerTools";
+import { wrapFetchWithOpenRouterInternalTraceProvenance } from "./ai-sdk/openRouterProvenance";
 import type {
   LLMCredentialSource,
   TranslatedProviderOptions,
@@ -58,7 +65,7 @@ import type {
   ModelParams,
   TraceSinkParams,
 } from "./types";
-import { LLMAdapter } from "./types";
+import { LangfuseInternalTraceEnvironment, LLMAdapter } from "./types";
 import { decryptAndParseExtraHeaders } from "./utils";
 
 type RuntimeContext = Record<string, unknown>;
@@ -81,8 +88,12 @@ export type LLMModelRef = {
 export type LLMConnection = {
   /** Project from the stored credential's DB row, never from a raw credential request. */
   projectId?: string;
+  /** Set instead of projectId when testing an organization connection. */
+  organizationId?: string;
   /** Encrypted credential. It is decrypted only inside the execution boundary. */
   secretKey: string;
+  /** Encrypted external ID of a Bedrock connection with IAM role auth, from its DB row. */
+  externalId?: string | null;
   /** Encrypted JSON object of additional headers. */
   extraHeaders?: string | null;
   baseURL?: string | null;
@@ -124,6 +135,12 @@ type BaseLLMTextOptions<TOOLS extends ToolSet, OUTPUT extends Output.Output> = {
   abortSignal?: AbortSignal;
   trace?: TraceSinkParams;
   /**
+   * Internal Langfuse trace environment stamped onto outbound provider
+   * provenance (such as OpenRouter Broadcast) even when Langfuse does not emit
+   * an internal trace for this call. Defaults to `trace?.environment`.
+   */
+  internalEnvironment?: LangfuseInternalTraceEnvironment;
+  /**
    * Input recorded on traced root and generation spans. Defaults to messages.
    * Use this when provider messages contain ephemeral credentials such as
    * signed media URLs.
@@ -136,7 +153,9 @@ type BaseLLMTextOptions<TOOLS extends ToolSet, OUTPUT extends Output.Output> = {
 export type GenerateLLMTextOptions<
   TOOLS extends ToolSet = {},
   OUTPUT extends Output.Output = Output.Output<string, string, never>,
-> = BaseLLMTextOptions<TOOLS, OUTPUT>;
+> = BaseLLMTextOptions<TOOLS, OUTPUT> & {
+  include?: GenerateTextInclude;
+};
 
 export type StreamLLMTextOptions<
   TOOLS extends ToolSet = {},
@@ -193,6 +212,7 @@ export async function generateLLMText<
         model: prepared.languageModel,
         ...prepared.callOptions,
         output: options.output,
+        include: options.include,
         onEnd: options.onEnd,
       }),
     );
@@ -303,16 +323,9 @@ async function prepareLLMTextCall<
   });
   recordAiSdkExecution({ model: options.model, modelConfig });
 
-  const providerOptions = addOpenRouterInternalTraceProvenance({
-    model: options.model,
-    baseURL: options.connection.baseURL,
-    apiMode: modelConfig.openAIApiMode,
-    providerOptions: options.providerOptions,
-    trace: options.trace,
-  });
-
   const { apiKey, extraHeaders, createFetch } = openLLMConnection(
     options.connection,
+    options.internalEnvironment ?? options.trace?.environment,
   );
 
   const languageModel = await buildAiSdkModel({
@@ -324,6 +337,8 @@ async function prepareLLMTextCall<
     extraHeaders,
     config: options.connection.config,
     projectId: options.connection.projectId,
+    organizationId: options.connection.organizationId,
+    externalId: options.connection.externalId,
     credentialSource,
     createFetch,
   });
@@ -349,7 +364,7 @@ async function prepareLLMTextCall<
       temperature: options.temperature,
       topP: options.topP,
       reasoning: options.reasoning,
-      providerOptions,
+      providerOptions: options.providerOptions,
       maxRetries: options.maxRetries,
       timeout,
       abortSignal: options.abortSignal,
@@ -361,21 +376,28 @@ async function prepareLLMTextCall<
   };
 }
 
-function openLLMConnection(connection: LLMConnection) {
+function openLLMConnection(
+  connection: LLMConnection,
+  internalEnvironment?: string,
+) {
   const apiKey = decrypt(connection.secretKey);
   const extraHeaders = decryptAndParseExtraHeaders(connection.extraHeaders);
   const createFetch = (
     logContext: string,
     additionalSensitiveHeaders?: string[],
   ) =>
-    createSecureLlmFetch({
-      logContext,
-      // Connection-specific headers are encrypted at rest and can contain
-      // gateway credentials. Keep them on same-origin redirects, but strip
-      // them alongside provider auth headers when the origin changes.
-      additionalSensitiveHeaders: (additionalSensitiveHeaders ?? []).concat(
-        Object.keys(extraHeaders ?? {}),
-      ),
+    wrapFetchWithOpenRouterInternalTraceProvenance({
+      fetchImpl: createSecureLlmFetch({
+        logContext,
+        // Connection-specific headers are encrypted at rest and can contain
+        // gateway credentials. Keep them on same-origin redirects, but strip
+        // them alongside provider auth headers when the origin changes.
+        additionalSensitiveHeaders: (additionalSensitiveHeaders ?? []).concat(
+          Object.keys(extraHeaders ?? {}),
+        ),
+      }),
+      baseURL: connection.baseURL,
+      internalEnvironment,
     });
   return { apiKey, extraHeaders, createFetch };
 }
@@ -385,7 +407,9 @@ export async function embedLLMText(options: {
   model: LLMModelRef;
   connection: LLMConnection;
   values: string[];
+  dimensions?: number;
   providerOptions?: ProviderOptions;
+  internalEnvironment?: LangfuseInternalTraceEnvironment;
   maxRetries?: number;
   maxParallelCalls?: number;
   abortSignal?: AbortSignal;
@@ -398,10 +422,13 @@ export async function embedLLMText(options: {
   });
   const { apiKey, extraHeaders, createFetch } = openLLMConnection(
     options.connection,
+    options.internalEnvironment,
   );
   const embeddingModel = await buildAiSdkEmbeddingModel({
     model: options.model,
     projectId: options.connection.projectId,
+    organizationId: options.connection.organizationId,
+    externalId: options.connection.externalId,
     apiKey,
     baseURL: options.connection.baseURL,
     extraHeaders,
@@ -412,52 +439,12 @@ export async function embedLLMText(options: {
   return embedMany({
     model: embeddingModel,
     values: options.values,
+    dimensions: options.dimensions,
     providerOptions: options.providerOptions,
     maxRetries: options.maxRetries,
     maxParallelCalls: options.maxParallelCalls,
     abortSignal: options.abortSignal,
   });
-}
-
-function addOpenRouterInternalTraceProvenance(params: {
-  model: LLMModelRef;
-  baseURL?: string | null;
-  apiMode?: "responses" | "chat-completions";
-  providerOptions?: ProviderOptions;
-  trace?: TraceSinkParams;
-}): ProviderOptions | undefined {
-  if (
-    params.model.adapter !== LLMAdapter.OpenAI ||
-    params.apiMode !== "chat-completions" ||
-    !params.trace ||
-    !isOpenRouterEndpoint(params.baseURL)
-  ) {
-    return params.providerOptions;
-  }
-
-  const openAIOptions = params.providerOptions?.openai ?? {};
-  const existingTrace = isJsonObject(openAIOptions.trace)
-    ? openAIOptions.trace
-    : {};
-
-  return {
-    ...params.providerOptions,
-    openai: {
-      ...openAIOptions,
-      trace: {
-        ...existingTrace,
-        // This marker controls evaluator recursion prevention and must remain
-        // system-owned even when the caller supplies other Broadcast metadata.
-        environment: params.trace.environment,
-      },
-    },
-  };
-}
-
-function isJsonObject(
-  value: JSONValue | undefined,
-): value is Record<string, JSONValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function createEvaluatorMediaUrlPolicy(
@@ -627,6 +614,11 @@ export type LegacyLLMTextOptions = {
   topP?: number;
   reasoning?: LanguageModelCallOptions["reasoning"];
   providerOptions?: ProviderOptions;
+  /**
+   * Provider-executed tools (e.g. web search) from the persisted provider
+   * options. Callers that pass their own tools must merge these in.
+   */
+  tools?: ToolSet;
   credentialSource: LLMCredentialSource;
 };
 
@@ -641,7 +633,7 @@ export function mapLegacyLLMCompletionParams(params: {
   credentialSource?: LLMCredentialSource;
 }): LegacyLLMTextOptions {
   const { modelParams } = params;
-  const providerOptions = translateLegacyProviderOptions({
+  const { providerOptions, tools } = translateLegacyProviderOptions({
     modelParams,
     connection: params.connection,
   });
@@ -657,10 +649,13 @@ export function mapLegacyLLMCompletionParams(params: {
     topP: modelParams.top_p,
     reasoning:
       modelParams.adapter === LLMAdapter.OpenAI &&
+      (params.connection.config?.useResponsesApi === true ||
+        !isOpenAICompatibleEndpoint(params.connection.baseURL)) &&
       isOpenAIDefaultNonReasoningModel(modelParams.model)
         ? "none"
         : undefined,
     providerOptions,
+    ...(tools ? { tools } : {}),
     credentialSource: params.credentialSource ?? "user",
   };
 }
@@ -668,18 +663,24 @@ export function mapLegacyLLMCompletionParams(params: {
 function translateLegacyProviderOptions(params: {
   modelParams: ModelParams;
   connection: LLMConnection;
-}): ProviderOptions | undefined {
+}): { providerOptions: ProviderOptions | undefined; tools?: ToolSet } {
   const { modelParams, connection } = params;
   let namespace: string;
   let translated: TranslatedProviderOptions;
+  let translatedTools: TranslatedProviderTools | undefined;
 
   switch (modelParams.adapter) {
     case LLMAdapter.OpenAI: {
       namespace = "openai";
+      const useResponsesApi = connection.config?.useResponsesApi === true;
       const useOpenAICompatibleChat =
-        connection.config?.useResponsesApi !== true &&
-        isOpenAICompatibleEndpoint(connection.baseURL);
-      translated = translateOpenAIProviderOptions(modelParams.providerOptions, {
+        !useResponsesApi && isOpenAICompatibleEndpoint(connection.baseURL);
+      const split = splitOpenAIProviderTools(modelParams.providerOptions, {
+        useResponsesApi,
+        useOpenAICompatibleChat,
+      });
+      translatedTools = split.translatedTools;
+      translated = translateOpenAIProviderOptions(split.providerOptions, {
         passthroughUnknown: useOpenAICompatibleChat,
         target: useOpenAICompatibleChat ? "openai-compatible" : "openai",
       });
@@ -693,12 +694,13 @@ function translateLegacyProviderOptions(params: {
       namespace = "openai";
       translated = translateOpenAIProviderOptions(modelParams.providerOptions);
       break;
-    case LLMAdapter.Anthropic:
+    case LLMAdapter.Anthropic: {
       namespace = "anthropic";
-      translated = translateAnthropicProviderOptions(
-        modelParams.providerOptions,
-      );
+      const split = splitAnthropicProviderTools(modelParams.providerOptions);
+      translatedTools = split.translatedTools;
+      translated = translateAnthropicProviderOptions(split.providerOptions);
       break;
+    }
     case LLMAdapter.Bedrock:
       namespace = "bedrock";
       translated = translateBedrockProviderOptions(modelParams.providerOptions);
@@ -746,9 +748,63 @@ function translateLegacyProviderOptions(params: {
     });
   }
 
-  return translated.value
-    ? ({ [namespace]: translated.value } as ProviderOptions)
-    : undefined;
+  if (translatedTools && !translatedTools.ok) {
+    throw new LLMValidationError({
+      code: "invalid-request",
+      message: `Unsupported ${modelParams.adapter} tools in provider options: ${translatedTools.reason}`,
+    });
+  }
+
+  return {
+    providerOptions: translated.value
+      ? ({ [namespace]: translated.value } as ProviderOptions)
+      : undefined,
+    tools: translatedTools?.tools,
+  };
+}
+
+type SplitProviderTools = {
+  providerOptions: ModelParams["providerOptions"];
+  translatedTools?: TranslatedProviderTools;
+};
+
+/**
+ * Separates provider-executed tools from persisted OpenAI provider options.
+ * OpenAI-compatible chat endpoints keep `tools` in the options, where it
+ * reaches the wire like any other unknown key.
+ */
+function splitOpenAIProviderTools(
+  providerOptions: ModelParams["providerOptions"],
+  target: { useResponsesApi: boolean; useOpenAICompatibleChat: boolean },
+): SplitProviderTools {
+  const { tools, ...optionsWithoutTools } = providerOptions ?? {};
+  if (tools === undefined || target.useOpenAICompatibleChat) {
+    return { providerOptions };
+  }
+
+  const translatedTools = translateOpenAIProviderTools(tools);
+  // The Chat Completions provider drops provider-executed tools.
+  if (translatedTools.ok && translatedTools.tools && !target.useResponsesApi) {
+    throw new LLMValidationError({
+      code: "invalid-request",
+      message:
+        'OpenAI tools in provider options require the Responses API; enable "Use Responses API" on the LLM connection',
+    });
+  }
+
+  return { providerOptions: optionsWithoutTools, translatedTools };
+}
+
+/** Separates provider-executed tools from persisted Anthropic provider options. */
+function splitAnthropicProviderTools(
+  providerOptions: ModelParams["providerOptions"],
+): SplitProviderTools {
+  const { tools, ...optionsWithoutTools } = providerOptions ?? {};
+  return {
+    providerOptions: optionsWithoutTools,
+    translatedTools:
+      tools === undefined ? undefined : translateAnthropicProviderTools(tools),
+  };
 }
 
 function isOpenAIDefaultNonReasoningModel(model: string): boolean {

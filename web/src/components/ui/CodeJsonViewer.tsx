@@ -1,16 +1,15 @@
-/* eslint-disable no-nested-ternary, @repo/component-file-structure */
+/* eslint-disable no-nested-ternary, @repo/component-file-structure, react/no-unstable-nested-components */
 /* eslint-disable @repo/no-style-props */
 import { useMemo, useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { FoldVertical, UnfoldVertical } from "lucide-react";
+import { FoldVertical, UnfoldVertical } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
-import { default as React18JsonView } from "react18-json-view";
+import dynamic from "next/dynamic";
 import "react18-json-view/src/dark.css";
 import { deepParseJson } from "@langfuse/shared";
 import { decodeUnicodeInJson } from "@/src/utils/decodeUnicodeInJson";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useTheme } from "next-themes";
-import { type MediaReturnType } from "@/src/features/media";
+import type { MediaReturnType } from "@/src/features/media/validation";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
@@ -21,12 +20,14 @@ import {
 } from "@/src/components/ui/PromptReferences";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 
+// Keep the JSON viewer's eval-based editor in a separate module scope.
+const React18JsonView = dynamic(() => import("react18-json-view"));
+
 export const IO_TABLE_CHAR_LIMIT = 10000;
 
 export function JSONView(props: {
   json?: unknown;
   title?: string;
-  hideTitle?: boolean;
   className?: string;
   isLoading?: boolean;
   codeClassName?: string;
@@ -93,7 +94,7 @@ export function JSONView(props: {
           "io-message-content ph-no-capture flex max-w-full min-w-0 gap-2 text-xs wrap-break-word whitespace-pre-wrap",
           props.borderless ? "" : "p-2",
           props.title === "assistant" || props.title === "Output"
-            ? "bg-surface-output dark:border-border"
+            ? "bg-surface-section dark:border-border"
             : "",
           props.scrollable || props.borderless || props.title
             ? ""
@@ -102,7 +103,7 @@ export function JSONView(props: {
         )}
       >
         {props.isLoading ? (
-          <Skeleton className="h-3 w-3/4" />
+          <div className="bg-skeleton h-3 w-3/4 rounded-md" />
         ) : promptReferenceProjectId && typeof parsedJson === "string" ? (
           <code
             className="max-w-full min-w-0 wrap-break-word whitespace-pre-wrap"
@@ -182,11 +183,10 @@ export function JSONView(props: {
         props.scrollable ? "overflow-hidden" : "",
       )}
     >
-      {props.title && !props.hideTitle ? (
+      {props.title ? (
         <MarkdownJsonViewHeader
-          hoverRevealControls
           title={props.title}
-          handleOnCopy={handleOnCopy}
+          copyButton={{ onCopy: handleOnCopy }}
           controlButtons={
             <>
               {props.controlButtons}
@@ -198,9 +198,9 @@ export function JSONView(props: {
                 title={isFullyCollapsed ? "Expand all" : "Collapse all"}
               >
                 {isFullyCollapsed ? (
-                  <UnfoldVertical className="icon-sm text-icon-foreground" />
+                  <UnfoldVertical size="sm" color="default" />
                 ) : (
-                  <FoldVertical className="icon-sm text-icon-foreground" />
+                  <FoldVertical size="sm" color="default" />
                 )}
               </Button>
             </>
@@ -242,9 +242,9 @@ export const JsonSkeleton = ({
     >
       <div className="flex flex-col gap-1">
         {[...Array<number>(numRows)].map((_, i) => (
-          <Skeleton
+          <div
             className={cn(
-              "h-4 w-full",
+              "bg-skeleton rounded-md h-4 w-full",
               !isSingleLine && i === numRows - 1 ? "w-3/4" : undefined,
             )}
             key={i}

@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus } from "@langfuse/icons";
 
-import { Badge } from "@/src/components/ui/badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   Command,
   CommandEmpty,
@@ -12,7 +12,6 @@ import {
   CommandList,
 } from "@/src/components/ui/command";
 import { Popover, PopoverContent } from "@/src/components/ui/popover";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 type EvaluationRule = {
   id: string;
@@ -41,9 +40,7 @@ function EvaluationRulePickerOption({ rule }: { rule: EvaluationRule }) {
           {rule.name}
         </span>
         {rule.enabled !== undefined ? (
-          <Badge variant="secondary" className="shrink-0 whitespace-nowrap">
-            {rule.enabled ? "Active" : "Inactive"}
-          </Badge>
+          <Badge color="filled" text={rule.enabled ? "Active" : "Inactive"} />
         ) : null}
       </div>
       {hasMetadata ? (
@@ -130,7 +127,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
       {children(resolvedOpen)}
       <PopoverContent
         align={align}
-        className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0"
+        className="ph-no-capture w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0"
         onWheel={(event) => event.stopPropagation()}
       >
         <Command shouldFilter={onSearchChange === undefined}>
@@ -147,7 +144,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
                   value="create new rule"
                   onSelect={() => select(onCreateRule)}
                 >
-                  <Plus className="icon-base" />
+                  <Plus size="base" />
                   Create a new rule
                 </CommandItem>
               </CommandGroup>
@@ -162,7 +159,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
                     title={reason}
                     className="py-2.5"
                   >
-                    <Check className="icon-base shrink-0" />
+                    <Check size="base" />
                     <EvaluationRulePickerOption rule={rule} />
                   </CommandItem>
                 ))}
@@ -170,7 +167,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
             ) : null}
             <CommandGroup heading="Available rules">
               {loading ? (
-                <Skeleton className="m-2 h-16" />
+                <div className="bg-skeleton m-2 h-16 rounded-md" />
               ) : (
                 availableRules.map((rule) => (
                   <CommandItem
@@ -179,7 +176,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
                     className="py-2.5"
                     onSelect={() => select(() => onSelectAvailableRule(rule))}
                   >
-                    <Plus className="icon-base shrink-0" />
+                    <Plus size="base" />
                     <EvaluationRulePickerOption rule={rule} />
                   </CommandItem>
                 ))

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useRef, useState } from "react";
 import type { EvalTemplateType } from "@langfuse/shared";
 
@@ -15,9 +16,10 @@ import {
   EVALUATOR_GALLERY_ALL_SECTION_KEY,
   EVALUATOR_GALLERY_RECOMMENDED_SECTION_KEY,
 } from "@/src/features/evals/v2/constants/evaluatorGallery";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { getEvaluatorCreationAnalyticsProperties } from "@/src/features/evals/v2/fns/evaluators/getEvaluatorCreationAnalyticsProperties";
 import { getTemplateSelectionAnalyticsProperties } from "@/src/features/evals/v2/fns/templateGallery/getTemplateSelectionAnalyticsProperties";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { api } from "@/src/utils/api";
 
 // Search reports once the user pauses typing, so one query is one event.
@@ -36,7 +38,8 @@ export function EvaluatorGalleryDialog({
   onSelectTemplate: (template: GalleryTemplate) => void;
   onCreateFromScratch: (type: EvalTemplateType) => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const [search, setSearch] = useState("");
   const [activeSection, setActiveSection] = useState<string>(
     EVALUATOR_GALLERY_ALL_SECTION_KEY,
@@ -95,6 +98,7 @@ export function EvaluatorGalleryDialog({
     hasCustomTemplates:
       (anyProjectEvaluator.data?.pages[0]?.totalItems ?? 0) > 0,
     search,
+    traceEvalsAvailable,
   });
   const flushSearchCapture = () => {
     const pending = pendingSearchCapture.current;
@@ -222,6 +226,7 @@ export function EvaluatorGalleryDialog({
           hasMoreProjectTemplates={projectEvaluators.hasNextPage}
           isLoadingMoreProjectTemplates={projectEvaluators.isFetchingNextPage}
           onLoadMoreProjectTemplates={projectEvaluators.fetchNextPage}
+          showTarget={traceEvalsAvailable}
           errorMessage={
             projectEvaluators.isError
               ? projectEvaluators.error.message

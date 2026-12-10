@@ -58,7 +58,8 @@ vi.mock("@/src/utils/api", () => {
 });
 
 vi.mock("@/src/features/public-api/hooks/useLangfuseEnvCode", () => ({
-  useLangfuseEnvCode: () => 'LANGFUSE_PUBLIC_KEY="pk-lf-..."',
+  useLangfuseEnvCode: (projectId: string) =>
+    `LANGFUSE_PUBLIC_KEY="${projectId}"`,
   useLangfuseBaseUrl: () => "http://localhost:3000",
 }));
 
@@ -66,17 +67,16 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
 import { ApiKeyList } from "./ApiKeyList";
 
 const PROJECT_ID = "project-1";
 
 function renderAsProjectRole(role: Role) {
-  mockSession.data = {
-    user: {
-      admin: false,
-      organizations: [{ id: "org-1", projects: [{ id: PROJECT_ID, role }] }],
-    },
-  };
+  mockSession.data = createSession({
+    organizations: [{ id: "org-1", role, projects: [{ id: PROJECT_ID }] }],
+  });
 
   return render(<ApiKeyList entityId={PROJECT_ID} scope="project" />);
 }
@@ -85,7 +85,7 @@ describe("ApiKeyList project access gating", () => {
   it("lists keys read-only for a MEMBER, who holds apiKeys:read but not apiKeys:CUD", () => {
     renderAsProjectRole("MEMBER");
 
-    expect(screen.queryByText("Access Denied")).not.toBeInTheDocument();
+    expect(screen.queryByText("Access denied")).not.toBeInTheDocument();
     expect(screen.getByTitle("pk-lf-1234")).toBeInTheDocument();
     expect(screen.getByText("sk-lf-...5678")).toBeInTheDocument();
     // Write controls stay behind apiKeys:CUD: no create button, and the note
@@ -100,17 +100,25 @@ describe("ApiKeyList project access gating", () => {
   it("shows write controls for an ADMIN, who holds apiKeys:CUD", () => {
     renderAsProjectRole("ADMIN");
 
-    expect(screen.queryByText("Access Denied")).not.toBeInTheDocument();
+    expect(screen.queryByText("Access denied")).not.toBeInTheDocument();
     expect(screen.getByTitle("pk-lf-1234")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /create new api keys/i }),
     ).toBeInTheDocument();
   });
 
+  it("uses the project id as the public key in the .env example", () => {
+    renderAsProjectRole("MEMBER");
+
+    expect(
+      screen.getByText(`LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`),
+    ).toBeInTheDocument();
+  });
+
   it("denies access to a VIEWER, who holds neither api key scope", () => {
     renderAsProjectRole("VIEWER");
 
-    expect(screen.getByText("Access Denied")).toBeInTheDocument();
+    expect(screen.getByText("Access denied")).toBeInTheDocument();
     expect(screen.queryByTitle("pk-lf-1234")).not.toBeInTheDocument();
   });
 });

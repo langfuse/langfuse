@@ -7,16 +7,25 @@ import {
 } from "@langfuse/shared";
 import {
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
-  FilterList,
-  createFilterFromFilterState,
   tracesTableUiColumnDefinitions,
-  clickhouseSearchCondition,
   parseClickhouseUTCDateTimeFormat,
-  scoreBooleansAggregation,
-  StringFilter,
+  shouldSkipScoresDedup,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  createFilterFromFilterState,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  clickhouseSearchCondition,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  scoreBooleansAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -149,7 +158,7 @@ export const getTraceStream = async (props: {
           data_type,
           string_value,
           avg(value) as avg_value
-        FROM scores FINAL
+        FROM scores ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
         WHERE ${appliedScoresFilter.query}
         GROUP BY
           project_id,

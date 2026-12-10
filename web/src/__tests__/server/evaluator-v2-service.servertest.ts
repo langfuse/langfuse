@@ -1,4 +1,9 @@
-import { EvalTargetObject, getCodeEvalVariableMapping } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  getCodeEvalVariableMapping,
+  InvalidRequestError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   ChatMessageRole,
@@ -941,6 +946,193 @@ describe("EvaluatorService", () => {
     expect(assignment.variableMapping).toEqual(staleMapping);
   });
 
+  describe("mapping changes that break enabled inheriting rules", () => {
+    const threadsMapping = [
+      { templateVariable: "output", selectedColumnId: "threads" },
+    ];
+    const brokenRulesError = (ruleList: string) =>
+      new InvalidRequestError(
+        `This variable mapping breaks enabled rules that inherit it${ruleList}. Set an override mapping on each rule, or disable or detach it, then save again.`,
+      );
+    const createRule = (params: {
+      evaluatorId: string;
+      name: string;
+      targetObject: string;
+      enabled?: boolean;
+      variableMapping?: Prisma.InputJsonValue;
+    }) =>
+      prisma.evaluationRule.create({
+        data: {
+          projectId,
+          name: params.name,
+          status: params.enabled === false ? "INACTIVE" : "ACTIVE",
+          targetObject: params.targetObject,
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          assignments: {
+            create: {
+              projectId,
+              evaluatorId: params.evaluatorId,
+              variableMapping: params.variableMapping,
+            },
+          },
+        },
+      });
+
+    it("rejects an update that breaks an enabled observation rule and writes nothing", async () => {
+      const service = createService();
+      const input = llmInput("Observation evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Observation rule",
+        targetObject: EvalTargetObject.EVENT,
+      });
+      mocks.invalidateProjectEvalConfigCaches.mockClear();
+
+      await expect(
+        service.update(
+          {
+            ...input,
+            evaluatorId: created.id,
+            name: "Renamed evaluator",
+            definition: {
+              ...input.definition,
+              variableMapping: threadsMapping,
+            },
+          },
+          null,
+        ),
+      ).rejects.toStrictEqual(brokenRulesError(': "Observation rule"'));
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        name: "Observation evaluator",
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+      expect(mocks.invalidateProjectEvalConfigCaches).not.toHaveBeenCalled();
+    });
+
+    it("names a broken trace rule only when the caller can see trace rules", async () => {
+      const service = createService();
+      const input = llmInput("Trace evaluator");
+      const created = await service.create(
+        {
+          ...input,
+          definition: { ...input.definition, variableMapping: threadsMapping },
+        },
+        null,
+      );
+      await createRule({
+        evaluatorId: created.id,
+        name: "Trace rule",
+        targetObject: TopicsTargetObject,
+      });
+      const update = (includeTraceTranscriptRules: boolean) =>
+        service.update({ ...input, evaluatorId: created.id }, null, {
+          ruleVisibility: { includeTraceTranscriptRules },
+        });
+
+      await expect(update(false)).rejects.toStrictEqual(brokenRulesError(""));
+      await expect(update(true)).rejects.toStrictEqual(
+        brokenRulesError(': "Trace rule"'),
+      );
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+    });
+
+    it("rejects a patch that breaks an enabled inheriting rule", async () => {
+      const service = createService();
+      const input = llmInput("Patched evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Observation rule",
+        targetObject: EvalTargetObject.EVENT,
+      });
+
+      await expect(
+        service.patch(
+          {
+            projectId,
+            evaluatorId: created.id,
+            definition: {
+              ...input.definition,
+              variableMapping: threadsMapping,
+            },
+          },
+          null,
+        ),
+      ).rejects.toStrictEqual(brokenRulesError(': "Observation rule"'));
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+    });
+
+    it("saves when inheriting rules are disabled or override the mapping, and for code evaluators", async () => {
+      const service = createService();
+      const input = llmInput("Unblocked evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Disabled rule",
+        targetObject: EvalTargetObject.EVENT,
+        enabled: false,
+      });
+      await createRule({
+        evaluatorId: created.id,
+        name: "Overriding rule",
+        targetObject: EvalTargetObject.EVENT,
+        variableMapping: [
+          { templateVariable: "output", selectedColumnId: "output" },
+        ],
+      });
+
+      const updated = await service.update(
+        {
+          ...input,
+          evaluatorId: created.id,
+          definition: { ...input.definition, variableMapping: threadsMapping },
+        },
+        null,
+      );
+      expect(updated).not.toHaveProperty("warnings");
+      expect(updated.versions[0]?.version).toBe(2);
+
+      const codeInput = {
+        projectId,
+        name: "Code evaluator",
+        description: null,
+        definition: {
+          type: "CODE" as const,
+          sourceCode: "return { score: 1 };",
+          sourceCodeLanguage: "TYPESCRIPT" as const,
+        },
+      };
+      const code = await service.create(codeInput, null);
+      await createRule({
+        evaluatorId: code.id,
+        name: "Code trace rule",
+        targetObject: TopicsTargetObject,
+      });
+      await expect(
+        service.update(
+          {
+            ...codeInput,
+            evaluatorId: code.id,
+            definition: {
+              ...codeInput.definition,
+              sourceCode: "return { score: 0 };",
+            },
+          },
+          null,
+        ),
+      ).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 2 })],
+      });
+    });
+  });
+
   it("returns a retryable conflict when an evaluator version advances concurrently", async () => {
     const service = createService();
     const input = llmInput("Concurrent version update");
@@ -1315,6 +1507,124 @@ describe("EvaluatorService", () => {
     ).resolves.toEqual(
       expect.arrayContaining([{ id: keep.id }, { id: otherProjectMatch.id }]),
     );
+  });
+
+  it("rejects every write to a built-in evaluator and leaves it unchanged", async () => {
+    const audit = vi.fn(async () => undefined);
+    const service = new EvaluatorService(prisma, audit);
+    const input = llmInput("Built-in evaluator");
+    const builtIn = await service.create(input, null);
+    const blockedAt = new Date("2026-01-01T00:00:00.000Z");
+    await prisma.evaluator.update({
+      where: { id: builtIn.id },
+      data: {
+        isBuiltIn: true,
+        blockedAt,
+        blockReason: "DEFAULT_EVAL_MODEL_MISSING",
+        blockMessage: "Blocked for test",
+      },
+    });
+    audit.mockClear();
+    const changedDefinition = {
+      ...input.definition,
+      promptMessages: [
+        { role: "user" as const, content: "Changed {{output}}" },
+      ],
+    };
+
+    const writes = [
+      () =>
+        service.update(
+          {
+            ...input,
+            evaluatorId: builtIn.id,
+            name: "Renamed built-in",
+            definition: changedDefinition,
+          },
+          null,
+        ),
+      () =>
+        service.patch(
+          { projectId, evaluatorId: builtIn.id, name: "Renamed built-in" },
+          null,
+        ),
+      () =>
+        service.upsertByName({ ...input, definition: changedDefinition }, null),
+      () => service.reactivate({ projectId, evaluatorId: builtIn.id }),
+      () => service.delete(projectId, builtIn.id),
+      () => service.deleteMany({ projectId, evaluatorIds: [builtIn.id] }),
+    ];
+    for (const write of writes) {
+      await expect(write()).rejects.toThrow(
+        "Built-in evaluators cannot be edited",
+      );
+    }
+
+    await expect(
+      prisma.evaluator.findUnique({
+        where: { id: builtIn.id },
+        select: {
+          name: true,
+          blockedAt: true,
+          _count: { select: { versions: true } },
+        },
+      }),
+    ).resolves.toEqual({
+      name: input.name,
+      blockedAt,
+      _count: { versions: 1 },
+    });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("treats FACET evaluators as missing on every write path", async () => {
+    const service = createService();
+    const blockedAt = new Date("2026-01-01T00:00:00.000Z");
+    const facet = await prisma.evaluator.create({
+      data: {
+        projectId,
+        name: "Internal facet",
+        type: "FACET",
+        blockedAt,
+        blockReason: "DEFAULT_EVAL_MODEL_MISSING",
+        blockMessage: "Blocked for test",
+        versions: { create: { version: 1 } },
+      },
+    });
+    const input = { ...llmInput(facet.name), evaluatorId: facet.id };
+
+    const writes = [
+      () => service.update(input, null),
+      () =>
+        service.patch(
+          { projectId, evaluatorId: facet.id, name: "Renamed facet" },
+          null,
+        ),
+      () => service.reactivate({ projectId, evaluatorId: facet.id }),
+      () => service.delete(projectId, facet.id),
+      () => service.deleteMany({ projectId, evaluatorIds: [facet.id] }),
+    ];
+    for (const write of writes) {
+      await expect(write()).rejects.toThrow("Evaluator not found");
+    }
+    const upserted = await service.upsertByName(llmInput(facet.name), null);
+    expect(upserted.action).toBe("create");
+    expect(upserted.evaluator.id).not.toBe(facet.id);
+
+    await expect(
+      prisma.evaluator.findUnique({
+        where: { id: facet.id },
+        select: {
+          name: true,
+          blockedAt: true,
+          _count: { select: { versions: true } },
+        },
+      }),
+    ).resolves.toEqual({
+      name: facet.name,
+      blockedAt,
+      _count: { versions: 1 },
+    });
   });
 
   it("returns execution summaries by evaluator id, including evaluators without runs", async () => {

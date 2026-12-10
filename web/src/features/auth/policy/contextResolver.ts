@@ -1,22 +1,29 @@
 import {
-  Prisma,
   type ApiKey,
+  type ApiKeyScope,
+  type Prisma,
   type PrismaClient,
   prisma as defaultPrisma,
 } from "@langfuse/shared/src/db";
-import { CloudConfigSchema, InternalServerError } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  type InternalServerError,
+  type ServiceUnavailableError,
+} from "@langfuse/shared";
 import {
   ApiKeyId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  UserId,
   systemRoleAccessRights,
 } from "@langfuse/shared/rbac";
 
-import { assignRole } from "@langfuse/shared/rbac/server";
-
-import { getRolesForPrincipal } from "@/src/features/rbac/getRolesForPrincipal";
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server";
+import {
+  getGroupRolesForUser,
+  getRolesForPrincipal,
+} from "@/src/features/rbac/getRolesForPrincipal";
+import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
 import {
   OrganizationRepository,
   type GetOrganizationResult,
@@ -24,8 +31,8 @@ import {
 } from "./organizationRepository";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
+import { infrastructureError } from "./infrastructureError";
 import {
-  internalServerError,
   type AuthorizationContext,
   type BoundResource,
   type ErrorResult,
@@ -41,24 +48,31 @@ export class ContextResolver {
     private readonly prisma: PrismaClient = defaultPrisma,
   ) {}
 
-  /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break. */
+  /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break and a failed policy load to a generic infrastructure error. */
   async resolve(params: ResolveContextParams): Promise<Resolved> {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     if (params.authorization === "admin") {
       return { success: true, context: adminContext() };
     }
-    const org = await this.getPrincipalOrganization(params.apiKey);
-    if (!org.success) return org;
-    return {
-      success: true,
-      context: await materialize(
-        params.apiKey,
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-        params.authorization,
-        org.organization,
-        this.prisma,
-      ),
-    };
+    try {
+      const org = await this.getPrincipalOrganization(params.apiKey);
+      if (!org.success) return org;
+      return {
+        success: true,
+        context: await materialize(
+          params.apiKey,
+          // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+          params.authorization,
+          org.organization,
+          this.prisma,
+        ),
+      };
+    } catch (error) {
+      return infrastructureError(
+        `failed to resolve authorization context for api key ${params.apiKey.id}`,
+        error,
+      );
+    }
   }
 
   /** getPrincipalOrganization loads and derives the key's `PrincipalOrganization`, collapsing a null miss to a 500 invariant break. */
@@ -66,12 +80,12 @@ export class ContextResolver {
     apiKey: ApiKey,
   ): Promise<
     | (Success & { organization: PrincipalOrganization })
-    | ErrorResult<InternalServerError>
+    | ErrorResult<InternalServerError | ServiceUnavailableError>
   > {
     const found = await this.loadOrganization(apiKey);
     if (!found.success) return found;
     if (!found.organization) {
-      return internalServerError(
+      return infrastructureError(
         `verified key ${apiKey.id} resolved to no organization`,
       );
     }
@@ -81,24 +95,26 @@ export class ContextResolver {
     };
   }
 
-  /** loadOrganization loads the key's org by its scope: an org key by orgId, a project key by its bound projectId. */
+  /** loadOrganization loads the key's org by its scope: an org or user key by orgId, a project key by its bound projectId. */
   private async loadOrganization(
     apiKey: ApiKey,
   ): Promise<GetOrganizationResult> {
-    if (apiKey.scope === "ORGANIZATION") {
+    if (apiKey.scope === "ORGANIZATION" || apiKey.scope === "USER") {
       if (apiKey.orgId === null) {
-        return internalServerError(`org key ${apiKey.id} has no orgId`);
+        return infrastructureError(
+          `${apiKey.scope.toLowerCase()} key ${apiKey.id} has no orgId`,
+        );
       }
       return this.orgs.getOrganizationByOrgId(apiKey.orgId);
     }
     if (apiKey.projectId === null) {
-      return internalServerError(`project key ${apiKey.id} has no projectId`);
+      return infrastructureError(`project key ${apiKey.id} has no projectId`);
     }
     return this.orgs.getOrganizationByProjectId(apiKey.projectId);
   }
 }
 
-/** materialize expands the `ApiKey` row and its presentation into the policies the credential implies. */
+/** materialize expands the `ApiKey` row and its presentation into the policy sets the credential implies. */
 async function materialize(
   apiKey: ApiKey,
   authorization: "publicKey" | "privateKey",
@@ -117,65 +133,51 @@ async function materialize(
     boundResource: boundResourceFor(apiKey, org),
   };
 
-  const roles = await getRolesForApiKey(apiKey.id);
   const context = {
     principal,
-    policies: roles.flatMap((role) => role.policies),
+    policies: await getPoliciesForApiKey(prisma, {
+      apiKeyId: apiKey.id,
+      userId: apiKey.userId,
+      scope: apiKey.scope,
+    }),
   };
   if (authorization === "publicKey") {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     return { principal, policies: publicBearerPolicies(context, apiKey, org) };
   }
   return context;
-
-  /** getRolesForApiKey restores missing assignments and rejects an empty result after repair. */
-  async function getRolesForApiKey(apiKeyId: string): Promise<Role[]> {
-    let roles = await getRolesForPrincipal(prisma, ApiKeyId(apiKeyId));
-    if (roles.length === 0) {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-      await backfillApiKeyRoleAssignment(prisma, apiKey, org);
-      roles = await getRolesForPrincipal(prisma, ApiKeyId(apiKeyId));
-    }
-    if (roles.length === 0) {
-      throw new InternalServerError(
-        `API key ${apiKeyId} has no role assignments after backfill`,
-      );
-    }
-    return roles;
-  }
 }
 
-/**
- * backfillApiKeyRoleAssignment restores a verified key's legacy role.
- * @deprecated RoleAssignment backfill will be removed in the next major version.
- */
-async function backfillApiKeyRoleAssignment(
-  prisma: PrismaClient,
-  apiKey: ApiKey,
-  org: PrincipalOrganization,
-): Promise<void> {
-  const isProject = apiKey.scope === "PROJECT";
-  await assignRole(prisma, {
-    tenantId: OrganizationId(org.orgId),
-    principalId: ApiKeyId(apiKey.id),
-    ownerId: isProject
-      ? ProjectId(apiKey.projectId!)
-      : OrganizationId(apiKey.orgId!),
-    roleId: SystemRoleId(
-      isProject ? "LEGACY_PROJECT_API_KEY" : "LEGACY_ORGANIZATION_API_KEY",
-    ),
-    tags: [],
-  }).catch((error: unknown) => {
-    if (!isUniqueConstraintFailedError(error)) throw error;
-  });
+/** getPoliciesForApiKey loads one policy set per principal an api key acts as: its user's for a user key, then its own. */
+export async function getPoliciesForApiKey(
+  prisma: Prisma.TransactionClient,
+  {
+    apiKeyId,
+    userId,
+    scope,
+  }: { apiKeyId: string; userId?: string | null; scope: ApiKeyScope },
+): Promise<Policy[][]> {
+  const keyRoles = getRolesForPrincipal(prisma, ApiKeyId(apiKeyId));
+  if (scope !== "USER") return [toPolicies(await keyRoles)];
+  // An empty user set denies a user key whose user is gone.
+  if (!userId) return [[], toPolicies(await keyRoles)];
+  const [userPolicies, ownRoles] = await Promise.all([
+    getPoliciesForUser(prisma, userId),
+    keyRoles,
+  ]);
+  return [userPolicies, toPolicies(ownRoles)];
 }
 
-/** isUniqueConstraintFailedError identifies Prisma's P2002 uniqueness violation. */
-function isUniqueConstraintFailedError(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002"
-  );
+/** getPoliciesForUser loads the policy set a user's own and group roles bind. */
+export async function getPoliciesForUser(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<Policy[]> {
+  const [ownRoles, groupRoles] = await Promise.all([
+    getRolesForPrincipal(tx, UserId(userId)),
+    getGroupRolesForUser(tx, userId),
+  ]);
+  return toPolicies([...ownRoles, ...groupRoles]);
 }
 
 /**
@@ -186,7 +188,7 @@ function publicBearerPolicies(
   roleContext: AuthorizationContext,
   apiKey: ApiKey,
   org: PrincipalOrganization,
-): Policy[] {
+): Policy[][] {
   const tenantId = OrganizationId(org.orgId);
   const project = ProjectId(apiKey.projectId!);
   if (!authorize(roleContext, tenantId, "scores:save", project).success) {
@@ -194,18 +196,20 @@ function publicBearerPolicies(
   }
   const resources = [project];
   const roleId = SystemRoleId("SCORES_INGEST");
-  return systemRoleAccessRights.SCORES_INGEST.policies.map((policy) => ({
-    id: `${roleId}:${policy.resourceKind}`,
-    roleId,
-    tenantId,
-    effect: policy.effect,
-    actions: policy.actions,
-    resources,
-  }));
+  return [
+    systemRoleAccessRights.SCORES_INGEST.policies.map((policy) => ({
+      id: `${roleId}:${policy.resourceKind}`,
+      roleId,
+      tenantId,
+      effect: policy.effect,
+      actions: policy.actions,
+      resources,
+    })),
+  ];
 }
 
 /** adminContext grants the admin principal OWNER permissions across all tenants. */
-function adminContext(): AuthorizationContext {
+export function adminContext(): AuthorizationContext {
   const principal: Principal = { kind: "admin", userId: null };
   const roleId = SystemRoleId("OWNER");
   const tenantId = OrganizationId("*");
@@ -223,7 +227,12 @@ function adminContext(): AuthorizationContext {
       ],
     }),
   );
-  return { principal, policies };
+  return { principal, policies: [policies] };
+}
+
+/** toPolicies flattens a principal's roles into its one policy set. */
+function toPolicies(roles: Role[]): Policy[] {
+  return roles.flatMap((role) => role.policies);
 }
 
 /** boundResourceFor is the target a request resolves against with no header: the key's org, narrowed to its project when the key is project-scoped. */
@@ -231,7 +240,7 @@ function boundResourceFor(
   apiKey: ApiKey,
   org: PrincipalOrganization,
 ): BoundResource {
-  if (apiKey.scope === "ORGANIZATION") return { orgId: org.orgId };
+  if (apiKey.scope !== "PROJECT") return { orgId: org.orgId };
   return { orgId: org.orgId, projectId: apiKey.projectId! };
 }
 
@@ -247,6 +256,7 @@ function toPrincipalOrganization(
     rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
+    accessAuditLogEnabled: org.accessAuditLogEnabled,
   };
 }
 
@@ -266,7 +276,7 @@ export type ResolveContextParams =
     }
   | { authorization: "admin" };
 
-/** Resolved is the materialized context, or a 500 when a verified key's org is missing. */
+/** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =
   | (Success & { context: AuthorizationContext })
-  | ErrorResult<InternalServerError>;
+  | ErrorResult<InternalServerError | ServiceUnavailableError>;

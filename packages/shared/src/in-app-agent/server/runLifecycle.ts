@@ -4,8 +4,7 @@ import {
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
 } from "../../features/inAppAgent/types";
-import { Prisma } from "../../db";
-import type { InAppAgentRun, PrismaClient } from "../../db";
+import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
@@ -33,6 +32,11 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
+// Legacy interactive runs can have neither a request nor a conversation owner.
+export const interactiveRunWhere = {
+  haloAutomationRun: { is: null },
+} satisfies Prisma.InAppAgentRunWhereInput;
+
 export async function claimQueuedRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -45,6 +49,7 @@ export async function claimQueuedRun(params: {
       projectId: params.projectId,
       status: InAppAgentRunStatus.QUEUED,
       finishedAt: null,
+      ...interactiveRunWhere,
     },
     data: {
       status: InAppAgentRunStatus.RUNNING,
@@ -382,6 +387,9 @@ export async function decideToolApproval(params: {
           approved: params.approved,
           ...(params.toolInputs ? { toolInputs: params.toolInputs } : {}),
           context: parentRequest.success ? parentRequest.data.context : [],
+          ...(parentRequest.success && parentRequest.data.topicsAvailable
+            ? { topicsAvailable: true }
+            : {}),
         },
       }),
     };
@@ -647,6 +655,7 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
+      ...interactiveRunWhere,
       status: {
         in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },
@@ -764,6 +773,29 @@ export function isMissingInAppAgentMcpApiKeyError(error: unknown): boolean {
   );
 }
 
+/** Keep the pointer retryable until revocation succeeds, including concurrent cleanup. */
+export async function cleanupRunMcpApiKey(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  runId: string;
+  apiKeyId: string;
+  deleteApiKey: (apiKeyId: string) => Promise<void>;
+}): Promise<void> {
+  try {
+    await params.deleteApiKey(params.apiKeyId);
+  } catch (error) {
+    if (!isMissingInAppAgentMcpApiKeyError(error)) throw error;
+  }
+  await params.prisma.inAppAgentRun.updateMany({
+    where: {
+      id: params.runId,
+      projectId: params.projectId,
+      mcpApiKeyId: params.apiKeyId,
+    },
+    data: { mcpApiKeyId: null },
+  });
+}
+
 /** Retry terminal-run MCP-key cleanup outside the lifecycle transaction. */
 export async function cleanupTerminalRunMcpApiKeys(params: {
   prisma: PrismaClient;
@@ -787,18 +819,12 @@ export async function cleanupTerminalRunMcpApiKeys(params: {
     if (!run.mcpApiKeyId) continue;
 
     try {
-      try {
-        await params.deleteApiKey(run.mcpApiKeyId);
-      } catch (error) {
-        // Concurrent cleanup or a prior delete already removed the row.
-        if (!isMissingInAppAgentMcpApiKeyError(error)) {
-          throw error;
-        }
-      }
-      await clearRunMcpApiKeyPointer({
+      await cleanupRunMcpApiKey({
         prisma: params.prisma,
         projectId: params.projectId,
         runId: run.id,
+        apiKeyId: run.mcpApiKeyId,
+        deleteApiKey: params.deleteApiKey,
       });
       cleaned += 1;
     } catch (error) {

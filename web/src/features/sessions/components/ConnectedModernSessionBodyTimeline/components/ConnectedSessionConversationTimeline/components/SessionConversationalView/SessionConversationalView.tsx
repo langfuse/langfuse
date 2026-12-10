@@ -1,9 +1,11 @@
-import { type ComponentProps, useLayoutEffect, useId, useRef } from "react";
-import { Search } from "lucide-react";
-import { Input } from "@/src/components/ui/input";
-import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Trigger as DialogTrigger } from "@radix-ui/react-dialog";
+import {
+  type ComponentProps,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { SessionViewLayout } from "@/src/features/sessions/components/SessionViewLayout/SessionViewLayout";
 import {
   SessionConversationSidebar,
   type SessionConversationSidebarTrace,
@@ -25,19 +27,27 @@ export function SessionConversationalView(
           ComponentProps<typeof SessionConversationSidebar>,
           { state: "loaded" }
         >,
-        "traces" | "activeTraceId"
+        "traces" | "activeTraceId" | "sidebarToggle"
       > & {
         searchQuery: string;
         isSearchPending: boolean;
       })
   ) & {
+    customization?: ComponentProps<
+      typeof SessionConversationSidebar
+    >["customization"];
     traces: readonly (ComponentProps<
       typeof SessionConversationTimeline
     >["traces"][number] & { trace: EventSessionTrace })[];
     controller: SessionConversationTimelineController;
+    sidebarMode: "fixed" | "collapsible";
   },
 ) {
+  const { customization } = props;
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const [collapsedTraceIds, setCollapsedTraceIds] = useState<Set<string>>(
+    new Set(),
+  );
   const highlightName = `session-transcript-${useId().replace(/[^a-z0-9_-]/gi, "")}`;
   const searchQuery = props.state === "loaded" ? props.search.trim() : "";
   useLayoutEffect(() => {
@@ -85,7 +95,7 @@ export function SessionConversationalView(
           range.setStart(node, offsets[index] ?? index);
           range.setEnd(
             node,
-            offsets.length
+            offsets.length > 0
               ? offsets[index + query.length - 1]! + 1
               : index + query.length,
           );
@@ -123,6 +133,15 @@ export function SessionConversationalView(
     return {
       ...item,
       ...entry,
+      isCollapsed: collapsedTraceIds.has(item.trace.id),
+      onToggleCollapsed: () => {
+        setCollapsedTraceIds((current) => {
+          const next = new Set(current);
+          if (next.has(item.trace.id)) next.delete(item.trace.id);
+          else next.add(item.trace.id);
+          return next;
+        });
+      },
       scrollTarget:
         item.scrollTarget?.itemId && item.scrollTarget.itemId !== entry.itemId
           ? null
@@ -185,15 +204,6 @@ export function SessionConversationalView(
             ];
           });
       })();
-      const matchingRows =
-        props.searchQuery && transcriptRows
-          ? transcriptRows.filter((row) =>
-              `${row.role} ${row.label}`
-                .toLowerCase()
-                .includes(props.searchQuery.toLowerCase()),
-            )
-          : transcriptRows;
-      if (props.searchQuery && matchingRows?.length === 0) continue;
       const threadVisibility =
         item.state.type === "transcript"
           ? getSessionTranscriptThreads(item.state.result.transcript)
@@ -212,7 +222,7 @@ export function SessionConversationalView(
                 props.traces[item.traceIndex - 1]!.trace,
                 item.trace,
               ),
-        transcriptRows: matchingRows,
+        transcriptRows,
         emptyTranscriptReason:
           transcriptRows?.length === 0 ? emptyTranscriptReason : undefined,
         threadCount: threadVisibility?.visibleThreads.length,
@@ -227,82 +237,47 @@ export function SessionConversationalView(
           ...props,
           traces: sidebarTraces,
           activeTraceId: props.controller.activeItemId ?? undefined,
+          onSelect: (...args: Parameters<typeof props.onSelect>) => {
+            const item = timelineItems[args[0]];
+            if (item) {
+              setCollapsedTraceIds((current) => {
+                if (!current.has(item.trace.id)) return current;
+                const next = new Set(current);
+                next.delete(item.trace.id);
+                return next;
+              });
+            }
+            props.onSelect(...args);
+          },
         };
   return (
-    <div className="bg-background relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-x-4 overflow-hidden @3xl/session-workspace:grid-cols-[clamp(200px,24cqw,296px)_minmax(0,1fr)] @3xl/session-workspace:grid-rows-1">
-      <div className="border-b px-2 py-2.5 @3xl/session-workspace:hidden">
-        <DialogController
-          renderDialog={({ closeDialog }) => (
-            <Dialog title="Search session" closeOnInteractionOutside>
-              <div className="shrink-0 border-b px-4 pt-0 pb-2">
-                <div className="relative min-w-0">
-                  <Search className="icon-base text-foreground-tertiary absolute top-1/2 left-2 -translate-y-1/2" />
-                  <Input
-                    disabled={props.state === "loading"}
-                    value={props.state === "loaded" ? props.search : ""}
-                    onChange={(event) => {
-                      if (props.state === "loaded")
-                        props.onSearchChange(event.target.value);
-                    }}
-                    aria-label="Search session"
-                    placeholder="Search session"
-                    className="h-7 rounded-sm bg-transparent pl-7 font-mono text-xs"
-                  />
-                </div>
-              </div>
-              <div className="min-h-0 flex-1 sm:h-[60dvh] sm:flex-none">
-                {sidebarProps.state === "loading" ? (
-                  <SessionConversationSidebar
-                    state="loading"
-                    searchVisibility="hidden"
-                  />
-                ) : (
-                  <SessionConversationSidebar
-                    {...sidebarProps}
-                    searchVisibility="hidden"
-                    onSelect={(...args) => {
-                      sidebarProps.onSelect(...args);
-                      closeDialog();
-                    }}
-                  />
-                )}
-              </div>
-            </Dialog>
-          )}
-        >
-          {({ openDialog }) => (
-            <DialogTrigger asChild>
-              <button
-                type="button"
-                disabled={props.state === "loading"}
-                onClick={() => openDialog()}
-                aria-label="Search session"
-                className="border-input text-muted-foreground flex h-7 w-full items-center gap-2 rounded-sm border px-2 text-left font-mono text-xs"
-              >
-                <Search className="icon-base shrink-0" />
-                <span
-                  className="truncate"
-                  title={
-                    props.state === "loaded" && props.search
-                      ? props.search
-                      : "Search session"
-                  }
-                >
-                  {props.state === "loaded" && props.search
-                    ? props.search
-                    : "Search session"}
-                </span>
-              </button>
-            </DialogTrigger>
-          )}
-        </DialogController>
-      </div>
-      <div className="hidden min-h-0 @3xl/session-workspace:block">
-        <SessionConversationSidebar {...sidebarProps} />
-      </div>
+    <SessionViewLayout
+      sidebarMode={props.sidebarMode}
+      search={props.state === "loaded" ? props.search : ""}
+      isLoading={props.state === "loading"}
+      renderSidebar={(onNavigate, sidebarToggle) =>
+        sidebarProps.state === "loading" ? (
+          <SessionConversationSidebar
+            state="loading"
+            customization={customization}
+            sidebarToggle={sidebarToggle}
+          />
+        ) : (
+          <SessionConversationSidebar
+            {...sidebarProps}
+            customization={customization}
+            sidebarToggle={sidebarToggle}
+            onSelect={(...args) => {
+              sidebarProps.onSelect(...args);
+              onNavigate();
+            }}
+          />
+        )
+      }
+    >
       <div
         ref={transcriptRef}
-        className="bg-card dark:bg-background relative min-h-0 min-w-0"
+        className="bg-card dark:bg-background relative h-full min-h-0 min-w-0"
       >
         <style>{`::highlight(${highlightName}) { background-color: ${searchQuery ? "hsl(var(--find-match-background))" : "transparent"}; color: ${searchQuery ? "hsl(var(--foreground))" : "inherit"}; }`}</style>
         <SessionConversationTimeline
@@ -310,6 +285,6 @@ export function SessionConversationalView(
           controller={props.controller}
         />
       </div>
-    </div>
+    </SessionViewLayout>
   );
 }

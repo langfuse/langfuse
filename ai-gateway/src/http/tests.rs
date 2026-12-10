@@ -16,49 +16,18 @@ use std::{
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use tower::ServiceExt;
 
-#[tokio::test]
-async fn control_plane_rejections_do_not_consume_provider_capacity() {
-    let web = FakeServer::start(|_| async {
-        Response::builder()
-            .status(StatusCode::UNAUTHORIZED)
-            .body(Body::empty())
-            .unwrap()
-    })
-    .await;
-    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
-    let provider_client = ProviderTransport::for_test(
-        provider.url.clone(),
-        ProviderLimits {
-            active: 1,
-            ..ProviderLimits::default()
-        },
-    );
-    let permit = provider_client.try_admit().unwrap();
-    let gateway = Gateway::start(Some(InferenceService::for_test(
-        web.control_plane(),
-        provider_client,
-        1,
-    )))
-    .await;
-    // Exercise both an exhausted and an available execution pool.
-    for occupied in [Some(permit), None] {
-        let response = tokio::time::timeout(
-            Duration::from_secs(2),
-            gateway.app.clone().oneshot(
-                Request::post("/openai/v1/responses")
-                    .header(header::AUTHORIZATION, "Bearer invalid-key")
-                    .body(Body::from(r#"{"model":"Production key:test"}"#))
-                    .unwrap(),
-            ),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        drop(occupied);
+/// The budget fits one request: any held reservation leaves less than the overhead.
+fn single_request_memory() -> RequestLimits {
+    RequestLimits {
+        max_request_bytes: MAX_REQUEST_BYTES,
+        memory_budget_bytes: 2 * MAX_REQUEST_BYTES + 1,
+        request_overhead_bytes: MAX_REQUEST_BYTES + 1,
     }
-    assert_eq!(web.calls(), 2);
-    assert_eq!(provider.calls(), 0);
+}
+
+/// Declare an oversized upload without writing bytes after the gateway rejects its headers.
+fn oversized_body() -> reqwest::Body {
+    reqwest::Body::wrap_stream(stream::pending::<Result<&'static [u8], Infallible>>())
 }
 
 struct Gateway {
@@ -69,245 +38,172 @@ struct Gateway {
 }
 
 #[tokio::test]
-async fn resolution_capacity_is_bounded_and_released_on_cancellation_and_failure() {
+async fn held_memory_rejects_others_until_its_holder_ends() {
     let entered = Arc::new(tokio::sync::Notify::new());
     let started = entered.clone();
     let web = FakeServer::start(move |request| {
         let started = started.clone();
         async move {
-            match request.headers()[header::AUTHORIZATION].to_str().unwrap() {
-                "Bearer stalled" => {
-                    started.notify_one();
-                    std::future::pending().await
-                }
-                "Bearer invalid" => Response::builder()
+            let authorization = request.headers()[header::AUTHORIZATION].to_str().unwrap();
+            if request.uri().path() == "/api/internal/ai-gateway/v1/models"
+                || authorization == "Bearer stalled"
+            {
+                started.notify_one();
+                return std::future::pending().await;
+            }
+            if authorization == "Bearer invalid" {
+                return Response::builder()
                     .status(StatusCode::UNAUTHORIZED)
                     .body(Body::empty())
-                    .unwrap(),
-                _ => resolution_response("provider"),
+                    .unwrap();
             }
+            resolution_response("provider")
         }
     })
     .await;
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
-    let service = InferenceService::for_test(
-        web.control_plane(),
-        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
-        1,
-    );
-    let gateway = Gateway::start(Some(service)).await;
-    let request = |key| {
+    let gateway = Gateway::start(Some(
+        InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+        )
+        .with_request_limits(single_request_memory()),
+    ))
+    .await;
+    let inference = |key: &str, body: Body| {
         Request::post("/openai/v1/responses")
             .header(header::AUTHORIZATION, key)
-            .body(Body::from(r#"{"model":"Production key:test"}"#))
+            .body(body)
             .unwrap()
     };
-    let mut stalled = Box::pin(gateway.app.clone().oneshot(request("Bearer stalled")));
-    tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::select! {
-            () = entered.notified() => {},
-            _ = &mut stalled => panic!("resolution should be pending"),
-        }
-    })
-    .await
-    .unwrap();
-    let body_polled = Arc::new(AtomicBool::new(false));
-    let observed = body_polled.clone();
-    let body = Body::from_stream(stream::once(async move {
-        observed.store(true, Ordering::SeqCst);
-        Ok::<_, Infallible>(Bytes::from_static(br#"{"model":"Production key:test"}"#))
-    }));
-    let busy = tokio::time::timeout(
-        Duration::from_secs(2),
-        gateway.app.clone().oneshot(
-            Request::post("/openai/v1/responses")
-                .header(header::AUTHORIZATION, "Bearer valid")
-                .body(body)
+    let model = || Body::from(r#"{"model":"Production key:test"}"#);
+    let stalled_upload = || {
+        let entered = entered.clone();
+        Body::from_stream(stream::once(async move {
+            entered.notify_one();
+            std::future::pending::<Result<Bytes, Infallible>>().await
+        }))
+    };
+    let holders = [
+        ("resolution", inference("Bearer stalled", model())),
+        ("upload", inference("Bearer upload", stalled_upload())),
+        (
+            "model catalog",
+            Request::get("/openai/v1/models")
+                .header(header::AUTHORIZATION, "Bearer models")
+                .body(Body::empty())
                 .unwrap(),
         ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert!(!body_polled.load(Ordering::SeqCst));
-    assert_eq!(web.calls(), 1);
-    assert_eq!(provider.calls(), 0);
+    ];
 
-    drop(stalled);
-    for (key, status) in [
-        ("Bearer invalid", StatusCode::UNAUTHORIZED),
-        ("Bearer valid", StatusCode::OK),
-    ] {
-        let response = tokio::time::timeout(
-            Duration::from_secs(2),
-            gateway.app.clone().oneshot(request(key)),
-        )
+    for (calls, (holder, request)) in (1..).zip(holders) {
+        let mut held = Box::pin(gateway.app.clone().oneshot(request));
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::select! {
+                () = entered.notified() => {},
+                _ = &mut held => panic!("{holder} should remain pending"),
+            }
+        })
         .await
-        .unwrap()
         .unwrap();
-        assert_eq!(response.status(), status);
+        let body_polled = Arc::new(AtomicBool::new(false));
+        let observed = body_polled.clone();
+        let body = Body::from_stream(stream::once(async move {
+            observed.store(true, Ordering::SeqCst);
+            Ok::<_, Infallible>(Bytes::from_static(br#"{"model":"Production key:test"}"#))
+        }));
+        let busy = gateway
+            .app
+            .clone()
+            .oneshot(inference("Bearer valid", body))
+            .await
+            .unwrap();
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE, "{holder}");
+        assert!(!body_polled.load(Ordering::SeqCst), "{holder}");
+
+        drop(held);
+        // A rejected request must release its memory too, or the next call gets 503.
+        for (key, status) in [
+            ("Bearer invalid", StatusCode::UNAUTHORIZED),
+            ("Bearer valid", StatusCode::OK),
+        ] {
+            let response = gateway
+                .app
+                .clone()
+                .oneshot(inference(key, model()))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status, "{holder}");
+        }
+        assert_eq!(provider.calls(), calls, "{holder}");
     }
-    assert_eq!(web.calls(), 3);
-    assert_eq!(provider.calls(), 1);
 }
 
 #[tokio::test]
-async fn slow_body_reads_do_not_consume_resolution_capacity() {
-    let web = FakeServer::start(|request| async move {
-        if request.uri().path() == "/api/internal/ai-gateway/v1/models" {
-            return Response::new(Body::from(
-                r#"{"data":[{"id":"Production key:gpt-4.1","provider":"OPENAI","canonicalSlug":"gpt-4.1","displayName":"GPT-4.1","createdAt":"1970-01-01T00:00:10.000Z"}]}"#,
-            ));
+async fn model_catalog_memory_covers_the_catalog_until_it_is_read_or_stalls() {
+    let entry = r#"{"id":"Production key:gpt-4.1","provider":"OPENAI","canonicalSlug":"gpt-4.1","displayName":"GPT-4.1","createdAt":"1970-01-01T00:00:10.000Z"}"#;
+    let catalog = format!(r#"{{"data":[{}]}}"#, vec![entry; 2000].join(","));
+    let catalog_bytes = catalog.len();
+    let web = FakeServer::start(move |_| {
+        let catalog = catalog.clone();
+        async move {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(catalog))
+                .unwrap()
         }
-        resolution_response("provider-secret")
     })
     .await;
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
-    let gateway = Gateway::start(Some(InferenceService::for_test(
-        web.control_plane(),
-        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
-        1,
-    )))
-    .await;
-    let body_entered = Arc::new(tokio::sync::Notify::new());
-    let entered = body_entered.clone();
-    let held_body = Body::from_stream(stream::once(async move {
-        entered.notify_one();
-        std::future::pending::<Result<Bytes, Infallible>>().await
-    }));
-    let mut held = Box::pin(
-        gateway.app.clone().oneshot(
-            Request::post("/openai/v1/responses")
-                .header(header::AUTHORIZATION, "Bearer held")
-                .body(held_body)
-                .unwrap(),
-        ),
-    );
-    tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::select! {
-            () = body_entered.notified() => {},
-            _ = &mut held => panic!("body read should remain pending"),
-        }
-    })
-    .await
-    .unwrap();
-    let body_polled = Arc::new(AtomicBool::new(false));
-    let observed = body_polled.clone();
-    let body = Body::from_stream(stream::once(async move {
-        observed.store(true, Ordering::SeqCst);
-        Ok::<_, Infallible>(Bytes::from_static(br#"{"model":"connection:model"}"#))
-    }));
-    let busy = gateway
-        .app
-        .clone()
-        .oneshot(
-            Request::post("/openai/v1/responses")
-                .header(header::AUTHORIZATION, "Bearer busy")
-                .body(body)
-                .unwrap(),
+    let overhead = 1024;
+    let gateway = Gateway::start(Some(
+        InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(
+                provider.url.clone(),
+                ProviderLimits {
+                    execution: ExecutionLimits {
+                        stall_timeout: Duration::from_millis(500),
+                        ..ExecutionLimits::default()
+                    },
+                },
+            ),
         )
-        .await
-        .unwrap();
-    assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert!(!body_polled.load(Ordering::SeqCst));
-    let models = gateway
-        .app
-        .clone()
-        .oneshot(
+        .with_request_limits(RequestLimits {
+            max_request_bytes: MAX_REQUEST_BYTES,
+            memory_budget_bytes: 2 * overhead + 3 * catalog_bytes - 1,
+            request_overhead_bytes: overhead,
+        }),
+    ))
+    .await;
+    let catalog_request = || {
+        gateway.app.clone().oneshot(
             Request::get("/openai/v1/models")
                 .header(header::AUTHORIZATION, "Bearer models")
                 .body(Body::empty())
                 .unwrap(),
         )
-        .await
-        .unwrap();
-    assert_eq!(models.status(), StatusCode::OK);
-    assert_eq!(web.calls(), 1);
-    assert_eq!(provider.calls(), 0);
-    drop(held);
-    let response = gateway
-        .app
-        .clone()
-        .oneshot(
-            Request::post("/openai/v1/responses")
-                .header(header::AUTHORIZATION, "Bearer released")
-                .body(Body::from(r#"{"model":"connection:model"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(web.calls(), 2);
-    assert_eq!(provider.calls(), 1);
-}
+    };
 
-#[tokio::test]
-async fn slow_model_catalogs_do_not_consume_resolution_capacity() {
-    let entered = Arc::new(tokio::sync::Notify::new());
-    let started = entered.clone();
-    let web = FakeServer::start(move |request| {
-        let started = started.clone();
-        async move {
-            if request.uri().path() == "/api/internal/ai-gateway/v1/models" {
-                started.notify_one();
-                return std::future::pending().await;
-            }
-            resolution_response("provider-secret")
-        }
-    })
-    .await;
-    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
-    let gateway = Gateway::start(Some(InferenceService::for_test(
-        web.control_plane(),
-        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
-        1,
-    )))
-    .await;
-    let mut held = Box::pin(
-        gateway.app.clone().oneshot(
-            Request::get("/openai/v1/models")
-                .header(header::AUTHORIZATION, "Bearer models-held")
-                .body(Body::empty())
-                .unwrap(),
-        ),
+    let unread = catalog_request().await.unwrap();
+    assert_eq!(unread.status(), StatusCode::OK);
+    assert_eq!(
+        catalog_request().await.unwrap().status(),
+        StatusCode::SERVICE_UNAVAILABLE
     );
-    tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::select! {
-            () = entered.notified() => {},
-            _ = &mut held => panic!("model catalog should remain pending"),
-        }
-    })
-    .await
-    .unwrap();
+    let body = to_bytes(unread.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2000
+    );
 
-    let inference = gateway
-        .app
-        .clone()
-        .oneshot(
-            Request::post("/openai/v1/responses")
-                .header(header::AUTHORIZATION, "Bearer inference")
-                .body(Body::from(r#"{"model":"connection:model"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(inference.status(), StatusCode::OK);
-    let busy = gateway
-        .app
-        .clone()
-        .oneshot(
-            Request::get("/openai/v1/models")
-                .header(header::AUTHORIZATION, "Bearer models-busy")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(web.calls(), 2);
-    assert_eq!(provider.calls(), 1);
-    drop(held);
+    let stalled = catalog_request().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(catalog_request().await.unwrap().status(), StatusCode::OK);
+    assert!(to_bytes(stalled.into_body(), usize::MAX).await.is_err());
 }
 
 impl Gateway {
@@ -466,7 +362,8 @@ async fn every_error_carries_a_fresh_request_id_in_its_header_and_native_body() 
             configured
                 .chat_completions()
                 .bearer_auth("valid")
-                .body(vec![b'x'; MAX_REQUEST_BYTES + 1]),
+                .header(header::CONTENT_LENGTH, (MAX_REQUEST_BYTES + 1).to_string())
+                .body(oversized_body()),
             StatusCode::PAYLOAD_TOO_LARGE,
             false,
             false,
@@ -493,7 +390,8 @@ async fn every_error_carries_a_fresh_request_id_in_its_header_and_native_body() 
             configured
                 .post()
                 .bearer_auth("valid")
-                .body(vec![b'x'; MAX_REQUEST_BYTES + 1]),
+                .header(header::CONTENT_LENGTH, (MAX_REQUEST_BYTES + 1).to_string())
+                .body(oversized_body()),
             StatusCode::PAYLOAD_TOO_LARGE,
             false,
             false,
@@ -592,7 +490,6 @@ fn inference(web: &FakeServer, provider: &FakeServer) -> InferenceService {
     InferenceService::for_test(
         web.control_plane(),
         ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
-        128,
     )
 }
 
@@ -804,20 +701,14 @@ async fn model_routes_request_the_matching_control_plane_catalog() {
 }
 
 #[tokio::test]
-async fn malformed_credentials_skip_resolution_and_oversized_body_releases_capacity() {
+async fn malformed_credentials_skip_resolution_and_oversized_body_releases_memory() {
     let web = FakeServer::start(|_| async { resolution_response("provider-secret") }).await;
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
     let service = InferenceService::for_test(
         web.control_plane(),
-        ProviderTransport::for_test(
-            provider.url.clone(),
-            ProviderLimits {
-                active: 1,
-                ..ProviderLimits::default()
-            },
-        ),
-        1,
-    );
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    )
+    .with_request_limits(single_request_memory());
     let gateway = Gateway::start(Some(service)).await;
     for authorization in [
         None,
@@ -853,7 +744,8 @@ async fn malformed_credentials_skip_resolution_and_oversized_body_releases_capac
     let response = gateway
         .post()
         .bearer_auth("valid-key")
-        .body(vec![b'x'; MAX_REQUEST_BYTES + 1])
+        .header(header::CONTENT_LENGTH, (MAX_REQUEST_BYTES + 1).to_string())
+        .body(oversized_body())
         .send()
         .await
         .unwrap();
@@ -939,7 +831,7 @@ async fn resolution_failures_are_sanitized_and_never_call_provider() {
                     .await
                     .unwrap();
                 let mut body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                body["connection"]["base_url"] = "https://attacker.example/v1".into();
+                body["connection"]["base_url"] = "file:///etc/passwd".into();
                 Response::new(Body::from(body.to_string()))
             }
             _ => {
@@ -1066,14 +958,12 @@ async fn pre_header_provider_failures_export_the_status_returned_to_the_caller()
                     stall_timeout: Duration::from_millis(100),
                     ..ExecutionLimits::default()
                 },
-                ..ProviderLimits::default()
             },
         )
         .with_telemetry(telemetry.clone());
         let gateway = Gateway::start(Some(InferenceService::for_test(
             web.control_plane(),
             provider,
-            1,
         )))
         .await;
         let response = gateway
@@ -1165,7 +1055,6 @@ async fn chat_completions_streams_carry_the_request_and_generation_ids() {
         web.control_plane(),
         ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default())
             .with_telemetry(telemetry.clone()),
-        128,
     )))
     .await;
     let response = gateway
@@ -1273,7 +1162,7 @@ async fn unconfigured_gateway_is_live_but_not_ready_and_inference_is_unavailable
 }
 
 #[tokio::test]
-async fn active_admission_is_held_through_stream_and_shutdown_drains_it() {
+async fn request_memory_is_held_through_stream_and_shutdown_drains_it() {
     let (release, released) = tokio::sync::watch::channel(false);
     let web = FakeServer::start(|_| async { resolution_response("provider") }).await;
     let provider = FakeServer::start(move |_| {
@@ -1294,15 +1183,9 @@ async fn active_admission_is_held_through_stream_and_shutdown_drains_it() {
     .await;
     let service = InferenceService::for_test(
         web.control_plane(),
-        ProviderTransport::for_test(
-            provider.url.clone(),
-            ProviderLimits {
-                active: 1,
-                ..ProviderLimits::default()
-            },
-        ),
-        1,
-    );
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    )
+    .with_request_limits(single_request_memory());
     let mut gateway = Gateway::start(Some(service)).await;
     let mut response = gateway
         .post()
@@ -1339,7 +1222,7 @@ async fn active_admission_is_held_through_stream_and_shutdown_drains_it() {
 }
 
 #[tokio::test]
-async fn client_disconnect_releases_capacity_for_the_next_request() {
+async fn client_disconnect_releases_memory_for_the_next_request() {
     let web = FakeServer::start(|_| async { resolution_response("provider") }).await;
     let provider = FakeServer::start(|_| async {
         let stream =
@@ -1352,15 +1235,9 @@ async fn client_disconnect_releases_capacity_for_the_next_request() {
     .await;
     let service = InferenceService::for_test(
         web.control_plane(),
-        ProviderTransport::for_test(
-            provider.url.clone(),
-            ProviderLimits {
-                active: 1,
-                ..ProviderLimits::default()
-            },
-        ),
-        1,
-    );
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    )
+    .with_request_limits(single_request_memory());
     let gateway = Gateway::start(Some(service)).await;
     let mut first = gateway
         .post()
@@ -1408,7 +1285,7 @@ async fn anthropic_messages_accept_either_credential_header_and_relay_native_sse
         let key = anthropic_gateway_key(&request).unwrap();
         assert_eq!(
             to_bytes(request.into_body(), 1024).await.unwrap(),
-            r#"{"apiFormat":"anthropic.messages","model":"Production key:claude-sonnet-4-5"}"#
+            r#"{"apiFormat":"anthropic.messages","model":"Production key:claude-sonnet-4-5","requestBytes":72}"#
         );
         if key == "gateway-anthropic" {
             resolution_response_for(ApiFormat::AnthropicMessages, "provider-anthropic")
@@ -1600,27 +1477,1429 @@ async fn model_policy_rejections_use_provider_native_permission_errors() {
     assert_eq!(provider.calls(), 0);
 }
 
+const RATE_LIMIT_MESSAGE: &str = "Langfuse AI Gateway rate limit exceeded: your organization's Hobby plan allows 100 requests per minute. Retry after 23s or upgrade your plan.";
+
+#[tokio::test]
+async fn organization_rate_limits_become_provider_native_429s_with_retry_after() {
+    let web = FakeServer::start(|request| async move {
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(request.into_body(), 1024).await.unwrap()).unwrap();
+        assert_eq!(body["requestBytes"], 34);
+        Response::builder()
+            .status(StatusCode::TOO_MANY_REQUESTS)
+            .header("retry-after", "23")
+            .header("langfuse-gateway-error-code", "rate_limit_exceeded")
+            .body(Body::from(
+                serde_json::json!({
+                    "error": RATE_LIMIT_MESSAGE,
+                    "limit": "requests",
+                    "organizationId": "org-1",
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    let openai = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(openai.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(openai.headers()[header::RETRY_AFTER], "23");
+    let openai_body: serde_json::Value =
+        serde_json::from_str(&openai.text().await.unwrap()).unwrap();
+    assert_eq!(openai_body["error"]["message"], RATE_LIMIT_MESSAGE);
+    assert_eq!(openai_body["error"]["type"], "requests");
+    assert_eq!(openai_body["error"]["code"], "rate_limit_exceeded");
+
+    let anthropic = reqwest::Client::new()
+        .post(format!("{}/anthropic/v1/messages", gateway.url))
+        .header("x-api-key", "gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anthropic.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(anthropic.headers()[header::RETRY_AFTER], "23");
+    let anthropic_body: serde_json::Value =
+        serde_json::from_str(&anthropic.text().await.unwrap()).unwrap();
+    assert_eq!(anthropic_body["type"], "error");
+    assert_eq!(anthropic_body["error"]["type"], "rate_limit_error");
+    assert_eq!(anthropic_body["error"]["message"], RATE_LIMIT_MESSAGE);
+    assert_eq!(web.calls(), 2);
+    assert_eq!(provider.calls(), 0);
+}
+
+/// A resolution for a key with a daily spend limit, changed by `edit`.
+async fn spend_limited_resolution(edit: fn(&mut serde_json::Value)) -> Response<Body> {
+    let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+        .await
+        .unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    body["spend_limits"] = serde_json::json!([{
+        "id": "limit-1", "scope": "api_key", "interval": "daily", "limit_usd": 10,
+        "counting_started_at": 0,
+    }]);
+    body["pricing"] = serde_json::json!({
+        "model_id": "model-1",
+        "tiers": [{
+            "id": "tier-1", "name": "Standard", "is_default": true, "priority": 0,
+            "conditions": [], "prices": { "input": 0.000_001 },
+        }],
+    });
+    edit(&mut body);
+    Response::builder()
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn spend_limited_request(edit: fn(&mut serde_json::Value)) -> (StatusCode, String, usize) {
+    let web = FakeServer::start(move |_| spend_limited_resolution(edit)).await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let response = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    let code = body["error"]["code"].as_str().unwrap().to_owned();
+    (status, code, provider.calls())
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_fail_closed_without_spend_counters() {
+    let (status, code, provider_calls) = spend_limited_request(|_| {}).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code, "gateway_unavailable");
+    assert_eq!(provider_calls, 0);
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_reject_requests_they_cannot_price() {
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(Edit, &str); 2] = [
+        (
+            |body| body["pricing"] = serde_json::Value::Null,
+            "spend_limit_unpriced_model",
+        ),
+        (
+            |body| body["pricing"]["tiers"][0]["prices"] = serde_json::json!({}),
+            "spend_limit_unpriced_model",
+        ),
+    ];
+    for (edit, expected) in cases {
+        let (status, code, provider_calls) = spend_limited_request(edit).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code, expected);
+        assert_eq!(provider_calls, 0);
+    }
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_charge_the_billed_cost_of_unpriced_models() {
+    let (status, code, provider_calls) = spend_limited_request(|body| {
+        body["pricing"] = serde_json::Value::Null;
+        body["connection"]["provider"] = "openrouter".into();
+    })
+    .await;
+    // Past the pricing check, the key fails closed on the missing spend counters.
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code, "gateway_unavailable");
+    assert_eq!(provider_calls, 0);
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_still_count_tokens() {
+    let web = FakeServer::start(|_| async {
+        let bytes = to_bytes(
+            resolution_response_for(ApiFormat::AnthropicMessages, "provider-anthropic").into_body(),
+            4096,
+        )
+        .await
+        .unwrap();
+        let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        body["spend_limits"] = serde_json::json!([{
+            "id": "limit-1", "scope": "api_key", "interval": "daily", "limit_usd": 10,
+            "counting_started_at": 0,
+        }]);
+        Response::new(Body::from(body.to_string()))
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let response = reqwest::Client::new()
+        .post(format!(
+            "{}/anthropic/v1/messages/count_tokens",
+            gateway.url
+        ))
+        .header("x-api-key", "gateway-anthropic")
+        .body(r#"{"model":"Production key:test"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 1);
+}
+
+#[tokio::test]
+async fn spend_limit_rejections_are_recorded_as_error_generations() {
+    let (sent, mut uploads) = tokio::sync::mpsc::unbounded_channel();
+    let web = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        async move {
+            if request.uri().path().ends_with("/resolve") {
+                return spend_limited_resolution(|body| body["pricing"] = serde_json::Value::Null)
+                    .await;
+            }
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes)).unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let telemetry = crate::telemetry::Telemetry::for_test(
+        &crate::resolution::ControlPlaneConfig::new(&web.url, "service-key").unwrap(),
+    );
+    let gateway = Gateway::start(Some(
+        inference(&web, &provider).with_telemetry(telemetry.clone()),
+    ))
+    .await;
+    let response = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let payload = uploads.try_recv().unwrap();
+    let span = &payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    let attribute = |key: &str| {
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .map(|attribute| {
+                attribute["value"]["stringValue"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+    };
+    assert_eq!(attribute("langfuse.observation.level").unwrap(), "ERROR");
+    assert!(
+        attribute("langfuse.observation.status_message")
+            .unwrap()
+            .contains("Langfuse has no price for this model")
+    );
+    let metadata: serde_json::Value =
+        serde_json::from_str(&attribute("langfuse.observation.metadata").unwrap()).unwrap();
+    assert_eq!(metadata["langfuse.gateway.response.status_code"], 400);
+    assert_eq!(
+        metadata["langfuse.gateway.error.type"],
+        "spend_limit_unpriced_model"
+    );
+    assert_eq!(provider.calls(), 0);
+}
+
+/// Resolves the key with a `block` guardrail for SSNs and a `log` guardrail for emails.
+async fn guardrail_resolution() -> Response<Body> {
+    let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+        .await
+        .unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    body["guardrails"] = serde_json::json!([
+        {"id": "g-block", "name": "No SSNs", "action": "block", "patterns": [r"\b\d{3}-\d{2}-\d{4}\b"]},
+        {"id": "g-log", "name": "Emails", "action": "log", "patterns": [r"\b[a-z]+@example\.com\b"]},
+    ]);
+    Response::new(Body::from(body.to_string()))
+}
+
+#[tokio::test]
+async fn guardrails_block_or_mark_requests_whose_last_turn_matches() {
+    for (input, status, action, level) in [
+        (
+            "my ssn is 123-45-6789",
+            StatusCode::BAD_REQUEST,
+            "block",
+            "ERROR",
+        ),
+        (
+            "mail me at jane@example.com",
+            StatusCode::OK,
+            "log",
+            "WARNING",
+        ),
+    ] {
+        let (sent, mut uploads) = tokio::sync::mpsc::unbounded_channel();
+        let web = FakeServer::start(move |request| {
+            let sent = sent.clone();
+            async move {
+                if request.uri().path().ends_with("/resolve") {
+                    return guardrail_resolution().await;
+                }
+                let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+                sent.send(crate::test_support::upload_json(&bytes)).unwrap();
+                Response::new(Body::from("{}"))
+            }
+        })
+        .await;
+        let provider = FakeServer::start(|_| async {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"id":"resp_1","status":"completed","output":[]}"#,
+                ))
+                .unwrap()
+        })
+        .await;
+        let telemetry = crate::telemetry::Telemetry::for_test(
+            &crate::resolution::ControlPlaneConfig::new(&web.url, "service-key").unwrap(),
+        );
+        let gateway = Gateway::start(Some(
+            InferenceService::for_test(
+                web.control_plane(),
+                ProviderTransport::for_test(
+                    format!("{}/v1", provider.url),
+                    ProviderLimits::default(),
+                )
+                .with_telemetry(telemetry.clone()),
+            )
+            .with_telemetry(telemetry.clone()),
+        ))
+        .await;
+        let response = gateway
+            .post()
+            .bearer_auth("gateway-key")
+            .body(
+                serde_json::json!({"model": "Production key:gpt-4.1", "input": input}).to_string(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{action}");
+        if action == "block" {
+            let body: serde_json::Value =
+                serde_json::from_str(&response.text().await.unwrap()).unwrap();
+            assert_eq!(body["error"]["code"], "guardrail_blocked");
+            assert_eq!(
+                body["error"]["message"],
+                r#"Request blocked by guardrail "No SSNs""#
+            );
+            assert_eq!(provider.calls(), 0);
+        } else {
+            response.bytes().await.unwrap();
+            assert_eq!(provider.calls(), 1);
+        }
+        telemetry
+            .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await;
+        let payload = uploads
+            .try_recv()
+            .unwrap_or_else(|_| panic!("no generation for {action}"));
+        assert_guardrail_generation(&payload, action, level);
+    }
+}
+
+fn assert_guardrail_generation(payload: &serde_json::Value, action: &str, level: &str) {
+    let span = &payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    let attribute = |key: &str| {
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .and_then(|attribute| attribute["value"]["stringValue"].as_str())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(attribute("langfuse.observation.level"), level, "{action}");
+    let metadata: serde_json::Value =
+        serde_json::from_str(&attribute("langfuse.observation.metadata")).unwrap();
+    assert_eq!(
+        metadata["langfuse.gateway.guardrails.outcome"],
+        serde_json::json!(action),
+    );
+    assert_eq!(
+        metadata[format!("langfuse.gateway.guardrails.g-{action}")],
+        serde_json::json!(action),
+    );
+    assert!(
+        metadata
+            .get(format!("langfuse.gateway.guardrails.g-{action}.finding").as_str())
+            .is_none(),
+    );
+}
+
+struct BedrockGuardrailCase {
+    guardrails: serde_json::Value,
+    input: serde_json::Value,
+    expected_bedrock_text: Option<&'static str>,
+    bedrock_status: StatusCode,
+    bedrock_action: &'static str,
+    expected_status: StatusCode,
+    expected_error_code: Option<&'static str>,
+    expected_message: Option<&'static str>,
+    expected_bedrock_calls: usize,
+    expected_provider_calls: usize,
+    expected_findings: Vec<(&'static str, &'static str)>,
+}
+
+async fn start_fake_bedrock(
+    expected_text: Option<&'static str>,
+    status: StatusCode,
+    action: &'static str,
+) -> FakeServer {
+    FakeServer::start(move |request| async move {
+        assert_eq!(request.uri().path(), "/guardrail/abc123def/version/1/apply");
+        assert_eq!(
+            request.headers().get(header::AUTHORIZATION).unwrap(),
+            "Bearer bedrock-token"
+        );
+        if let Some(expected_text) = expected_text {
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "source": "INPUT",
+                    "content": [{ "text": { "text": expected_text } }]
+                })
+            );
+        }
+        Response::builder()
+            .status(status)
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({ "action": action }).to_string(),
+            ))
+            .unwrap()
+    })
+    .await
+}
+
+fn assert_recorded_guardrails(payload: &serde_json::Value, expected: &[(&str, &str)]) {
+    let expected_outcome = if expected.iter().any(|(_, action)| *action == "block") {
+        "block"
+    } else if expected.iter().any(|(_, action)| *action == "redact") {
+        "redact"
+    } else {
+        "log"
+    };
+    assert_recorded_guardrails_with_outcome(payload, expected, expected_outcome);
+}
+
+fn assert_recorded_guardrails_with_outcome(
+    payload: &serde_json::Value,
+    expected: &[(&str, &str)],
+    expected_outcome: &str,
+) {
+    let span = &payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    let metadata: serde_json::Value = serde_json::from_str(
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == "langfuse.observation.metadata")
+            .and_then(|attribute| attribute["value"]["stringValue"].as_str())
+            .unwrap(),
+    )
+    .unwrap();
+    let guardrail_keys: Vec<&String> = metadata
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|key| key.starts_with("langfuse.gateway.guardrails."))
+        .collect();
+    if expected.is_empty() {
+        assert!(guardrail_keys.is_empty(), "{guardrail_keys:?}");
+        return;
+    }
+    assert_eq!(
+        metadata["langfuse.gateway.guardrails.outcome"],
+        serde_json::json!(expected_outcome)
+    );
+    assert_eq!(guardrail_keys.len(), 1 + expected.len());
+    for (id, action) in expected {
+        assert_eq!(
+            metadata[format!("langfuse.gateway.guardrails.{id}")],
+            serde_json::json!(action)
+        );
+    }
+}
+
+async fn run_bedrock_guardrail_case(case: BedrockGuardrailCase) {
+    let (sent, mut uploads) = tokio::sync::mpsc::unbounded_channel();
+    let guardrails = case.guardrails;
+    let web = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        let guardrails = guardrails.clone();
+        async move {
+            if request.uri().path().ends_with("/resolve") {
+                let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+                    .await
+                    .unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["guardrails"] = guardrails;
+                return Response::new(Body::from(body.to_string()));
+            }
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes)).unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let bedrock = start_fake_bedrock(
+        case.expected_bedrock_text,
+        case.bedrock_status,
+        case.bedrock_action,
+    )
+    .await;
+    let provider = FakeServer::start(|_| async {
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{"id":"resp_1","status":"completed","output":[]}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+    let telemetry = crate::telemetry::Telemetry::for_test(
+        &crate::resolution::ControlPlaneConfig::new(&web.url, "service-key").unwrap(),
+    );
+    let gateway = Gateway::start(Some(
+        InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default())
+                .with_telemetry(telemetry.clone()),
+        )
+        .with_external_guardrails(
+            crate::guardrails::external::ExternalGuardrailClient::for_test(
+                bedrock.url.clone(),
+                Duration::from_secs(2),
+            ),
+        )
+        .with_telemetry(telemetry.clone()),
+    ))
+    .await;
+    let response = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(
+            serde_json::json!({
+                "model": "Production key:gpt-4.1",
+                "input": case.input
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), case.expected_status);
+    assert_eq!(bedrock.calls(), case.expected_bedrock_calls);
+    assert_eq!(provider.calls(), case.expected_provider_calls);
+    if let Some(message) = case.expected_message {
+        let body: serde_json::Value =
+            serde_json::from_str(&response.text().await.unwrap()).unwrap();
+        let expected_code = case.expected_error_code.unwrap_or("guardrail_blocked");
+        assert_eq!(body["error"]["code"], expected_code);
+        assert_eq!(body["error"]["message"], message);
+    } else {
+        response.bytes().await.unwrap();
+    }
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let expected_outcome = if case.expected_message.is_some() {
+        "block"
+    } else if case.expected_findings.iter().any(|(_, a)| *a == "redact") {
+        "redact"
+    } else {
+        "log"
+    };
+    assert_recorded_guardrails_with_outcome(
+        &uploads.try_recv().unwrap(),
+        &case.expected_findings,
+        expected_outcome,
+    );
+}
+
+struct BedrockErrorCase {
+    action: &'static str,
+    bedrock_status: StatusCode,
+    bedrock_action: &'static str,
+    expected_status: StatusCode,
+    expected_code: Option<&'static str>,
+    expected_message: Option<&'static str>,
+    expected_provider_calls: usize,
+    expect_finding: bool,
+}
+
+fn bedrock_error_cases() -> Vec<BedrockErrorCase> {
+    let blocked = Some(r#"Request blocked by guardrail "Bedrock safety""#);
+    let throttled = Some(r#"Guardrail "Bedrock safety" is rate limited. Try again shortly."#);
+    let failed =
+        Some(r#"Guardrail "Bedrock safety" failed to run. Check its configuration or try again."#);
+    vec![
+        BedrockErrorCase {
+            action: "block",
+            bedrock_status: StatusCode::OK,
+            bedrock_action: "GUARDRAIL_INTERVENED",
+            expected_status: StatusCode::BAD_REQUEST,
+            expected_code: Some("guardrail_blocked"),
+            expected_message: blocked,
+            expected_provider_calls: 0,
+            expect_finding: true,
+        },
+        BedrockErrorCase {
+            action: "log",
+            bedrock_status: StatusCode::OK,
+            bedrock_action: "GUARDRAIL_INTERVENED",
+            expected_status: StatusCode::OK,
+            expected_code: None,
+            expected_message: None,
+            expected_provider_calls: 1,
+            expect_finding: true,
+        },
+        BedrockErrorCase {
+            action: "block",
+            bedrock_status: StatusCode::OK,
+            bedrock_action: "NONE",
+            expected_status: StatusCode::OK,
+            expected_code: None,
+            expected_message: None,
+            expected_provider_calls: 1,
+            expect_finding: false,
+        },
+        BedrockErrorCase {
+            action: "block",
+            bedrock_status: StatusCode::TOO_MANY_REQUESTS,
+            bedrock_action: "NONE",
+            expected_status: StatusCode::TOO_MANY_REQUESTS,
+            expected_code: Some("guardrail_rate_limited"),
+            expected_message: throttled,
+            expected_provider_calls: 0,
+            expect_finding: true,
+        },
+        BedrockErrorCase {
+            action: "block",
+            bedrock_status: StatusCode::BAD_REQUEST,
+            bedrock_action: "NONE",
+            expected_status: StatusCode::SERVICE_UNAVAILABLE,
+            expected_code: Some("guardrail_unavailable"),
+            expected_message: failed,
+            expected_provider_calls: 0,
+            expect_finding: true,
+        },
+        BedrockErrorCase {
+            action: "block",
+            bedrock_status: StatusCode::SERVICE_UNAVAILABLE,
+            bedrock_action: "NONE",
+            expected_status: StatusCode::SERVICE_UNAVAILABLE,
+            expected_code: Some("guardrail_unavailable"),
+            expected_message: failed,
+            expected_provider_calls: 0,
+            expect_finding: true,
+        },
+        BedrockErrorCase {
+            action: "log",
+            bedrock_status: StatusCode::NOT_FOUND,
+            bedrock_action: "NONE",
+            expected_status: StatusCode::OK,
+            expected_code: None,
+            expected_message: None,
+            expected_provider_calls: 1,
+            expect_finding: true,
+        },
+    ]
+}
+
+#[tokio::test]
+async fn bedrock_guardrails_evaluate_last_turn_and_fail_closed_on_errors() {
+    let conversation = serde_json::json!([
+        {"role": "user", "content": "earlier turn"},
+        {"role": "assistant", "content": "earlier reply"},
+        {"role": "user", "content": "latest prompt"}
+    ]);
+    for case in bedrock_error_cases() {
+        run_bedrock_guardrail_case(BedrockGuardrailCase {
+            guardrails: serde_json::json!([{
+                "id": "g-bedrock",
+                "name": "Bedrock safety",
+                "type": "bedrock",
+                "action": case.action,
+                "guardrail_id": "abc123def",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bedrock-token"
+            }]),
+            input: conversation.clone(),
+            expected_bedrock_text: Some("latest prompt"),
+            bedrock_status: case.bedrock_status,
+            bedrock_action: case.bedrock_action,
+            expected_status: case.expected_status,
+            expected_error_code: case.expected_code,
+            expected_message: case.expected_message,
+            expected_bedrock_calls: 1,
+            expected_provider_calls: case.expected_provider_calls,
+            expected_findings: case
+                .expect_finding
+                .then_some(("g-bedrock", case.action))
+                .into_iter()
+                .collect(),
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn mixed_regex_and_bedrock_guardrails_preserve_order_and_skip_bedrock_on_local_block() {
+    let guardrails = serde_json::json!([
+        {
+            "id": "g-regex-log",
+            "name": "Emails",
+            "type": "regex",
+            "action": "log",
+            "patterns": [r"\b[a-z]+@example\.com\b"]
+        },
+        {
+            "id": "g-bedrock",
+            "name": "Bedrock safety",
+            "type": "bedrock",
+            "action": "block",
+            "guardrail_id": "abc123def",
+            "guardrail_version": "1",
+            "region": "us-east-1",
+            "api_key": "bedrock-token"
+        },
+        {
+            "id": "g-regex-block",
+            "name": "No SSNs",
+            "type": "regex",
+            "action": "block",
+            "patterns": [r"\b\d{3}-\d{2}-\d{4}\b"]
+        }
+    ]);
+    for (
+        input,
+        bedrock_action,
+        expected_status,
+        expected_message,
+        bedrock_calls,
+        provider_calls,
+        expected_findings,
+    ) in [
+        (
+            "mail me at jane@example.com",
+            "GUARDRAIL_INTERVENED",
+            StatusCode::BAD_REQUEST,
+            Some(r#"Request blocked by guardrail "Bedrock safety""#),
+            1,
+            0,
+            vec![("g-regex-log", "log"), ("g-bedrock", "block")],
+        ),
+        (
+            "my ssn is 123-45-6789",
+            "GUARDRAIL_INTERVENED",
+            StatusCode::BAD_REQUEST,
+            Some(r#"Request blocked by guardrail "No SSNs""#),
+            0,
+            0,
+            vec![("g-regex-block", "block")],
+        ),
+        (
+            "mail me at jane@example.com",
+            "NONE",
+            StatusCode::OK,
+            None,
+            1,
+            1,
+            vec![("g-regex-log", "log")],
+        ),
+    ] {
+        run_bedrock_guardrail_case(BedrockGuardrailCase {
+            guardrails: guardrails.clone(),
+            input: serde_json::json!(input),
+            expected_bedrock_text: None,
+            bedrock_status: StatusCode::OK,
+            bedrock_action,
+            expected_status,
+            expected_error_code: None,
+            expected_message,
+            expected_bedrock_calls: bedrock_calls,
+            expected_provider_calls: provider_calls,
+            expected_findings,
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn fail_closed_guardrails_enforce_action_without_calling_bedrock() {
+    for (action, expected_status, expected_code, expected_message, provider_calls) in [
+        (
+            "block",
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("guardrail_unavailable"),
+            Some(
+                r#"Guardrail "Broken Bedrock" failed to run. Check its configuration or try again."#,
+            ),
+            0,
+        ),
+        (
+            "redact",
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("guardrail_unavailable"),
+            Some(
+                r#"Guardrail "Broken Bedrock" failed to run. Check its configuration or try again."#,
+            ),
+            0,
+        ),
+        ("log", StatusCode::OK, None, None, 1),
+    ] {
+        run_bedrock_guardrail_case(BedrockGuardrailCase {
+            guardrails: serde_json::json!([{
+                "id": "g-broken",
+                "name": "Broken Bedrock",
+                "type": "fail_closed",
+                "action": action,
+                "patterns": []
+            }]),
+            input: serde_json::json!("hello"),
+            expected_bedrock_text: None,
+            bedrock_status: StatusCode::OK,
+            bedrock_action: "NONE",
+            expected_status,
+            expected_error_code: expected_code,
+            expected_message,
+            expected_bedrock_calls: 0,
+            expected_provider_calls: provider_calls,
+            expected_findings: vec![("g-broken", action)],
+        })
+        .await;
+    }
+}
+
+struct RedactHarness {
+    gateway: Gateway,
+    _web: FakeServer,
+    provider: FakeServer,
+    telemetry: crate::telemetry::Telemetry,
+    uploads: tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>,
+    upstream_rx: tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>,
+}
+
+async fn start_redact_harness(
+    guardrails: serde_json::Value,
+    bedrock: Option<&FakeServer>,
+) -> RedactHarness {
+    start_redact_harness_with(guardrails, bedrock, |_| {}).await
+}
+
+async fn start_redact_harness_with(
+    guardrails: serde_json::Value,
+    bedrock: Option<&FakeServer>,
+    configure_resolve: fn(&mut serde_json::Value),
+) -> RedactHarness {
+    let (sent, uploads) = tokio::sync::mpsc::unbounded_channel();
+    let (upstream_tx, upstream_rx) = tokio::sync::mpsc::unbounded_channel();
+    let web = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        let guardrails = guardrails.clone();
+        async move {
+            if request.uri().path().ends_with("/resolve") {
+                let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+                    .await
+                    .unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["guardrails"] = guardrails;
+                configure_resolve(&mut body);
+                return Response::new(Body::from(body.to_string()));
+            }
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes)).unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let provider = FakeServer::start(move |request| {
+        let upstream_tx = upstream_tx.clone();
+        async move {
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            upstream_tx
+                .send(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap())
+                .unwrap();
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"id":"resp_1","status":"completed","output":[]}"#,
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+    let telemetry = crate::telemetry::Telemetry::for_test(
+        &crate::resolution::ControlPlaneConfig::new(&web.url, "service-key").unwrap(),
+    );
+    let mut service = InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default())
+            .with_telemetry(telemetry.clone()),
+    )
+    .with_telemetry(telemetry.clone());
+    if let Some(bedrock) = bedrock {
+        service = service.with_external_guardrails(
+            crate::guardrails::external::ExternalGuardrailClient::for_test(
+                bedrock.url.clone(),
+                Duration::from_secs(2),
+            ),
+        );
+    }
+    let gateway = Gateway::start(Some(service)).await;
+    RedactHarness {
+        gateway,
+        _web: web,
+        provider,
+        telemetry,
+        uploads,
+        upstream_rx,
+    }
+}
+
+#[tokio::test]
+async fn redact_guardrails_rewrite_upstream_body_and_record_redact_metadata() {
+    let guardrails = serde_json::json!([
+        {
+            "id": "g-email",
+            "name": "Redact emails",
+            "type": "regex",
+            "action": "redact",
+            "redaction_label": "[EMAIL]",
+            "patterns": [r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"]
+        },
+        {
+            "id": "g-ssn",
+            "name": "Redact SSNs",
+            "type": "regex",
+            "action": "redact",
+            "redaction_label": "[SSN]",
+            "patterns": [r"\b\d{3}-\d{2}-\d{4}\b"]
+        }
+    ]);
+    let mut harness = start_redact_harness(guardrails, None).await;
+
+    let response = harness
+        .gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(
+            serde_json::json!({
+                "model": "Production key:gpt-4.1",
+                "input": [
+                    {"role": "user", "content": "earlier old@example.com"},
+                    {"role": "assistant", "content": "ok"},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": "café a@example.com 🚀"},
+                            {"type": "input_text", "text": "ssn 123-45-6789"}
+                        ]
+                    }
+                ]
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.bytes().await.unwrap();
+
+    let forwarded = harness.upstream_rx.try_recv().unwrap();
+    assert_eq!(forwarded["model"], "provider-model");
+    assert_eq!(forwarded["input"][0]["content"], "earlier old@example.com");
+    assert_eq!(
+        forwarded["input"][2]["content"][0]["text"],
+        "café [EMAIL] 🚀"
+    );
+    assert_eq!(forwarded["input"][2]["content"][1]["text"], "ssn [SSN]");
+
+    harness
+        .telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = harness.uploads.try_recv().unwrap();
+    assert_recorded_guardrails(&uploaded, &[("g-email", "redact"), ("g-ssn", "redact")]);
+    let uploaded_text = uploaded.to_string();
+    assert!(!uploaded_text.contains("a@example.com"));
+    assert!(!uploaded_text.contains("123-45-6789"));
+}
+
+const REFUSAL_PROBE_EMAIL: &str = "secret-probe@example.com";
+
+fn email_redact_guardrail() -> serde_json::Value {
+    serde_json::json!({
+        "id": "g-email",
+        "name": "Redact emails",
+        "type": "regex",
+        "action": "redact",
+        "redaction_label": "[EMAIL]",
+        "patterns": [r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"]
+    })
+}
+
+fn forbidden_topic_block_guardrail() -> serde_json::Value {
+    serde_json::json!({
+        "id": "g-block",
+        "name": "Block forbidden topic",
+        "type": "regex",
+        "action": "block",
+        "patterns": [r"FORBIDDEN-TOPIC"]
+    })
+}
+
+fn refusal_probe_body() -> String {
+    serde_json::json!({
+        "model": "Production key:gpt-4.1",
+        "input": [{
+            "role": "user",
+            "content": format!("please email {REFUSAL_PROBE_EMAIL} about FORBIDDEN-TOPIC")
+        }]
+    })
+    .to_string()
+}
+
+fn with_full_ingestion(body: &mut serde_json::Value) {
+    body["ingestion_mode"] = serde_json::json!("full");
+}
+
+fn with_full_ingestion_and_unpriced_spend_limit(body: &mut serde_json::Value) {
+    with_full_ingestion(body);
+    body["spend_limits"] = serde_json::json!([{
+        "id": "limit-1",
+        "scope": "api_key",
+        "interval": "daily",
+        "limit_usd": 10,
+        "counting_started_at": 0,
+    }]);
+    body["pricing"] = serde_json::Value::Null;
+}
+
+fn uploaded_span_attribute(payload: &serde_json::Value, key: &str) -> Option<String> {
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
+        .as_array()?
+        .iter()
+        .find(|attribute| attribute["key"] == key)
+        .and_then(|attribute| attribute["value"]["stringValue"].as_str())
+        .map(str::to_owned)
+}
+
+fn uploaded_span_metadata(payload: &serde_json::Value) -> serde_json::Value {
+    serde_json::from_str(
+        &uploaded_span_attribute(payload, "langfuse.observation.metadata").unwrap(),
+    )
+    .unwrap()
+}
+
+async fn send_refusal_probe(
+    harness: &mut RedactHarness,
+    expected_status: StatusCode,
+    expected_code: &str,
+) -> serde_json::Value {
+    let response = harness
+        .gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(refusal_probe_body())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), expected_status);
+    let body = response.text().await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(parsed["error"]["code"], expected_code);
+    harness
+        .telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    harness.uploads.try_recv().unwrap()
+}
+
+fn assert_refused_input_omitted(payload: &serde_json::Value, expected_error_type: &str) {
+    assert_eq!(
+        uploaded_span_attribute(payload, "langfuse.observation.input"),
+        None
+    );
+    assert!(!payload.to_string().contains(REFUSAL_PROBE_EMAIL));
+    let metadata = uploaded_span_metadata(payload);
+    assert_eq!(
+        metadata["langfuse.gateway.request.input_omitted"],
+        "guardrail"
+    );
+    assert!(
+        metadata
+            .get("langfuse.gateway.request.input_limit_bytes")
+            .is_none()
+    );
+    assert_eq!(
+        metadata["langfuse.gateway.request.body_bytes"],
+        refusal_probe_body().len()
+    );
+    assert_eq!(
+        metadata["langfuse.gateway.model.requested"],
+        "Production key:gpt-4.1"
+    );
+    assert_eq!(metadata["langfuse.gateway.error.type"], expected_error_type);
+    assert_eq!(
+        uploaded_span_attribute(payload, "langfuse.observation.level").as_deref(),
+        Some("ERROR")
+    );
+}
+
+struct RefusalCase<'a> {
+    label: &'a str,
+    guardrails: serde_json::Value,
+    external: Option<&'a FakeServer>,
+    configure: fn(&mut serde_json::Value),
+    status: StatusCode,
+    error_code: &'a str,
+    findings: &'a [(&'a str, &'a str)],
+    omit_input: bool,
+}
+
+fn assert_refused_input_kept(payload: &serde_json::Value, label: &str) {
+    let input = uploaded_span_attribute(payload, "langfuse.observation.input").unwrap();
+    assert!(input.contains(REFUSAL_PROBE_EMAIL), "{label}: {input}");
+    assert!(
+        uploaded_span_metadata(payload)
+            .get("langfuse.gateway.request.input_omitted")
+            .is_none(),
+        "{label}"
+    );
+}
+
+#[tokio::test]
+async fn refused_requests_omit_raw_input_when_input_rewriting_guardrail_applies() {
+    let bedrock = FakeServer::start(|_| async {
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"action":"NONE"}"#))
+            .unwrap()
+    })
+    .await;
+
+    let cases = [
+        RefusalCase {
+            label: "local redact + block",
+            guardrails: serde_json::json!([
+                email_redact_guardrail(),
+                forbidden_topic_block_guardrail()
+            ]),
+            external: None,
+            configure: with_full_ingestion,
+            status: StatusCode::BAD_REQUEST,
+            error_code: "guardrail_blocked",
+            findings: &[("g-email", "redact"), ("g-block", "block")],
+            omit_input: true,
+        },
+        RefusalCase {
+            label: "spend limit refusal before redact guardrail",
+            guardrails: serde_json::json!([email_redact_guardrail()]),
+            external: None,
+            configure: with_full_ingestion_and_unpriced_spend_limit,
+            status: StatusCode::BAD_REQUEST,
+            error_code: "spend_limit_unpriced_model",
+            findings: &[],
+            omit_input: true,
+        },
+        RefusalCase {
+            label: "local block skips external enforce",
+            guardrails: serde_json::json!([
+                forbidden_topic_block_guardrail(),
+                {
+                    "id": "g-bedrock",
+                    "name": "Bedrock enforce",
+                    "type": "bedrock",
+                    "action": "enforce",
+                    "patterns": [],
+                    "guardrail_id": "abc123def",
+                    "guardrail_version": "1",
+                    "region": "us-east-1",
+                    "api_key": "bedrock-token"
+                }
+            ]),
+            external: Some(&bedrock),
+            configure: with_full_ingestion,
+            status: StatusCode::BAD_REQUEST,
+            error_code: "guardrail_blocked",
+            findings: &[("g-block", "block")],
+            omit_input: true,
+        },
+        RefusalCase {
+            label: "fail-closed redact guardrail",
+            guardrails: serde_json::json!([{
+                "id": "g-broken",
+                "name": "Broken guardrail",
+                "type": "fail_closed",
+                "action": "redact",
+                "patterns": []
+            }]),
+            external: None,
+            configure: with_full_ingestion,
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            error_code: "guardrail_unavailable",
+            findings: &[("g-broken", "redact")],
+            omit_input: true,
+        },
+        RefusalCase {
+            label: "block-only guardrail keeps input",
+            guardrails: serde_json::json!([forbidden_topic_block_guardrail()]),
+            external: None,
+            configure: with_full_ingestion,
+            status: StatusCode::BAD_REQUEST,
+            error_code: "guardrail_blocked",
+            findings: &[("g-block", "block")],
+            omit_input: false,
+        },
+    ];
+
+    for case in cases {
+        let mut harness =
+            start_redact_harness_with(case.guardrails, case.external, case.configure).await;
+        let uploaded = send_refusal_probe(&mut harness, case.status, case.error_code).await;
+        assert_eq!(harness.provider.calls(), 0, "{}", case.label);
+        if case.omit_input {
+            assert_refused_input_omitted(&uploaded, case.error_code);
+        } else {
+            assert_refused_input_kept(&uploaded, case.label);
+        }
+        if case.findings.is_empty() {
+            assert_recorded_guardrails(&uploaded, &[]);
+        } else {
+            assert_recorded_guardrails_with_outcome(&uploaded, case.findings, "block");
+        }
+    }
+    assert_eq!(bedrock.calls(), 0);
+}
+
+#[tokio::test]
+async fn bedrock_enforce_guardrails_anonymize_or_block_and_fail_closed() {
+    let guardrails = serde_json::json!([{
+        "id": "g-bedrock",
+        "name": "Bedrock enforce",
+        "type": "bedrock",
+        "action": "enforce",
+        "patterns": [],
+        "guardrail_id": "abc123def",
+        "guardrail_version": "1",
+        "region": "us-east-1",
+        "api_key": "bedrock-token"
+    }]);
+    for (bedrock_status, bedrock_body, expected_status, expected_code, expected_text) in [
+        (
+            StatusCode::OK,
+            r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"call {PHONE}"}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"match":"555-0199","type":"PHONE","action":"ANONYMIZED","detected":true}]}}]}"#,
+            StatusCode::OK,
+            None,
+            Some("call {PHONE}"),
+        ),
+        (
+            StatusCode::OK,
+            r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Sorry, I cannot help with that."}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"match":"555-0199","type":"PHONE","action":"ANONYMIZED","detected":true},{"match":"123-45-6789","type":"US_SOCIAL_SECURITY_NUMBER","action":"BLOCKED","detected":true}]}}]}"#,
+            StatusCode::BAD_REQUEST,
+            Some("guardrail_blocked"),
+            None,
+        ),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"message":"boom"}"#,
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("guardrail_unavailable"),
+            None,
+        ),
+    ] {
+        let bedrock = FakeServer::start(move |_| async move {
+            Response::builder()
+                .status(bedrock_status)
+                .header("content-type", "application/json")
+                .body(Body::from(bedrock_body))
+                .unwrap()
+        })
+        .await;
+        let mut harness = start_redact_harness(guardrails.clone(), Some(&bedrock)).await;
+
+        let response = harness
+            .gateway
+            .post()
+            .bearer_auth("gateway-key")
+            .body(
+                serde_json::json!({
+                    "model": "Production key:gpt-4.1",
+                    "input": "call 555-0199"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected_status);
+        if let Some(expected_text) = expected_text {
+            response.bytes().await.unwrap();
+            assert_eq!(harness.provider.calls(), 1);
+            let forwarded = harness.upstream_rx.try_recv().unwrap();
+            assert_eq!(forwarded["input"], expected_text);
+        } else {
+            assert_eq!(harness.provider.calls(), 0);
+            let body: serde_json::Value =
+                serde_json::from_str(&response.text().await.unwrap()).unwrap();
+            assert_eq!(body["error"]["code"], expected_code.unwrap());
+        }
+        harness
+            .telemetry
+            .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await;
+        let expected_action = if expected_text.is_some() {
+            "redact"
+        } else {
+            "block"
+        };
+        assert_recorded_guardrails_with_outcome(
+            &harness.uploads.try_recv().unwrap(),
+            &[("g-bedrock", expected_action)],
+            expected_action,
+        );
+    }
+}
+
+#[tokio::test]
+async fn multiple_enforcing_bedrock_guardrails_chain_sequentially_and_short_circuit_on_block() {
+    let guardrails = serde_json::json!([
+        {
+            "id": "g-email",
+            "name": "Bedrock email",
+            "type": "bedrock",
+            "action": "enforce",
+            "patterns": [],
+            "guardrail_id": "emailguard",
+            "guardrail_version": "1",
+            "region": "us-east-1",
+            "api_key": "bedrock-token"
+        },
+        {
+            "id": "g-phone",
+            "name": "Bedrock phone",
+            "type": "bedrock",
+            "action": "enforce",
+            "patterns": [],
+            "guardrail_id": "phoneguard",
+            "guardrail_version": "1",
+            "region": "us-east-1",
+            "api_key": "bedrock-token"
+        }
+    ]);
+
+    // 1. Second Bedrock guardrail receives the first guardrail's anonymized text.
+    let bedrock = FakeServer::start(|request| async move {
+        let path = request.uri().path().to_owned();
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(request.into_body(), 4096).await.unwrap()).unwrap();
+        let text = body["content"][0]["text"]["text"].as_str().unwrap();
+        let response_body = if path.contains("emailguard") {
+            assert_eq!(text, "mail alice@example.com or call 555-0199");
+            r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"mail {EMAIL} or call 555-0199"}]}"#
+        } else {
+            assert_eq!(text, "mail {EMAIL} or call 555-0199");
+            r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"mail {EMAIL} or call {PHONE}"}]}"#
+        };
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(Body::from(response_body))
+            .unwrap()
+    })
+    .await;
+    let mut harness = start_redact_harness(guardrails.clone(), Some(&bedrock)).await;
+    let response = harness
+        .gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(
+            serde_json::json!({
+                "model": "Production key:gpt-4.1",
+                "input": "mail alice@example.com or call 555-0199"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.bytes().await.unwrap();
+    let forwarded = harness.upstream_rx.try_recv().unwrap();
+    assert_eq!(forwarded["input"], "mail {EMAIL} or call {PHONE}");
+
+    // 2. When the first enforcing Bedrock guardrail blocks, the second is skipped.
+    let blocking_bedrock = FakeServer::start(|request| async move {
+        assert!(request.uri().path().contains("emailguard"));
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked."}],"assessments":[{"topicPolicy":{"topics":[{"name":"blocked","action":"BLOCKED","detected":true}]}}]}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+    let harness = start_redact_harness(guardrails, Some(&blocking_bedrock)).await;
+    let response = harness
+        .gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(
+            serde_json::json!({
+                "model": "Production key:gpt-4.1",
+                "input": "blocked topic"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(blocking_bedrock.calls(), 1);
+    assert_eq!(harness.provider.calls(), 0);
+}
+
 #[tokio::test]
 async fn anthropic_capacity_rejections_use_the_native_envelope() {
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
-    let busy = ProviderTransport::for_test(
-        format!("{}/v1", provider.url),
-        ProviderLimits {
-            active: 1,
-            ..ProviderLimits::default()
-        },
-    );
-    let _held = busy.try_admit().unwrap();
     let web = FakeServer::start(|_| async {
         resolution_response_for(ApiFormat::AnthropicMessages, "provider-anthropic")
     })
     .await;
-    let gateway = Gateway::start(Some(InferenceService::for_test(
+    let service = InferenceService::for_test(
         web.control_plane(),
-        busy,
-        1,
-    )))
-    .await;
+        ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+    )
+    .with_request_limits(single_request_memory());
+    let _held = service.try_reserve_memory("request").unwrap();
+    let gateway = Gateway::start(Some(service)).await;
     let response = reqwest::Client::new()
         .post(format!("{}/anthropic/v1/messages", gateway.url))
         .header("x-api-key", "gateway-anthropic")
@@ -1762,7 +3041,14 @@ async fn anthropic_routes_share_the_request_body_limit() {
             send(MAX_REQUEST_BYTES).await.unwrap().status(),
             StatusCode::OK
         );
-        let rejected = send(MAX_REQUEST_BYTES + 1).await.unwrap();
+        let rejected = client
+            .post(format!("{}/anthropic/v1/{path}", gateway.url))
+            .header("x-api-key", "gateway-anthropic")
+            .header(header::CONTENT_LENGTH, (MAX_REQUEST_BYTES + 1).to_string())
+            .body(oversized_body())
+            .send()
+            .await
+            .unwrap();
         assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let body: serde_json::Value =
             serde_json::from_str(&rejected.text().await.unwrap()).unwrap();
@@ -1772,118 +3058,54 @@ async fn anthropic_routes_share_the_request_body_limit() {
 }
 
 #[tokio::test]
-async fn buffered_request_bytes_are_released_once_the_response_ends() {
-    let (release, released) = tokio::sync::watch::channel(false);
-    let web = FakeServer::start(|_| async { resolution_response("provider") }).await;
-    let provider = FakeServer::start(move |request: Request| {
-        let mut released = released.clone();
-        async move {
-            to_bytes(request.into_body(), usize::MAX).await.unwrap();
-            released.wait_for(|done| *done).await.unwrap();
-            Response::new(Body::empty())
-        }
-    })
-    .await;
-    let service = inference(&web, &provider).with_request_limits(RequestLimits {
-        max_request_bytes: 64,
-        shared_buffer_bytes: 100,
-    });
-    let gateway = Gateway::start(Some(service)).await;
-    let body = |size: usize| {
-        let prefix = r#"{"model":"Production key:test","padding":""#;
-        format!("{prefix}{}\"}}", "x".repeat(size - prefix.len() - 2))
-    };
-    let oversized = gateway.post().bearer_auth("key").body(body(65)).send();
-    assert_eq!(
-        oversized.await.unwrap().status(),
-        StatusCode::PAYLOAD_TOO_LARGE
-    );
-    // Two 60-byte calls do not fit the 100-byte budget at once.
-    let first = tokio::spawn(gateway.post().bearer_auth("key").body(body(60)).send());
-    while provider.calls() == 0 {
-        tokio::task::yield_now().await;
-    }
-    let second = gateway.post().bearer_auth("key").body(body(60)).send();
-    let second = tokio::time::timeout(Duration::from_secs(5), second)
-        .await
-        .expect("the first call still holds its bytes while it waits for headers");
-    assert_eq!(second.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
-    release.send(true).unwrap();
-    let first = first.await.unwrap().unwrap();
-    assert_eq!(first.status(), StatusCode::OK);
-    first.bytes().await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let next = gateway.post().bearer_auth("key").body(body(60)).send();
-            if next.await.unwrap().status() == StatusCode::OK {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the first call's bytes are released once its response ends");
-}
-
-async fn budgeted_service() -> (FakeServer, FakeServer, InferenceService) {
+async fn body_reservations_follow_the_allocation_on_top_of_the_overhead() {
     let web = FakeServer::start(|_| async { resolution_response("provider") }).await;
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
     let service = inference(&web, &provider).with_request_limits(RequestLimits {
         max_request_bytes: 64,
-        shared_buffer_bytes: 100,
+        memory_budget_bytes: 100,
+        request_overhead_bytes: 10,
     });
-    (web, provider, service)
-}
+    let body = |chunks: Vec<&'static [u8]>| {
+        Body::from_stream(stream::iter(chunks.into_iter().map(Ok::<_, Infallible>)))
+    };
 
-fn streamed_body(chunks: Vec<&'static [u8]>, stall: bool) -> Body {
-    let chunks = stream::iter(chunks.into_iter().map(Ok::<_, Infallible>));
-    if stall {
-        Body::from_stream(chunks.chain(stream::pending()))
-    } else {
-        Body::from_stream(chunks)
-    }
-}
-
-#[tokio::test]
-async fn a_stalled_upload_holds_only_the_bytes_it_sent() {
-    let (_web, _provider, service) = budgeted_service().await;
-    let mut headers = HeaderMap::new();
-    headers.insert(header::CONTENT_LENGTH, "60".parse().unwrap());
-    let stalled = service.try_reserve_request_body().ok().unwrap();
-    let read = read_request_body(
-        streamed_body(vec![&[b'x'; 10]], true),
-        &headers,
+    // A declared length is not reserved up front: a stalled upload holds what it sent.
+    let mut declared = HeaderMap::new();
+    declared.insert(header::CONTENT_LENGTH, "60".parse().unwrap());
+    let mut stalled = Box::pin(read_request_body(
+        Body::from_stream(
+            body(vec![&[b'x'; 10]])
+                .into_data_stream()
+                .chain(stream::pending()),
+        ),
+        &declared,
         64,
-        stalled,
-    );
-    tokio::pin!(read);
+        service.try_reserve_memory("request").ok().unwrap(),
+    ));
     assert!(
-        tokio::time::timeout(Duration::from_millis(50), &mut read)
+        tokio::time::timeout(Duration::from_millis(50), &mut stalled)
             .await
             .is_err()
     );
-    let mut next = service.try_reserve_request_body().ok().unwrap();
-    assert!(next.try_reserve_bytes(91).is_err());
-    assert!(next.try_reserve_bytes(90).is_ok());
-}
+    assert_eq!(service.available_memory(), 100 - 10 - 10);
+    drop(stalled);
+    assert_eq!(service.available_memory(), 100);
 
-#[tokio::test]
-async fn buffered_bytes_reserve_the_allocation_not_just_the_length() {
-    let (_web, _provider, service) = budgeted_service().await;
-    let held = service.try_reserve_request_body().ok().unwrap();
-    let (bytes, _held) = read_request_body(
-        streamed_body(vec![&[b'x'; 32], b"x"], false),
+    // Growth reserves the buffer's allocation, not just its length.
+    let (bytes, held) = read_request_body(
+        body(vec![&[b'x'; 32], b"x"]),
         &HeaderMap::new(),
         64,
-        held,
+        service.try_reserve_memory("request").ok().unwrap(),
     )
     .await
     .ok()
     .unwrap();
     assert_eq!(bytes.len(), 33);
-    let mut next = service.try_reserve_request_body().ok().unwrap();
-    assert!(next.try_reserve_bytes(37).is_err());
-    assert!(next.try_reserve_bytes(36).is_ok());
+    assert_eq!(service.available_memory(), 100 - 10 - 64);
+    drop(held);
+    assert_eq!(service.available_memory(), 100);
 }
 
 #[test]
@@ -1895,9 +3117,12 @@ fn only_a_literal_true_stream_member_marks_a_streamed_call() {
         (r#"{"model":"m","stream":null}"#, false),
         (r#"{"model":"m"}"#, false),
     ] {
-        let request = request_body_and_model(Bytes::from_static(body.as_bytes()))
-            .ok()
-            .unwrap();
+        let request = parse_request_body(
+            Bytes::from_static(body.as_bytes()),
+            ApiFormat::OpenAiChatCompletions,
+        )
+        .ok()
+        .unwrap();
         assert_eq!(request.streaming, streaming, "{body}");
         assert_eq!(&body.as_bytes()[request.model_range], br#""m""#);
     }
@@ -1905,11 +3130,43 @@ fn only_a_literal_true_stream_member_marks_a_streamed_call() {
         r#"{"model":"m","model":"n"}"#,
         r#"{"model":"m","stream":true,"stream":true}"#,
         r#"{"stream":true}"#,
+        r#"["m"]"#,
     ] {
         assert!(
-            request_body_and_model(Bytes::from_static(body.as_bytes())).is_err(),
+            parse_request_body(
+                Bytes::from_static(body.as_bytes()),
+                ApiFormat::OpenAiChatCompletions,
+            )
+            .is_err(),
             "{body}"
         );
+    }
+}
+
+#[test]
+fn the_parse_locates_stream_options_for_the_usage_rewrite() {
+    let body = br#"{"model":"m","stream":true,"stream_options": {"include_obfuscation":false} }"#;
+    let request = parse_request_body(Bytes::from_static(body), ApiFormat::OpenAiChatCompletions)
+        .ok()
+        .unwrap();
+    let StreamOptions::At(range) = request.stream_options else {
+        panic!("stream_options not located");
+    };
+    assert_eq!(&body[range], br#"{"include_obfuscation":false}"#);
+    for (body, expected) in [
+        (r#"{"model":"m","stream":true}"#, StreamOptions::Absent),
+        (
+            r#"{"model":"m","stream_options":null,"stream_options":{}}"#,
+            StreamOptions::Duplicated,
+        ),
+    ] {
+        let request = parse_request_body(
+            Bytes::from_static(body.as_bytes()),
+            ApiFormat::OpenAiChatCompletions,
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(request.stream_options, expected, "{body}");
     }
 }
 
@@ -1933,10 +3190,8 @@ async fn only_non_streamed_generations_wait_past_the_stall_for_provider_headers(
                     stall_timeout: Duration::from_millis(100),
                     ..ExecutionLimits::default()
                 },
-                ..ProviderLimits::default()
             },
         ),
-        128,
     );
     let gateway = Gateway::start(Some(service)).await;
     let client = reqwest::Client::new();
@@ -1970,4 +3225,449 @@ async fn only_non_streamed_generations_wait_past_the_stall_for_provider_headers(
             .await;
         assert_eq!(response.unwrap().status(), status, "{path} {body}");
     }
+}
+
+async fn start_response_guardrail_harness(
+    api_format: ApiFormat,
+    guardrails: serde_json::Value,
+    provider_content_type: &'static str,
+    provider_body: &'static str,
+    bedrock: Option<&FakeServer>,
+    execution: ExecutionLimits,
+) -> (
+    Gateway,
+    FakeServer,
+    FakeServer,
+    crate::telemetry::Telemetry,
+    tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>,
+) {
+    let (sent, uploads) = tokio::sync::mpsc::unbounded_channel();
+    let web = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        let guardrails = guardrails.clone();
+        async move {
+            if request.uri().path().ends_with("/resolve") {
+                let bytes = to_bytes(
+                    resolution_response_for(api_format, "provider-secret").into_body(),
+                    4096,
+                )
+                .await
+                .unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["ingestion_mode"] = serde_json::json!("full");
+                body["response_guardrails"] = guardrails;
+                return Response::new(Body::from(body.to_string()));
+            }
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes)).unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let provider = FakeServer::start(move |_| async move {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", provider_content_type)
+            .body(Body::from(provider_body))
+            .unwrap()
+    })
+    .await;
+    let telemetry = crate::telemetry::Telemetry::for_test(
+        &crate::resolution::ControlPlaneConfig::new(&web.url, "service-key").unwrap(),
+    );
+    let mut service = InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits { execution })
+            .with_telemetry(telemetry.clone()),
+    )
+    .with_telemetry(telemetry.clone());
+    if let Some(bedrock) = bedrock {
+        service = service.with_external_guardrails(
+            crate::guardrails::external::ExternalGuardrailClient::for_test(
+                bedrock.url.clone(),
+                Duration::from_secs(2),
+            ),
+        );
+    }
+    let gateway = Gateway::start(Some(service)).await;
+    (gateway, web, provider, telemetry, uploads)
+}
+
+#[tokio::test]
+async fn response_guardrails_block_and_log_json_outputs() {
+    // 1. BLOCK on non-streaming JSON response returns 400 guardrail_blocked
+    //    and records upstream usage + response rejection metadata.
+    let block_guardrails = serde_json::json!([{
+        "id": "g-ssn-out",
+        "name": "Block output SSN",
+        "type": "regex",
+        "action": "block",
+        "patterns": [r"\b\d{3}-\d{2}-\d{4}\b"]
+    }]);
+    let (gateway, _web, provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::OpenAiChatCompletions,
+        block_guardrails,
+        "application/json",
+        r#"{"id":"chatcmpl-1","model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"The SSN is 123-45-6789."},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":8,"total_tokens":18}}"#,
+        None,
+        ExecutionLimits::default(),
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/openai/v1/chat/completions", gateway.url))
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1","messages":[{"role":"user","content":"hi"}]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(provider.calls(), 1);
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["code"], "guardrail_blocked");
+    assert_eq!(
+        body["error"]["message"],
+        r#"Response blocked by guardrail "Block output SSN""#
+    );
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = uploads.try_recv().unwrap();
+    assert_recorded_guardrails_with_outcome(&uploaded, &[("g-ssn-out", "block")], "block");
+    let span = &uploaded["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    let attr = |key: &str| {
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["key"] == key)
+            .and_then(|a| a["value"]["stringValue"].as_str())
+            .map(str::to_owned)
+    };
+    let metadata: serde_json::Value =
+        serde_json::from_str(&attr("langfuse.observation.metadata").unwrap()).unwrap();
+    assert_eq!(metadata["langfuse.gateway.response.status_code"], 400);
+    assert_eq!(metadata["langfuse.gateway.upstream.status_code"], 200);
+    assert!(attr("langfuse.observation.usage_details").is_some());
+
+    // 2. LOG on response forwards unchanged and records WARNING + log outcome.
+    let log_guardrails = serde_json::json!([{
+        "id": "g-email-log",
+        "name": "Log output email",
+        "type": "regex",
+        "action": "log",
+        "patterns": [r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"]
+    }]);
+    let (gateway, _web, _provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::AnthropicMessages,
+        log_guardrails,
+        "application/json",
+        r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[{"type":"text","text":"Write to alice@example.com"}],"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":5}}"#,
+        None,
+        ExecutionLimits::default(),
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/anthropic/v1/messages", gateway.url))
+        .header("x-api-key", "gateway-key")
+        .body(r#"{"model":"Production key:claude","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    assert_eq!(body["content"][0]["text"], "Write to alice@example.com");
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = uploads.try_recv().unwrap();
+    assert_recorded_guardrails_with_outcome(&uploaded, &[("g-email-log", "log")], "log");
+}
+
+#[tokio::test]
+async fn response_guardrails_redact_span_crossing_sse_output() {
+    let redact_guardrails = serde_json::json!([{
+        "id": "g-ssn-redact",
+        "name": "Redact output SSN",
+        "type": "regex",
+        "action": "redact",
+        "redaction_label": "[SSN]",
+        "patterns": [r"\b\d{3}-\d{2}-\d{4}\b"]
+    }]);
+    let sse_body = concat!(
+        "data: {\"id\":\"chatcmpl-2\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-2\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Your SSN is 123-\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-2\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"45-6789.\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-2\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let (gateway, _web, _provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::OpenAiChatCompletions,
+        redact_guardrails,
+        "text/event-stream",
+        sse_body,
+        None,
+        ExecutionLimits::default(),
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/openai/v1/chat/completions", gateway.url))
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[{"role":"user","content":"hi"}]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let delivered = response.text().await.unwrap();
+    assert!(!delivered.contains("123-"));
+    assert!(!delivered.contains("45-6789"));
+    assert!(delivered.contains("Your SSN is [SSN]."));
+    assert!(delivered.contains("data: [DONE]\n\n"));
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = uploads.try_recv().unwrap();
+    assert_recorded_guardrails_with_outcome(&uploaded, &[("g-ssn-redact", "redact")], "redact");
+    let uploaded_text = uploaded.to_string();
+    assert!(!uploaded_text.contains("123-45-6789"));
+    assert!(uploaded_text.contains("Your SSN is [SSN]."));
+}
+
+#[tokio::test]
+async fn bedrock_output_guardrail_uses_output_source_and_anonymizes_or_blocks_sse() {
+    let guardrails = serde_json::json!([{
+        "id": "g-br-out",
+        "name": "Bedrock output",
+        "type": "bedrock",
+        "action": "enforce",
+        "patterns": [],
+        "guardrail_id": "outguard",
+        "guardrail_version": "1",
+        "region": "us-east-1",
+        "api_key": "bedrock-token"
+    }]);
+    let responses_sse = concat!(
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Call 555-\"}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"0199 now\"}\n\n",
+        "event: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"output_index\":0,\"content_index\":0,\"text\":\"Call 555-0199 now\"}\n\n",
+        "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Call 555-0199 now\"}]}}\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Call 555-0199 now\"}]}]}}\n\n"
+    );
+
+    // 1. Anonymized output rewrites deltas + done + output_item.done + completed consistently.
+    let bedrock = FakeServer::start(|request| async move {
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(request.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(body["source"], "OUTPUT");
+        assert_eq!(
+            body["content"],
+            serde_json::json!([{"text": {"text": "Call 555-0199 now"}}])
+        );
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Call {PHONE} now"}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"match":"555-0199","type":"PHONE","action":"ANONYMIZED","detected":true}]}}]}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+
+    let (gateway, _web, _provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::OpenAiResponses,
+        guardrails.clone(),
+        "text/event-stream",
+        responses_sse,
+        Some(&bedrock),
+        ExecutionLimits::default(),
+    )
+    .await;
+    let payload = r#"{"model":"Production key:gpt-4.1","stream":true,"input":"hi"}"#;
+    let send = |gw: &Gateway| gw.post().bearer_auth("gateway-key").body(payload).send();
+    let response = send(&gateway).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(bedrock.calls(), 1);
+    let delivered = response.text().await.unwrap();
+    assert!(!delivered.contains("555-") && !delivered.contains("0199"));
+    assert_eq!(delivered.matches("Call {PHONE} now").count(), 4);
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = uploads.try_recv().unwrap();
+    assert_recorded_guardrails_with_outcome(&uploaded, &[("g-br-out", "redact")], "redact");
+    assert!(!uploaded.to_string().contains("555-0199"));
+
+    // 2. Bedrock error on output fails closed with HTTP 503 guardrail_unavailable.
+    let bedrock_err = FakeServer::start(|_| async move {
+        Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .body(Body::from(r#"{"message":"boom"}"#))
+            .unwrap()
+    })
+    .await;
+    let (gateway, _web, _provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::OpenAiResponses,
+        guardrails,
+        "text/event-stream",
+        responses_sse,
+        Some(&bedrock_err),
+        ExecutionLimits::default(),
+    )
+    .await;
+    let response = send(&gateway).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["code"], "guardrail_unavailable");
+    assert_eq!(
+        body["error"]["message"],
+        r#"Guardrail "Bedrock output" failed to run. Check its configuration or try again."#
+    );
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    assert_recorded_guardrails_with_outcome(
+        &uploads.try_recv().unwrap(),
+        &[("g-br-out", "block")],
+        "block",
+    );
+}
+
+#[tokio::test]
+async fn response_guardrail_deadline_and_busy_preserve_usage_without_storing_unredacted_output() {
+    let guardrails = serde_json::json!([{
+        "id": "g-br-slow",
+        "name": "Slow Bedrock",
+        "type": "bedrock",
+        "action": "enforce",
+        "patterns": [],
+        "guardrail_id": "slowguard",
+        "guardrail_version": "1",
+        "region": "us-east-1",
+        "api_key": "bedrock-token"
+    }]);
+    let bedrock = FakeServer::start(|_| async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        Response::new(Body::from(r#"{"action":"NONE"}"#))
+    })
+    .await;
+    let (gateway, _web, _provider, telemetry, mut uploads) = start_response_guardrail_harness(
+        ApiFormat::OpenAiChatCompletions,
+        guardrails,
+        "application/json",
+        r#"{"id":"c1","model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"secret 123-45-6789"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#,
+        Some(&bedrock),
+        ExecutionLimits {
+            max_execution_time: Duration::from_millis(120),
+            stall_timeout: Duration::from_secs(1),
+        },
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/openai/v1/chat/completions", gateway.url))
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1","messages":[{"role":"user","content":"hi"}]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    let uploaded = uploads.try_recv().unwrap();
+    let uploaded_text = uploaded.to_string();
+    assert!(!uploaded_text.contains("123-45-6789"));
+    assert!(uploaded_text.contains("prompt_tokens"));
+}
+
+#[tokio::test]
+async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400() {
+    let web = FakeServer::start(|_| async {
+        let mut resolved: serde_json::Value = serde_json::from_slice(
+            &to_bytes(resolution_response("provider-token").into_body(), 64 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        resolved["request_limits"] = serde_json::json!({
+            "allow_fast_mode": false,
+            "max_reasoning_level": "medium"
+        });
+        Response::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(resolved.to_string()))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async {
+        Response::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"id":"resp-1","status":"completed"}"#))
+            .unwrap()
+    })
+    .await;
+    let gateway = Gateway::start(Some(InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    )))
+    .await;
+
+    let reasoning_denied = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","reasoning":{"effort":"high"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reasoning_denied.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(reasoning_denied.into_body(), 16 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(body["error"]["code"], "reasoning_level_not_allowed");
+    assert_eq!(provider.calls(), 0);
+
+    let fast_denied = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","service_tier":"fast"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fast_denied.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(fast_denied.into_body(), 16 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(body["error"]["code"], "fast_mode_not_allowed");
+    assert_eq!(provider.calls(), 0);
+
+    let allowed = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","reasoning":{"effort":"medium"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 1);
 }

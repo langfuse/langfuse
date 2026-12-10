@@ -1,4 +1,4 @@
-import { BookOpen } from "lucide-react";
+import { BookOpen } from "@langfuse/icons";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -21,17 +21,27 @@ export const VariantMatrix = meta.story({
   parameters: { controls: { disable: true } },
   render: () => (
     <div className="grid grid-cols-2 items-center gap-3">
-      {(["primary", "secondary", "destructive", "ghost", "text"] as const).map(
-        (variant) =>
-          (["default", "sm"] as const).map((size) => (
-            <Button
-              key={`${variant}-${size}`}
-              text={`${variant} / ${size}`}
-              variant={variant}
-              size={size}
-            />
-          )),
+      {(
+        ["primary", "secondary", "outline", "destructive", "ghost"] as const
+      ).map((variant) =>
+        (["default", "sm"] as const).map((size) => (
+          <Button
+            key={`${variant}-${size}`}
+            text={`${variant} / ${size}`}
+            variant={variant}
+            size={size}
+          />
+        )),
       )}
+      {(["default", "sm"] as const).map((size) => (
+        <Button
+          key={`outline-pressed-${size}`}
+          text={`outline pressed / ${size}`}
+          variant="outline"
+          size={size}
+          aria-pressed
+        />
+      ))}
     </div>
   ),
 });
@@ -121,6 +131,23 @@ export const KeepsItsWidthWhileLoading = meta.story({
     await expect(loading.getBoundingClientRect().width).toBe(
       idle.getBoundingClientRect().width,
     );
+  },
+});
+
+const onAnalyticsEvent = fn();
+
+export const TestLinkAnalytics = meta.story({
+  name: "(Test) Link Analytics",
+  args: {
+    href: "/docs",
+    text: "View docs",
+    onAnalyticsEvent,
+  },
+  play: async ({ canvasElement }) => {
+    onAnalyticsEvent.mockClear();
+    await userEvent.click(within(canvasElement).getByRole("link"));
+    await expect(onAnalyticsEvent).toHaveBeenCalledOnce();
+    await expect(onAnalyticsEvent).toHaveBeenCalledWith("click");
   },
 });
 

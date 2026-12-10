@@ -2,20 +2,22 @@
 import { api } from "@/src/utils/api";
 import { useMemo } from "react";
 
-import { ImageOff } from "lucide-react";
+import { ImageOff } from "@langfuse/icons";
 import {
   MediaReferenceStringSchema,
   OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE,
   type ParsedMediaReferenceType,
 } from "@langfuse/shared";
-import { ResizableImage } from "@/src/components/ui/resizable-image";
+import { ResizableImage } from "@/src/components/ui/ResizableImage";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import {
   type MediaContentType,
   type MediaReturnType,
-} from "@/src/features/media";
+} from "@/src/features/media/validation";
+import { mediaUrlQueryOptions } from "@/src/features/media/constants/mediaUrlQueryOptions";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
 import { MediaFileView } from "@/src/components/ui/media/MediaFileView";
+import { MEDIA_DOWNLOAD_UNAVAILABLE_MESSAGE } from "@/src/features/media/constants/mediaDownloadUnavailableMessage";
 
 // Above this, "preview" media falls back to the click-to-open icon instead of
 // rendering inline, so a large file isn't fetched/decoded just by opening a view.
@@ -75,18 +77,7 @@ export const LangfuseMediaView = ({
   const projectId = useProjectIdFromURL();
 
   if (!mediaData) {
-    const text = "Invalid Langfuse Media Tag";
-
-    return (
-      <div className="flex items-center gap-2">
-        <span title={text}>
-          <ImageOff className="icon-base" />
-        </span>
-        <span className="truncate text-sm" title={text}>
-          {text}
-        </span>
-      </div>
-    );
+    return <MediaFallback text="Invalid Langfuse Media Tag" />;
   }
 
   const isOversizedField =
@@ -99,11 +90,7 @@ export const LangfuseMediaView = ({
     },
     {
       enabled: Boolean(projectId) && !isOversizedField,
-      meta: { silentHttpCodes: [404] },
-      refetchOnWindowFocus: false,
-      refetchOnMount: false,
-      refetchOnReconnect: false,
-      staleTime: 55 * 60 * 1000, // 55 minutes, s3 links expire after 1 hour
+      ...mediaUrlQueryOptions,
     },
   );
 
@@ -123,6 +110,9 @@ export const LangfuseMediaView = ({
 
   const mediaUrl = data?.url;
 
+  if (mediaUrl === null) {
+    return <MediaFallback text={MEDIA_DOWNLOAD_UNAVAILABLE_MESSAGE} />;
+  }
   if (!mediaUrl) return null;
 
   if (variant === "icon" || variant === "preview") {
@@ -153,6 +143,19 @@ export const LangfuseMediaView = ({
   }
   return <MediaFileView src={mediaUrl} contentType={mediaData.type} />;
 };
+
+function MediaFallback({ text }: { text: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span title={text}>
+        <ImageOff size="base" />
+      </span>
+      <span className="truncate text-sm" title={text}>
+        {text}
+      </span>
+    </div>
+  );
+}
 
 function AudioPlayer({ src }: { src?: string }) {
   if (!src) return null;

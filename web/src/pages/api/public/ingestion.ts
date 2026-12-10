@@ -10,7 +10,6 @@ import {
   markProjectIngestFailure,
   createIngestionAttribution,
   processEventBatch,
-  type ApiAccessLevel,
   redactLangfuseSecretKeys,
 } from "@langfuse/shared/src/server";
 import { telemetry } from "@/src/features/telemetry";
@@ -19,7 +18,6 @@ import {
   jsonSchema,
   MethodNotAllowedError,
   BaseError,
-  InternalServerError,
   ForbiddenError,
 } from "@langfuse/shared";
 import { isPrismaException } from "@/src/utils/exceptions";
@@ -29,23 +27,36 @@ import * as opentelemetry from "@opentelemetry/api";
 import { env } from "@/src/env.mjs";
 import {
   attachDeprecation,
+  EVENTS_ONLY_INGESTION_REMEDIATION,
   INGESTION_DEPRECATION,
+  LEGACY_INGESTION_ORG_CUTOFF_MESSAGE,
+  setDeprecationHeaders,
+  V4_CUTOFF_INGESTION_MESSAGE,
 } from "@/src/features/public-api/server/deprecations";
+import {
+  isWebV4CutoffActive,
+  recordV4CutoffRejection,
+  v4CutoffRejectionBody,
+} from "@/src/features/public-api/server/v4Cutoff";
 import {
   SDK_NAME_ATTRIBUTE,
   SDK_VERSION_ATTRIBUTE,
   extractSdkAttributes,
 } from "@langfuse/shared/instrumentation/bootstrap";
 import {
-  shadowAuth,
-  shadowAuthorize,
   __dangerouslySkipAuthz,
-} from "@/src/features/public-api/server";
+  missingProjectError,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type ProjectAction } from "@langfuse/shared/rbac";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
-  unauthorizedError,
-  type AuthorizationContext,
-} from "@/src/features/auth/policy/types";
+  isLegacyIngestionScoreOnlyOrg,
+  recordLegacyIngestionScoreOnlyRejection,
+} from "@/src/features/public-api/server/legacyIngestionScoreOnlyCutoff";
+
+const INGESTION_ROUTE = "POST /api/public/ingestion";
 
 export const config = {
   api: {
@@ -113,17 +124,13 @@ export default async function handler(
     if (req.method !== "POST") throw new MethodNotAllowedError();
 
     // CHECK AUTH FOR ALL EVENTS; each event authorizes its own action below.
-    const authResult = await shadowAuth({
+    const authResult = await enforceAuth({
       req,
       action: __dangerouslySkipAuthz,
-      allowedAccessLevels: ["project", "scores"],
     });
     if (!authResult.success) throw authResult.error;
     const { scope, ctx: authCtx } = authResult;
-    // shadowAuth's project/scores gating guarantees a projectId; narrow the invariant.
-    if (!scope.projectId) {
-      throw new InternalServerError("Missing projectId on an authorized scope");
-    }
+    if (!scope.projectId) throw missingProjectError().error;
     const projectId = scope.projectId;
     projectIdForIngestFailure = projectId;
     if (scope.isIngestionSuspended) {
@@ -142,8 +149,9 @@ export default async function handler(
         route: clickHouseRouteForRequest(req),
       },
     });
-    // Execute the rest of the handler within the context
-    return opentelemetry.context.with(ctx, async () => {
+    // Execute the rest of the handler within the context. Await so rejections
+    // reach the outer catch, which maps BaseErrors (e.g. 503 + Retry-After).
+    return await opentelemetry.context.with(ctx, async () => {
       try {
         try {
           const rateLimitCheck =
@@ -180,14 +188,53 @@ export default async function handler(
 
         // V4 events_only mode: refuse every non-score event because trace and
         // observation writes target legacy ClickHouse tables this deployment
-        // no longer reads. SDK logs are no longer accepted in this mode.
-        // Reject per-event so a mixed batch still processes its score events.
+        // no longer reads. Organizations created at or after the cutoff get the
+        // same allow-list. SDK logs are refused too. Reject per-event so a
+        // mixed batch still processes its score events.
         const isEventsOnlyMode =
           env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only";
+        const scoreOnlyReason = scoreOnlyReasonFor(
+          isEventsOnlyMode,
+          isWebV4CutoffActive("ingestion", projectId),
+          scope.organizationCreatedAt,
+        );
         const { batchForProcessing, rejectedErrors } = filterBatchForEventsOnly(
           parsedSchema.data.batch,
-          isEventsOnlyMode,
+          scoreOnlyReason,
         );
+        if (scoreOnlyReason === "v4_cutoff" && rejectedErrors.length > 0) {
+          recordV4CutoffRejection({
+            surface: "ingestion",
+            route: INGESTION_ROUTE,
+            orgId: scope.orgId,
+            projectId,
+            headers: req.headers,
+          });
+          // Nothing left to store: refuse the whole request before upload and queueing.
+          if (batchForProcessing.length === 0) {
+            setDeprecationHeaders(res, INGESTION_DEPRECATION);
+            return res.status(410).json(
+              attachDeprecation(
+                {
+                  ...v4CutoffRejectionBody(
+                    INGESTION_ROUTE,
+                    INGESTION_DEPRECATION,
+                  ),
+                  message: `${INGESTION_ROUTE} no longer accepts trace and observation events. ${V4_CUTOFF_INGESTION_MESSAGE}`,
+                },
+                INGESTION_DEPRECATION,
+              ),
+            );
+          }
+        }
+        if (scoreOnlyReason === "org_cutoff") {
+          recordLegacyIngestionScoreOnlyRejection({
+            route: INGESTION_ROUTE,
+            count: rejectedErrors.length,
+            orgId: scope.orgId,
+            projectId,
+          });
+        }
 
         const attribution = createIngestionAttribution({
           headers: req.headers,
@@ -207,7 +254,6 @@ export default async function handler(
         const authorized = authorizeIngestionBatch(
           batchForProcessing,
           authCtx,
-          scope.accessLevel,
           projectId,
         );
 
@@ -231,6 +277,7 @@ export default async function handler(
             ? INGESTION_DEPRECATION
             : undefined;
 
+        if (deprecation) setDeprecationHeaders(res, deprecation);
         return res.status(207).json(attachDeprecation(result, deprecation));
       } catch (error) {
         if (!(error instanceof BaseError && error.isUserError())) {
@@ -296,7 +343,7 @@ export default async function handler(
 }
 
 // Scores keep their own ClickHouse table and are the only event type accepted
-// by this endpoint in V4 events_only mode.
+// by this endpoint in V4 events_only mode and for cutoff organizations.
 const EVENTS_ONLY_ALLOWED_TYPES = new Set<string>([eventTypes.SCORE_CREATE]);
 
 const TRACE_OR_OBSERVATION_EVENT_TYPES = new Set<string>(
@@ -308,20 +355,31 @@ const TRACE_OR_OBSERVATION_EVENT_TYPES = new Set<string>(
   ),
 );
 
-const EVENTS_ONLY_INGESTION_DOCS_URL =
-  "https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4";
+/** ScoreOnlyReason is why this request may only ingest scores; it picks the rejection text. */
+type ScoreOnlyReason = "events_only" | "org_cutoff" | "v4_cutoff";
 
-const EVENTS_ONLY_INGESTION_REMEDIATION = [
-  "Upgrade the client or integration to a v4-compatible SDK or OTLP ingestion path.",
-  "As a temporary migration bridge, set LANGFUSE_MIGRATION_V4_WRITE_MODE=dual on both the web and worker services and redeploy.",
-  `Docs: ${EVENTS_ONLY_INGESTION_DOCS_URL}`,
-].join(" ");
+const SCORE_ONLY_REJECTION: Record<ScoreOnlyReason, string> = {
+  events_only: `is not accepted by /api/public/ingestion when LANGFUSE_MIGRATION_V4_WRITE_MODE is events_only. This endpoint only accepts score events. ${EVENTS_ONLY_INGESTION_REMEDIATION}`,
+  org_cutoff: `is not accepted. ${LEGACY_INGESTION_ORG_CUTOFF_MESSAGE}`,
+  v4_cutoff: `is not accepted. ${V4_CUTOFF_INGESTION_MESSAGE}`,
+};
+
+function scoreOnlyReasonFor(
+  isEventsOnlyMode: boolean,
+  isV4Cutoff: boolean,
+  organizationCreatedAt: string | null | undefined,
+): ScoreOnlyReason | null {
+  if (isEventsOnlyMode) return "events_only";
+  if (isV4Cutoff) return "v4_cutoff";
+  if (isLegacyIngestionScoreOnlyOrg(organizationCreatedAt)) return "org_cutoff";
+  return null;
+}
 
 export function filterBatchForEventsOnly(
   batch: unknown[],
-  isEventsOnlyMode: boolean,
+  scoreOnlyReason: ScoreOnlyReason | null,
 ): IngestionBatchFilter {
-  if (!isEventsOnlyMode) {
+  if (!scoreOnlyReason) {
     return { batchForProcessing: batch, rejectedErrors: [] };
   }
 
@@ -343,9 +401,9 @@ export function filterBatchForEventsOnly(
     } else {
       rejectedErrors.push({
         id,
-        status: 400,
+        status: scoreOnlyReason === "v4_cutoff" ? 410 : 400,
         message: "Event type not accepted",
-        error: `Event type "${type ?? "unknown"}" is not accepted by /api/public/ingestion when LANGFUSE_MIGRATION_V4_WRITE_MODE is events_only. This endpoint only accepts score events. ${EVENTS_ONLY_INGESTION_REMEDIATION}`,
+        error: `Event type "${type ?? "unknown"}" ${SCORE_ONLY_REJECTION[scoreOnlyReason]}`,
       });
     }
   }
@@ -353,23 +411,20 @@ export function filterBatchForEventsOnly(
   return { batchForProcessing, rejectedErrors };
 }
 
-/** authorizeIngestionBatch filters out unauthorized events from the batch */
+/** authorizeIngestionBatch filters out the events whose write the context does not allow on the project. */
 function authorizeIngestionBatch(
   batch: unknown[],
-  ctx: AuthorizationContext | undefined,
-  accessLevel: ApiAccessLevel,
+  ctx: AuthorizationContext,
   projectId: string,
 ): IngestionBatchFilter {
   const batchForProcessing: unknown[] = [];
   const rejectedErrors: IngestionEventRejection[] = [];
   for (const event of batch) {
-    const decision = shadowAuthorize({
-      ctx,
-      action: ingestionActionForEventType(eventTypeOf(event)),
-      resource: { projectId },
-      legacyDecision: ingestionLegacyDecision(eventTypeOf(event), accessLevel),
-    });
-    if (!decision.success) {
+    const type = eventTypeOf(event);
+    const success =
+      shouldSkipAuthz(type) ||
+      hasAccess({ ctx, action: ingestionActionForEventType(type), projectId });
+    if (!success) {
       rejectedErrors.push({
         id: idOf(event),
         status: 401,
@@ -383,25 +438,13 @@ function authorizeIngestionBatch(
   return { batchForProcessing, rejectedErrors };
 }
 
-function ingestionLegacyDecision(
-  eventType: string | null,
-  accessLevel: ApiAccessLevel,
-) {
-  if (
-    eventType === eventTypes.SDK_LOG ||
-    accessLevel === "project" ||
-    (eventType === eventTypes.SCORE_CREATE && accessLevel === "scores")
-  ) {
-    return { success: true as const, scope: { accessLevel } };
-  }
-  return unauthorizedError("Access Scope Denied");
+/** shouldSkipAuthz reports whether an event type writes nothing that needs authorizing. */
+function shouldSkipAuthz(type: string | null): boolean {
+  return type === eventTypes.SDK_LOG;
 }
 
-/** ingestionActionForEventType maps an event type to the project action its write asserts; SDK logs skip authz. */
-function ingestionActionForEventType(
-  type: string | null,
-): ProjectAction | typeof __dangerouslySkipAuthz {
-  if (type === eventTypes.SDK_LOG) return __dangerouslySkipAuthz;
+/** ingestionActionForEventType maps an event type to the project action its write asserts. */
+function ingestionActionForEventType(type: string | null): ProjectAction {
   if (type === eventTypes.SCORE_CREATE) return "scores:save";
   return "traces:create";
 }

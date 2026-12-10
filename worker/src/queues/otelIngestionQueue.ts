@@ -1,7 +1,9 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import type { EarlyOtelBatch } from "@langfuse/native";
 import { z } from "zod";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   createIngestionEventSchema,
   getClickhouseEntityType,
@@ -36,6 +38,7 @@ import {
   v4WritesToEventsTable,
   v4WritesToLegacyTables,
 } from "../env";
+import { isProjectSelected } from "../utils/projectSelection";
 import { IngestionService } from "../services/IngestionService";
 import { prisma } from "@langfuse/shared/src/db";
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
@@ -52,10 +55,19 @@ import {
   parsePreparedOtelBatch,
   prepareOtelBatch,
 } from "../features/otel-ingestion/prepareOtelBatch";
+import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
+import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
+import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
+import {
+  admitOtelShadowBatch,
+  withOtelShadow,
+} from "../features/otel-ingestion/shadow/run";
+import { productionEvalWrites } from "../features/evaluation/scheduleEvals";
 
 /**
  * Legacy media processing follows legacy persistence, independently of
  * whether the same batch also qualifies for a direct events-table write.
+ * @internal
  */
 export function shouldProcessLegacyOtelMedia(params: {
   mediaUploadEnabled: boolean;
@@ -72,6 +84,7 @@ export function shouldProcessLegacyOtelMedia(params: {
  * - x-langfuse-sdk-name "python" with x-langfuse-sdk-version >= 4.0.0
  * - x-langfuse-sdk-name "javascript" with x-langfuse-sdk-version >= 5.0.0
  * - x-langfuse-ingestion-version === "4" (custom OTel exporter opt-in)
+ * @internal
  */
 export function checkHeaderBasedDirectWrite(params: {
   sdkName?: string;
@@ -114,7 +127,7 @@ export function checkHeaderBasedDirectWrite(params: {
   return false;
 }
 
-export type OtelWritePath =
+type OtelWritePath =
   | "dual"
   | "direct_header"
   | "direct_env"
@@ -130,6 +143,7 @@ export type OtelWritePath =
  * "langfuse"-prefixed instrumentation scope. A third party that sets the
  * header anyway is treated as SDK traffic, which is the conservative direction
  * — it keeps the established write path.
+ * @internal
  */
 export function isLangfuseSdkTraffic(params: {
   sdkName?: string;
@@ -155,6 +169,7 @@ export function isLangfuseSdkTraffic(params: {
  * scopes in any order, and one Langfuse scope anywhere is enough to keep the
  * whole batch on its established write path. Scans scope metadata only — no
  * span bodies are touched.
+ * @internal
  */
 export function batchContainsLangfuseScope(
   resourceSpans: ResourceSpan[],
@@ -195,6 +210,7 @@ export function batchContainsLangfuseScope(
  * The rule is Cloud-only, gated at the call site
  * (isProjectOrgPastOtelDirectWriteCutoff): self-hosted deployments move the
  * whole deployment at once via LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR.
+ * @internal
  */
 export function isOrgPastOtelDirectWriteCutoff(params: {
   /** Organization signup date; nullish when it could not be resolved. */
@@ -298,6 +314,7 @@ async function isProjectOrgPastOtelDirectWriteCutoff(
  * synthetic root observation that only the dual path materializes — so flipping
  * it would change data those users already read. A plain OTel exporter has no
  * such prior expectation, and is the case the cutoff exists for.
+ * @internal
  */
 export function resolveOtelWritePath(params: {
   headerBasedDirectWrite: boolean;
@@ -349,6 +366,7 @@ function extractBaseSdkVersion(sdkVersion: string): string {
 
 /**
  * SDK information extracted from OTEL resourceSpans.
+ * @internal
  */
 export type SdkInfo = {
   scopeName: string | null;
@@ -359,6 +377,7 @@ export type SdkInfo = {
 /**
  * Extract SDK information from resourceSpans.
  * Gets scope name/version and telemetry SDK language from the OTEL structure.
+ * @internal
  */
 export function getSdkInfoFromResourceSpans(
   resourceSpans: ResourceSpan,
@@ -389,6 +408,7 @@ export function getSdkInfoFromResourceSpans(
  * - Scope name must contain 'langfuse' (case-insensitive)
  * - Python SDK: scope_version >= 3.9.0
  * - JS/JavaScript SDK: scope_version >= 4.4.0
+ * @internal
  */
 export function checkSdkVersionRequirements(
   sdkInfo: SdkInfo,
@@ -432,6 +452,101 @@ export function checkSdkVersionRequirements(
   }
 }
 
+async function prepareTypeScriptOtelEvents(params: {
+  processor: OtelIngestionProcessor;
+  resourceSpans: ResourceSpan[];
+  isLangfuseInternal: boolean;
+  earlyBatch?: EarlyOtelBatch;
+  writesToLegacyTables: boolean;
+  projectId: string;
+  fileKey: string;
+  span: ReturnType<typeof getCurrentSpan>;
+}): Promise<{
+  traces: IngestionEventType[];
+  observations: IngestionEventType[];
+}> {
+  const {
+    processor,
+    resourceSpans,
+    isLangfuseInternal,
+    earlyBatch,
+    writesToLegacyTables,
+    projectId,
+    fileKey,
+    span,
+  } = params;
+
+  // Generate events via OtelIngestionProcessor
+  const events: IngestionEventType[] =
+    await processor.processToIngestionEvents(resourceSpans);
+  if (earlyBatch && writesToLegacyTables) {
+    await restoreInlineMedia(
+      earlyBatch,
+      events.map((event) => event.body),
+    );
+  }
+
+  // Here, we split the events into observations and non-observations.
+  // Observations go into the IngestionService directly whereas the non-observations make another run through the processEventBatch method.
+  const traces = events.filter(
+    (e) => getClickhouseEntityType(e.type) !== "observation",
+  );
+  // We need to parse each incoming observation through our ingestion schema to make use of its included transformations.
+  const ingestionSchema = createIngestionEventSchema(isLangfuseInternal);
+  const candidateObservations = events.filter(
+    (e) => getClickhouseEntityType(e.type) === "observation",
+  );
+  let firstParseError: z.ZodError | undefined;
+  const observations = candidateObservations
+    .map((o) => ingestionSchema.safeParse(o))
+    .flatMap((o) => {
+      if (!o.success) {
+        if (firstParseError === undefined) {
+          firstParseError = o.error;
+        }
+        return [];
+      }
+      return [o.data];
+    });
+
+  // Per-observation parse failures are near-pure noise (customer-sent data
+  // that fails our schema). Aggregate to one metric + one sample warn per
+  // file instead of one line per observation.
+  const parseFailureCount = candidateObservations.length - observations.length;
+  if (parseFailureCount > 0) {
+    recordIncrement(
+      "langfuse.ingestion.otel.observation_parse_failure",
+      parseFailureCount,
+    );
+    logger.warn(
+      `Failed to parse ${parseFailureCount}/${candidateObservations.length} otel observations for project ${projectId} in ${fileKey}: ${firstParseError}`,
+      {
+        error: firstParseError,
+        fileKey,
+        parseFailureCount,
+      },
+    );
+  }
+
+  // In the next row, we only consider observations. The traces will be recorded in processEventBatch.
+  recordIncrement("langfuse.ingestion.event", observations.length, {
+    source: "otel",
+  });
+  // Record more stats specific to the Otel processing
+  recordDistribution("langfuse.ingestion.otel.trace_count", traces.length);
+  recordDistribution(
+    "langfuse.ingestion.otel.observation_count",
+    observations.length,
+  );
+  span?.setAttribute("langfuse.ingestion.otel.trace_count", traces.length);
+  span?.setAttribute(
+    "langfuse.ingestion.otel.observation_count",
+    observations.length,
+  );
+
+  return { traces, observations };
+}
+
 export const otelIngestionQueueProcessorBuilder = (
   enableRedirectToSecondaryQueue: boolean,
 ): Processor => {
@@ -448,6 +563,9 @@ export const otelIngestionQueueProcessorBuilder = (
     let mediaPresence: OtelMediaPresence | undefined;
     let inputByteLength: number | undefined;
     let inputPreparationDurationMs: number | undefined;
+    // The downloaded input, kept only for batches the Rust shadow also processes.
+    let shadowInput: Buffer | undefined;
+    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -505,10 +623,10 @@ export const otelIngestionQueueProcessorBuilder = (
 
       const earlyMediaEnabled =
         env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED === "true" &&
-        (env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes("*") ||
-          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes(
-            projectId,
-          ));
+        isProjectSelected(
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+          projectId,
+        );
       mediaPath = earlyMediaEnabled ? "early" : "reference";
       span?.setAttribute("langfuse.ingestion.otel.media_path", mediaPath);
       // Count selection once per queue attempt, including jobs that later fail.
@@ -519,7 +637,21 @@ export const otelIngestionQueueProcessorBuilder = (
       const eventStorage = getS3EventStorageClient(
         env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
       );
-      let parsedSpans: ResourceSpan[];
+      const retainNativeBatch =
+        earlyMediaEnabled &&
+        otelDirectImplementation(projectId) === "rust" &&
+        v4WritesToEventsTable(env);
+      const writesToLegacyTables = v4WritesToLegacyTables(env);
+      // Priority 0: deployment-level override.
+      //   LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR=direct forces every batch
+      //   onto the direct events_full path regardless of SDK headers/scopes.
+      const envForcesDirect = v4ForceDirectOtelWrite(env);
+      const needsTypeScriptSpans =
+        !retainNativeBatch || writesToLegacyTables || !envForcesDirect;
+      let parsedSpans: ResourceSpan[] | undefined;
+      const extractMedia =
+        env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED === "true" &&
+        Boolean(env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET);
       if (earlyMediaEnabled) {
         const bytes = await eventStorage.downloadBytes(fileKey);
         const preparationStartedAt = performance.now();
@@ -529,14 +661,18 @@ export const otelIngestionQueueProcessorBuilder = (
           inputByteLength,
           { skippedS3List: "true", otel: "true" },
         );
+        const input = Buffer.from(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
         const prepared = await prepareOtelBatch({
-          bytes: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          bytes: input,
           projectId,
           orgId: job.data.payload.authCheck.scope.orgId,
           propagatedHeaders: job.data.payload.propagatedHeaders,
-          extractMedia:
-            env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED === "true" &&
-            Boolean(env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET),
+          retainNativeBatch,
+          extractMedia,
         });
         if ("error" in prepared) {
           logger.warn("Dropping OTEL event due to masking failure", {
@@ -548,8 +684,34 @@ export const otelIngestionQueueProcessorBuilder = (
           });
           return;
         }
-        ({ batch: earlyBatch, resourceSpans: parsedSpans } =
-          await parsePreparedOtelBatch(prepared, bytes));
+        if (admitOtelShadowBatch(projectId, fileKey)) {
+          shadowInput = input;
+        }
+        if (retainNativeBatch) {
+          earlyBatch = prepared.batch;
+          if (!earlyBatch) {
+            throw new Error("Rust processing requires a native batch");
+          }
+          if (needsTypeScriptSpans) {
+            // TODO: When dual writes are removed, drop this copy/parse and fuse
+            // media extraction with native normalization in one worker task.
+            parsedSpans = JSON.parse(
+              (await earlyBatch.copyJsonBuffer()).toString("utf8"),
+            );
+          }
+        } else {
+          // Parse the prepared JSON, or reuse unchanged download bytes, for
+          // TypeScript processing.
+          ({
+            batch: earlyBatch,
+            resourceSpans: parsedSpans,
+            parseMs: shadowParseMs,
+          } = await parsePreparedOtelBatch(
+            prepared,
+            bytes,
+            shadowInput !== undefined,
+          ));
+        }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
         // Download file from blob storage
@@ -597,7 +759,10 @@ export const otelIngestionQueueProcessorBuilder = (
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       }
 
-      // Generate events via OtelIngestionProcessor
+      // One time for the whole batch, so a span without a start and end time
+      // gets the same time in every conversion, TypeScript or Rust. Rust also
+      // stamps its rows with it.
+      const fallbackTime = new Date().toISOString();
       const processor = new OtelIngestionProcessor({
         projectId,
         publicKey: attribution.ingestionApiKey,
@@ -605,86 +770,45 @@ export const otelIngestionQueueProcessorBuilder = (
         sdkVersion: attribution.ingestionSdkVersion,
         fileKey,
         isLangfuseInternal,
+        fallbackTime,
       });
-      const events: IngestionEventType[] =
-        await processor.processToIngestionEvents(parsedSpans);
-      const writesToLegacyTables = v4WritesToLegacyTables(env);
-      if (earlyBatch && writesToLegacyTables) {
-        await restoreInlineMedia(
+      let traces: IngestionEventType[] = [];
+      let observations: IngestionEventType[] = [];
+
+      if (parsedSpans) {
+        ({ traces, observations } = await prepareTypeScriptOtelEvents({
+          processor,
+          resourceSpans: parsedSpans,
+          isLangfuseInternal,
           earlyBatch,
-          events.map((event) => event.body),
+          writesToLegacyTables,
+          projectId,
+          fileKey,
+          span,
+        }));
+      } else if (needsTypeScriptSpans) {
+        throw new Error(
+          "OTEL resource spans missing before TypeScript processing",
         );
       }
-
-      // Here, we split the events into observations and non-observations.
-      // Observations go into the IngestionService directly whereas the non-observations make another run through the processEventBatch method.
-      const traces = events.filter(
-        (e) => getClickhouseEntityType(e.type) !== "observation",
-      );
-      // We need to parse each incoming observation through our ingestion schema to make use of its included transformations.
-      const ingestionSchema = createIngestionEventSchema(isLangfuseInternal);
-      const candidateObservations = events.filter(
-        (e) => getClickhouseEntityType(e.type) === "observation",
-      );
-      let firstParseError: z.ZodError | undefined;
-      const observations = candidateObservations
-        .map((o) => ingestionSchema.safeParse(o))
-        .flatMap((o) => {
-          if (!o.success) {
-            if (firstParseError === undefined) {
-              firstParseError = o.error;
-            }
-            return [];
-          }
-          return [o.data];
-        });
-
-      // Per-observation parse failures are near-pure noise (customer-sent data
-      // that fails our schema). Aggregate to one metric + one sample warn per
-      // file instead of one line per observation.
-      const parseFailureCount =
-        candidateObservations.length - observations.length;
-      if (parseFailureCount > 0) {
-        recordIncrement(
-          "langfuse.ingestion.otel.observation_parse_failure",
-          parseFailureCount,
-        );
-        logger.warn(
-          `Failed to parse ${parseFailureCount}/${candidateObservations.length} otel observations for project ${projectId} in ${fileKey}: ${firstParseError}`,
-          {
-            error: firstParseError,
-            fileKey,
-            parseFailureCount,
-          },
-        );
-      }
-
-      // In the next row, we only consider observations. The traces will be recorded in processEventBatch.
-      recordIncrement("langfuse.ingestion.event", observations.length, {
-        source: "otel",
-      });
-      // Record more stats specific to the Otel processing
-      recordDistribution("langfuse.ingestion.otel.trace_count", traces.length);
-      recordDistribution(
-        "langfuse.ingestion.otel.observation_count",
-        observations.length,
-      );
-      span?.setAttribute("langfuse.ingestion.otel.trace_count", traces.length);
-      span?.setAttribute(
-        "langfuse.ingestion.otel.observation_count",
-        observations.length,
-      );
 
       // Ensure required infra config is present
-      if (!redis) throw new Error("Redis not available");
-      if (!prisma) throw new Error("Prisma not available");
+      const availableRedis = redis;
+      const availablePrisma = prisma;
+      if (!availableRedis) throw new Error("Redis not available");
+      if (!availablePrisma) throw new Error("Prisma not available");
 
-      const ingestionService = new IngestionService(
-        redis,
-        prisma,
-        ClickhouseWriter.getInstance(),
-        clickhouseClient(),
-      );
+      // Rust events-only batches use the native writer. Creating the service
+      // on demand keeps those batches from starting the JSON writer's flush timer.
+      let ingestionService: IngestionService | undefined;
+      const getIngestionService = () =>
+        ingestionService ??
+        (ingestionService = new IngestionService(
+          availableRedis,
+          availablePrisma,
+          ClickhouseWriter.getInstance(),
+          clickhouseClient(),
+        ));
 
       // Decide whether observations should be processed via new flow (directly to events table)
       // or via the dual write (staging table and batch job to events).
@@ -705,11 +829,6 @@ export const otelIngestionQueueProcessorBuilder = (
         ingestionVersion: job.data.payload.ingestionVersion,
       });
 
-      // Priority 0: deployment-level override.
-      //   LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR=direct forces every batch
-      //   onto the direct events_full path regardless of SDK headers/scopes.
-      const envForcesDirect = v4ForceDirectOtelWrite(env);
-
       // Evaluated whenever the higher-precedence header/env signals did not
       // already qualify, so the write_path label can attribute the decision
       // exactly and `direct_org_cutoff` counts only the traffic that rule
@@ -724,7 +843,7 @@ export const otelIngestionQueueProcessorBuilder = (
           return body.environment === "sdk-experiment";
         });
         const sdkInfo =
-          parsedSpans.length > 0
+          parsedSpans && parsedSpans.length > 0
             ? getSdkInfoFromResourceSpans(parsedSpans[0])
             : {
                 scopeName: null,
@@ -744,7 +863,7 @@ export const otelIngestionQueueProcessorBuilder = (
         langfuseSdkTraffic =
           langfuseSdkTraffic ||
           (isOtelDirectWriteOrgCutoffConfigured() &&
-            batchContainsLangfuseScope(parsedSpans));
+            batchContainsLangfuseScope(parsedSpans ?? []));
       }
 
       // Resolved only when it can still change the outcome — every
@@ -823,7 +942,7 @@ export const otelIngestionQueueProcessorBuilder = (
         // Process observations via mergeAndWrite
         const observationWritePromise = Promise.all(
           observations.map((observation) =>
-            ingestionService.mergeAndWrite({
+            getIngestionService().mergeAndWrite({
               eventType: getClickhouseEntityType(observation.type),
               projectId: auth.scope.projectId,
               entityId: observation.body.id || "", // id is always defined for observations
@@ -851,22 +970,72 @@ export const otelIngestionQueueProcessorBuilder = (
       // Determine what processing is needed
       const shouldWriteToEventsTable =
         v4WritesToEventsTable(env) && useDirectEventWrite;
-      const directMediaPresence = await processOtelEvents({
-        processor,
-        resourceSpans: parsedSpans,
-        ingestionService,
+      const nativeContext = {
         projectId,
         fileKey,
-        shouldWriteToEventsTable,
-        earlyBatch,
-        mediaPath,
-        inputByteLength,
-      });
-      if (directMediaPresence) {
+        isLangfuseInternal,
+        ingestionApiKey: attribution.ingestionApiKey,
+        ingestionSdkName: attribution.ingestionSdkName,
+        ingestionSdkVersion: attribution.ingestionSdkVersion,
+      };
+      if (shouldWriteToEventsTable) {
+        const implementation = retainNativeBatch && earlyBatch ? "rust" : "ts";
+        span?.setAttribute(
+          "langfuse.ingestion.otel.direct_implementation",
+          implementation,
+        );
+        recordIncrement("langfuse.ingestion.otel.direct_implementation", 1, {
+          implementation,
+        });
+      }
+      if (retainNativeBatch && earlyBatch && shouldWriteToEventsTable) {
+        const directMediaPresence = await processRustOtelEvents({
+          batch: earlyBatch,
+          context: { ...nativeContext, now: fallbackTime },
+          writes: productionRustOtelWrites(),
+        });
         mediaPresence = combineOtelMediaPresence(
           mediaPresence,
           directMediaPresence,
         );
+      } else {
+        if (!parsedSpans) {
+          throw new Error(
+            "OTEL resource spans missing for TypeScript processing",
+          );
+        }
+        const direct = {
+          processor,
+          resourceSpans: parsedSpans,
+          ingestionService: getIngestionService(),
+          evalWrites: productionEvalWrites,
+          projectId,
+          fileKey,
+          shouldWriteToEventsTable,
+          earlyBatch,
+          mediaPath,
+          inputByteLength,
+        };
+        const directMediaPresence =
+          shadowInput && shouldWriteToEventsTable
+            ? await withOtelShadow(
+                {
+                  input: shadowInput,
+                  parseMs: shadowParseMs,
+                  context: nativeContext,
+                  fallbackTime,
+                  extractMedia,
+                  typeScriptPreparationMs: inputPreparationDurationMs,
+                },
+                direct,
+              )
+            : await processOtelEvents(direct);
+        if (directMediaPresence) {
+          mediaPresence = combineOtelMediaPresence(
+            mediaPresence,
+            directMediaPresence,
+          );
+        }
       }
     } catch (e) {
       const fileKey = job.data.payload.data.fileKey;
@@ -883,6 +1052,15 @@ export const otelIngestionQueueProcessorBuilder = (
         source: "otel_ingestion_queue",
         reason: "processing_error",
       });
+
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt OTel event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message, fileKey },
+        );
+        throw new UnrecoverableError(e.message);
+      }
 
       logRetryableJobFailure({
         message: `Failed job otel ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,

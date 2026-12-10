@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   createApiKey,
   createBasicAuthHeader,
+  createOrgProjectAndApiKey,
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -20,6 +21,10 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 import projectApiKeysHandler from "@/src/pages/api/public/projects/[projectId]/apiKeys";
 import projectApiKeyHandler from "@/src/pages/api/public/projects/[projectId]/apiKeys/[apiKeyId]";
+import projectByIdHandler from "@/src/pages/api/public/projects/[projectId]";
+import projectsHandler from "@/src/pages/api/public/projects";
+import { authenticator } from "@/src/features/apiKey/authenticator";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
   organizationApiKeyCreationSchema,
   projectApiKeyCreationSchema,
@@ -51,6 +56,10 @@ const ProjectResponseSchema = z.object({
 const ProjectCreationResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });
@@ -59,6 +68,10 @@ const ProjectCreationResponseSchema = z.object({
 const ProjectUpdateResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });
@@ -106,7 +119,6 @@ const ApiKeyDeletionResponseSchema = z.object({
 
 describe("REST API key creation schemas", () => {
   const originalFlags = {
-    API_AUTH_MIGRATION: env.API_AUTH_MIGRATION,
     API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
   };
@@ -120,11 +132,13 @@ describe("REST API key creation schemas", () => {
       scope: "project",
       schema: projectApiKeyCreationSchema,
       legacyRole: "LEGACY_PROJECT_API_KEY",
-      roles: ["ADMIN", "VIEWER", "INGEST", "SCORES_INGEST"],
+      roles: ["ADMIN", "MEMBER", "VIEWER", "SCORES_INGEST", "APPLICATION"],
       invalidRoles: [
+        "INGEST",
         "LEGACY_PROJECT_API_KEY",
         "LEGACY_ORGANIZATION_API_KEY",
         "AI_GATEWAY",
+        "AI_GATEWAY_INFERENCE",
         "OWNER",
         "",
         "INVALID",
@@ -135,11 +149,20 @@ describe("REST API key creation schemas", () => {
       scope: "organization",
       schema: organizationApiKeyCreationSchema,
       legacyRole: "LEGACY_ORGANIZATION_API_KEY",
-      roles: ["ADMIN", "VIEWER", "INGEST", "SCORES_INGEST", "AI_GATEWAY"],
+      roles: [
+        "OWNER",
+        "ADMIN",
+        "MEMBER",
+        "VIEWER",
+        "SCORES_INGEST",
+        "AI_GATEWAY_INFERENCE",
+        "APPLICATION",
+      ],
       invalidRoles: [
+        "INGEST",
         "LEGACY_PROJECT_API_KEY",
         "LEGACY_ORGANIZATION_API_KEY",
-        "OWNER",
+        "AI_GATEWAY",
         "",
         "INVALID",
         [],
@@ -147,18 +170,15 @@ describe("REST API key creation schemas", () => {
     },
   ])("$scope", ({ scope, schema, legacyRole, roles, invalidRoles }) => {
     describe.each([
-      { migration: "legacy", projectEnabled: "true", orgEnabled: "true" },
-      { migration: "shadow", projectEnabled: "true", orgEnabled: "true" },
-      { migration: "enforce", projectEnabled: "false", orgEnabled: "false" },
-      { migration: "enforce", projectEnabled: "true", orgEnabled: "false" },
-      { migration: "enforce", projectEnabled: "false", orgEnabled: "true" },
-      { migration: "enforce", projectEnabled: "true", orgEnabled: "true" },
+      { projectEnabled: "false", orgEnabled: "false" },
+      { projectEnabled: "true", orgEnabled: "false" },
+      { projectEnabled: "false", orgEnabled: "true" },
+      { projectEnabled: "true", orgEnabled: "true" },
     ])(
-      "$migration, project roles $projectEnabled, organization roles $orgEnabled",
-      ({ migration, projectEnabled, orgEnabled }) => {
+      "project roles $projectEnabled, organization roles $orgEnabled",
+      ({ projectEnabled, orgEnabled }) => {
         beforeEach(() => {
           Object.assign(env, {
-            API_AUTH_MIGRATION: migration,
             API_KEY_PROJECT_ROLES_ENABLE: projectEnabled,
             API_KEY_ORG_ROLES_ENABLE: orgEnabled,
           });
@@ -176,7 +196,6 @@ describe("REST API key creation schemas", () => {
           const result = schema.safeParse({ role });
 
           const rolesEnabled =
-            migration === "enforce" &&
             (scope === "project" ? projectEnabled : orgEnabled) === "true";
           if (rolesEnabled) {
             expect(result.success).toBe(true);
@@ -194,6 +213,24 @@ describe("REST API key creation schemas", () => {
         );
       },
     );
+
+    it.each(["legacy name", ""])(
+      "accepts the deprecated note alias %j as the name",
+      (note) => {
+        const parsed = schema.parse({ note });
+        expect(parsed.name).toBe(note);
+        expect(parsed).not.toHaveProperty("note");
+      },
+    );
+
+    it.each([
+      { name: "same", note: "same" },
+      { name: "", note: "" },
+      { name: "", note: "alias" },
+      { name: "name", note: "" },
+    ])("rejects conflicting name and note inputs %j", (input) => {
+      expect(schema.safeParse(input).success).toBe(false);
+    });
   });
 });
 
@@ -215,7 +252,8 @@ describe("Projects API", () => {
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
     const orgKey = await createApiKey(prisma, {
-      owner: OrganizationId("seed-org-id"),
+      tenant: OrganizationId("seed-org-id"),
+      scope: OrganizationId("seed-org-id"),
       role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
       createdBy: UserId(keyCreator.id),
       predefinedKeys: {
@@ -248,6 +286,109 @@ describe("Projects API", () => {
         },
         metadata: {},
       });
+    });
+
+    it("lists every project an organization key can read when it names none", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        200,
+      );
+
+      const orgProjectIds = (
+        await prisma.project.findMany({
+          where: { orgId: "seed-org-id", deletedAt: null },
+          select: { id: true },
+        })
+      ).map((project) => project.id);
+      expect(response.body.data.map((project) => project.id).sort()).toEqual(
+        orgProjectIds.sort(),
+      );
+    });
+
+    it("returns only the project an organization key names", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        200,
+      );
+
+      expect(response.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
+    it("returns 400 when an organization key's header and Basic auth username disagree", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(400);
+    });
+
+    it("reads the Basic auth username when the project id header is blank", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
+    it("returns 404 when an organization key names a project outside its organization", async () => {
+      const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
+
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        { "langfuse-project-id": otherProjectId },
+      );
+
+      expect(result.status).toBe(404);
+    });
+
+    it("returns 403 when a project key names another project", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader("other-project", projectSecretKey),
+      );
+
+      expect(result.status).toBe(403);
+    });
+
+    it("ignores a project key's header naming another project", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectApiKey, projectSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
     });
 
     it("should return 401 when invalid API keys are provided", async () => {
@@ -432,6 +573,38 @@ describe("Projects API", () => {
       expect(project?.retentionDays).toBe(0);
     });
 
+    it("records an audit log for the created project", async () => {
+      const uniqueProjectName = `Test Project ${randomUUID().substring(0, 8)}`;
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "POST",
+        headers: {
+          authorization: createBasicAuthHeader(orgApiKey, orgSecretKey),
+        },
+        body: { name: uniqueProjectName, retention: 7 },
+      });
+
+      await projectsHandler(req, res);
+      expect(res._getStatusCode()).toBe(201);
+      const createdProjectId = res._getJSONData().id;
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          resourceType: "project",
+          resourceId: createdProjectId,
+          action: "create",
+        },
+      });
+      expect(audit).toMatchObject({
+        apiKeyId: orgApiKeyId,
+        orgId: "seed-org-id",
+        projectId: createdProjectId,
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        name: uniqueProjectName,
+        retentionDays: 7,
+      });
+    });
+
     it("should validate retention days", async () => {
       const uniqueProjectName = `Test Project ${randomUUID().substring(0, 8)}`;
 
@@ -583,6 +756,44 @@ describe("Projects API", () => {
       expect(project).not.toBeNull();
       expect(project?.name).toBe("Updated Project Name");
       expect(project?.retentionDays).toBe(7);
+    });
+
+    it("records an audit log with the previous retention", async () => {
+      await prisma.project.update({
+        where: { id: testProjectId },
+        data: { retentionDays: 10 },
+      });
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "PUT",
+        query: { projectId: testProjectId },
+        headers: {
+          authorization: createBasicAuthHeader(orgApiKey, orgSecretKey),
+        },
+        body: { name: "Updated Project Name", retention: 30 },
+      });
+
+      await projectByIdHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          projectId: testProjectId,
+          resourceType: "project",
+          resourceId: testProjectId,
+          action: "update",
+        },
+      });
+      expect(audit).toMatchObject({
+        apiKeyId: orgApiKeyId,
+        orgId: "seed-org-id",
+      });
+      expect(JSON.parse(audit.before ?? "null")).toMatchObject({
+        retentionDays: 10,
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        name: "Updated Project Name",
+        retentionDays: 30,
+      });
     });
 
     it("should validate retention days on update", async () => {
@@ -830,6 +1041,115 @@ describe("Projects API", () => {
       expect(project?.deletedAt).not.toBeNull();
     });
 
+    it("turns the gateway off when deleting its ingestion project", async () => {
+      const { orgId, projectId: ingestionProjectId } =
+        await createOrgProjectAndApiKey({ plan: "Enterprise" });
+      const orgKey = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: OrganizationId(orgId),
+        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+        createdBy: "system",
+      });
+      await prisma.gatewayConfig.create({
+        data: {
+          organizationId: orgId,
+          defaultIngestionProjectId: ingestionProjectId,
+          ingestionMode: "USAGE",
+        },
+      });
+
+      const result = await makeAPICall<{ success: boolean }>(
+        "DELETE",
+        `/api/public/projects/${ingestionProjectId}`,
+        undefined,
+        createBasicAuthHeader(orgKey.publicKey, orgKey.secretKey),
+      );
+
+      expect(result.status).toBe(202);
+      await expect(
+        prisma.gatewayConfig.findUnique({ where: { organizationId: orgId } }),
+      ).resolves.toMatchObject({ defaultIngestionProjectId: null });
+      await expect(
+        prisma.project.findUnique({ where: { id: ingestionProjectId } }),
+      ).resolves.toMatchObject({ deletedAt: expect.any(Date) });
+    });
+
+    describe("gateway ingestion project", () => {
+      let orgId: string;
+      let ingestionProjectId: string;
+      let auth: string;
+      let context: AuthorizationContext;
+
+      beforeEach(async () => {
+        ({ orgId, projectId: ingestionProjectId } =
+          await createOrgProjectAndApiKey({ plan: "Enterprise" }));
+        const orgKey = await createApiKey(prisma, {
+          tenant: OrganizationId(orgId),
+          scope: OrganizationId(orgId),
+          role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+          createdBy: "system",
+        });
+        auth = createBasicAuthHeader(orgKey.publicKey, orgKey.secretKey);
+        const authentication = await authenticator.authenticate({
+          headers: { authorization: auth },
+        });
+        if (!authentication.success) throw authentication.error;
+        context = authentication.context;
+        await prisma.gatewayConfig.create({
+          data: {
+            organizationId: orgId,
+            defaultIngestionProjectId: ingestionProjectId,
+            ingestionMode: "USAGE",
+          },
+        });
+      });
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      // No system role grants project:delete without gateway:manage, so the
+      // principal is the org key's real context with that one action removed.
+      const deleteIngestionProject = async (ctx: AuthorizationContext) => {
+        vi.spyOn(authenticator, "authenticate").mockResolvedValueOnce({
+          success: true,
+          context: ctx,
+        });
+        const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+          method: "DELETE",
+          query: { projectId: ingestionProjectId },
+          headers: { authorization: auth },
+        });
+        await projectByIdHandler(req, res);
+        return res;
+      };
+
+      it("rejects a key with project:delete but without gateway:manage", async () => {
+        const policies = context.policies.map((set) =>
+          set.map((policy) => ({
+            ...policy,
+            actions: policy.actions.filter(
+              (action) => action !== "gateway:manage",
+            ),
+          })),
+        );
+
+        const res = await deleteIngestionProject({ ...context, policies });
+
+        expect(res._getStatusCode()).toBe(403);
+        expect(res._getJSONData().message).toContain("gateway:manage");
+        await expect(
+          prisma.gatewayConfig.findUnique({ where: { organizationId: orgId } }),
+        ).resolves.toMatchObject({
+          defaultIngestionProjectId: ingestionProjectId,
+          ingestionMode: "USAGE",
+        });
+        await expect(
+          prisma.project.findUnique({ where: { id: ingestionProjectId } }),
+        ).resolves.toMatchObject({ deletedAt: null });
+      });
+    });
+
     it("should return 403 when using project API key instead of organization API key", async () => {
       const result = await makeAPICall<{ message: string }>(
         "DELETE",
@@ -1064,6 +1384,10 @@ describe("Projects API", () => {
         body: { role: "LEGACY_ORGANIZATION_API_KEY" },
       },
       { label: "gateway role", body: { role: "AI_GATEWAY" } },
+      {
+        label: "gateway inference role",
+        body: { role: "AI_GATEWAY_INFERENCE" },
+      },
       { label: "role array", body: { role: [] } },
     ])("rejects $label without creating a key", async ({ body }) => {
       const before = await prisma.apiKey.count({ where: { projectId } });
@@ -1084,18 +1408,20 @@ describe("Projects API", () => {
       >(
         "POST",
         `/api/public/projects/${projectId}/apiKeys`,
-        { role: "INGEST" },
+        { role: "APPLICATION" },
         createBasicAuthHeader(orgApiKey, orgSecretKey),
       );
       createdApiKeyId = response.body.id;
       expect(response.status).toBe(201);
-      expect(response.body.role).toBe("INGEST");
+      expect(response.body.role).toBe("APPLICATION");
 
       const stored = await prisma.apiKey.findUniqueOrThrow({
         where: { id: response.body.id },
         include: { roleAssignments: true },
       });
-      expect(stored.roleAssignments).toMatchObject([{ systemRole: "INGEST" }]);
+      expect(stored.roleAssignments).toMatchObject([
+        { systemRole: "APPLICATION" },
+      ]);
     });
 
     it("should create a new API key with valid organization API key", async () => {
@@ -1278,7 +1604,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain("publicKey must start with");
+      expect(result.body.message).toBe("Public keys must start with 'pk-lf-'");
     });
 
     it("should return 400 when secretKey does not start with sk-lf-", async () => {
@@ -1298,7 +1624,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain("secretKey must start with");
+      expect(result.body.message).toBe("Secret keys must start with 'sk-lf-'");
     });
 
     it("should return 409 when predefined publicKey already exists", async () => {
@@ -1347,7 +1673,8 @@ describe("Projects API", () => {
         data: { email: `apikey-creator-${randomUUID()}@example.com` },
       });
       const apiKeyMeta = await createApiKey(prisma, {
-        owner: ProjectId(projectId),
+        tenant: OrganizationId("seed-org-id"),
+        scope: ProjectId(projectId),
         role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
         createdBy: UserId(keyCreator.id),
         name: `Delete Test API Key ${randomUUID().substring(0, 8)}`,

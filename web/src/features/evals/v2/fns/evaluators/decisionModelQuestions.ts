@@ -1,14 +1,15 @@
+/* eslint-disable @repo/export-rules */
+/* eslint-disable array-callback-return */
 import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
   DecisionModelQuestionsSchema,
-  isOpenAIDecisionModel,
-  LLMAdapter,
   type DecisionModelEntry,
   type DecisionModelQuestion,
   type DecisionModelQuestions,
 } from "@langfuse/shared";
 
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,
@@ -125,15 +126,6 @@ export function getQuestionDraftErrors(
   return errors;
 }
 
-/** OpenAI questions are plain text. Field chips are only for TypeSafe. */
-export function usesPlainDecisionInstructions(params: {
-  model: string | undefined;
-  adapter: string | undefined;
-}) {
-  if (params.adapter === LLMAdapter.OpenAI) return true;
-  return params.model != null && isOpenAIDecisionModel(params.model);
-}
-
 /** Persistable questions, or null while any draft is incomplete. */
 export function draftsToQuestions(
   drafts: DecisionModelQuestionDraft[],
@@ -246,10 +238,8 @@ function openAIInstructions(draft: DecisionModelQuestionDraft) {
   if (draft.type !== DecisionModelQuestionType.NOUL) {
     return draft.instructions.trim();
   }
-  const parts = [draft.instructions.trim()];
-  const whenTrue = draft.criteria.true.trim();
-  const whenFalse = draft.criteria.false.trim();
-  if (whenTrue) parts.push(`Criteria for true:\n${whenTrue}`);
-  if (whenFalse) parts.push(`Criteria for false:\n${whenFalse}`);
-  return parts.filter((part) => part.length > 0).join("\n\n");
+  return formatDecisionModelPredicateInstructions(
+    draft.instructions,
+    draft.criteria,
+  );
 }

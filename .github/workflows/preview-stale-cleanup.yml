@@ -8,8 +8,8 @@ name: AWS preview stale cleanup
 # native GitHub deployment records are retired separately in this workflow.
 #
 # "Activity" = GitHub's PR updated_at (commits, comments, reviews, label edits).
-# The auto-labeler applies `preview` on open, which bumps updated_at, so a
-# freshly labeled PR is never immediately reaped.
+# Adding the `preview` label bumps updated_at, so a freshly labeled PR is never
+# immediately reaped.
 #
 # Safe triggers only: `schedule` + `workflow_dispatch`. No checkout, no PR-code
 # execution, no cloud credentials — only PR label/comment mutations — so it
@@ -37,9 +37,9 @@ concurrency:
 jobs:
   sweep:
     name: Remove preview label from stale PRs
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # AWS_PREVIEW_ECR_PUSH_ROLE_ARN is the preview-system feature flag (same gate
-    # as preview-build / preview-autolabel): unset => system off, nothing to reap.
+    # as preview-build / preview-deactivate): unset => system off, nothing to reap.
     if: vars.AWS_PREVIEW_ECR_PUSH_ROLE_ARN != ''
     permissions:
       # Label + comment mutations on PRs are gated by the pull-requests scope

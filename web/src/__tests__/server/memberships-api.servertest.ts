@@ -5,15 +5,15 @@ import {
 import { prisma } from "@langfuse/shared/src/db";
 import { z } from "zod";
 import { randomUUID } from "crypto";
-import { Role } from "@langfuse/shared";
+import { ForbiddenError, Role } from "@langfuse/shared";
 import projectMembershipRoute from "@/src/pages/api/public/projects/[projectId]/memberships";
 import { env } from "@/src/env.mjs";
 import { createMocks } from "node-mocks-http";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import * as auditLogs from "@/src/features/audit-logs/server";
-import { authenticator } from "@/src/features/apiKey/server";
+import * as auditLogs from "@/src/features/audit-logs/auditLog";
+import { authenticator } from "@/src/features/apiKey/authenticator";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import * as sfdc from "@/src/ee/features/sfdc-sync/server";
+import * as sfdc from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
   handleUpdateMembership,
   handleDeleteMembership,
@@ -32,6 +32,16 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
+import {
+  createOrgMembership,
+  createProjectMembership,
+  deleteOrgMembership,
+  deleteProjectMembership,
+  findOrCreateOrgMembership,
+  findOrCreateProjectMembership,
+  saveOrgMembership,
+  updateOrgMembership,
+} from "@langfuse/shared/memberships";
 
 vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
@@ -89,7 +99,8 @@ describe("Memberships APIs", () => {
 
     // Create an organization API key
     const apiKey = await createApiKey(prisma, {
-      owner: OrganizationId(testOrgId),
+      tenant: OrganizationId(testOrgId),
+      scope: OrganizationId(testOrgId),
       role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
       createdBy: UserId(testUserId),
       name: "Test API Key for Memberships API",
@@ -121,22 +132,19 @@ describe("Memberships APIs", () => {
     describe("GET /api/public/projects/[projectId]/memberships", () => {
       it("should get all project memberships with valid API key", async () => {
         // First create an organization membership for the test user
-        const orgMembership = await prisma.organizationMembership.create({
-          data: {
-            userId: testUserId,
-            orgId: testOrgId,
-            role: Role.MEMBER,
-          },
+        const orgMembership = await createOrgMembership(prisma, {
+          userId: testUserId,
+          orgId: testOrgId,
+          role: Role.MEMBER,
         });
 
         // Then create a project membership
-        await prisma.projectMembership.create({
-          data: {
-            userId: testUserId,
-            projectId: testProjectId,
-            role: Role.VIEWER,
-            orgMembershipId: orgMembership.id,
-          },
+        await createProjectMembership(prisma, {
+          orgId: testOrgId,
+          userId: testUserId,
+          projectId: testProjectId,
+          role: Role.VIEWER,
+          orgMembershipId: orgMembership.id,
         });
 
         const response = await makeZodVerifiedAPICall(
@@ -166,7 +174,8 @@ describe("Memberships APIs", () => {
       it("should return 403 when using a non-organization API key", async () => {
         // Create a project API key
         const projectApiKey = await createApiKey(prisma, {
-          owner: ProjectId(testProjectId),
+          tenant: OrganizationId(testOrgId),
+          scope: ProjectId(testProjectId),
           role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
           createdBy: UserId(testUserId),
           name: "Test API Key for Memberships API",
@@ -199,28 +208,29 @@ describe("Memberships APIs", () => {
     describe("PUT /api/public/projects/[projectId]/memberships", () => {
       it("should create a new project membership with valid API key", async () => {
         // First ensure the user has an organization membership
-        await prisma.organizationMembership.upsert({
-          where: {
-            orgId_userId: {
-              userId: testUserId,
-              orgId: testOrgId,
-            },
-          },
-          update: {},
-          create: {
-            userId: testUserId,
-            orgId: testOrgId,
-            role: Role.MEMBER,
-          },
+        await findOrCreateOrgMembership(prisma, {
+          userId: testUserId,
+          orgId: testOrgId,
+          role: Role.MEMBER,
         });
 
         // Delete any existing project membership
-        await prisma.projectMembership.deleteMany({
-          where: {
+        const existingProjectMembership =
+          await prisma.projectMembership.findUnique({
+            where: {
+              projectId_userId: {
+                userId: testUserId,
+                projectId: testProjectId,
+              },
+            },
+          });
+        if (existingProjectMembership) {
+          await deleteProjectMembership(prisma, {
+            orgId: testOrgId,
             userId: testUserId,
             projectId: testProjectId,
-          },
-        });
+          });
+        }
 
         const response = await makeZodVerifiedAPICall(
           MembershipResponseSchema,
@@ -311,36 +321,19 @@ describe("Memberships APIs", () => {
     describe("DELETE /api/public/projects/[projectId]/memberships", () => {
       it("should delete an existing project membership with valid API key", async () => {
         // First ensure the user has an organization membership
-        const orgMembership = await prisma.organizationMembership.upsert({
-          where: {
-            orgId_userId: {
-              userId: testUserId,
-              orgId: testOrgId,
-            },
-          },
-          update: {},
-          create: {
-            userId: testUserId,
-            orgId: testOrgId,
-            role: Role.MEMBER,
-          },
+        const orgMembership = await findOrCreateOrgMembership(prisma, {
+          userId: testUserId,
+          orgId: testOrgId,
+          role: Role.MEMBER,
         });
 
         // Create a project membership
-        await prisma.projectMembership.upsert({
-          where: {
-            projectId_userId: {
-              userId: testUserId,
-              projectId: testProjectId,
-            },
-          },
-          update: {},
-          create: {
-            userId: testUserId,
-            projectId: testProjectId,
-            role: Role.VIEWER,
-            orgMembershipId: orgMembership.id,
-          },
+        await findOrCreateProjectMembership(prisma, {
+          orgId: testOrgId,
+          userId: testUserId,
+          projectId: testProjectId,
+          role: Role.VIEWER,
+          orgMembershipId: orgMembership.id,
         });
 
         // Verify membership exists before deletion
@@ -388,19 +381,10 @@ describe("Memberships APIs", () => {
     describe("GET /api/public/organizations/memberships", () => {
       it("should get all organization memberships with valid API key", async () => {
         // First ensure the membership exists
-        await prisma.organizationMembership.upsert({
-          where: {
-            orgId_userId: {
-              userId: testUserId,
-              orgId: testOrgId,
-            },
-          },
-          update: {},
-          create: {
-            userId: testUserId,
-            orgId: testOrgId,
-            role: Role.MEMBER,
-          },
+        await findOrCreateOrgMembership(prisma, {
+          userId: testUserId,
+          orgId: testOrgId,
+          role: Role.MEMBER,
         });
 
         const response = await makeZodVerifiedAPICall(
@@ -426,12 +410,16 @@ describe("Memberships APIs", () => {
     describe("PUT /api/public/organizations/memberships", () => {
       it("should create a new organization membership with valid API key", async () => {
         // First delete any existing membership
-        await prisma.organizationMembership.deleteMany({
-          where: {
+        const existingOrgMembership =
+          await prisma.organizationMembership.findUnique({
+            where: { orgId_userId: { userId: testUserId, orgId: testOrgId } },
+          });
+        if (existingOrgMembership) {
+          await deleteOrgMembership(prisma, {
             userId: testUserId,
             orgId: testOrgId,
-          },
-        });
+          });
+        }
 
         const response = await makeZodVerifiedAPICall(
           MembershipResponseSchema,
@@ -509,19 +497,10 @@ describe("Memberships APIs", () => {
     describe("DELETE /api/public/organizations/memberships", () => {
       it("should delete an existing organization membership with valid API key", async () => {
         // First ensure the membership exists
-        await prisma.organizationMembership.upsert({
-          where: {
-            orgId_userId: {
-              userId: testUserId,
-              orgId: testOrgId,
-            },
-          },
-          update: { role: Role.MEMBER },
-          create: {
-            userId: testUserId,
-            orgId: testOrgId,
-            role: Role.MEMBER,
-          },
+        await saveOrgMembership(prisma, {
+          userId: testUserId,
+          orgId: testOrgId,
+          role: Role.MEMBER,
         });
 
         // Verify membership exists before deletion
@@ -584,21 +563,21 @@ describe("Organization membership safeguards", () => {
     });
     orgId = org.id;
     const [owner, member] = await Promise.all(
-      [Role.OWNER, Role.MEMBER].map((role) =>
-        prisma.user.create({
-          data: {
-            email: `${randomUUID()}@example.com`,
-            organizationMemberships: { create: { orgId, role } },
-          },
-        }),
-      ),
+      [Role.OWNER, Role.MEMBER].map(async (role) => {
+        const user = await prisma.user.create({
+          data: { email: `${randomUUID()}@example.com` },
+        });
+        await createOrgMembership(prisma, { orgId, userId: user.id, role });
+        return user;
+      }),
     );
     ownerId = owner!.id;
     memberId = member!.id;
     const [ownerKey, adminKey] = await Promise.all(
       (["LEGACY_ORGANIZATION_API_KEY", "ADMIN"] as const).map((role) =>
         createApiKey(prisma, {
-          owner: OrganizationId(orgId),
+          tenant: OrganizationId(orgId),
+          scope: OrganizationId(orgId),
           role: SystemRoleId(role),
           createdBy: UserId(ownerId),
         }),
@@ -668,9 +647,10 @@ describe("Organization membership safeguards", () => {
     ["DELETE", "owner", undefined],
   ] as const)("rejects ADMIN %s of %s to %s", async (method, target, role) => {
     if (target === "owner") {
-      await prisma.organizationMembership.update({
-        where: { orgId_userId: { orgId, userId: memberId } },
-        data: { role: Role.OWNER },
+      await updateOrgMembership(prisma, {
+        orgId,
+        userId: memberId,
+        role: Role.OWNER,
       });
     }
     const userId = target === "owner" ? ownerId : memberId;
@@ -692,25 +672,28 @@ describe("Organization membership safeguards", () => {
   });
 
   it("combines membership and ownership policy grants across roles", async () => {
-    await prisma.organizationMembership.update({
-      where: { orgId_userId: { orgId, userId: memberId } },
-      data: { role: Role.OWNER },
+    await updateOrgMembership(prisma, {
+      orgId,
+      userId: memberId,
+      role: Role.OWNER,
     });
     const context: AuthorizationContext = {
       ...adminContext,
-      policies: (
-        [
-          ["VIEWER", "organizationMembers:CUD"],
-          ["INGEST", "organizationMembers:manageOwnership"],
-        ] as const
-      ).map(([role, action]) => ({
-        id: action,
-        roleId: SystemRoleId(role),
-        tenantId: OrganizationId(orgId),
-        effect: "ALLOW",
-        actions: [action],
-        resources: [OrganizationId(orgId)],
-      })),
+      policies: [
+        (
+          [
+            ["VIEWER", "organizationMembers:CUD"],
+            ["INGEST", "organization:manageOwnership"],
+          ] as const
+        ).map(([role, action]) => ({
+          id: action,
+          roleId: SystemRoleId(role),
+          tenantId: OrganizationId(orgId),
+          effect: "ALLOW",
+          actions: [action],
+          resources: [OrganizationId(orgId)],
+        })),
+      ],
     };
     const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
       method: "PUT",
@@ -738,7 +721,8 @@ describe("Organization membership safeguards", () => {
 
   it("rejects a VIEWER key without membership write grants", async () => {
     const key = await createApiKey(prisma, {
-      owner: OrganizationId(orgId),
+      tenant: OrganizationId(orgId),
+      scope: OrganizationId(orgId),
       role: SystemRoleId("VIEWER"),
       createdBy: UserId(ownerId),
     });
@@ -770,9 +754,7 @@ describe("Organization membership safeguards", () => {
   });
 
   it("audits create, update, no-op PUT, and actual deletion with the verified key", async () => {
-    await prisma.organizationMembership.deleteMany({
-      where: { orgId, userId: memberId },
-    });
+    await deleteOrgMembership(prisma, { orgId, userId: memberId });
     expect((await request("PUT", memberId, Role.VIEWER)).status).toBe(200);
     const created = await membership(memberId);
     expect((await request("PUT", memberId, Role.ADMIN)).status).toBe(200);
@@ -834,9 +816,10 @@ describe("Organization membership safeguards", () => {
   it.each(["PUT", "DELETE"] as const)(
     "serializes concurrent owner %s operations",
     async (method) => {
-      await prisma.organizationMembership.update({
-        where: { orgId_userId: { orgId, userId: memberId } },
-        data: { role: Role.OWNER },
+      await updateOrgMembership(prisma, {
+        orgId,
+        userId: memberId,
+        role: Role.OWNER,
       });
       const responses = await Promise.all([
         request(method, ownerId, Role.ADMIN),
@@ -859,9 +842,7 @@ describe("Organization membership safeguards", () => {
     async (operation) => {
       const method = operation === "delete" ? "DELETE" : "PUT";
       if (operation === "create") {
-        await prisma.organizationMembership.deleteMany({
-          where: { orgId, userId: memberId },
-        });
+        await deleteOrgMembership(prisma, { orgId, userId: memberId });
       }
       const before = await membership(memberId);
       vi.spyOn(auditLogs, "auditLog").mockRejectedValueOnce(
@@ -895,6 +876,125 @@ describe("Organization membership safeguards", () => {
     expect((await membership(memberId))?.role).toBe(Role.ADMIN);
     expect(await logs()).toHaveLength(1);
   });
+
+  describe("gateway key revocation", () => {
+    const createBoundGatewayKey = (userId: string) =>
+      createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: UserId(userId),
+        role: SystemRoleId("AI_GATEWAY"),
+        createdBy: UserId(userId),
+      });
+    const keyExists = async (id: string) =>
+      (await prisma.apiKey.count({ where: { id } })) === 1;
+    const callHandler = async (
+      handler: typeof handleUpdateMembership,
+      method: "PUT" | "DELETE",
+      body: { userId: string; role?: Role },
+    ) => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method,
+        body,
+      });
+      await handler(req, res, orgId, apiKeyId, ownerContext);
+      return res.statusCode;
+    };
+
+    it("revokes the gateway keys of a member removed via DELETE", async () => {
+      const key = await createBoundGatewayKey(memberId);
+
+      expect(
+        await callHandler(handleDeleteMembership, "DELETE", {
+          userId: memberId,
+        }),
+      ).toBe(200);
+
+      expect(await keyExists(key.id)).toBe(false);
+    });
+
+    it.each([Role.MEMBER, Role.VIEWER, Role.NONE])(
+      "keeps gateway keys of an OWNER moved to %s, since a user key acts with its user's current roles",
+      async (role) => {
+        await updateOrgMembership(prisma, {
+          orgId,
+          userId: memberId,
+          role: Role.OWNER,
+        });
+        const key = await createBoundGatewayKey(memberId);
+
+        expect(
+          await callHandler(handleUpdateMembership, "PUT", {
+            userId: memberId,
+            role,
+          }),
+        ).toBe(200);
+
+        expect((await membership(memberId))?.role).toBe(role);
+        expect(await keyExists(key.id)).toBe(true);
+      },
+    );
+  });
+
+  describe("AI_GATEWAY role", () => {
+    const originalGatewayAvailability = {
+      NODE_ENV: env.NODE_ENV,
+      LANGFUSE_AI_GATEWAY_ENABLED: env.LANGFUSE_AI_GATEWAY_ENABLED,
+      NEXT_PUBLIC_PREVIEW_PR_URL: env.NEXT_PUBLIC_PREVIEW_PR_URL,
+      LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST:
+        env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,
+    };
+    const putRole = async (role: Role) => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "PUT",
+        body: { userId: memberId, role },
+      });
+      await handleUpdateMembership(req, res, orgId, apiKeyId, ownerContext);
+      return res.statusCode;
+    };
+
+    // Only the org allowlist enables the gateway in these tests.
+    beforeEach(() => {
+      Object.assign(env, {
+        NODE_ENV: "test",
+        LANGFUSE_AI_GATEWAY_ENABLED: "false",
+        NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+        LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST: [],
+      });
+    });
+
+    afterEach(() => {
+      Object.assign(env, originalGatewayAvailability);
+    });
+
+    it("rejects setting AI_GATEWAY while the AI Gateway is off", async () => {
+      await expect(putRole(Role.AI_GATEWAY)).rejects.toThrow(ForbiddenError);
+
+      expect((await membership(memberId))?.role).toBe(Role.MEMBER);
+      expect(await logs()).toEqual([]);
+    });
+
+    it("keeps an existing AI_GATEWAY member re-sent while the AI Gateway is off", async () => {
+      await updateOrgMembership(prisma, {
+        orgId,
+        userId: memberId,
+        role: Role.AI_GATEWAY,
+      });
+
+      expect(await putRole(Role.AI_GATEWAY)).toBe(200);
+
+      expect((await membership(memberId))?.role).toBe(Role.AI_GATEWAY);
+    });
+
+    it("sets AI_GATEWAY while the AI Gateway is on for the org", async () => {
+      Object.assign(env, {
+        LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST: [orgId],
+      });
+
+      expect(await putRole(Role.AI_GATEWAY)).toBe(200);
+
+      expect((await membership(memberId))?.role).toBe(Role.AI_GATEWAY);
+    });
+  });
 });
 
 describe("Project membership safeguards", () => {
@@ -907,13 +1007,8 @@ describe("Project membership safeguards", () => {
   let legacyKeyId: string;
   let projectAdminKeyId: string;
   let adminContext: AuthorizationContext;
-  const mutableEnv = env as {
-    API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
-  };
-  const originalMode = env.API_AUTH_MIGRATION;
 
   beforeEach(async () => {
-    mutableEnv.API_AUTH_MIGRATION = "enforce";
     const org = await prisma.organization.create({
       data: { name: randomUUID(), cloudConfig: { plan: "Team" } },
     });
@@ -923,14 +1018,13 @@ describe("Project membership safeguards", () => {
     });
     projectId = project.id;
     const user = await prisma.user.create({
-      data: {
-        email: `${randomUUID()}@example.com`,
-        organizationMemberships: { create: { orgId, role: Role.MEMBER } },
-      },
+      data: { email: `${randomUUID()}@example.com` },
     });
     userId = user.id;
+    await createOrgMembership(prisma, { orgId, userId, role: Role.MEMBER });
     const key = await createApiKey(prisma, {
-      owner: OrganizationId(orgId),
+      tenant: OrganizationId(orgId),
+      scope: OrganizationId(orgId),
       role: SystemRoleId("ADMIN"),
       createdBy: UserId(userId),
     });
@@ -941,7 +1035,8 @@ describe("Project membership safeguards", () => {
     if (!authentication.success) throw authentication.error;
     adminContext = authentication.context;
     const projectKey = await createApiKey(prisma, {
-      owner: ProjectId(projectId),
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
       role: SystemRoleId("ADMIN"),
       createdBy: UserId(userId),
     });
@@ -951,7 +1046,8 @@ describe("Project membership safeguards", () => {
       projectKey.secretKey,
     );
     const legacyKey = await createApiKey(prisma, {
-      owner: OrganizationId(orgId),
+      tenant: OrganizationId(orgId),
+      scope: OrganizationId(orgId),
       role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
       createdBy: UserId(userId),
     });
@@ -964,7 +1060,6 @@ describe("Project membership safeguards", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    mutableEnv.API_AUTH_MIGRATION = originalMode;
     await prisma.auditLog.deleteMany({ where: { orgId } });
     await prisma.organization.delete({ where: { id: orgId } });
     await prisma.user.delete({ where: { id: userId } });
@@ -999,8 +1094,12 @@ describe("Project membership safeguards", () => {
         where: { orgId_userId: { orgId, userId } },
       },
     );
-    return prisma.projectMembership.create({
-      data: { projectId, userId, orgMembershipId: orgMembership.id, role },
+    return createProjectMembership(prisma, {
+      orgId,
+      projectId,
+      userId,
+      orgMembershipId: orgMembership.id,
+      role,
     });
   };
 
@@ -1024,23 +1123,6 @@ describe("Project membership safeguards", () => {
       const auth = scope === "project" ? projectAdminAuth : adminAuth;
       expect((await request(method, role, auth)).statusCode).toBe(403);
       expect(await membership()).toEqual(before);
-      expect(await logs()).toEqual([]);
-    },
-  );
-
-  it.each(["legacy", "shadow"] as const)(
-    "enforces ownership and write grants in %s mode",
-    async (mode) => {
-      mutableEnv.API_AUTH_MIGRATION = mode;
-      expect((await request("PUT", Role.OWNER)).statusCode).toBe(403);
-      const viewer = await createApiKey(prisma, {
-        owner: OrganizationId(orgId),
-        role: SystemRoleId("VIEWER"),
-        createdBy: UserId(userId),
-      });
-      const auth = createBasicAuthHeader(viewer.publicKey, viewer.secretKey);
-      expect((await request("PUT", Role.MEMBER, auth)).statusCode).toBe(403);
-      expect(await membership()).toBeNull();
       expect(await logs()).toEqual([]);
     },
   );
@@ -1080,48 +1162,40 @@ describe("Project membership safeguards", () => {
     expect(JSON.parse(records[2]!.before!)).toEqual(serialized(updated));
   });
 
-  it.each(["legacy", "shadow", "enforce"] as const)(
-    "keeps legacy organization owner authority and permits zero direct project owners in %s mode",
-    async (mode) => {
-      mutableEnv.API_AUTH_MIGRATION = mode;
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.MEMBER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("DELETE", undefined, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect(await membership()).toBeNull();
-      expect(
-        (await logs()).every(({ apiKeyId }) => apiKeyId === legacyKeyId),
-      ).toBe(true);
-    },
-  );
+  it("keeps legacy organization owner authority and permits zero direct project owners", async () => {
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("PUT", Role.MEMBER, legacyAuth)).statusCode).toBe(
+      200,
+    );
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("DELETE", undefined, legacyAuth)).statusCode).toBe(
+      200,
+    );
+    expect(await membership()).toBeNull();
+    expect(
+      (await logs()).every(({ apiKeyId }) => apiKeyId === legacyKeyId),
+    ).toBe(true);
+  });
 
   it("combines membership and ownership policy grants across roles", async () => {
     const context: AuthorizationContext = {
       ...adminContext,
-      policies: (
-        [
-          ["VIEWER", "projectMembers:CUD"],
-          ["INGEST", "projectMembers:manageOwnership"],
-        ] as const
-      ).map(([role, action]) => ({
-        id: action,
-        roleId: SystemRoleId(role),
-        tenantId: OrganizationId(orgId),
-        effect: "ALLOW",
-        actions: [action],
-        resources: [ProjectId(projectId)],
-      })),
+      policies: [
+        (
+          [
+            ["VIEWER", "projectMembers:CUD", ProjectId(projectId)],
+            ["INGEST", "organization:manageOwnership", OrganizationId(orgId)],
+          ] as const
+        ).map(([role, action, resource]) => ({
+          id: action,
+          roleId: SystemRoleId(role),
+          tenantId: OrganizationId(orgId),
+          effect: "ALLOW",
+          actions: [action],
+          resources: [resource],
+        })),
+      ],
     };
     const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
       method: "PUT",

@@ -3,6 +3,7 @@ import { type z } from "zod";
 import {
   ForbiddenError,
   InternalServerError,
+  InvalidRequestError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
   UnauthorizedError,
@@ -21,6 +22,8 @@ export type PrincipalOrganization = {
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
   projectIds: string[];
   isIngestionSuspended: boolean;
+  /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
+  accessAuditLogEnabled?: boolean;
 };
 
 /** Principal is an authorized admin, user, or api key, discriminated on kind. */
@@ -39,22 +42,16 @@ export type Principal =
       boundResource: BoundResource;
     };
 
-/** ProjectResource identifies a project by its globally-unique id. */
-type ProjectResource = { projectId: string };
-
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };
-
-/** Resource is the thing being checked: a bare project or an org node. */
-export type Resource = ProjectResource | OrgResource;
 
 /** BoundResource is what a credential is bound to: its organization, narrowed to one project when the credential is project-scoped. */
 export type BoundResource = OrgResource & { projectId?: string };
 
-/** AuthorizationContext is the PIP output and PDP input for one principal. */
+/** AuthorizationContext is the PIP output and PDP input for one principal, carrying one policy set per principal it acts as. */
 export type AuthorizationContext = {
   principal: Principal;
-  policies: Policy[];
+  policies: Policy[][];
 };
 
 /** Success is a successful outcome, disjoint from ErrorResult on `success`. */
@@ -72,6 +69,14 @@ export const unauthorizedError = (
 ): ErrorResult<UnauthorizedError> => ({
   success: false,
   error: new UnauthorizedError(message),
+});
+
+/** invalidRequestError is a 400 ErrorResult carrying an optional message. */
+export const invalidRequestError = (
+  message?: string,
+): ErrorResult<InvalidRequestError> => ({
+  success: false,
+  error: new InvalidRequestError(message),
 });
 
 /** forbiddenError is a 403 ErrorResult carrying an optional message. */

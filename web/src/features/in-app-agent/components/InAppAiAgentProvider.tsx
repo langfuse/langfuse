@@ -11,7 +11,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { EventType, type AgentSubscriber } from "@ag-ui/client";
+import type { AgentSubscriber } from "@ag-ui/client";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 
@@ -19,7 +19,6 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { createInAppAgentConversationId } from "../ids";
 import {
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   AgUiMessageSchema,
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
@@ -60,18 +59,19 @@ import {
   isInAppAgentRateLimited,
   type InAppAiAgentMessage,
 } from "@/src/features/in-app-agent/components/utils/utils";
-import { useHasEntitlement } from "@/src/features/entitlements";
-import { showErrorToast } from "@/src/features/notifications";
-import { useQueryProjectOrOrganization } from "@/src/features/projects";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
 import {
   createInAppAgentScreenContext,
   createInAppAgentUserContext,
 } from "@/src/features/in-app-agent/context";
 import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickActions";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
 import { InAppAgentDisabledDialog } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -99,8 +99,10 @@ export type InAppAgentEntryPoint =
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
+  | "new_dashboard"
   | "v4_migration"
-  | "evaluators_empty_state";
+  | "evaluators_empty_state"
+  | "skill_editor";
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -231,6 +233,9 @@ type InAppAiAgentContextType = {
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
+/** Stable `true` while the project-scoped agent provider is mounted. */
+const InAppAiAgentAvailabilityContext = createContext(false);
+
 export type InAppAiAgentProviderProps = PropsWithChildren<{
   defaultOpen?: boolean;
 }>;
@@ -308,7 +313,7 @@ function InAppAiAgentProviderInner({
   const session = useSession();
   const canUseAssistant = useCanUseInAppAgent();
   const { organization } = useQueryProjectOrOrganization();
-  const [enableDialogOpen, setEnableDialogOpen] = useState(false);
+  const openEnableDialogRef = useRef<(() => void) | null>(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -583,9 +588,8 @@ function InAppAiAgentProviderInner({
             : false) ||
           (message.toolCalls?.some(
             (toolCall) =>
-              toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-              (loadingEventIds.has(toolCall.id) ||
-                unresolvedActiveRunToolCallIds.has(toolCall.id)),
+              loadingEventIds.has(toolCall.id) ||
+              unresolvedActiveRunToolCallIds.has(toolCall.id),
           ) ??
             false),
       };
@@ -717,50 +721,40 @@ function InAppAiAgentProviderInner({
   const sharedAgentSubscriber = useMemo(
     () =>
       ({
-        onEvent: ({ event }) => {
-          if (
-            event.type === EventType.REASONING_MESSAGE_START ||
-            event.type === EventType.TEXT_MESSAGE_START
-          ) {
-            updateLoadingEvent(event.messageId, true);
-            return;
-          }
-
-          if (
-            event.type === EventType.REASONING_MESSAGE_END ||
-            event.type === EventType.TEXT_MESSAGE_END
-          ) {
-            updateLoadingEvent(event.messageId, false);
-            return;
-          }
-
-          if (event.type === EventType.TOOL_CALL_START) {
-            toolCallNamesRef.current.set(event.toolCallId, event.toolCallName);
-            updateLoadingEvent(event.toolCallId, true);
-            return;
-          }
-
-          // TOOL_CALL_END only finishes argument streaming. The tool remains
-          // active until its result arrives.
-          if (event.type === EventType.TOOL_CALL_RESULT) {
-            updateLoadingEvent(event.toolCallId, false);
-            return;
-          }
-
-          if (
-            event.type === EventType.RUN_FINISHED ||
-            event.type === EventType.RUN_ERROR
-          ) {
-            clearLoadingEvents();
-          }
+        onTextMessageStartEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, true);
+        },
+        onTextMessageEndEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, false);
+        },
+        onReasoningMessageStartEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, true);
+        },
+        onReasoningMessageEndEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, false);
+        },
+        onToolCallStartEvent: ({ event }) => {
+          toolCallNamesRef.current.set(event.toolCallId, event.toolCallName);
+          updateLoadingEvent(event.toolCallId, true);
+        },
+        onRunFinishedEvent: () => {
+          clearLoadingEvents();
         },
         onToolCallResultEvent: ({ event }) => {
+          // TOOL_CALL_END only finishes argument streaming.
+          updateLoadingEvent(event.toolCallId, false);
           const toolCallId = String(event.toolCallId);
           const toolName = toolCallNamesRef.current.get(toolCallId);
           toolCallNamesRef.current.delete(toolCallId);
           if (toolName) {
             performToolSideEffectsForCompletedToolCalls({
-              toolCalls: [{ toolCallId, toolName, toolError: event.error }],
+              toolCalls: [
+                {
+                  toolCallId,
+                  toolName,
+                  toolError: event.metadata?.["langfuse.toolError"],
+                },
+              ],
               handledToolCallIds: handledToolCallIdsRef.current,
               utils,
             }).catch((error: unknown) => {
@@ -772,6 +766,7 @@ function InAppAiAgentProviderInner({
           }
         },
         onRunErrorEvent: ({ event }) => {
+          clearLoadingEvents();
           setError(getInAppAgentError(event));
         },
       }) satisfies AgentSubscriber,
@@ -1286,7 +1281,7 @@ function InAppAiAgentProviderInner({
       capture("in_app_agent:entry_point_click", { source });
 
       if (organization && !organization.aiFeaturesEnabled) {
-        setEnableDialogOpen(true);
+        openEnableDialogRef.current?.();
         return false;
       }
 
@@ -1554,21 +1549,31 @@ function InAppAiAgentProviderInner({
   );
 
   return (
-    <InAppAiAgentContext.Provider value={value}>
-      {children}
-      {/* Rendered here, not from the window host, which unmounts when the
-          assistant is closed — exactly when a notification matters most. */}
-      <InAppAgentActivityNotifications
-        notifications={activityNotifications}
-        onDelivered={markDelivered}
-        onOpenConversation={openConversationFromActivity}
-      />
-      <InAppAgentDisabledDialog
-        open={enableDialogOpen}
-        onOpenChange={setEnableDialogOpen}
-        organizationId={organization?.id}
-      />
-    </InAppAiAgentContext.Provider>
+    <InAppAiAgentAvailabilityContext.Provider value>
+      <InAppAiAgentContext.Provider value={value}>
+        {children}
+        {/* Rendered here, not from the window host, which unmounts when the
+            assistant is closed — exactly when a notification matters most. */}
+        <InAppAgentActivityNotifications
+          notifications={activityNotifications}
+          onDelivered={markDelivered}
+          onOpenConversation={openConversationFromActivity}
+        />
+        <DialogController
+          renderDialog={({ closeDialog }) => (
+            <InAppAgentDisabledDialog
+              closeDialog={closeDialog}
+              organizationId={organization?.id}
+            />
+          )}
+        >
+          {({ openDialog }) => {
+            openEnableDialogRef.current = openDialog;
+            return null;
+          }}
+        </DialogController>
+      </InAppAiAgentContext.Provider>
+    </InAppAiAgentAvailabilityContext.Provider>
   );
 }
 
@@ -1669,7 +1674,7 @@ function useCanUseInAppAgent() {
  * show, and clicking opens the dialog that turns it on. Hidden entirely
  * when the instance-wide switch is off. */
 export function useIsInAppAgentLauncherVisible() {
-  const { isAvailable } = useInAppAiAgent();
+  const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
   const { organization } = useQueryProjectOrOrganization();
   const session = useSession();

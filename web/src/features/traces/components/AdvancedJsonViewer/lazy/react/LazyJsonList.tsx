@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * LazyJsonList — the virtualized body of the lazy JSON viewer. It positions row
  * shells and keeps the store's loaded window in sync with the visible range; it
@@ -63,10 +62,9 @@ function safeStringify(value: unknown): string {
 
 export interface LazyJsonListProps {
   store: RowModelStore;
-  className?: string;
 }
 
-export function LazyJsonList({ store, className }: LazyJsonListProps) {
+export function LazyJsonList({ store }: LazyJsonListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
 
   const totalVisible = useStore(store, (s) => s.totalVisible);
@@ -123,11 +121,7 @@ export function LazyJsonList({ store, className }: LazyJsonListProps) {
   }, [store, firstIndex, lastIndex, revision, totalVisible]);
 
   return (
-    <div
-      ref={parentRef}
-      className={className}
-      style={{ height: "100%", overflow: "auto" }}
-    >
+    <div ref={parentRef} style={{ height: "100%", overflow: "auto" }}>
       <div
         style={{
           height: `${virtualizer.getTotalSize()}px`,

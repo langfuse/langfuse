@@ -29,8 +29,6 @@ use tokio::{
 pub enum ProviderError {
     #[error("invalid provider configuration")]
     Configuration,
-    #[error("gateway execution capacity exhausted")]
-    Busy,
     #[error("provider deadline exceeded")]
     Timeout,
     #[error("provider transport failed")]
@@ -74,9 +72,10 @@ const COMMON_RESPONSE_HEADERS: &[&str] = &[
 
 pub(crate) fn request_headers(source: &HeaderMap, api_format: ApiFormat) -> HeaderMap {
     match api_format {
-        ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions => {
-            selected_headers(source, COMMON_REQUEST_HEADERS, &[])
-        }
+        ApiFormat::OpenAiResponses
+        | ApiFormat::OpenAiChatCompletions
+        | ApiFormat::OpenAiDecisions
+        | ApiFormat::OpenAiEmbeddings => selected_headers(source, COMMON_REQUEST_HEADERS, &[]),
         ApiFormat::AnthropicMessages => {
             selected_headers(source, COMMON_REQUEST_HEADERS, &["anthropic-"])
         }
@@ -85,7 +84,10 @@ pub(crate) fn request_headers(source: &HeaderMap, api_format: ApiFormat) -> Head
 
 pub(crate) fn response_headers(source: &HeaderMap, api_format: ApiFormat) -> HeaderMap {
     match api_format {
-        ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions => selected_headers(
+        ApiFormat::OpenAiResponses
+        | ApiFormat::OpenAiChatCompletions
+        | ApiFormat::OpenAiDecisions
+        | ApiFormat::OpenAiEmbeddings => selected_headers(
             source,
             &[
                 COMMON_RESPONSE_HEADERS,
@@ -119,7 +121,10 @@ pub(crate) fn response_headers(source: &HeaderMap, api_format: ApiFormat) -> Hea
 /// The provider's own request ID, bounded like other captured provider facts.
 pub(crate) fn provider_request_id(headers: &HeaderMap, api_format: ApiFormat) -> Option<&str> {
     let name = match api_format {
-        ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions => "x-request-id",
+        ApiFormat::OpenAiResponses
+        | ApiFormat::OpenAiChatCompletions
+        | ApiFormat::OpenAiDecisions
+        | ApiFormat::OpenAiEmbeddings => "x-request-id",
         ApiFormat::AnthropicMessages => "request-id",
     };
     headers
@@ -158,23 +163,97 @@ pub(crate) fn relay<T: Send + 'static>(
                 }
             })
         }),
-        provider,
+        Some(provider),
         deadline,
         stall_timeout,
         owner,
         Some(capture),
+        true,
+    )
+}
+
+/// Relay an already-buffered prefix followed by the remainder of `upstream`.
+pub(crate) fn relay_with_prefix<T: Send + 'static>(
+    prefix: Vec<Bytes>,
+    upstream: reqwest::Response,
+    provider: &'static str,
+    deadline: Instant,
+    stall_timeout: Duration,
+    owner: T,
+    capture: ExecutionCapture,
+) -> Body {
+    let head = futures_util::stream::iter(prefix.into_iter().map(Ok));
+    let tail = upstream.bytes_stream().map(|chunk| {
+        chunk.map_err(|error| {
+            if error.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport
+            }
+        })
+    });
+    relay_stream(
+        head.chain(tail),
+        Some(provider),
+        deadline,
+        stall_timeout,
+        owner,
+        Some(capture),
+        true,
+    )
+}
+
+/// Relay an already-buffered provider response whose bytes were already pushed
+/// into `capture` (for example after response guardrails evaluated or redacted
+/// it). Records stream telemetry and finalizes `capture` once delivery finishes.
+pub(crate) fn relay_buffered_observed<T: Send + 'static>(
+    body: Vec<Bytes>,
+    provider: &'static str,
+    deadline: Instant,
+    stall_timeout: Duration,
+    owner: T,
+    capture: ExecutionCapture,
+) -> Body {
+    relay_stream(
+        futures_util::stream::iter(body.into_iter().map(Ok)),
+        Some(provider),
+        deadline,
+        stall_timeout,
+        owner,
+        Some(capture),
+        false,
+    )
+}
+
+/// Relay an already buffered body under the same deadlines, without provider telemetry.
+pub(crate) fn relay_buffered<T: Send + 'static>(
+    body: Vec<u8>,
+    deadline: Instant,
+    stall_timeout: Duration,
+    owner: T,
+) -> Body {
+    relay_stream(
+        futures_util::stream::once(async move { Ok(Bytes::from(body)) }),
+        None,
+        deadline,
+        stall_timeout,
+        owner,
+        None,
+        false,
     )
 }
 
 /// Relay until EOF, the overall `deadline`, or `stall_timeout` without progress
 /// in either direction: no upstream chunk, or a downstream that stopped reading.
+/// Without a `provider`, the relay records no stream span or body size metric.
 fn relay_stream<S, T>(
     upstream: S,
-    provider: &'static str,
+    provider: Option<&'static str>,
     deadline: Instant,
     stall_timeout: Duration,
     owner: T,
     capture: Option<ExecutionCapture>,
+    feed_capture: bool,
 ) -> Body
 where
     S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
@@ -183,15 +262,17 @@ where
     let (sender, receiver) = mpsc::channel(1);
     // Covers the response body after provider headers until the relay is
     // finalized, which the header-scoped client span cannot see.
-    let span = tracing::info_span!(
-        "provider.stream",
-        otel.kind = "internal",
-        otel.status_code = tracing::field::Empty,
-        error.type = tracing::field::Empty,
-        http.response.body.size = tracing::field::Empty,
-        gateway.chunks = tracing::field::Empty,
-        gateway.outcome = tracing::field::Empty,
-    );
+    let span = provider.map_or_else(tracing::Span::none, |_| {
+        tracing::info_span!(
+            "provider.stream",
+            otel.kind = "internal",
+            otel.status_code = tracing::field::Empty,
+            error.type = tracing::field::Empty,
+            http.response.body.size = tracing::field::Empty,
+            gateway.chunks = tracing::field::Empty,
+            gateway.outcome = tracing::field::Empty,
+        )
+    });
     let resources = Arc::new(StreamResources {
         relay: Mutex::new(Some(Relay {
             provider,
@@ -217,7 +298,9 @@ where
                     .bytes
                     .fetch_add(chunk.len(), Ordering::Relaxed);
                 pump_resources.chunks.fetch_add(1, Ordering::Relaxed);
-                pump_resources.observe(|capture| capture.push_bytes(&chunk));
+                if feed_capture {
+                    pump_resources.observe(|capture| capture.push_bytes(&chunk));
+                }
                 // One queued chunk plus one pending send; no per-chunk tasks.
                 for bytes in chunk.chunks(64 * 1024) {
                     let sent = tokio::time::timeout(
@@ -231,7 +314,9 @@ where
                     }
                 }
             }
-            pump_resources.observe(ExecutionCapture::end_body);
+            if feed_capture {
+                pump_resources.observe(ExecutionCapture::end_body);
+            }
             Ok::<_, ProviderError>(())
         };
         match tokio::time::timeout_at(deadline, pump).await {
@@ -269,7 +354,7 @@ where
 /// Everything the winning finalizer releases at once: admission and trusted
 /// context, the capture, and the stream span, which ends when it is dropped here.
 struct Relay<T> {
-    provider: &'static str,
+    provider: Option<&'static str>,
     owner: T,
     capture: Option<ExecutionCapture>,
     span: tracing::Span,
@@ -308,10 +393,12 @@ impl<T> StreamResources<T> {
         }) = relay
         {
             self.record_outcome(&span, outcome);
-            crate::observability::response_body_size(
-                provider,
-                u64::try_from(self.bytes.load(Ordering::Relaxed)).unwrap_or(u64::MAX),
-            );
+            if let Some(provider) = provider {
+                crate::observability::response_body_size(
+                    provider,
+                    u64::try_from(self.bytes.load(Ordering::Relaxed)).unwrap_or(u64::MAX),
+                );
+            }
             drop(span);
             drop(owner);
             if let Some(mut capture) = capture {
@@ -404,7 +491,7 @@ mod tests {
         for first in [RelayOutcome::Eof, RelayOutcome::Timeout] {
             let resources = StreamResources {
                 relay: Mutex::new(Some(Relay {
-                    provider: "test",
+                    provider: Some("test"),
                     owner: (),
                     capture: None,
                     span: tracing::Span::none(),
@@ -430,7 +517,7 @@ mod tests {
     fn a_panic_while_updating_the_capture_fails_the_relay() {
         let resources = StreamResources {
             relay: Mutex::new(Some(Relay {
-                provider: "test",
+                provider: Some("test"),
                 owner: (),
                 capture: None,
                 span: tracing::Span::none(),
@@ -478,11 +565,12 @@ mod tests {
                 Ok(Bytes::from_static(b"partial")),
                 Err(ProviderError::Transport),
             ]),
-            "test",
+            Some("test"),
             Instant::now() + Duration::from_secs(1),
             Duration::from_secs(10),
             Owner(released.clone()),
             None,
+            false,
         );
         tokio::time::timeout(Duration::from_secs(1), released.notified())
             .await
@@ -520,11 +608,12 @@ mod tests {
         let released = Arc::new(Notify::new());
         let body = relay_stream(
             upstream,
-            "test",
+            Some("test"),
             Instant::now() + Duration::from_secs(10),
             Duration::from_secs(10),
             Owner(released.clone()),
             None,
+            false,
         );
         tokio::task::yield_now().await;
         assert_eq!(polled.load(Ordering::SeqCst), 1);
@@ -540,11 +629,12 @@ mod tests {
         let bytes = Bytes::from_static(b"event: response.output_text.delta\ndata: hello\n\n");
         let body = relay_stream(
             stream::iter([Ok(bytes.clone()), Err(ProviderError::Transport)]),
-            "test",
+            Some("test"),
             Instant::now() + Duration::from_secs(1),
             Duration::from_secs(10),
             Owner(released.clone()),
             None,
+            false,
         );
         // Wait until the pump has published its failure with the successful chunk queued.
         tokio::time::timeout(Duration::from_secs(1), released.notified())
@@ -561,11 +651,12 @@ mod tests {
         let released = Arc::new(Notify::new());
         let body = relay_stream(
             stream::once(async { Ok(Bytes::from_static(b"final bytes")) }),
-            "test",
+            Some("test"),
             Instant::now() + Duration::from_millis(30),
             Duration::from_secs(10),
             Owner(released.clone()),
             None,
+            false,
         );
         tokio::time::timeout(Duration::from_secs(1), released.notified())
             .await
@@ -579,11 +670,12 @@ mod tests {
         let started = Instant::now();
         let body = relay_stream(
             stream::once(async { Ok(Bytes::from_static(b"first")) }).chain(stream::pending()),
-            "test",
+            Some("test"),
             started + Duration::from_secs(3600),
             Duration::from_secs(120),
             Owner(released.clone()),
             None,
+            false,
         );
         let mut downstream = body.into_data_stream();
         assert_eq!(downstream.next().await.unwrap().unwrap(), "first");
@@ -604,11 +696,12 @@ mod tests {
             });
         let _body = relay_stream(
             upstream,
-            "test",
+            Some("test"),
             started + Duration::from_secs(3600),
             Duration::from_secs(120),
             Owner(released.clone()),
             None,
+            false,
         );
         released.notified().await;
         assert!(started.elapsed() < Duration::from_secs(125));

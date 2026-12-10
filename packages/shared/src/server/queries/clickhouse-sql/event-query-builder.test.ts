@@ -10,20 +10,6 @@ import {
 
 describe("EventsQueryBuilder public API v2 field groups", () => {
   it.each([
-    ["basic", true],
-    ["core", false],
-  ] as const)(
-    "projects semantic root status for %s: %s",
-    (fieldSet, selected) => {
-      const query = new EventsQueryBuilder({ projectId: "test-project" })
-        .selectFieldSet(fieldSet)
-        .buildWithParams().query;
-
-      expect(query.includes('"is_root_observation"')).toBe(selected);
-    },
-  );
-
-  it.each([
     {
       name: "usage vs metadata",
       orderA: ["core", "basic", "usage", "metadata"] as const,
@@ -43,6 +29,7 @@ describe("EventsQueryBuilder public API v2 field groups", () => {
     "emits identical SQL regardless of field-group order ($name)",
     ({ orderA, orderB }) => {
       const queryFor = (sets: typeof orderA | typeof orderB) =>
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new EventsQueryBuilder({ projectId: "test-project" })
           .selectFieldSet(...sets)
           .buildWithParams().query;
@@ -54,6 +41,7 @@ describe("EventsQueryBuilder public API v2 field groups", () => {
 
 describe("EventsAggregationQueryBuilder", () => {
   it("counts distinct non-synthetic observations per trace", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -61,14 +49,15 @@ describe("EventsAggregationQueryBuilder", () => {
       .buildWithParams();
 
     expect(query).toContain(
-      "length(groupUniqArrayIf(span_id, span_id <> '' AND span_id <> concat('t-', trace_id))) AS observation_count",
+      "length(groupUniqArrayIf(e.span_id, (e.span_id <> '' and e.span_id <> concat('t-', e.trace_id)))) as observation_count",
     );
     expect(query).toContain(
-      "(e.parent_span_id = '' OR e.is_app_root = true) AND e.name <> ''",
+      "(e.parent_span_id = '' or e.is_app_root = true) and e.name <> ''",
     );
   });
 
   it("promotes evaluator execution fields into the trace aggregation", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -76,16 +65,17 @@ describe("EventsAggregationQueryBuilder", () => {
       .buildWithParams();
 
     expect(query).toContain(
-      "argMaxIf(evaluator_id, event_ts, evaluator_id <> '') AS evaluator_id",
+      "argMaxIf(e.evaluator_id, e.event_ts, e.evaluator_id != '') as evaluator_id",
     );
     expect(query).toContain(
-      "argMaxIf(evaluation_rule_id, event_ts, evaluation_rule_id <> '') AS evaluation_rule_id",
+      "argMaxIf(e.evaluation_rule_id, e.event_ts, e.evaluation_rule_id != '') as evaluation_rule_id",
     );
   });
 });
 
 describe("EventsSessionAggregationQueryBuilder", () => {
   it("selects metadata arrays from the same deterministic latest observation", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -93,15 +83,16 @@ describe("EventsSessionAggregationQueryBuilder", () => {
       .buildWithParams();
 
     expect(query).toContain(
-      "argMax(metadata_names, tuple(start_time, event_ts, span_id)) AS metadata_names",
+      "argMax(e.metadata_names, tuple(e.start_time, e.event_ts, e.span_id)) as metadata_names",
     );
     expect(query).toContain(
-      "argMax(metadata_values, tuple(start_time, event_ts, span_id)) AS metadata_values",
+      "argMax(e.metadata_values, tuple(e.start_time, e.event_ts, e.span_id)) as metadata_values",
     );
     expect(query).toContain("e.project_id = {projectId: String}");
   });
 
   it("omits metadata aggregation from the base field set", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -115,18 +106,20 @@ describe("EventsSessionAggregationQueryBuilder", () => {
   });
 
   it("selects only the session fields the caller lists", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
       .selectSessionFields(["session_id", "trace_count"])
       .buildWithParams();
 
-    expect(query).toContain("uniq(trace_id) AS trace_count");
+    expect(query).toContain("uniq(e.trace_id) as trace_count");
     expect(query).not.toContain("trace_ids");
     expect(query).not.toContain("sumMap");
   });
 
   it("selects tool aggregates only when requested", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -134,17 +127,18 @@ describe("EventsSessionAggregationQueryBuilder", () => {
       .buildWithParams();
 
     expect(query).toContain(
-      "groupUniqArrayArray(mapKeys(tool_definitions)) AS tool_names",
+      "groupUniqArrayArray(mapKeys(e.tool_definitions)) as tool_names",
     );
     expect(query).toContain(
-      "groupUniqArrayArray(tool_call_names) AS called_tool_names",
+      "groupUniqArrayArray(e.tool_call_names) as called_tool_names",
     );
-    expect(query).toContain("sum(length(tool_calls)) AS tool_calls_count");
+    expect(query).toContain("sum(length(e.tool_calls)) as tool_calls_count");
   });
 });
 
 describe("EventsQueryBuilder.selectIOWithSizeCap", () => {
   const build = () =>
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: "test-project" })
       .selectFieldSet("base", "calculated", "metadata")
       .selectIOWithSizeCap(300_000, 4_000)
@@ -201,6 +195,7 @@ describe("EventsQueryBuilder.selectIOWithSizeCap", () => {
 
 describe("buildEventsFullTableSplitQuery", () => {
   const buildBase = () =>
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: "test-project" })
       .selectFieldSet("core")
       .whereRaw("e.trace_id = {traceId: String}", { traceId: "trace-1" })
@@ -208,6 +203,7 @@ describe("buildEventsFullTableSplitQuery", () => {
       .limit(51, undefined);
 
   it("joins the io CTE with LEFT ANY JOIN (no row fan-out)", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = buildEventsFullTableSplitQuery({
       projectId: "test-project",
       baseBuilder: buildBase(),
@@ -229,6 +225,7 @@ describe("buildEventsFullTableSplitQuery", () => {
   });
 
   it("bounds the io lane to base's start_time range and keeps the semi-join", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = buildEventsFullTableSplitQuery({
       projectId: "test-project",
       baseBuilder: buildBase(),
@@ -262,7 +259,7 @@ describe("ExperimentsAggregationQueryBuilder", () => {
       .buildWithParams();
 
     expect(query).toContain(
-      "anyIf(e.experiment_description, e.span_id = e.experiment_item_root_span_id) AS experiment_description",
+      "anyIf(e.experiment_description, e.span_id = e.experiment_item_root_span_id) as experiment_description",
     );
   });
 });

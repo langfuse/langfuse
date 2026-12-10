@@ -10,18 +10,18 @@ import {
 import { type OrderByState } from "@langfuse/shared";
 import Decimal from "decimal.js";
 
+import { DataTable } from "@/src/components/table/data-table";
 import {
-  DataTable,
+  type LangfuseColumnDef,
   type AsyncTableData,
-} from "@/src/components/table/data-table";
-import { type LangfuseColumnDef } from "@/src/components/table/types";
+} from "@/src/components/table/types";
 import {
   resolveRowHeightRendering,
-  useRowHeightRendering,
   type CustomHeights,
   type RowHeight,
 } from "@/src/components/table/data-table-row-height-switch";
-import { Badge } from "@/src/components/ui/badge";
+import { useRowHeightRendering } from "./RowHeightRenderingProvider";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { createTagsTableColumn } from "@/src/components/design-system/table/columns/createTagsTableColumn";
@@ -33,8 +33,7 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createTokenUsageTableColumn } from "@/src/components/design-system/table/columns/createTokenUsageTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
 import {
   buildLocalIsoDatePresentation,
@@ -46,9 +45,12 @@ import { type MediaDescriptor } from "@/src/components/ui/media/mediaUtils";
 import {
   LevelCountsDisplay,
   type LevelCount,
-} from "@/src/components/level-counts-display";
-import { formatAsLabel, LevelSymbols } from "@/src/components/level-colors";
-import { TagList } from "@/src/features/tag";
+} from "@/src/components/LevelCountsDisplay";
+import {
+  formatAsLabel,
+  LevelSymbols,
+} from "@/src/components/ObservationLevelTag";
+import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
@@ -59,7 +61,7 @@ import {
   ListTree,
   PlusCircle,
   Trash,
-} from "lucide-react";
+} from "@langfuse/icons";
 
 const renderMediaReference = (descriptor: MediaDescriptor) => (
   <MediaTag contentType={descriptor.contentType} status="idle" />
@@ -334,7 +336,7 @@ function buildTraceColumns(
       id: "levelCounts",
       header: "Observation Levels",
       size: 150,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value = row.original.levelCounts;
         const counts: LevelCount[] = Object.entries(value).map(
@@ -353,7 +355,7 @@ function buildTraceColumns(
       header: "Latency",
       size: 100,
       enableSorting: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value = row.original.latency;
         return value !== undefined ? (
@@ -386,7 +388,7 @@ function buildTraceColumns(
       id: "totalCost",
       header: "Total Cost",
       size: 130,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const cost = row.original.totalCost;
         return cost != null ? (
@@ -397,7 +399,7 @@ function buildTraceColumns(
               ) : (
                 <span>-</span>
               )}
-              <InfoIcon className="icon-sm" />
+              <InfoIcon size="sm" />
             </div>
           </BreakdownTooltip>
         ) : null;
@@ -409,17 +411,10 @@ function buildTraceColumns(
       header: "Environment",
       id: "environment",
       size: 150,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       cell: ({ row }) => {
         const value = row.original.environment;
-        return value ? (
-          <Badge
-            variant="secondary"
-            className="max-w-fit truncate rounded-sm px-1 font-normal"
-          >
-            {value}
-          </Badge>
-        ) : null;
+        return value ? <Badge color="filled" size="md" text={value} /> : null;
       },
     },
     createTagsTableColumn<TraceRow>({
@@ -462,7 +457,7 @@ function buildTraceColumns(
       isFixedPosition: true,
       renderMenu: () => (
         <DropdownMenuItem className="text-destructive">
-          <Trash className="icon-base mr-2" />
+          <Trash size="base" __rawClassName="mr-2" />
           Delete trace
         </DropdownMenuItem>
       ),
@@ -496,12 +491,7 @@ const plainColumns: LangfuseColumnDef<TraceRow>[] = [
     header: "Environment",
     size: 130,
     cell: ({ row }) => (
-      <Badge
-        variant="secondary"
-        className="max-w-fit truncate rounded-sm px-1 font-normal"
-      >
-        {row.original.environment}
-      </Badge>
+      <Badge color="filled" size="md" text={row.original.environment} />
     ),
   },
   {
@@ -1251,28 +1241,19 @@ const promptColumns: LangfuseColumnDef<PromptRow>[] = [
       ) : null;
     },
   },
-  {
+  createLinkTableColumn<PromptRow, number>({
     accessorKey: "numberOfObservations",
     header: "Number of Observations (7d)",
-    id: "numberOfObservations",
     size: 170,
-    cell: ({ row }) => {
-      if (row.original.type === "folder") return null;
-      const n = row.original.numberOfObservations;
-      // Real cell shows a Skeleton h-3 w-1/2 while metrics load; here metrics
-      // are "loaded", so it always renders the TextLink (0 still links).
-      if (n === undefined) {
-        return <Skeleton className="h-3 w-1/2" />;
-      }
-      return (
-        <TextLink
-          path="/observations"
-          value={n.toLocaleString()}
-          title={n.toLocaleString()}
-        />
-      );
+    getCell: (count, { row }) => {
+      if (row.original.type === "folder") return undefined;
+      if (count == null) return { type: "loading" };
+      return {
+        type: "link",
+        props: { path: "/observations", value: count.toLocaleString() },
+      };
     },
-  },
+  }),
   {
     accessorKey: "tags",
     header: "Tags",
@@ -1308,17 +1289,17 @@ const promptColumns: LangfuseColumnDef<PromptRow>[] = [
               size="icon-xs"
               aria-label="Duplicate folder"
             >
-              <Copy className="icon-sm text-icon-foreground" />
+              <Copy size="sm" color="default" />
             </Button>
             <Button variant="ghost" size="icon-xs" aria-label="Delete folder">
-              <Trash className="icon-sm text-icon-foreground" />
+              <Trash size="sm" color="default" />
             </Button>
           </div>
         );
       }
       return (
         <Button variant="ghost" size="icon-xs" aria-label="Delete prompt">
-          <Trash className="icon-sm text-icon-foreground" />
+          <Trash size="sm" color="default" />
         </Button>
       );
     },
@@ -1421,25 +1402,32 @@ const iconCellColumns: LangfuseColumnDef<IconCellRow>[] = [
               className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 text-left"
             >
               <IdTableCell value={name} />
-              <PlusCircle className="icon-base shrink-0" />
+              <PlusCircle size="base" />
             </button>
           );
         case "link":
           return (
-            <TextLink path="#" value={name} icon={ListTree} title={name} />
+            <a
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
+              href="#"
+              title={name}
+            >
+              <ListTree size="base" />
+              <span className="truncate">{name}</span>
+            </a>
           );
         case "folder":
           return (
-            <TextLink
-              path=""
-              value={name}
-              icon={Folder}
-              onClick={() => undefined}
+            <button
+              type="button"
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
               title={name}
-            />
+            >
+              <Folder size="base" />
+              <span className="truncate">{name}</span>
+            </button>
           );
         case "plain":
-        default:
           return (
             <span className="inline-flex max-w-full min-w-0 items-center">
               <IdTableCell value={name} />
@@ -1528,7 +1516,7 @@ export const TestManualIOCellBackground = meta.story({
     if (!row) throw new globalThis.Error("Row not found");
 
     await expect(row.cells[inputIndex]).toHaveClass("bg-muted/50");
-    await expect(row.cells[outputIndex]).toHaveClass("bg-surface-output");
+    await expect(row.cells[outputIndex]).toHaveClass("bg-surface-section");
   },
 });
 

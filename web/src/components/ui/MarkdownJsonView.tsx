@@ -1,68 +1,37 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
-import {
-  OpenAIContentParts,
-  OpenAIContentSchema,
-  type OpenAIOutputAudioType,
-} from "@langfuse/shared";
+/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+import { OpenAIContentParts, OpenAIContentSchema } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
-import { MarkdownView } from "@/src/components/ui/MarkdownViewer";
-import { type MediaReturnType } from "@/src/features/media";
-import { Check, Copy } from "lucide-react";
+import { MarkdownView } from "@/src/components/ui/MarkdownView";
+import { Check, Copy } from "@langfuse/icons";
 import { useMemo, useState } from "react";
 import { type z } from "zod";
 import { useMarkdownRenderCharacterLimit } from "@/src/hooks/useMarkdownRenderCharacterLimit";
-import { cn } from "@/src/utils/tailwind";
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 
 type MarkdownJsonViewHeaderProps = {
   title: string | React.ReactNode;
-  titleIcon?: React.ReactNode;
-  handleOnCopy: (event?: React.MouseEvent<HTMLButtonElement>) => void;
+  copyButton?: {
+    onCopy: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  };
   controlButtons?: React.ReactNode;
-  /** Hosts that render their own copy control (e.g. inside the content box)
-      suppress the header's. */
-  hideCopyButton?: boolean;
-  /** Reveal the right-side controls only while hovering the hosting section
-      (requires a `group/iosection` ancestor). */
-  hoverRevealControls?: boolean;
 };
 
 export function MarkdownJsonViewHeader({
   title,
-  titleIcon,
-  handleOnCopy,
+  copyButton,
   controlButtons,
-  hideCopyButton = false,
-  hoverRevealControls = false,
 }: MarkdownJsonViewHeaderProps) {
   const [isCopied, setIsCopied] = useState(false);
 
-  const titleContent = (
-    <>
-      {titleIcon}
-      {title}
-    </>
-  );
-
   return (
-    <div className="io-message-header flex flex-row items-center justify-between px-1 py-1 text-base font-bold capitalize">
+    <div className="io-message-header flex h-8 flex-row items-center justify-between px-1 text-sm font-bold capitalize">
       {/* Masked from session recordings: the title can be a customer-provided
           message `name` (or tool name) rather than a fixed role string. */}
-      <div className="ph-no-capture flex items-center gap-2">
-        {titleContent}
-      </div>
-      <div
-        className={cn(
-          "mr-1 flex min-w-0 shrink flex-row items-center gap-1",
-          // pointer-coarse: touch devices have no hover, so the controls
-          // stay visible there instead of being unreachable.
-          hoverRevealControls &&
-            "opacity-0 transition-opacity group-hover/iosection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
-        )}
-      >
+      <div className="ph-no-capture flex items-center gap-2">{title}</div>
+      <div className="mr-1 flex min-w-0 shrink flex-row items-center gap-1 opacity-0 transition-opacity group-hover/iosection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         {controlButtons}
-        {!hideCopyButton && (
+        {copyButton && (
           <Button
             title="Copy to clipboard"
             variant="ghost"
@@ -70,15 +39,15 @@ export function MarkdownJsonViewHeader({
             type="button"
             onClick={(event) => {
               setIsCopied(true);
-              handleOnCopy(event);
+              copyButton.onCopy(event);
               setTimeout(() => setIsCopied(false), 1000);
             }}
             className="text-muted-foreground hover:text-foreground hover:bg-transparent"
           >
             {isCopied ? (
-              <Check className="icon-base text-icon-foreground" />
+              <Check size="base" color="default" />
             ) : (
-              <Copy className="icon-base text-icon-foreground" />
+              <Copy size="base" color="default" />
             )}
           </Button>
         )}
@@ -131,32 +100,7 @@ const isOpenAIContentWithExternalS3Image = (content: unknown) => {
   return hasExternalS3Image && hasOnlyRenderableParts;
 };
 
-// MarkdownJsonView renders markdown whenever the content is valid markdown
-// (see canRenderContentAsMarkdown), otherwise it falls back to JSON.
-export function MarkdownJsonView({
-  content,
-  title,
-  titleIcon,
-  className,
-  audio,
-  media,
-  controlButtons,
-  afterHeader,
-  isSystemPrompt,
-}: {
-  content?: unknown;
-  title?: string;
-  titleIcon?: React.ReactNode;
-  className?: string;
-  audio?: OpenAIOutputAudioType;
-  media?: MediaReturnType[];
-  controlButtons?: React.ReactNode;
-  /** Content to render between header and main content (e.g., thinking blocks) */
-  afterHeader?: React.ReactNode;
-  /** Collapse long content to a preview (from raw `role === "system"`, since
-      the title can carry a message `name` instead of the role). */
-  isSystemPrompt?: boolean;
-}) {
+export function MarkdownJsonView({ content }: { content?: unknown }) {
   const characterLimit = useMarkdownRenderCharacterLimit();
   // Boxed so a renderable `null` content stays distinguishable from
   // "not renderable as markdown", without re-widening the narrowed type.
@@ -169,27 +113,10 @@ export function MarkdownJsonView({
   );
 
   return markdownContent ? (
-    <MarkdownView
-      markdown={markdownContent.value}
-      title={title}
-      titleIcon={titleIcon}
-      audio={audio}
-      media={media}
-      controlButtons={controlButtons}
-      afterHeader={afterHeader}
-      isSystemPrompt={isSystemPrompt}
-    />
+    <MarkdownView markdown={markdownContent.value} />
   ) : (
-    <PrettyJsonView
-      json={content ?? (audio ? { audio } : null)}
-      title={title}
-      titleIcon={titleIcon}
-      className={className}
-      media={media}
-      currentView="pretty"
-      controlButtons={controlButtons}
-      afterHeader={afterHeader}
-      isSystemPrompt={isSystemPrompt}
-    />
+    <div>
+      <PrettyJsonView json={content ?? null} currentView="pretty" />
+    </div>
   );
 }

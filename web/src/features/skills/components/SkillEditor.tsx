@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   type ComponentProps,
   useCallback,
@@ -8,28 +9,36 @@ import {
 import { useMediaQuery } from "react-responsive";
 import dynamic from "next/dynamic";
 import { StringParam, useQueryParam, withDefault } from "use-query-params";
-import { MAX_SKILL_FILES } from "@langfuse/shared";
 import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import {
   Download,
+  ChevronDown,
+  SquareArrowOutUpRight,
   Loader2,
   Pencil,
+  Sparkles,
   TriangleAlert,
   RotateCcw,
   Save,
   Terminal,
-} from "lucide-react";
+} from "@langfuse/icons";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { SkillLinkedTraces } from "@/src/features/skills/components/SkillLinkedTraces";
-import Page from "@/src/components/layouts/page";
+import { SkillUsage } from "@/src/features/skills/components/SkillUsage";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import Page from "@/src/components/layouts/Page";
 import { Button } from "@/src/components/ui/button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import { InstallSkillDialog } from "@/src/features/skills/components/InstallSkillDialog";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { useSkillHaloActions } from "@/src/features/skills/components/useSkillHaloActions";
+import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { createSkillVersionFromDraft } from "@/src/features/skills/actions/createSkillVersion";
 import { downloadSkillVersion } from "@/src/features/skills/actions/downloadSkillVersion";
@@ -47,7 +56,10 @@ import {
   type SkillFileExplorerState,
 } from "@/src/features/skills/components/SkillFileExplorer";
 import { importSkillFiles } from "@/src/features/skills/actions/importSkillFiles";
-import { getParentFolderPaths } from "@/src/features/skills/components/skillFileTree";
+import {
+  getParentFolderPaths,
+  parentFolder,
+} from "@/src/features/skills/components/skillFileTree";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   createSkillDraftFile,
@@ -63,6 +75,7 @@ import { SkillVersionHistory } from "@/src/features/skills/components/SkillVersi
 import { SkillFileView } from "@/src/features/skills/components/SkillFileView";
 import { useSkillFileContents } from "@/src/features/skills/hooks/useSkillFileContents";
 import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   parseSkillFrontmatterMetadata,
   SKILL_NAME_RULES,
@@ -126,6 +139,7 @@ export function SkillEditor({
   const isImporting = useStore(store, (state) => state.isImporting);
   const fileCount = useStore(store, (state) => Object.keys(state.files).length);
   const name = useStore(store, (state) => state.name);
+  const isHaloVisible = useIsInAppAgentLauncherVisible();
   const baseVersion = useStore(store, (state) => state.baseVersion);
   const labels = useStore(store, (state) => state.labels);
   const tags = useStore(store, (state) => state.tags);
@@ -187,6 +201,7 @@ export function SkillEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const isDraft = view.kind === "draft";
+  const { isV4 } = useReadPath();
   const v4WriteMode = useLangfuseV4WriteMode();
   const canReadMetrics = v4WriteMode !== null && v4WriteMode !== "legacy";
   const [selectedTab, setSelectedTab] = useQueryParam(
@@ -194,10 +209,10 @@ export function SkillEditor({
     withDefault(StringParam, "files"),
   );
   const activeTab =
+    isV4 &&
     !isDraft &&
-    (selectedTab === "linked-traces" ||
-      (selectedTab === "metrics" && canReadMetrics))
-      ? selectedTab
+    ["usage", "linked-traces", "metrics"].includes(selectedTab)
+      ? "usage"
       : "files";
   const canEditFiles = isDraft && canCreate && !isSaving;
   const isDesktop = useMediaQuery({ query: "(min-width: 768px)" });
@@ -206,6 +221,17 @@ export function SkillEditor({
     expandedFolders: new Set(store.getState().folders),
     pendingEntry: null,
   }));
+  const handleSelectFile = (path: string) => {
+    store.getState().actions.selectFile(path);
+    setTreeState((current) => ({
+      ...current,
+      selectedFolder: parentFolder(path),
+      expandedFolders: new Set([
+        ...current.expandedFolders,
+        ...getParentFolderPaths([path]),
+      ]),
+    }));
+  };
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const showUpload = canEditFiles && isUploadOpen;
   const uploadPanelRef = useRef<HTMLElement | null>(null);
@@ -373,6 +399,39 @@ export function SkillEditor({
     }
   };
 
+  const downloadTitle = isDownloading
+    ? "Downloading…"
+    : `Download v${baseVersion} as ZIP`;
+  const downloadDisabled = isDownloading
+    ? { reason: "Download in progress" }
+    : undefined;
+  const usageTab = isV4 && view.kind === "version" && baseVersion !== null && (
+    <Tabs.Content value="usage" layout="fill">
+      <SkillUsage
+        key={`${projectId}:${name}`}
+        projectId={projectId}
+        name={name}
+        version={baseVersion}
+      >
+        {canReadMetrics ? (
+          <SkillAnalytics
+            projectId={projectId}
+            skillId={view.skillId}
+            name={name}
+            version={baseVersion}
+            paths={Object.keys(store.getState().files).toSorted()}
+          />
+        ) : (
+          <SkillLinkedTraces
+            projectId={projectId}
+            name={name}
+            version={baseVersion}
+          />
+        )}
+      </SkillUsage>
+    </Tabs.Content>
+  );
+
   const renderHeaderActions = (
     openDialog: (
       state:
@@ -401,32 +460,47 @@ export function SkillEditor({
           <div className="bg-border hidden h-6 w-px sm:block" />
         </>
       ) : null}
-      {baseVersion !== null ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={download}
-          disabled={isDownloading}
-          aria-label={`Download version ${baseVersion}`}
+      {baseVersion !== null && !isDraft ? (
+        <DropdownMenu
+          ariaLabel="Use skill"
+          items={[
+            {
+              type: "item",
+              id: "install",
+              title: "Install with CLI",
+              icon: Terminal,
+              onClick: () => {
+                closeMenu?.();
+                openDialog({ kind: "install" });
+              },
+            },
+            {
+              type: "item",
+              id: "download",
+              title: downloadTitle,
+              icon: Download,
+              disabled: downloadDisabled,
+              onClick: download,
+            },
+            {
+              type: "item",
+              id: "api",
+              title: "API",
+              icon: SquareArrowOutUpRight,
+              href: "https://api.reference.langfuse.com/#tag/skills",
+              linkTarget: "_blank",
+            },
+          ]}
         >
-          {isDownloading ? (
-            <Loader2 className="icon-base text-icon-foreground mr-1.5 animate-spin" />
-          ) : (
-            <Download className="icon-base text-icon-foreground mr-1.5" />
+          {({ getTriggerProps }) => (
+            <DesignSystemButton
+              text="Use skill"
+              variant="secondary"
+              icon={ChevronDown}
+              {...getTriggerProps()}
+            />
           )}
-          Download
-        </Button>
-      ) : null}
-      {!isDraft && baseVersion !== null ? (
-        <DesignSystemButton
-          text="Install with CLI"
-          variant="secondary"
-          icon={Terminal}
-          onClick={() => {
-            closeMenu?.();
-            openDialog({ kind: "install" });
-          }}
-        />
+        </DropdownMenu>
       ) : null}
       {nameWarning ? (
         <Tooltip label={nameWarning}>
@@ -437,7 +511,7 @@ export function SkillEditor({
               className="text-dark-yellow flex shrink-0 items-center"
               {...getTriggerProps()}
             >
-              <TriangleAlert className="icon-base" />
+              <TriangleAlert size="base" />
             </button>
           )}
         </Tooltip>
@@ -455,19 +529,23 @@ export function SkillEditor({
           )}
         </Tooltip>
       ) : null}
-      {!isDraft ? (
-        <Button
-          disabled={!canCreate}
-          title={!canCreate ? "You do not have write access" : undefined}
-          onClick={async () => {
+      {!isDraft && view.kind === "version" ? (
+        <SkillEditActions
+          canEdit={canCreate}
+          hasDraft={view.hasDraft}
+          halo={
+            isHaloVisible && baseVersion !== null
+              ? { skillName: name, version: baseVersion }
+              : null
+          }
+          onEditManually={async () => {
             closeMenu?.();
-            if (view.kind === "version") await view.onEdit();
+            await view.onEdit();
           }}
-        >
-          <Pencil className="icon-base mr-1.5" />
-          {view.kind === "version" && view.hasDraft ? "Resume draft" : "Edit"}
-        </Button>
-      ) : (
+          onBeforeHalo={closeMenu}
+        />
+      ) : null}
+      {isDraft ? (
         <>
           <Button
             variant="outline"
@@ -496,11 +574,11 @@ export function SkillEditor({
             }
             title={createButtonTitle}
           >
-            <Save className="icon-base mr-1.5" />
+            <Save size="base" __rawClassName="mr-1.5" />
             Publish
           </Button>
         </>
-      )}
+      ) : null}
     </div>
   );
 
@@ -517,7 +595,7 @@ export function SkillEditor({
             <InstallSkillDialog
               projectId={projectId}
               initialValues={{
-                by: "name",
+                by: "all",
                 name,
                 version: baseVersion,
                 label: labels.includes("production") ? "production" : "latest",
@@ -531,7 +609,7 @@ export function SkillEditor({
         return state.kind === "discard" ? (
           <Dialog
             title="Discard draft?"
-            text="Your unsaved file changes and commit note will be lost."
+            text="Unsaved changes will be lost."
             actions={[
               {
                 label: "Discard draft",
@@ -616,7 +694,7 @@ export function SkillEditor({
                     src={undefined}
                     variant="panel"
                     accept={undefined}
-                    maxFiles={MAX_SKILL_FILES}
+                    maxFiles={10_000}
                     maxSize={undefined}
                     minSize={undefined}
                     isDisabled={isImporting}
@@ -681,36 +759,17 @@ export function SkillEditor({
                     <Tabs.List variant="underline">
                       <Tabs.Trigger value="files" label="Files" />
                       <Tabs.Trigger
-                        value="metrics"
-                        label="Metrics"
-                        disabled={isDraft || !canReadMetrics}
-                      />
-                      <Tabs.Trigger
-                        value="linked-traces"
-                        label="Observations"
-                        disabled={isDraft}
+                        value="usage"
+                        label="Usage"
+                        disabled={isDraft || !isV4}
+                        tooltip={
+                          !isV4
+                            ? "Skill tracing is only supported in Langfuse v4."
+                            : undefined
+                        }
                       />
                     </Tabs.List>
-                    {canReadMetrics &&
-                    view.kind === "version" &&
-                    baseVersion !== null ? (
-                      <Tabs.Content value="metrics" layout="fill">
-                        <SkillAnalytics
-                          projectId={projectId}
-                          skillId={view.skillId}
-                          paths={Object.keys(store.getState().files).toSorted()}
-                        />
-                      </Tabs.Content>
-                    ) : null}
-                    {!isDraft && baseVersion !== null ? (
-                      <Tabs.Content value="linked-traces" layout="fill">
-                        <SkillLinkedTraces
-                          projectId={projectId}
-                          name={name}
-                          version={baseVersion}
-                        />
-                      </Tabs.Content>
-                    ) : null}
+                    {usageTab}
                     <Tabs.Content value="files" layout="fill">
                       <ResizablePanelGroup
                         key={isDesktop ? "desktop" : "mobile"}
@@ -740,6 +799,7 @@ export function SkillEditor({
                             store={store}
                             isDraft={isDraft}
                             editable={canEditFiles}
+                            onSelectFile={handleSelectFile}
                           />
                         </ResizablePanel>
                       </ResizablePanelGroup>
@@ -807,12 +867,18 @@ function SkillFileEditor({
   store,
   isDraft,
   editable,
+  onSelectFile,
 }: {
   projectId: string;
   store: SkillEditorStore;
   isDraft: boolean;
   editable: boolean;
+  onSelectFile: (path: string) => void;
 }) {
+  const filePaths = useStore(
+    store,
+    useShallow((state) => Object.keys(state.files)),
+  );
   const activePath = useStore(store, (state) => state.activePath);
   const activeFile = useStore(store, (state) => state.files[state.activePath]!);
   const updateActiveFile = useStore(
@@ -843,7 +909,7 @@ function SkillFileEditor({
     if (content === undefined) {
       return (
         <div role="status" className="flex items-center gap-2 text-sm">
-          <Loader2 className="icon-base animate-spin" /> Loading file…
+          <Loader2 size="base" __rawClassName="animate-spin" /> Loading file…
         </div>
       );
     }
@@ -855,6 +921,7 @@ function SkillFileEditor({
       key={isDraft ? "draft" : "version"}
       path={activePath}
       content={content}
+      fileNavigation={{ paths: filePaths, onSelect: onSelectFile }}
       mode={
         isDraft
           ? { kind: "draft", editable, onChange: updateActiveFile }
@@ -893,4 +960,74 @@ export function toSkillEditorInitialValue(skill: {
     tags: skill.tags,
     files: skill.files,
   };
+}
+
+function SkillEditActions(props: {
+  canEdit: boolean;
+  hasDraft: boolean;
+  halo: { skillName: string; version: number } | null;
+  onEditManually: () => Promise<void>;
+  onBeforeHalo?: () => void;
+}) {
+  // The Halo menu trigger cannot show a reason, so read-only users get the plain button.
+  if (!props.halo || !props.canEdit) {
+    return (
+      <Button
+        disabled={!props.canEdit}
+        title={!props.canEdit ? "You do not have write access" : undefined}
+        onClick={props.onEditManually}
+      >
+        <Pencil size="base" __rawClassName="mr-1.5" />
+        {props.hasDraft ? "Resume draft" : "Edit"}
+      </Button>
+    );
+  }
+  return <SkillEditMenu {...props} halo={props.halo} />;
+}
+
+function SkillEditMenu(
+  props: ComponentProps<typeof SkillEditActions> & {
+    halo: { skillName: string; version: number };
+  },
+) {
+  const { isRunning, improveSkill } = useSkillHaloActions();
+  const { skillName, version } = props.halo;
+  const haloBusy = isRunning
+    ? { reason: "Halo is still working on another request." }
+    : undefined;
+  return (
+    <DropdownMenu
+      ariaLabel="Edit skill"
+      items={[
+        {
+          type: "item",
+          id: "edit-manually",
+          title: props.hasDraft ? "Resume draft" : "Edit manually",
+          icon: Pencil,
+          onClick: props.onEditManually,
+        },
+        {
+          type: "item",
+          id: "improve-with-halo",
+          title: "Improve with Halo",
+          tooltip: "Halo reviews the skill and proposes fixes.",
+          icon: Sparkles,
+          disabled: haloBusy,
+          onClick: () => {
+            props.onBeforeHalo?.();
+            return improveSkill(skillName, version);
+          },
+        },
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <DesignSystemButton
+          text={props.hasDraft ? "Resume draft" : "Edit"}
+          variant="primary"
+          icon={ChevronDown}
+          {...getTriggerProps()}
+        />
+      )}
+    </DropdownMenu>
+  );
 }

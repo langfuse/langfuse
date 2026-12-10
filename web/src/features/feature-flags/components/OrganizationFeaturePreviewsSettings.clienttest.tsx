@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import { OrganizationFeaturePreviewsSettings } from "./OrganizationFeaturePreviewsSettings";
-import { featurePreviewFlags } from "../available-flags";
+import {
+  featurePreviewFlags,
+  isFeaturePreviewAvailable,
+} from "../available-flags";
 import { getFeaturePreviewOptOutFlag } from "../utils";
 import { getOrganizationFeaturePreviewDefaults } from "../fns/getOrganizationFeaturePreviewDefaults";
 
@@ -40,7 +43,6 @@ vi.mock("next-auth/react", () => ({
         enableExperimentalFeatures: mocks.experimentalFeaturesEnabled,
       },
       user: {
-        admin: false,
         featureFlags: mocks.userFeatureFlags,
         v4BetaEnabled: false,
       },
@@ -183,7 +185,11 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     });
     // Derived, not hardcoded: the page renders one switch per registered
     // preview, so a new preview must not fail this test.
-    expect(switches).toHaveLength(featurePreviewFlags.length);
+    expect(switches).toHaveLength(
+      featurePreviewFlags.filter((flag) =>
+        isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+      ).length,
+    );
     expect(
       screen.getByRole("checkbox", {
         name: "Toggle Session Timeline organization default",
@@ -228,11 +234,6 @@ describe("OrganizationFeaturePreviewsSettings", () => {
         name: "Toggle Redesigned Session View organization default",
       }),
     ).toBeDisabled();
-    expect(
-      screen.getByRole("checkbox", {
-        name: "Toggle External Media Storage organization default",
-      }),
-    ).toBeEnabled();
   });
 
   it("confirms an organization default change and captures metadata once", async () => {

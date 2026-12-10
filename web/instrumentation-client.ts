@@ -8,10 +8,25 @@ import {
   isReactDevtoolsInternalEvent,
   isStaleChunkLoadErrorEvent,
   isStaleChunkParseErrorEvent,
+  scrubEmailFromSpanAttributes,
+  scrubUserEmailFromEvent,
   STALE_CHUNK_LOAD_FINGERPRINT,
   STALE_CHUNK_PARSE_FINGERPRINT,
 } from "@/src/utils/sentryFilters";
 import { applyCachedV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
+
+const sensitiveFieldNames = [
+  "forwarded",
+  "-ip",
+  "remote-",
+  "via",
+  "-user",
+  "email",
+];
+
+const tracesSampleRate = Number(
+  process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE ?? 0,
+);
 
 // Isolation-scope tags are copied onto the pageload transaction at start.
 // Session hydrate (and the v4 flag) arrives after that, so apply the last-known
@@ -22,6 +37,26 @@ Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
   release: process.env.NEXT_PUBLIC_BUILD_ID,
+
+  // Automatic collection excludes user information, request bodies and model content.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: false,
+      response: false,
+    },
+    httpBodies: [],
+    urlQueryParams: { deny: sensitiveFieldNames },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    graphQL: { document: false, variables: false },
+  },
+  // Noise filters classify message events using their supplied frames.
+  attachStacktrace: false,
+  // Pageload and navigation transactions carry the cached scope tags.
+  traceLifecycle: "static",
 
   beforeSend(event) {
     // Drop React DevTools' internal probes against React's private fiber
@@ -92,16 +127,28 @@ Sentry.init({
       event.fingerprint = [STALE_CHUNK_LOAD_FINGERPRINT];
     }
 
+    scrubUserEmailFromEvent(event);
     return event;
   },
 
-  // Replay may only be enabled for the client-side
+  // Pageload/navigation use traceLifecycle: "static", so wrap for SpanJSON.data.
+  // Scope user email is not set (see _app setUser); this still strips any
+  // email-named span attributes before they leave the browser.
+  beforeSendSpan: Sentry.withStaticSpan((span) => {
+    scrubEmailFromSpanAttributes(span.data);
+    return span;
+  }),
+
   integrations: [
-    Sentry.replayIntegration({
-      maskAllText: true,
-      maskAllInputs: true,
-      blockAllMedia: true,
-    }),
+    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA"
+      ? []
+      : [
+          Sentry.replayIntegration({
+            maskAllText: true,
+            maskAllInputs: true,
+            blockAllMedia: true,
+          }),
+        ]),
     Sentry.browserTracingIntegration(),
     Sentry.httpClientIntegration(),
     // Sentry.debugIntegration(),
@@ -111,27 +158,14 @@ Sentry.init({
     Sentry.browserProfilingIntegration(),
   ],
 
-  // Set tracesSampleRate to 1.0 to capture 100%
-  // of transactions for performance monitoring.
-  // We recommend adjusting this value in production
-  tracesSampleRate: process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE
-    ? Number(process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE)
-    : 0,
-
-  // Capture Replay for 100% of all sessions,
-  // plus for 100% of sessions with an error
-  replaysSessionSampleRate: process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE
-    ? Number(process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE)
-    : 0,
-  replaysOnErrorSampleRate: 1.0,
+  tracesSampleRate,
+  replaysSessionSampleRate: tracesSampleRate,
+  replaysOnErrorSampleRate: 1,
   debug: false,
 
-  // Set profilesSampleRate to 1.0 to profile every transaction.
-  // Since profilesSampleRate is relative to tracesSampleRate,
-  // the final profiling rate can be computed as tracesSampleRate * profilesSampleRate
-  // For example, a tracesSampleRate of 0.5 and profilesSampleRate of 0.5 would
-  // result in 25% of transactions being profiled (0.5*0.5=0.25)
-  profilesSampleRate: 0.5,
+  // Profile half of browser sessions while a sampled trace is active.
+  profileSessionSampleRate: 0.5,
+  profileLifecycle: "trace",
 
   // Filter out browser extension errors
   // see: https://docs.sentry.io/platforms/javascript/configuration/filtering/#using-allowurls-and-denyurls

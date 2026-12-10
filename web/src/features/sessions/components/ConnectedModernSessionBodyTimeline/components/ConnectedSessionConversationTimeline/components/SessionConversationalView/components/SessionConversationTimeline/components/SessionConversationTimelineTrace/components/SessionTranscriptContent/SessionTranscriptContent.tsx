@@ -6,7 +6,7 @@ import { type TranscriptMessageGroup } from "@/src/features/sessions/components/
 import { getSessionTranscriptRows } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptRows";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
 import { SessionTimelineToolRow } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/components/SessionTimelineToolRow/SessionTimelineToolRow";
-import { Wrench } from "lucide-react";
+import { Wrench } from "@langfuse/icons";
 import { getSessionToolOutputPreview } from "./components/SessionTimelineToolRow/getSessionToolOutputPreview";
 import { type NormalizedMessage } from "@langfuse/shared/src/utils/normalized-io";
 import { type SessionTraceTranscriptState } from "@/src/features/sessions/hooks/useSessionTraceTranscripts";
@@ -182,9 +182,11 @@ function SessionTranscriptRow({
   const timing = row.message.timing;
   const isTool = row.type === "tool";
   const isSystem = row.message.role === "system";
+  // Invisible metadata still takes width, so on phones it only joins the
+  // layout once the row is expanded, leaving room for the label.
   const metadata = (isTool || isSystem) &&
     (timing || row.message.observationId) && (
-      <div className="text-muted-foreground flex items-center gap-3 font-mono text-xs opacity-0 group-hover/collapsible-row:opacity-100 group-has-[:focus-visible]/collapsible-row:opacity-100 group-data-[expanded=true]/collapsible-row:opacity-100">
+      <div className="text-muted-foreground hidden items-center gap-3 font-mono text-xs opacity-0 group-hover/collapsible-row:opacity-100 group-has-[:focus-visible]/collapsible-row:opacity-100 group-data-[expanded=true]/collapsible-row:flex group-data-[expanded=true]/collapsible-row:opacity-100 sm:flex pointer-coarse:opacity-100">
         {row.message.observationId && onOpenObservation && (
           <button
             type="button"
@@ -202,7 +204,10 @@ function SessionTranscriptRow({
           </span>
         )}
         {timing && (isTool || isSystem) && (
-          <time dateTime={timing.startTime.toISOString()}>
+          <time
+            className="hidden sm:inline"
+            dateTime={timing.startTime.toISOString()}
+          >
             {timing.startTime.toLocaleTimeString()}
           </time>
         )}
@@ -297,7 +302,7 @@ function SessionTranscriptToolGroup({
       labelTitle={title}
       showHoverDivider={false}
       labelActionName={`${isOpen ? "Hide" : "Show"} tools: ${title}`}
-      icon={<Wrench className="icon-base text-observation-tool shrink-0" />}
+      icon={<Wrench size="base" __rawClassName="text-observation-tool" />}
       isExpanded={isOpen}
       onExpandedChange={(isExpanded) =>
         setExpansion({

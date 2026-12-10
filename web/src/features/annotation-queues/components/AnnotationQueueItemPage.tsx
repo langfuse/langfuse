@@ -1,17 +1,18 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import {
   AnnotationQueueStatus,
   AnnotationQueueObjectType,
 } from "@langfuse/shared";
-import { ArrowLeft, ArrowRight, Keyboard, SearchXIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Keyboard, SearchXIcon } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import {
+  AnnotationScoreSaveError,
   createAnnotationQueueRun,
   type AnnotationQueueRun,
   type QueueRunDependencies,
@@ -33,14 +34,15 @@ import {
   isInteractiveTarget,
   isOpenDialogPresent,
   isTypingTarget,
-} from "@/src/features/scores";
+} from "@/src/features/scores/lib/keyboardShortcuts";
+import type { AnnotationCommentFlush } from "@/src/features/scores/types";
 import { useAnnotationQueueData } from "./shared/hooks/useAnnotationQueueData";
 import { useAnnotationObjectData } from "./shared/hooks/useAnnotationObjectData";
 import { TraceAnnotationProcessor } from "./processors/TraceAnnotationProcessor";
 import { SessionAnnotationProcessor } from "./processors/SessionAnnotationProcessor";
-import { ObjectNotFoundCard } from "@/src/features/annotation-queues/components/object-not-found-card";
+import { ObjectNotFoundCard } from "@/src/features/annotation-queues/components/ObjectNotFoundCard";
 import { useSession } from "next-auth/react";
-import { SplashScreen } from "@/src/components/ui/splash-screen";
+import { SplashScreen } from "@/src/components/ui/SplashScreen";
 
 // A single row in the keyboard-shortcuts cheatsheet: label on the left, one or
 // more <KeyboardShortcut> glyphs on the right.
@@ -63,7 +65,8 @@ type QueuePageProps = {
 export function AnnotationQueueItemPage(props: QueuePageProps) {
   const router = useRouter();
   const { status } = useSession();
-  if (!router.isReady) return <Skeleton className="h-full w-full" />;
+  if (!router.isReady)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   const singleItem = router.query.singleItem === "true";
   return (
     <AnnotationQueueRunLoader
@@ -151,7 +154,8 @@ function AnnotationQueueRunLoader({
     refetchOnReconnect: false,
     meta: { toastOperation: "annotation_queue.load" },
   });
-  if (bootstrap.isPending) return <Skeleton className="h-full w-full" />;
+  if (bootstrap.isPending)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   if (bootstrap.isError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
@@ -202,7 +206,11 @@ function AnnotationQueueRunContent({
     { projectId, itemId: itemId as string },
     { enabled: !!itemId, refetchOnMount: false },
   );
-  const { configs, isLoading: queueConfigsLoading } = useAnnotationQueueData({
+  const {
+    configs,
+    queueData,
+    isLoading: queueConfigsLoading,
+  } = useAnnotationQueueData({
     annotationQueueId,
     projectId,
   });
@@ -227,10 +235,18 @@ function AnnotationQueueRunContent({
     () => run.actions.next(dependencies),
     [run, dependencies],
   );
-  const handleComplete = useCallback(
-    () => run.actions.complete(dependencies),
-    [run, dependencies],
-  );
+  const commentFlushRef = useRef<AnnotationCommentFlush>(null);
+  const handleComplete = useCallback(() => {
+    // Numeric and text scores save on blur, which Mark Completed and
+    // Cmd/Ctrl+Enter already trigger. A comment draft stays on this item's
+    // annotation form until Save Changes, so write it and wait for that
+    // score's saves before completion unmounts the row.
+    return run.actions.complete(dependencies, async () => {
+      const failed =
+        (await commentFlushRef.current?.flushPendingComments()) ?? [];
+      if (failed.length > 0) throw new AnnotationScoreSaveError(failed);
+    });
+  }, [run, dependencies]);
 
   // Brief highlight on the button when its shortcut fires.
   const [shortcutPulse, setShortcutPulse] = useState<
@@ -253,7 +269,7 @@ function AnnotationQueueRunContent({
   const [showShortcuts, setShowShortcuts] = useState(false);
 
   useEffect(() => {
-    if (isSingleItem) return; // single-item view has no queue navigation
+    if (isSingleItem) return; // process-queue shortcuts stay on the run controls
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (!hasAccess) return;
@@ -376,7 +392,7 @@ function AnnotationQueueRunContent({
     queueConfigsLoading ||
     objectData.isLoading
   ) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   if (!relevantItem && !(itemId && seenItemIds.includes(itemId))) {
@@ -402,7 +418,7 @@ function AnnotationQueueRunContent({
     if (!relevantItem) {
       return (
         <Card className="flex h-full w-full flex-col items-center justify-center overflow-hidden border-none">
-          <SearchXIcon className="text-muted-foreground icon-xl mb-2" />
+          <SearchXIcon size="xl" color="muted" __rawClassName="mb-2" />
           <span className="text-muted-foreground max-w-96 text-sm text-wrap">
             Item has been <strong>deleted from annotation queue</strong>.
             Previously added scores and underlying reference trace are
@@ -421,15 +437,19 @@ function AnnotationQueueRunContent({
             data={objectData.data}
             configs={configs}
             projectId={projectId}
+            commentFlushRef={commentFlushRef}
           />
         );
       case AnnotationQueueObjectType.SESSION:
         return (
           <SessionAnnotationProcessor
+            key={`${projectId}:${relevantItem.objectId}`}
             item={relevantItem}
             data={objectData.data}
             configs={configs}
             projectId={projectId}
+            sessionViewConfig={queueData.data?.sessionViewConfig}
+            commentFlushRef={commentFlushRef}
           />
         );
       default:
@@ -481,7 +501,7 @@ function AnnotationQueueRunContent({
                   )}
                   aria-label="Previous item"
                 >
-                  <ArrowLeft className="icon-base text-icon-foreground" />
+                  <ArrowLeft size="base" color="default" />
                 </Button>
               )}
             </Tooltip>
@@ -526,7 +546,7 @@ function AnnotationQueueRunContent({
                   variant="outline"
                   aria-label="Skip to next item"
                 >
-                  <ArrowRight className="icon-base text-icon-foreground" />
+                  <ArrowRight size="base" color="default" />
                 </Button>
               )}
             </Tooltip>
@@ -577,7 +597,7 @@ function AnnotationQueueRunContent({
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Keyboard className="icon-base" />
+              <Keyboard size="base" />
               Keyboard shortcuts
             </DialogTitle>
           </DialogHeader>
