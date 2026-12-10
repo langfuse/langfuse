@@ -321,12 +321,13 @@ export type FilterColumn =
   | { kind: "dimension"; name: string };
 
 /**
- * The {@link FilterColumn} a filter on `column` names in `view`: an agent
- * filter (`agentName`, `requireAgentRun`), else a dimension (with the `…Name`
- * fallback of {@link filterDimensionName}), else its `timeDimension`
- * (`start_time`), else `metadata`; `undefined` for any other column. Throws
- * `InvalidRequestError` for an agent filter outside the v2 observations
- * view. Validation and lowering both classify through it, so they agree.
+ * The {@link FilterColumn} a filter on `column` names in `view`, first match:
+ * 1. an agent filter (`agentName`, `requireAgentRun`); `InvalidRequestError`
+ *    outside the v2 observations view;
+ * 2. a dimension, with the `…Name` fallback of {@link filterDimensionName};
+ * 3. the view's `timeDimension` (`start_time`);
+ * 4. `metadata`;
+ * else `undefined`. Validation and lowering both classify through it.
  */
 function classifyFilterColumn(
   view: ViewDeclarationType,
