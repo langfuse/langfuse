@@ -496,10 +496,6 @@ export interface TopicDefinition {
     "facetId" | "facetVersion" | "traceId" | "sessionId"
   >[];
   metadata: Record<string, unknown>;
-  /** Stable ID of the parent topic; absent at the top level. */
-  parentTopicId?: string;
-  /** A parent groups other topics and is never assigned traces; absent for a leaf. */
-  type?: "parent";
 }
 
 /** Compares finite classifier geometry with a bounded Float64 roundoff tolerance. */
