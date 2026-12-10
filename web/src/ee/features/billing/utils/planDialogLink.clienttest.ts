@@ -1,4 +1,5 @@
 import {
+  lockFromQuery,
   planDialogHref,
   planDialogSourceFromQuery,
   planFromQuery,
@@ -49,5 +50,21 @@ describe("plan dialog link", () => {
         plan: "pro",
       }),
     ).toEqual({ organizationId: "org-1" });
+  });
+
+  it("names the lock a link came from, and reads only real lock ids back", () => {
+    expect(planDialogHref("org-1", "lock", "cloud:team", "admin-api")).toBe(
+      "/organization/org-1/settings/billing?plans=open&source=lock&plan=team&lock=admin-api",
+    );
+    expect(lockFromQuery({ lock: "admin-api" })).toBe("admin-api");
+    expect(lockFromQuery({ lock: "toString" })).toBeNull();
+    expect(lockFromQuery({ lock: "made-up" })).toBeNull();
+    expect(lockFromQuery({})).toBeNull();
+  });
+
+  it("drops the lock with its other parameters", () => {
+    expect(
+      withoutPlanDialogParams({ plans: "open", source: "lock", lock: "sso" }),
+    ).toEqual({});
   });
 });

@@ -9,10 +9,14 @@ import { usePlanChange } from "@/src/ee/features/billing/hooks/usePlanChange";
 import { type PlanPickerSubscription } from "@/src/ee/features/billing/types/PlanPickerSubscription";
 import { formatBillingDay } from "@/src/ee/features/billing/utils/formatBillingDate";
 import {
+  lockFromQuery,
   planDialogSourceFromQuery,
   planFromQuery,
+  type PlanPickerEntry,
+  type PlanPickerSource,
   withoutPlanDialogParams,
 } from "@/src/ee/features/billing/utils/planDialogLink";
+import { type LockId } from "@/src/features/plan-locks/types";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -94,52 +98,69 @@ export function PlanPickerDialogController({
       ? planDialogSourceFromQuery(router.query)
       : null;
   const capturePickerOpened = (
-    source: string,
+    { source, lockId }: PlanPickerEntry,
     linkedPlan: CloudPlan | null = null,
   ) =>
     capture("project_settings:pricing_dialog_opened", {
       source,
       plan,
       linkedPlan,
+      lockId,
     });
 
   return (
-    <DialogController<{ source: string; linkedPlan: CloudPlan | null }>
-      renderDialog={({ state, closeDialog }) => (
-        <PlanPickerDialog
-          onClose={closeDialog}
-          currentPlan={currentPlan}
-          linkedPlan={state.linkedPlan}
-          subscription={subscription}
-          isProcessing={planChange.isProcessing}
-          onCheckout={planChange.startCheckout}
-          onChangePlan={(picked) => planChange.changePlan(picked, closeDialog)}
-          onKeepPlan={planChange.keepPlan}
-          onReactivate={planChange.reactivate}
-          onAfterPickPlan={(targetPlan, direction) =>
-            capture("billing_plan_picker:plan_selected", {
-              ...eventContext,
-              targetPlan,
-              direction,
-            })
-          }
-          onAfterOpenConfirm={(targetPlan, direction) =>
-            capture("billing_plan_change:confirm_opened", {
-              ...eventContext,
-              targetPlan,
-              direction,
-            })
-          }
-        />
-      )}
+    <DialogController<{
+      source: PlanPickerSource;
+      linkedPlan: CloudPlan | null;
+      lockId: LockId | null;
+    }>
+      renderDialog={({ state, closeDialog }) => {
+        const entry: PlanPickerEntry = {
+          source: state.source,
+          lockId: state.lockId,
+        };
+        return (
+          <PlanPickerDialog
+            onClose={closeDialog}
+            currentPlan={currentPlan}
+            linkedPlan={state.linkedPlan}
+            subscription={subscription}
+            isProcessing={planChange.isProcessing}
+            onCheckout={(picked) => planChange.startCheckout(picked, entry)}
+            onChangePlan={(picked) =>
+              planChange.changePlan(picked, closeDialog, entry)
+            }
+            onKeepPlan={planChange.keepPlan}
+            onReactivate={planChange.reactivate}
+            onAfterPickPlan={(targetPlan, direction) =>
+              capture("billing_plan_picker:plan_selected", {
+                ...eventContext,
+                ...entry,
+                targetPlan,
+                direction,
+              })
+            }
+            onAfterOpenConfirm={(targetPlan, direction) =>
+              capture("billing_plan_change:confirm_opened", {
+                ...eventContext,
+                ...entry,
+                targetPlan,
+                direction,
+              })
+            }
+          />
+        );
+      }}
     >
       {({ openDialog }) => (
         <PlanPickerLinkOpener
           linkSource={linkSource}
           onOpenFromLink={(source) => {
             const linkedPlan = planFromQuery(router.query);
-            openDialog({ source, linkedPlan });
-            capturePickerOpened(source, linkedPlan);
+            const lockId =
+              source === "lock" ? lockFromQuery(router.query) : null;
+            openDialog({ source, linkedPlan, lockId });
+            capturePickerOpened({ source, lockId }, linkedPlan);
             // The link is used up: a reload or a later close must not open the picker again.
             router.replace(
               {
@@ -154,8 +175,12 @@ export function PlanPickerDialogController({
         >
           {children({
             openDialog: () => {
-              openDialog({ source: "billing_page", linkedPlan: null });
-              capturePickerOpened("billing_page");
+              openDialog({
+                source: "billing_page",
+                linkedPlan: null,
+                lockId: null,
+              });
+              capturePickerOpened({ source: "billing_page", lockId: null });
             },
           })}
         </PlanPickerLinkOpener>
