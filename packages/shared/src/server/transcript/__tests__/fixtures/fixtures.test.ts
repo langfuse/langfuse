@@ -582,7 +582,8 @@ describe("transcript fixtures", () => {
       { id: "3", traceId },
     ]);
 
-    // Parallel branches with different real images must not merge.
+    // Parallel branches with different real images must not merge, even when
+    // preceded by extra non-media user messages before a shared assistant reply.
     const distinctBranches = assembleTranscript([
       step(
         "1",
@@ -597,8 +598,17 @@ describe("transcript fixtures", () => {
         ],
         [{ role: "assistant", content: "Branch B." }],
       ),
+      step(
+        "3",
+        [
+          { role: "user", content: "Extra preface" },
+          { role: "user", content: [screenshot("https://example.com/c.png")] },
+          ok,
+        ],
+        [{ role: "assistant", content: "Branch C." }],
+      ),
     ]);
-    expect(distinctBranches?.threads).toHaveLength(2);
+    expect(distinctBranches?.threads).toHaveLength(3);
 
     // Tail media without a following continuity anchor must not match text.
     const unanchoredTail = assembleTranscript([

@@ -32,88 +32,74 @@ export const createThread = (): ThreadState => ({
   replayEnrichments: new WeakSet(),
 });
 
-const findKey = (
-  messages: PreparedMessage[],
-  key: string | undefined,
-  from: number,
-) =>
-  messages.findIndex(
-    (message, index) => index >= from && message.identityKey === key,
+function isResponseTo(callMessage: PreparedMessage, message: PreparedMessage) {
+  if (callMessage.source !== "output") return false;
+  const callIds = new Set(
+    callMessage.parts.flatMap((part) =>
+      part.type === "tool-call" && part.toolCallId ? [part.toolCallId] : [],
+    ),
   );
-
-function hasPlaceholders(
-  replaced: PreparedMessage[],
-  incoming: PreparedMessage[],
-  start: number,
-  end: number,
-) {
-  let cursor = start;
-  for (const media of replaced) {
-    const match = incoming.findIndex(
-      (message, index) =>
-        index >= cursor &&
-        index < end &&
-        message.role === media.role &&
-        !hasMedia(message),
-    );
-    if (match === -1) return false;
-    cursor = match + 1;
-  }
-  return true;
+  return (
+    callIds.size > 0 &&
+    message.parts.length > 0 &&
+    message.parts.every(
+      (part) =>
+        part.type === "tool-result" &&
+        typeof part.toolCallId === "string" &&
+        callIds.has(part.toolCallId),
+    )
+  );
 }
 
 function matchesWithReplacedMedia(
   defining: PreparedMessage[],
   incoming: PreparedMessage[],
 ) {
-  let cursor = 0;
-  let replaced: PreparedMessage[] = [];
+  let i = 0;
+  let j = 0;
+  let pendingReplaced = false;
 
-  for (let i = 0; i < defining.length; i++) {
-    const message = defining[i]!;
-    const match = findKey(incoming, message.identityKey, cursor);
-
-    if (hasMedia(message)) {
-      let nextAnchorIndex = -1;
-      if (match !== -1) {
-        for (let j = i + 1; j < defining.length && nextAnchorIndex === -1; j++)
-          nextAnchorIndex = findKey(incoming, defining[j]!.identityKey, cursor);
-      }
-      if (
-        match === -1 ||
-        (nextAnchorIndex !== -1 &&
-          match > nextAnchorIndex &&
-          hasPlaceholders(
-            [...replaced, message],
-            incoming,
-            cursor,
-            nextAnchorIndex,
-          ))
+  while (i < defining.length) {
+    // Skip interleaved tool-result messages in raw input whose responses are
+    // attached without identity keys on the thread.
+    if (!pendingReplaced && i > 0) {
+      while (
+        j < incoming.length &&
+        defining[i]!.identityKey !== incoming[j]!.identityKey &&
+        isResponseTo(defining[i - 1]!, incoming[j]!)
       ) {
-        replaced.push(message);
-        continue;
+        j++;
       }
     }
+    if (j >= incoming.length) return false;
 
-    if (match === -1) return false;
-    if (
-      replaced.length > 0 &&
-      !hasPlaceholders(replaced, incoming, cursor, match)
-    ) {
-      return false;
+    const prev = defining[i]!;
+    const next = incoming[j]!;
+    if (prev.identityKey === next.identityKey) {
+      pendingReplaced = false;
+      i++;
+      j++;
+      continue;
     }
-    replaced = [];
-    cursor = match + 1;
+
+    if (hasMedia(prev) && !hasMedia(next) && prev.role === next.role) {
+      pendingReplaced = true;
+      i++;
+      j++;
+      continue;
+    }
+
+    return false;
   }
 
-  return replaced.length === 0;
+  return !pendingReplaced;
 }
 
 /**
  * Fallback thread lookup for threads whose historical media messages were
  * replaced in place with non-media placeholders (for example, sliding-window
- * screenshot pruning). Walks continuity messages as a subsequence so
- * interleaved messages such as tool results are skipped naturally.
+ * screenshot pruning). Aligns continuity messages 1-to-1 while skipping
+ * tool-result messages that respond to the preceding output tool call.
  */
 function findThreadWithReplacedMedia(
   threads: ThreadState[],
