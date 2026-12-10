@@ -154,15 +154,15 @@ jobs:
       - name: Login to AWS ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
-      # Registry1 outages (unreachable from GitHub runners) would otherwise fail
-      # every staging deploy from main, so staging falls back to public UBI9
-      # when the login fails and Registry1 is unreachable. Trade-off: that
-      # staging image runs on public UBI9 rather than the Iron Bank image;
-      # content and FIPS OpenSSL are the same. Production and every other
-      # environment stay strict.
+      # This workflow only deploys Langfuse Cloud, so a failed Iron Bank login
+      # (e.g. Registry1 unreachable from GitHub runners) falls back to public
+      # UBI9 instead of blocking the deploy. Trade-off: that cloud image runs on
+      # public UBI9 rather than the Iron Bank base. OSS release images in
+      # pipeline.yml stay strict, because FIPS and government self-hosters rely
+      # on them being Iron Bank.
       - name: Log in to Iron Bank
         id: ironbank-login
-        continue-on-error: ${{ inputs.environment == 'staging' }}
+        continue-on-error: true
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: registry1.dso.mil
@@ -172,13 +172,7 @@ jobs:
         id: fallback-bases
         if: steps.ironbank-login.outcome == 'failure'
         run: |
-          # Any HTTP answer, 401 included, means Registry1 is up and the
-          # credentials are the problem, which must still fail the deploy.
-          if curl -sS -o /dev/null --max-time 20 https://registry1.dso.mil/v2/; then
-            echo "::error::Iron Bank is reachable but login failed; check IRONBANK_USER and IRONBANK_PASS."
-            exit 1
-          fi
-          echo "::warning::Iron Bank login failed, building this staging image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
+          echo "::warning::Iron Bank login failed, building this cloud image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
           echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
           echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
       - name: Resolve image

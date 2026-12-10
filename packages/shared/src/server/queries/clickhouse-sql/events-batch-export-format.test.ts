@@ -19,7 +19,15 @@ const columnNames = (query: string) =>
 describe("buildEventsBatchExportFormattedQuery", () => {
   it("places score columns like the JS path and quotes their names", () => {
     const { query, params } = build(
-      ["quality", "release", "we`ird\\name", "comments", "quality", ""],
+      [
+        "quality",
+        "release",
+        "we`ird\\name",
+        "comments",
+        "quality",
+        "",
+        "__lf_r",
+      ],
       BatchExportFileFormat.CSV,
     );
 
@@ -27,7 +35,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
     // A score named like a fixed column takes that column's slot.
     expect(names.indexOf("`release`")).toBe(29);
     expect(query).toContain(
-      "r.__scores[{exportScoreName1: String}] AS `release`",
+      "__lf_r.__scores[{exportScoreName1: String}] AS `release`",
     );
     // `comments` takes the JS path's comments slot, before other scores.
     expect(names.slice(-3)).toEqual([
@@ -35,7 +43,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       "`quality`",
       "`we\\`ird\\\\name`",
     ]);
-    // Duplicates and empty names get no column.
+    // Duplicates, empty names and relation names get no column.
     expect(names.filter((name) => name === "`quality`")).toHaveLength(1);
     expect(names).toHaveLength(34);
     expect(params).toEqual({
@@ -48,24 +56,35 @@ describe("buildEventsBatchExportFormattedQuery", () => {
     expect(query).toMatchSnapshot();
   });
 
+  it("drops only score names equal to a relation name, not every `__lf_` name", () => {
+    const { query, params } = build(
+      ["__lf_quality", "__lf_r", "__lf_e"],
+      BatchExportFileFormat.JSONL,
+    );
+
+    expect(columnNames(query).slice(-1)).toEqual(["`__lf_quality`"]);
+    expect(columnNames(query)).toHaveLength(32);
+    expect(params).toEqual({ p1: "project", exportScoreName0: "__lf_quality" });
+  });
+
   it.each([
     {
       fileFormat: BatchExportFileFormat.CSV,
       format: "CSVWithNames",
       jsonArray: undefined,
-      tagsSql: "toJSONString(r.tags) AS `tags`",
+      tagsSql: "toJSONString(__lf_r.tags) AS `tags`",
     },
     {
       fileFormat: BatchExportFileFormat.JSON,
       format: "JSONEachRow",
       jsonArray: 1,
-      tagsSql: "r.tags AS `tags`",
+      tagsSql: "__lf_r.tags AS `tags`",
     },
     {
       fileFormat: BatchExportFileFormat.JSONL,
       format: "JSONEachRow",
       jsonArray: 0,
-      tagsSql: "r.tags AS `tags`",
+      tagsSql: "__lf_r.tags AS `tags`",
     },
   ])(
     "writes $fileFormat as $format",

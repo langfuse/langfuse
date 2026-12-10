@@ -448,21 +448,24 @@ export const TestPickerKeyboardFocus = meta.story({
       canvas.getByRole("button", { name: /Edit.*4 values/ }),
     ).toBeVisible();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}");
-    const search = within(dialog).getByRole("textbox", {
+    const search = within(dialog).getByRole("searchbox", {
       name: "Filter values",
     });
     await expect(search).toHaveFocus();
+    // The search field draws its focus ring on the surrounding control.
+    const control = search.parentElement;
+    if (control === null) throw new Error("Expected the search control");
     const outset = Math.max(
       0,
       ...Array.from(
-        getComputedStyle(search).boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g),
+        getComputedStyle(control).boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g),
         (match) => Number(match[1]),
       ),
     );
     await expect(outset).toBeGreaterThan(0);
     await waitFor(() => {
       for (
-        let ancestor = search.parentElement;
+        let ancestor = control.parentElement;
         ancestor !== null && ancestor !== dialog;
         ancestor = ancestor.parentElement
       ) {
@@ -470,7 +473,7 @@ export const TestPickerKeyboardFocus = meta.story({
           /auto|scroll|hidden|clip/.test(getComputedStyle(ancestor).overflowY)
         )
           expect(
-            search.getBoundingClientRect().top - outset,
+            control.getBoundingClientRect().top - outset,
           ).toBeGreaterThanOrEqual(
             ancestor.getBoundingClientRect().top + ancestor.clientTop,
           );
@@ -484,7 +487,7 @@ export const TestPickerKeyboardFocus = meta.story({
     ).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}");
     await expect(
-      within(dialog).getByRole("textbox", { name: "Filter values" }),
+      within(dialog).getByRole("searchbox", { name: "Filter values" }),
     ).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard(" ");

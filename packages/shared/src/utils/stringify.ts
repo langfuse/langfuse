@@ -1,12 +1,14 @@
 /* oxlint-disable radix -- baseline before rule enablement */
-import { decodeUnicodeEscapesOnly } from "./unicode";
+import { decodeUnicodeEscapesForJson } from "./unicode";
 
 // Replacer that keeps bigints JSON-serializable and decodes \uXXXX escapes so
 // that non-ASCII content (e.g. Japanese ingested with Python ensure_ascii=True)
-// renders as real characters instead of escape sequences.
+// renders as real characters instead of escape sequences. Keeps the escapes a
+// JSON string needs (control characters, `"`, `\`), so JSON input/output stays
+// valid.
 const stringifyReplacer = (_key: string, value: unknown) => {
   if (typeof value === "bigint") return Number.parseInt(value.toString());
-  if (typeof value === "string") return decodeUnicodeEscapesOnly(value, true);
+  if (typeof value === "string") return decodeUnicodeEscapesForJson(value);
   return value;
 };
 
@@ -25,6 +27,6 @@ export const stringify = (data: any, key?: string, indent?: number): string => {
  * are passed through JSON.stringify and then CSV-escaped.
  */
 export const stringifyForCsv = (data: any, key?: string): string => {
-  if (typeof data === "string") return decodeUnicodeEscapesOnly(data, true);
+  if (typeof data === "string") return decodeUnicodeEscapesForJson(data);
   return stringify(data, key);
 };

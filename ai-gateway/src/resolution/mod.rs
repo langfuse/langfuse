@@ -8,12 +8,14 @@ mod vertex;
 pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
-    ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
+    ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext, UserGroup,
 };
 pub(crate) use contracts::{
-    ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, SpendLimit, string_enum,
-    valid_extra_header,
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
+    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
 };
+#[cfg(test)]
+pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -46,6 +48,11 @@ pub(crate) struct ReachedSpendLimit<'a> {
 /// Unauthenticated, and without query params it skips the database checks.
 pub(crate) const HEALTH_PATH: &str = "/api/public/health";
 const REQUEST_ID_HEADER: &str = "langfuse-gateway-request-id";
+const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
+/// Highest `/resolve` response schema version this gateway can decode.
+/// Web uses this header to negotiate newer schemas while continuing to serve
+/// version 1 to older gateway pods during rolling deploys.
+const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 /// Shown when Web's rate-limit body is missing or unreadable.
@@ -378,6 +385,7 @@ impl ControlPlaneClient {
                 request_id,
             )?
             .header(CONTENT_TYPE, "application/json")
+            .header(RESOLVE_VERSION_HEADER, RESOLVE_PROTOCOL_VERSION)
             .body(body);
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)

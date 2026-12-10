@@ -39,7 +39,7 @@
   `src/server/**`, `src/pages/api/**`, and server tests.
 - Use `@langfuse/shared/src/db` only in backend or test code that needs direct
   Prisma access; never route it into client bundles.
-- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. MCP widget writes use the current definition contract in `src/features/mcp/server/dashboardWidgets/widgetContract.ts`; external project keys need `dashboards:CUD` but no user feature flag. Halo additionally rechecks its key creator's policies and feature access and requires approval. `authoring.ts` supplies the widget guide and save tool; classic REST writes remain separate.
+- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. MCP widget writes use the current definition contract in `src/features/mcp/server/dashboardWidgets/widgetContract.ts`; external project keys need `dashboards:CUD` but no user feature flag. Halo additionally rechecks its key creator's dashboard policies and requires approval. `authoring.ts` supplies the widget guide and save tool; classic REST writes remain separate.
 - Use narrower subpaths such as `@langfuse/shared/src/env` or
   `@langfuse/shared/encryption` only when that focused surface is the clearest
   dependency.
@@ -210,6 +210,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll`, and bulk `filterOptions` accept optional `agentScope: { name }` alongside ordinary filters. Dashboard tRPC and streaming requests share `executeQueryInput` and accept the same scope only for v2 `observations`; other versions/views reject it before execution. Import the scope schema/type from `@langfuse/shared`; the server owns the fixed metadata aliases.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.

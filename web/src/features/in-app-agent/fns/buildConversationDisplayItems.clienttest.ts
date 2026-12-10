@@ -76,7 +76,7 @@ function outline(items: ConversationDisplayItem[]) {
 }
 
 describe("buildConversationDisplayItems", () => {
-  it("explains a failed action when a settled turn only offers navigation", () => {
+  it("explains a failed action when a settled turn has no answer text", () => {
     const failedAction = toolGroupMessage("failed-save", [
       {
         type: "tool",
@@ -87,16 +87,7 @@ describe("buildConversationDisplayItems", () => {
           "Internal implementation details must stay in the activity drawer",
       },
     ]);
-    const redirect: InAppAgentWindowMessage = {
-      id: "open-widget",
-      role: "assistant",
-      content: {
-        type: "redirectAction",
-        label: "Open widget",
-        href: "/project/project-1/widgets/widget-1",
-      },
-    };
-    const transcript = [userMessage, failedAction, redirect];
+    const transcript = [userMessage, failedAction];
     const settled = buildConversationDisplayItems(transcript, false);
 
     expect(settled.at(-1)).toMatchObject({
@@ -106,7 +97,6 @@ describe("buildConversationDisplayItems", () => {
         content: {
           type: "text",
           text: "An action could not be completed. Open the activity details for more information.",
-          redirectAction: redirect.content,
         },
       },
     });
@@ -116,9 +106,6 @@ describe("buildConversationDisplayItems", () => {
     expect(buildConversationDisplayItems(transcript, true).at(-1)?.type).toBe(
       "activity",
     );
-    expect(
-      buildConversationDisplayItems([userMessage, redirect], false).at(-1),
-    ).toMatchObject({ message: redirect });
     expect(
       buildConversationDisplayItems([...transcript, answerMessage], false).at(
         -1,
@@ -144,15 +131,6 @@ describe("buildConversationDisplayItems", () => {
       error: undefined,
       result: "Widget saved",
     };
-    const redirect: InAppAgentWindowMessage = {
-      id: "open-widget",
-      role: "assistant",
-      content: {
-        type: "redirectAction",
-        label: "Open widget",
-        href: "/project/project-1/widgets/widget-1",
-      },
-    };
     const failedGroup = toolGroupMessage("failed-save", [failedSave]);
     const retryGroup = toolGroupMessage("retried-save", [succeededSave]);
 
@@ -161,10 +139,10 @@ describe("buildConversationDisplayItems", () => {
       [toolGroupMessage("save-attempts", [failedSave, succeededSave])],
     ]) {
       const items = buildConversationDisplayItems(
-        [userMessage, ...activity, redirect],
+        [userMessage, ...activity],
         false,
       );
-      expect(items.at(-1)).toMatchObject({ message: redirect });
+      expect(items.at(-1)?.type).toBe("activity");
       expect(items.find((item) => item.type === "activity")).toMatchObject({
         messages: activity,
       });
@@ -175,7 +153,7 @@ describe("buildConversationDisplayItems", () => {
     ]);
     expect(
       buildConversationDisplayItems(
-        [userMessage, failedGroup, otherFailure, retryGroup, redirect],
+        [userMessage, failedGroup, otherFailure, retryGroup],
         false,
       ).at(-1),
     ).toMatchObject({
@@ -186,7 +164,7 @@ describe("buildConversationDisplayItems", () => {
     });
     expect(
       buildConversationDisplayItems(
-        [userMessage, retryGroup, failedGroup, redirect],
+        [userMessage, retryGroup, failedGroup],
         false,
       ).at(-1),
     ).toMatchObject({

@@ -3,7 +3,7 @@
 use jiter::Jiter;
 
 use super::data_uri::find_data_uri_candidates;
-use super::encoding::is_base64_character;
+use super::encoding::{hex_digit, is_base64_character};
 use super::json::validate_json;
 use super::payload::{MediaEncoding, MediaSource};
 use super::rules::{find_media_reference_prefix, is_media_reference};
@@ -111,12 +111,18 @@ fn inline_data_uri(text: &[u8]) -> Option<(&str, String)> {
 
 /// Whether a data URI can start after `before`: not inside a longer word, as in production.
 fn starts_media(before: &[u8]) -> bool {
-    match before {
+    let byte = match before {
+        // Literal backslashes before the decoded delimiter do not separate it from the URI.
+        [.., b'\\', b'u', b'0', b'0', hi, lo] => hex_byte(*hi, *lo).unwrap_or(*lo),
         // An escaped line break or tab, as written.
-        [.., b'\\', b'n' | b'r' | b't'] => true,
-        [.., byte] => !(byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')),
-        [] => true,
-    }
+        [.., b'\\', b'n' | b'r' | b't'] | [] => return true,
+        [.., byte] => *byte,
+    };
+    !(byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn hex_byte(hi: u8, lo: u8) -> Option<u8> {
+    Some(hex_digit(hi)? << 4 | hex_digit(lo)?)
 }
 
 /// Whether the media certainly ends where `uri` does, given the text after it.
@@ -124,14 +130,19 @@ fn starts_media(before: &[u8]) -> bool {
 /// each level: a quote takes 1, 3 or 7 of them and a line break 1, 2 or 4.
 fn ends_media(uri: &str, after: &[u8]) -> bool {
     let escapes = after.iter().take_while(|&&byte| byte == b'\\').count();
-    match after.get(escapes) {
-        None => escapes == 0,
-        Some(b'"') => (escapes + 1).is_power_of_two(),
-        // A line break can also wrap one attachment across lines.
-        Some(b'\n' | b'\r') if escapes == 0 => !continues_base64(uri, &after[1..]),
-        Some(b'n' | b'r') if escapes.is_power_of_two() => {
-            !continues_base64(uri, &after[escapes + 1..])
+    match &after[escapes..] {
+        [] => escapes == 0,
+        [b'"', ..] => (escapes + 1).is_power_of_two(),
+        // A closing delimiter must touch the URI. Extra literal backslashes can interrupt it.
+        [b'u', b'0', b'0', hi, lo, ..] if escapes.is_power_of_two() => {
+            matches!(
+                hex_byte(*hi, *lo),
+                Some(b'"' | b'\'' | b')' | b']' | b'}' | b'>')
+            )
         }
+        // A line break can also wrap one attachment across lines.
+        [b'\n' | b'\r', tail @ ..] if escapes == 0 => !continues_base64(uri, tail),
+        [b'n' | b'r', tail @ ..] if escapes.is_power_of_two() => !continues_base64(uri, tail),
         _ => false,
     }
 }
@@ -287,6 +298,8 @@ mod tests {
         let reference =
             "@@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@";
         let arguments = serde_json::json!({"image": uri, "note": "x"}).to_string();
+        let apostrophes = format!(r#"{{"text":"\u0027{uri}\u0027"}}"#);
+        let prefixed_apostrophe = format!(r#"{{"text":"\\\u0027{uri}"}}"#);
         for ts in [
             // A root array, with the URI in quoted text.
             serde_json::json!([{"role": "tool", "content": [{"text": format!("image=\"{uri}\"")}]}])
@@ -295,6 +308,11 @@ mod tests {
             serde_json::json!({"tool_calls": [{"function": {"arguments": arguments}}]}).to_string(),
             serde_json::json!([{"args": serde_json::json!({"inner": arguments}).to_string()}])
                 .to_string(),
+            serde_json::json!({"arguments": apostrophes}).to_string(),
+            apostrophes,
+            serde_json::json!({"arguments": prefixed_apostrophe}).to_string(),
+            prefixed_apostrophe,
+            format!(r#"["\u0022{uri}\u0022","\u003c{uri}\u003E"]"#),
             // A string output stored with its JSON quotes.
             serde_json::json!(format!("first line\n{uri}")).to_string(),
             serde_json::json!(format!("see \"{uri}\" above")).to_string(),
@@ -350,6 +368,11 @@ mod tests {
             format!(r#"["x{replaced}"]"#),
             format!(r#"["{replaced}tail"]"#),
             format!(r#"["{replaced} tail"]"#),
+            format!(r#"["\u0041{replaced}"]"#),
+            format!(r#"["{replaced}\u002f"]"#),
+            format!(r#"["{replaced}\u002e.."]"#),
+            format!(r#"["{replaced}\u000aREVG"]"#),
+            format!(r#"["{replaced}\\\u0027"]"#),
             format!(r#"["{replaced}\\""]"#),
         ] {
             assert_eq!(

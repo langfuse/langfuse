@@ -17,7 +17,7 @@ import {
 } from "@/src/components/layouts/PageTabs";
 import { cn } from "@/src/utils/tailwind";
 import { readingColumnClassName } from "./reading-column";
-import { type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
@@ -28,6 +28,8 @@ const containerLayoutClassName =
 
 export type PageHeaderProps = {
   title: string;
+  /** Desktop only: the title renames in place. `title` is the saved name. */
+  rename?: ComponentProps<typeof EntityTitle>["rename"];
   breadcrumb?: { name: string; href?: string }[];
   actionButtonsLeft?: React.ReactNode; // Right-side actions (buttons, etc.)
   actionButtonsRight?: React.ReactNode; // Right-side actions (buttons, etc.)
@@ -70,6 +72,7 @@ export type PageHeaderProps = {
 
 const PageHeader = ({
   title,
+  rename,
   itemType,
   titleTabs,
   actionButtonsLeft,
@@ -180,6 +183,7 @@ const PageHeader = ({
                     as="h2"
                     type={titleTabs ? undefined : itemType}
                     title={title}
+                    rename={rename}
                     tooltip={titleTooltip}
                     help={help}
                     data-testid="page-header-title"

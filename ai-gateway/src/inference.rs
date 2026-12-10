@@ -564,6 +564,7 @@ impl InferenceService {
             &self.cpu,
             CpuClass::for_context(context),
             request.body().clone(),
+            None,
             reservation,
         )
         .await

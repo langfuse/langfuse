@@ -475,6 +475,11 @@ describe("audit log staging", () => {
         action: "update",
         before: { version: 1 },
         after: { version: 2 },
+        request: {
+          ip: "203.0.113.7",
+          userAgent: "python-httpx/0.28.1",
+          requestId: "trace-1",
+        },
       });
 
       const { record, staged } = await findRecordAndStagedEvent(resourceId);
@@ -499,6 +504,9 @@ describe("audit log staging", () => {
         action: "update",
         before: record.before,
         after: record.after,
+        ip: "203.0.113.7",
+        user_agent: "python-httpx/0.28.1",
+        request_id: "trace-1",
       });
     });
 

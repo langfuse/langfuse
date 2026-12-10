@@ -119,7 +119,7 @@ function ConfirmationDialogController<TValue = undefined>({
             <p className="text-muted-foreground text-sm">{resolvedText}</p>
             {error ? (
               <Banner variant="error" title="Error">
-                <p className="whitespace-pre-wrap">{error}</p>
+                <p className="ph-no-capture whitespace-pre-wrap">{error}</p>
               </Banner>
             ) : null}
             {requiresConfirmationInput ? (

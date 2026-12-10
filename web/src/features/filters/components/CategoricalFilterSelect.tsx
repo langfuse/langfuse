@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { rankFacetOptions } from "../lib/facet-display";
@@ -249,15 +249,14 @@ export function CategoricalFilterSelect({
           {/* Search box for many options */}
           {hasMoreOptions && (
             <div className={cn("mb-2", compact && "px-2")}>
-              <div className="relative">
-                <Input
-                  ref={searchRef}
-                  placeholder="Filter values"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Filter values"
-                />
-              </div>
+              <SearchInput
+                ref={searchRef}
+                placeholder="Filter values"
+                aria-label="Filter values"
+                value={searchQuery}
+                onChange={setSearchQuery}
+                onSubmit={setSearchQuery}
+              />
             </div>
           )}
 
@@ -285,20 +284,20 @@ export function CategoricalFilterSelect({
               {(canShowMore || canShowFewer) && (
                 <div className="mt-1 flex flex-col items-start gap-1 py-1 pl-2">
                   {canShowFewer && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show fewer values"
-                      onClick={handleShowFewerValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show fewer values"
+                        onClick={handleShowFewerValues}
+                      />
+                    </span>
                   )}
                   {canShowMore && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show more values"
-                      onClick={handleShowMoreValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show more values"
+                        onClick={handleShowMoreValues}
+                      />
+                    </span>
                   )}
                 </div>
               )}

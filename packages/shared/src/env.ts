@@ -62,7 +62,7 @@ const EnvSchema = z.object({
     .default("development"),
   NEXTAUTH_URL: z.url().optional(),
   // Internal trace evals beta control; not a supported self-hosting configuration.
-  // Not read: trace evals run on every Langfuse Cloud project.
+  // Not read: trace evals run on every project.
   LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS: z
     .string()
     .default("")
@@ -140,6 +140,10 @@ const EnvSchema = z.object({
       "ENCRYPTION_KEY must be 256 bits, 64 string characters in hex format, generate via: openssl rand -hex 32",
     )
     .optional(),
+  // Per-route and per-query Postgres time counters (langfuse.db.*).
+  LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_CACHE_MODEL_MATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_CACHE_MODEL_MATCH_TTL_SECONDS: z.coerce.number().default(86400), // 24 hours
   LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED: z
@@ -286,6 +290,13 @@ const EnvSchema = z.object({
     .min(0)
     .max(23)
     .default(4),
+  // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
+  // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(1_000_000),
   LANGFUSE_CODE_EVAL_EXECUTION_QUEUE_SHARD_COUNT: z.coerce
     .number()
     .positive()
