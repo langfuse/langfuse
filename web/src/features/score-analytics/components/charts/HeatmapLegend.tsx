@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { getHeatmapCellColor } from "@/src/features/score-analytics/lib/color-scales";
 import { cn } from "@/src/utils/tailwind";
 import { useState } from "react";
@@ -7,11 +6,6 @@ import chroma from "chroma-js";
 export interface HeatmapLegendProps {
   min: number;
   max: number;
-  scoreNumber?: 1 | 2;
-  title?: string;
-  className?: string;
-  orientation?: "horizontal" | "vertical";
-  steps?: number;
 }
 
 /**
@@ -28,69 +22,18 @@ function isLightColor(color: string): boolean {
   }
 }
 
-export function HeatmapLegend({
-  min,
-  max,
-  scoreNumber = 1,
-  title,
-  className,
-  orientation = "horizontal",
-  steps = 5,
-}: HeatmapLegendProps) {
+export function HeatmapLegend({ min, max }: HeatmapLegendProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   // Generate colors using the same function as the heatmap cells
+  const steps = 5;
   const colors = Array.from({ length: steps }, (_, i) => {
     const value = min + ((max - min) * i) / (steps - 1);
-    return getHeatmapCellColor(scoreNumber, value, min, max);
+    return getHeatmapCellColor(1, value, min, max);
   });
 
-  // Generate labels
-  const labels = Array.from({ length: steps }, (_, i) => {
-    const value = min + ((max - min) * i) / (steps - 1);
-    return value.toFixed(0);
-  });
-
-  if (orientation === "vertical") {
-    return (
-      <div className={cn("flex flex-col gap-2", className)}>
-        {title && (
-          <div className="text-muted-foreground text-xs font-bold">{title}</div>
-        )}
-        <div className="flex flex-col gap-1">
-          {colors
-            .slice()
-            .reverse()
-            .map((color, idx) => {
-              const labelIdx = steps - 1 - idx;
-              const isHovered = hoveredIdx === idx;
-              const isLight = isLightColor(color);
-              return (
-                <div key={idx} className="flex items-center gap-2">
-                  <div
-                    className={cn(
-                      "border-border h-3.5 w-3.5 rounded border transition-all duration-150",
-                      isHovered && isLight && "brightness-95",
-                      isHovered && !isLight && "brightness-75 saturate-[3]",
-                    )}
-                    style={{ backgroundColor: color }}
-                    onMouseEnter={() => setHoveredIdx(idx)}
-                    onMouseLeave={() => setHoveredIdx(null)}
-                  />
-                  <span className="text-muted-foreground text-xs">
-                    {labels[labelIdx]}
-                  </span>
-                </div>
-              );
-            })}
-        </div>
-      </div>
-    );
-  }
-
-  // Horizontal orientation
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className="flex items-center gap-2">
       <span className="text-muted-foreground text-xs">{min}</span>
       <div className="flex items-center gap-0.5">
         {colors.map((color, idx) => {

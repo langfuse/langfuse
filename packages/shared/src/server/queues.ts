@@ -63,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -91,6 +90,7 @@ export const BatchExportJobSchema = z.object({
 export const InAppAgentRunQueueEventSchema = z.object({
   projectId: z.string(),
   runId: z.string(),
+  automationRunId: z.string().optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),

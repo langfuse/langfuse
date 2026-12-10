@@ -1,4 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { AgentScope } from "../../query-ast/agentScope";
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { isTopicFilter } from "../../topics";
@@ -41,6 +42,7 @@ import {
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import { queryClickhouseAst } from "../query-ast/exec";
 import { promptGenerationEvents } from "./prompt-events";
 import {
   aliasRef,
@@ -63,12 +65,14 @@ import {
   mapValue,
   medianExact,
   metadataMap,
+  sum,
   sumMapValuesWhereKeyContains,
   toDate,
   toJSONString,
   toMonday,
   toStartOfMinute,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleIn,
   typedValue,
   uniq,
@@ -179,10 +183,7 @@ import {
   isRow,
   isException,
 } from "./clickhouse";
-import {
-  EventsObservationRecordReadType,
-  TraceRecordReadType,
-} from "./definitions";
+import { EventsObservationRecordReadType } from "./definitions";
 import {
   INTERNAL_INGESTION_SDK_NAMES,
   UNKNOWN_INGESTION_SDK_VALUE,
@@ -204,7 +205,6 @@ import {
   TRACE_AGGREGATION_FIELDS,
   traceAggregationSelects,
   type SessionEventsField,
-  type SessionEventsMetricsRow,
 } from "./events-selects";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -220,7 +220,6 @@ import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   OrderByEntry,
 } from "../queries/clickhouse-sql/event-query-builder";
-import { normalizeSessionCounts } from "../clickhouse/sessionCounts";
 import {
   eventsFieldSetKeys,
   pickObservationV2Fields,
@@ -357,7 +356,11 @@ type ObservationToolCounts = {
  */
 export type EventsToolData = "full" | "counts" | "none";
 
-type EventsObservationListQuery = ObservationTableQuery & {
+type EventsObservationQuery = ObservationTableQuery & {
+  agentScope?: AgentScope;
+};
+
+type EventsObservationListQuery = EventsObservationQuery & {
   /** Defaults to `"none"`. */
   toolData?: EventsToolData;
 };
@@ -725,7 +728,7 @@ export const getObservationsForTraceFromEventsTable = async (params: {
 };
 
 export const getObservationsCountFromEventsTable = async (
-  opts: ObservationTableQuery,
+  opts: EventsObservationQuery,
 ) => {
   const count = await getObservationsFromEventsTableInternal<{
     count: string;
@@ -743,7 +746,7 @@ export const getObservationsCountFromEventsTable = async (
  * batch-delete confirmation ("N items spanning M unique traces").
  */
 export const getObservationsCountsFromEventsTable = async (
-  opts: ObservationTableQuery,
+  opts: EventsObservationQuery,
 ): Promise<{ totalCount: number; uniqueTraceCount: number }> => {
   const counts = await getObservationsFromEventsTableInternal<{
     count: string;
@@ -871,21 +874,8 @@ export const getObservationMetricsForPromptsFromEvents = async (
     ])
     .groupBy(["e.prompt_id", "e.prompt_version"])
     .orderBy("e.prompt_version", "desc");
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-  const rows = await queryClickhouse<{
-    count: string;
-    prompt_id: string;
-    prompt_version: number;
-    first_observation: string;
-    last_observation: string;
-    median_input_usage: string;
-    median_output_usage: string;
-    median_total_cost: string;
-    median_latency_ms: string;
-  }>({
-    query,
-    params,
-    tags: { projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -898,7 +888,7 @@ export const getObservationMetricsForPromptsFromEvents = async (
     medianInputUsage: Number(row.median_input_usage),
     medianOutputUsage: Number(row.median_output_usage),
     medianTotalCost: Number(row.median_total_cost),
-    medianLatencyMs: Number(row.median_latency_ms),
+    medianLatencyMs: row.median_latency_ms,
   }));
 };
 
@@ -922,11 +912,8 @@ export const getObservationsWithPromptNameFromEvents = async (
       qb.where("start_time", "<=", toTimestamp!),
     )
     .groupBy("prompt_name");
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-  const rows = await queryClickhouse<{ count: string; prompt_name: string }>({
-    query,
-    params,
-    tags: { projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -1068,6 +1055,7 @@ async function getObservationsFromEventsTableInternal<T>(
   const { queryBuilder, filterGroups, rowConditions } =
     buildEventsObservationRowSelection({
       projectId,
+      agentScope: opts.agentScope,
       filter: baseFilter,
       searchQuery: opts.searchQuery,
       searchType: opts.searchType,
@@ -1136,6 +1124,7 @@ async function getObservationsFromEventsTableInternal<T>(
       return 1;
     })();
 
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const qualifyingObsBuilder = new EventsQueryBuilder({ projectId })
       .selectRaw(
         "e.span_id",
@@ -1311,17 +1300,13 @@ async function getObservationByIdFromEventsTableInternal({
     needsFullTable ? "events" : "events_truncated",
     { id, startTime, startTimeLowerBound, type, traceId },
   )
-    .select(observationByIdSelects)
+    .select((eb) => observationByIdSelects(eb))
     .$if(fetchWithInputOutput, (qb) =>
       qb.select((eb) => observationIoSelects(eb, renderingProps.truncated)),
     );
 
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  return await queryClickhouse<EventsObservationRecordReadType>({
-    query,
-    params,
-    tags: { projectId },
+  return await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService,
   });
 }
@@ -1413,19 +1398,10 @@ export const getObservationIdentityByIdFromEventsTable = async ({
     startTime,
     startTimeLowerBound,
     traceId,
-  }).select(observationIdentitySelects);
+  }).select((eb) => observationIdentitySelects(eb));
 
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const [record] = await queryClickhouse<
-    Pick<
-      EventsObservationRecordReadType,
-      "id" | "trace_id" | "type" | "start_time"
-    >
-  >({
-    query,
-    params,
-    tags: { projectId },
+  const [record] = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: preferredClickhouseService ?? "EventsReadOnly",
   });
   if (!record) {
@@ -1434,7 +1410,7 @@ export const getObservationIdentityByIdFromEventsTable = async ({
 
   const observation = {
     id: record.id,
-    traceId: record.trace_id ?? null,
+    traceId: record.trace_id,
     type: record.type as ObservationType,
     startTime: parseClickhouseUTCDateTimeFormat(record.start_time),
   };
@@ -1539,12 +1515,8 @@ export const getTraceByIdFromEventsTable = async ({
     .orderBy("t.timestamp", "desc")
     .limit(literal(1));
 
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const records = await queryClickhouse<TraceRecordReadType>({
-    query,
-    params,
-    tags: { projectId },
+  const records = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: preferredClickhouseService ?? "EventsReadOnly",
   });
 
@@ -1655,15 +1627,8 @@ export const getTracesIdentifierForSession = async (
 export const hasAnyTraceFromEventsTable = async (
   projectId: string,
 ): Promise<boolean> => {
-  const { sql: query, params } = compileHasAnyFromEventsTable({
+  const rows = await queryClickhouseAst(hasAnyFromEventsTableQuery("trace"), {
     projectId,
-    kind: "trace",
-  });
-
-  const rows = await queryClickhouse<{ one: number }>({
-    query,
-    params,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
     clickhouseSettings: {
       max_threads: 1,
@@ -1675,26 +1640,24 @@ export const hasAnyTraceFromEventsTable = async (
 
 type HasAnyEventsKind = "trace" | "user" | "session";
 
-function compileHasAnyFromEventsTable(opts: {
-  projectId: string;
-  kind: HasAnyEventsKind;
-}) {
-  const db = getClickhouseKysely();
-
-  const query = db
+/**
+ * The existence probe behind `hasAnyTraceFromEventsTable`, `hasAnyUserFromEventsTable`
+ * and `hasAnySessionFromEventsTable`: a row comes back iff the project has an
+ * event of `kind`.
+ */
+function hasAnyFromEventsTableQuery(kind: HasAnyEventsKind) {
+  return getClickhouseKysely()
     .selectFrom("events")
     .select(literal(1).as("one"))
-    .$if(opts.kind === "user", (qb) =>
+    .$if(kind === "user", (qb) =>
       qb.where("user_id", "is not", null).where("user_id", "!=", literal("")),
     )
-    .$if(opts.kind === "session", (qb) =>
+    .$if(kind === "session", (qb) =>
       qb
         .where("session_id", "is not", null)
         .where("session_id", "!=", literal("")),
     )
     .limit(literal(1));
-
-  return compileClickhouseQuery(query, opts.projectId);
 }
 
 /**
@@ -1883,6 +1846,7 @@ function buildObservationsQueryComponents(
   opts: PublicApiObservationsQuery,
   options: BuildObservationsQueryComponentsOptions = {},
 ): {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
   filter: PublicApiObservationsFilter;
 } {
@@ -1894,6 +1858,7 @@ function buildObservationsQueryComponents(
     allowUnindexedIoFilters: options.allowUnindexedIoFilters,
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsQueryBuilder({ projectId })
     .when(filter.requiresEventsFull, (b) => b.forceFullTable())
     .where(rowConditionClause(filter.events));
@@ -1903,6 +1868,7 @@ function buildObservationsQueryComponents(
 
 function buildObservationsQueryBase(
   opts: PublicApiObservationsQuery,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder {
   return buildObservationsQueryComponents(opts, {
     allowUnindexedIoFilters: true,
@@ -1923,14 +1889,18 @@ function orderByForObservationsQuery(
 }
 
 function applyOrderByForObservationsQuery(
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder {
   return queryBuilder.orderByColumns(orderByForObservationsQuery("e"));
 }
 
 function applyOffsetPagination(
   opts: PublicApiObservationsQuery,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder {
   // Apply offset pagination for page-based requests
   const offset = (opts.page - 1) * opts.limit;
@@ -1939,7 +1909,9 @@ function applyOffsetPagination(
 
 function applyObservationsCursorFilter(
   cursor: PublicApiObservationsQuery["cursor"] | undefined,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder {
   // The cursor carries start_time at millisecond precision (JS Date round-trip),
   // while the column is DateTime64(6). This is lossless only because every
@@ -1968,7 +1940,9 @@ function applyObservationsCursorFilter(
 
 function applyCursorPagination(
   opts: PublicApiObservationsQuery,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder {
   queryBuilder = applyObservationsCursorFilter(opts.cursor, queryBuilder);
 
@@ -2479,6 +2453,7 @@ function buildObservationsV2Query(
     case "cte-join":
       // Scalar groups from events_core, IO/metadata joined from events_full.
       selectBaseFieldSets();
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       builder = buildEventsFullTableSplitQuery({
         projectId,
         baseBuilder,
@@ -2618,6 +2593,7 @@ async function getTracesFromEventsTableForPublicApiInternal<T>(
   });
 
   // Build the final query using CTEQueryBuilder
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   let queryBuilder = new CTEQueryBuilder()
     .withCTEFromBuilder("traces", tracesBuilder)
     .from("traces", "t")
@@ -2859,6 +2835,7 @@ const queryEventsFilterOptionRows = async (
 
 const queryEventsFilterOptionsForColumns = async (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -2867,6 +2844,7 @@ const queryEventsFilterOptionsForColumns = async (params: {
 }) => {
   const queryWithParams = buildEventsFilterOptionsForColumnsQuery({
     projectId: params.projectId,
+    agentScope: params.agentScope,
     filter: params.filter,
     columns: params.columns,
     limit: params.limit,
@@ -2915,6 +2893,7 @@ const queryEventsFilterOptionColumn = async (params: {
 
 export const getEventsFilterOptionsForColumns = async (params: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   topN?: number;
@@ -3068,6 +3047,7 @@ export const getEventsNumericStatsByFilterColumn = async (
   const valueExpression = column.internal;
   const appliedEventsFilter = eventsFilter.apply();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "tuple()",
@@ -3254,23 +3234,17 @@ export async function getAgentGraphDataFromEventsTable(
 
   const baseBuilder = db
     .selectFrom("events_truncated as e")
-    .select((eb) => {
-      const metadata = metadataMap(
-        eb.ref("e.metadata_names"),
-        eb.ref("e.metadata_values"),
-      );
-      return [
-        "e.span_id as id",
-        "e.trace_id as trace_id",
-        "e.parent_span_id as parent_observation_id",
-        "e.type as type",
-        "e.name as name",
-        "e.start_time as start_time",
-        "e.end_time as end_time",
-        mapValue<string>(metadata, literal("langgraph_node")).as("node"),
-        mapValue<string>(metadata, literal("langgraph_step")).as("step"),
-      ];
-    })
+    .select((eb) => [
+      "e.span_id as id",
+      "e.trace_id as trace_id",
+      "e.parent_span_id as parent_observation_id",
+      "e.type as type",
+      "e.name as name",
+      "e.start_time as start_time",
+      "e.end_time as end_time",
+      eventsMetadataValue(eb, literal("langgraph_node")).as("node"),
+      eventsMetadataValue(eb, literal("langgraph_step")).as("step"),
+    ])
     .where("e.start_time", ">=", minStartTime)
     .where("e.start_time", "<=", maxStartTime);
 
@@ -3293,15 +3267,8 @@ export async function getAgentGraphDataFromEventsTable(
           .limit(MAX_OBSERVATIONS_PER_SESSION)
       : baseBuilder.where("e.trace_id", "=", params.traceId);
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
+  return queryClickhouseAst(builder, {
     projectId,
-  );
-
-  return queryClickhouse({
-    query,
-    params: queryParams,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 }
@@ -3435,10 +3402,7 @@ export const getObservationsBatchIOFromEventsTable = async <
     fullReadCharLimit ? leftUTF8(expression, fullReadCharLimit) : expression;
   const capEachOnFullRead = (values: Expression<string[]>) =>
     fullReadCharLimit
-      ? arrayMap<string, string>(
-          (value) => leftUTF8(value, fullReadCharLimit),
-          values,
-        )
+      ? arrayMap((value) => leftUTF8(value, fullReadCharLimit), [values])
       : values;
 
   // Keep the individual filters for primary-key pruning and the tuple filter
@@ -3503,27 +3467,8 @@ export const getObservationsBatchIOFromEventsTable = async <
     )
     .where("e.start_time", ">=", minTimestamp)
     .where("e.start_time", "<=", maxTimestamp);
-  const { sql: query, params } = compileClickhouseQuery(
-    builder,
-    opts.projectId,
-  );
-
-  const results = await queryClickhouse<{
-    id: string;
-    trace_id: string;
-    input: string | null;
-    output: string | null;
-    metadata: Record<string, string>;
-    skills_available?: SkillsAvailable;
-    skills_resource_loaded?: SkillsResourceLoaded;
-    tool_calls?: string[];
-    tool_call_names?: string[];
-    experiment_item_expected_output?: string | null;
-    experiment_item_metadata?: Record<string, string>;
-  }>({
-    query,
-    params,
-    tags: { projectId: opts.projectId },
+  const results = await queryClickhouseAst(builder, {
+    projectId: opts.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -3596,11 +3541,15 @@ interface ObservationIOReadOpts {
 // string-interpolated user input. The length pre-query and the byte stream share
 // this builder so they can never drift; a mismatch would make the route's
 // Content-Length integrity check wrong.
-function compileObservationIOFieldRead<A extends string>(
+//
+// `select` wraps the field expression into the one selected column; `T` and
+// `A` are its value type and alias (`byteLength(field).as("len")` → a `len`
+// number), so the read's row types that column.
+function observationIOFieldReadQuery<T, A extends string>(
   opts: ObservationIOReadOpts,
-  select: (field: AliasableExpression<string>) => AliasedExpression<unknown, A>,
+  select: (field: AliasableExpression<string>) => AliasedExpression<T, A>,
 ) {
-  const query = getClickhouseKysely()
+  return getClickhouseKysely()
     .selectFrom("events as e")
     .select((eb) =>
       select(
@@ -3620,8 +3569,6 @@ function compileObservationIOFieldRead<A extends string>(
     .where("e.start_time", "<=", new Date(opts.startTime.getTime() + 1000))
     .orderBy("e.event_ts", "desc")
     .limit(literal(1));
-
-  return compileClickhouseQuery(query, opts.projectId);
 }
 
 /**
@@ -3640,13 +3587,12 @@ function compileObservationIOFieldRead<A extends string>(
 export const getObservationIOFieldByteLengthFromEventsTable = async (
   opts: ObservationIOReadOpts,
 ): Promise<number | null> => {
-  const { sql: query, params } = compileObservationIOFieldRead(opts, (field) =>
+  const builder = observationIOFieldReadQuery(opts, (field) =>
     byteLength(field).as("len"),
   );
-  const rows = await queryClickhouse<{ len: string }>({
-    query,
-    params,
-    tags: { projectId: opts.projectId, route: "observation-io-stream-length" },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: opts.projectId,
+    tags: { route: "observation-io-stream-length" },
     preferredClickhouseService: "EventsReadOnly",
   });
   const first = rows[0];
@@ -3674,8 +3620,9 @@ export const getObservationIOFieldByteLengthFromEventsTable = async (
 export const streamObservationIOFieldFromEventsTable = (
   opts: ObservationIOReadOpts,
 ) => {
-  const { sql: query, params } = compileObservationIOFieldRead(opts, (field) =>
-    field.as("field"),
+  const { sql: query, params } = compileClickhouseQuery(
+    observationIOFieldReadQuery(opts, (field) => field.as("field")),
+    opts.projectId,
   );
 
   // FORMAT RawBLOB emits the selected String column's bytes with no escaping or
@@ -3738,20 +3685,8 @@ export const getObservationFullIOForSessionFromEventsTable = async (opts: {
     .where("e.start_time", "<=", maxTimestamp)
     .orderBy("e.event_ts", "desc")
     .limit(literal(1));
-  const { sql: query, params } = compileClickhouseQuery(
-    builder,
-    opts.projectId,
-  );
-
-  const rows = await queryClickhouse<{
-    id: string;
-    input: string | null;
-    output: string | null;
-    metadata: Record<string, string>;
-  }>({
-    query,
-    params,
-    tags: { projectId: opts.projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: opts.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -3792,18 +3727,8 @@ export const getObservationsTraceIdsFromEventsTable = async (opts: {
     .select(["e.trace_id as trace_id", "e.span_id as span_id"])
     .where("e.span_id", "in", observationIds);
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
+  const result = await queryClickhouseAst(builder, {
     projectId,
-  );
-
-  const result = await queryClickhouse<{
-    trace_id: string;
-    span_id: string;
-  }>({
-    query,
-    params: queryParams,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -3844,6 +3769,7 @@ export const getUsersFromEventsTable = async (
   );
   const appliedEventsFilter = eventsFilter.apply();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "e.user_id",
@@ -3932,6 +3858,7 @@ export const getUserMetricsFromEventsTable = async (
   );
   const appliedEventsFilter = eventsFilter.apply();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const statsBuilder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "e.user_id",
@@ -4010,15 +3937,8 @@ export const getUserMetricsFromEventsTable = async (
 export const hasAnyUserFromEventsTable = async (
   projectId: string,
 ): Promise<boolean> => {
-  const { sql: query, params } = compileHasAnyFromEventsTable({
+  const rows = await queryClickhouseAst(hasAnyFromEventsTableQuery("user"), {
     projectId,
-    kind: "user",
-  });
-
-  const rows = await queryClickhouse<{ one: number }>({
-    query,
-    params,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4244,15 +4164,8 @@ export const getEventsForAnalyticsIntegrations = async function* (
 export const hasAnySessionFromEventsTable = async (
   projectId: string,
 ): Promise<boolean> => {
-  const { sql: query, params } = compileHasAnyFromEventsTable({
+  const rows = await queryClickhouseAst(hasAnyFromEventsTableQuery("session"), {
     projectId,
-    kind: "session",
-  });
-
-  const rows = await queryClickhouse<{ one: number }>({
-    query,
-    params,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4284,20 +4197,8 @@ export const getTraceMetadataByIdsFromEvents = async (props: {
     .where("e.trace_id", "in", props.traceIds)
     .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.trace_id")] }));
 
-  const { sql: query, params } = compileClickhouseQuery(
-    builder,
-    props.projectId,
-  );
-
-  return queryClickhouse<{
-    id: string;
-    name: string;
-    user_id: string;
-    tags: string[];
-  }>({
-    query,
-    params,
-    tags: { projectId: props.projectId },
+  return queryClickhouseAst(builder, {
+    projectId: props.projectId,
     clickhouseConfigs: props.clickhouseConfigs,
     preferredClickhouseService: "EventsReadOnly",
   });
@@ -4317,6 +4218,7 @@ const traceCostsByIdentifier = (params: {
   }>;
   additionalSelect?: string[];
 }) =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "e.trace_id",
@@ -4371,6 +4273,7 @@ const getCostMetricsByIdentifierIds = async <
     .havingRaw("test_event_count = 0");
 
   const traceCosts = traceCostsBuilder.buildWithParams();
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new CTEQueryBuilder()
     .withCTE("trace_costs", {
       ...traceCosts,
@@ -4539,7 +4442,7 @@ export const getGatewaySpendSinceFromEvents = async (params: {
 
   const sinceCondition = (eb: GatewaySpendBuilder) =>
     eb(
-      eb.fn<number>("toUnixTimestamp64Milli", [eb.ref("e.start_time")]),
+      toUnixTimestamp64Milli(eb.ref("e.start_time")),
       ">=",
       eb.fn<number>("arrayElement", [
         sinceMs,
@@ -4563,7 +4466,9 @@ export const getGatewaySpendSinceFromEvents = async (params: {
           )
           .select((eb) => [
             aliasRef<string>("subject_id").as("subject_id"),
-            eb.fn<string>("toString", [eb.fn.sum("e.total_cost")]).as("spend"),
+            eb
+              .fn<string>("toString", [sum(eb.ref("e.total_cost"))])
+              .as("spend"),
           ])
           .where("e.start_time", ">=", earliest)
           .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
@@ -4585,7 +4490,7 @@ export const getGatewaySpendSinceFromEvents = async (params: {
               .select((eb) => [
                 subject(eb).as("subject_id"),
                 eb
-                  .fn<string>("toString", [eb.fn.sum("e.total_cost")])
+                  .fn<string>("toString", [sum(eb.ref("e.total_cost"))])
                   .as("spend"),
               ])
               .where("e.start_time", ">=", earliest)
@@ -4605,15 +4510,8 @@ export const getGatewaySpendSinceFromEvents = async (params: {
           );
         })();
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
-    params.projectId,
-  );
-
-  const rows = await queryClickhouse<{ subject_id: string; spend: string }>({
-    query,
-    params: queryParams,
-    tags: { projectId: params.projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4650,18 +4548,8 @@ export const getGatewayApiKeysLastUsedAtFromEvents = async (params: {
     .where("e.ingestion_api_key", "in", params.apiKeyIds)
     .groupBy("e.ingestion_api_key");
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
-    params.projectId,
-  );
-
-  const rows = await queryClickhouse<{
-    api_key_id: string;
-    last_used_at: string;
-  }>({
-    query,
-    params: queryParams,
-    tags: { projectId: params.projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4722,15 +4610,8 @@ export const getGatewayGuardrailFlaggedCountsFromEvents = async (params: {
     .where((eb) => eb(aliasRef<string>("guardrail_key"), "in", guardrailKeys))
     .groupBy(aliasRef("guardrail_key"));
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
-    params.projectId,
-  );
-
-  const rows = await queryClickhouse<{ guardrail_key: string; count: string }>({
-    query,
-    params: queryParams,
-    tags: { projectId: params.projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4801,19 +4682,8 @@ export const getGatewayGuardrailFlaggedTimeSeriesFromEvents = async (params: {
       .orderBy(aliasRef("time_dimension"), "asc")
       .$call(fill);
 
-    const { sql: query, params: queryParams } = compileClickhouseQuery(
-      builder,
-      params.projectId,
-    );
-
-    const rows = await queryClickhouse<{
-      time_dimension: string;
-      guardrail_key: string;
-      count: string;
-    }>({
-      query,
-      params: queryParams,
-      tags: { projectId: params.projectId },
+    const rows = await queryClickhouseAst(builder, {
+      projectId: params.projectId,
       preferredClickhouseService: "EventsReadOnly",
     });
 
@@ -4852,18 +4722,8 @@ export const getGatewayGuardrailFlaggedTimeSeriesFromEvents = async (params: {
     .orderBy(aliasRef("time_dimension"), "asc")
     .$call(fill);
 
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
-    params.projectId,
-  );
-
-  const rows = await queryClickhouse<{
-    time_dimension: string;
-    count: string;
-  }>({
-    query,
-    params: queryParams,
-    tags: { projectId: params.projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -4886,6 +4746,7 @@ export const getEvaluatorExecutionSummaries = async (
 ) => {
   if (evaluatorIds.length === 0) return [];
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const builder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "e.trace_id, e.evaluator_id",
@@ -4946,7 +4807,7 @@ export const getSessionMetricsFromEvents = async <
   const { projectId, sessionIds, fields, queryFromTimestamp } = props;
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
-    .select(sessionAggregationSelects(fields))
+    .select((eb) => sessionAggregationSelects(fields)(eb))
     .where("session_id", "in", sessionIds)
     .$if(queryFromTimestamp != null, (qb) =>
       qb.where(
@@ -4958,16 +4819,12 @@ export const getSessionMetricsFromEvents = async <
     .where("session_id", "!=", literal(""))
     .groupBy("session_id")
     .limit(sessionIds.length);
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const rows = await queryClickhouse<Pick<SessionEventsMetricsRow, F>>({
-    query,
-    params,
-    tags: { projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
-  return rows.map(normalizeSessionCounts);
+  return rows;
 };
 
 /**
@@ -5026,21 +4883,8 @@ export async function getLatestSdkVersionInfoFromEvents(params: {
       "e.telemetry_sdk_language",
     ])
     .orderBy("last_seen", "desc");
-  const { sql: query, params: queryParams } = compileClickhouseQuery(
-    builder,
+  const result = await queryClickhouseAst(builder, {
     projectId,
-  );
-  const result = await queryClickhouse<{
-    ingestion_sdk_name: string;
-    ingestion_sdk_version: string;
-    telemetry_sdk_language: string;
-    first_seen: string;
-    last_seen: string;
-    event_count: string;
-  }>({
-    query,
-    params: queryParams,
-    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -5113,18 +4957,8 @@ export const getTracesIdentifierForSessionFromEvents = async (
       }),
     );
 
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const rows = await queryClickhouse<{
-    id: string;
-    user_id: string;
-    name: string;
-    timestamp: string;
-    environment: string;
-  }>({
-    query,
-    params,
-    tags: { projectId },
+  const rows = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 

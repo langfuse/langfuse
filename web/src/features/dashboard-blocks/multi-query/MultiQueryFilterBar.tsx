@@ -1,16 +1,12 @@
 import { useEffect } from "react";
-import { useStore } from "zustand";
 import { type z } from "zod";
 import { type FilterState } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { SearchComposer } from "@/src/features/search-bar/components/SearchComposer/SearchComposer";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
-import {
-  draftsSemanticallyEqual,
-  type SearchBarStore,
-} from "@/src/features/search-bar/store/searchBarStore";
+import { draftsSemanticallyEqual } from "@/src/features/search-bar/store/searchBarStore";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import { parse } from "@/src/features/search-bar/lib/langQ";
 import { type ASTNode } from "@/src/features/search-bar/lib/ast";
@@ -124,11 +120,6 @@ export function MultiQueryFilterBar({
       >
         <SearchComposer registry={registry} observed={observed} />
       </SearchBarStoreProvider>
-      <FilterDraftStatus
-        store={store}
-        committedText={projection.text}
-        registry={registry}
-      />
       {projection.skippedFilters.map((filter, index) => (
         <div
           key={index}
@@ -140,9 +131,7 @@ export function MultiQueryFilterBar({
             {"value" in filter ? JSON.stringify(filter.value) : ""}. Switch to a
             compatible data source to edit it.
           </span>
-          <Button
-            variant="text"
-            size="sm"
+          <InlineButton
             text="Remove"
             onClick={() =>
               apply(editorFilters.filter((item) => item !== filter))
@@ -150,46 +139,6 @@ export function MultiQueryFilterBar({
           />
         </div>
       ))}
-    </div>
-  );
-}
-
-function FilterDraftStatus({
-  store,
-  committedText,
-  registry,
-}: {
-  store: SearchBarStore;
-  committedText: string;
-  registry: FieldRegistry;
-}) {
-  const draft = useStore(store, (state) => state.draft);
-  const valid = useStore(store, (state) => state.draftValid);
-  const dirty =
-    !valid ||
-    !draftsSemanticallyEqual(draft, committedText, undefined, registry);
-  return (
-    <div
-      role="status"
-      hidden={!dirty}
-      className={
-        dirty
-          ? "text-muted-foreground flex items-center gap-2 text-xs"
-          : "hidden"
-      }
-    >
-      <span className="flex-1">
-        {valid
-          ? "Press Enter to apply."
-          : "Finish this condition or choose a suggestion."}{" "}
-        Preview uses applied filters.
-      </span>
-      <Button
-        variant="text"
-        size="sm"
-        text="Discard"
-        onClick={() => store.getState().actions.setDraft(committedText)}
-      />
     </div>
   );
 }

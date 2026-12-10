@@ -10,6 +10,8 @@ import {
 } from "@/src/features/navigation/utils/tracing-tabs";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
+import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 
 export default function EventsPage() {
   const router = useRouter();
@@ -35,12 +37,17 @@ export default function EventsPage() {
     );
 
   const view = tracingPageView({ isPending, hasTracingConfigured });
+  const isFirstTraceReceived = useFirstTraceReceived(
+    projectId,
+    view === "table",
+  );
 
   return (
     <Page
       headerProps={{
         title: "Tracing - Events Table (New)",
         divider: false,
+        titleBadges: isFirstTraceReceived ? <FirstTraceBadge /> : undefined,
         help: {
           description:
             "An observation captures a single function call in an application. This view uses the new ClickHouse events table.",
@@ -53,7 +60,9 @@ export default function EventsPage() {
       }}
       scrollable={view !== "table"}
     >
-      {view === "onboarding" && <TracesOnboarding projectId={projectId} />}
+      {view === "onboarding" && (
+        <TracesOnboarding projectId={projectId} pageName="events" />
+      )}
       {view === "table" && (
         <ObservationsEventsTable
           projectId={projectId}

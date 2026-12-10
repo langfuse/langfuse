@@ -9,6 +9,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef, type ReactNode } from "react";
 
 interface VirtualizedListProps<T> {
+  estimatedItemSize?: number;
   items: T[];
   renderItem: (params: {
     item: T;
@@ -19,21 +20,15 @@ interface VirtualizedListProps<T> {
   selectedItemId?: string | null;
   onSelectItem: (id: string) => void;
   getItemId: (item: T) => string;
-  estimatedItemSize?: number;
-  overscan?: number;
 }
 
 export function VirtualizedList<T>({
+  estimatedItemSize = 48,
   items,
   renderItem,
   selectedItemId,
   onSelectItem,
   getItemId,
-  estimatedItemSize = 48,
-  // overscan is a ROW COUNT, not pixels: keep it small so a long list mounts
-  // only a few dozen extra rows per scroll step instead of ~1000 (the old "500"
-  // mistook it for pixels). ~16 rows ≈ half a viewport of headroom.
-  overscan = 16,
 }: VirtualizedListProps<T>) {
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -49,7 +44,8 @@ export function VirtualizedList<T>({
     // overlap (same failure as the tree — LFE-10591). Keying by id keeps each
     // measurement with its item.
     getItemKey: (index) => getItemId(items[index]!),
-    overscan,
+    // Overscan is a row count; 16 rows provide about half a viewport of headroom.
+    overscan: 16,
   });
 
   const virtualItems = virtualizer.getVirtualItems();

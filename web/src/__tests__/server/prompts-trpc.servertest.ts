@@ -522,6 +522,21 @@ describe("prompts trpc", () => {
         expect.arrayContaining(["production", "latest"]),
       );
 
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          projectId: project.id,
+          resourceType: "prompt",
+          resourceId: prompt2.id,
+          action: "setLabel",
+        },
+      });
+      expect(JSON.parse(audit.before ?? "null")).toMatchObject({
+        labels: ["latest"],
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        labels: ["production", "latest"],
+      });
+
       await waitForExpect(async () => {
         const executions = await prisma.automationExecution.findMany({
           where: {

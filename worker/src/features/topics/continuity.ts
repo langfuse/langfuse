@@ -1,5 +1,6 @@
 import type { TopicDefinition } from "@langfuse/shared/topics";
-import { normalizeVector } from "./classifier";
+import { classifyTopic, normalizeVector } from "./classifier";
+import { createEventLoopYielder } from "./event-loop";
 
 type Membership = {
   traceId: string;
@@ -273,5 +274,270 @@ function isDominantSuccessor(
     pair.sharedCount >= minimumShared &&
     pair.commonAnchorCoverage >= 0.5 &&
     (pair.centroidDistance === null || pair.centroidDistance <= 0.15)
+  );
+}
+
+type ClaimPrototype = { id: string; centroid: number[]; radius: number };
+const MAX_CLAIM_MISSES = 3;
+/** A carried topic's consecutive fit misses and the largest share of rows it held. */
+export type ClaimTopicState = { misses: number; peakShare: number };
+type Classification = ReturnType<typeof classifyTopic>;
+
+/**
+ * Claim rule for continued maps: previous topics continue unchanged, and each fit topic is
+ * - added when it is novel (cosine similarity below 0.9 to every previous centroid) and at least half of its
+ *   members are not claimed by a previous topic within that topic's tight radius (75th percentile of its
+ *   members' distances);
+ * - a new version of its nearest previous topic when it is not novel, at least half of its members fall outside
+ *   every previous radius, and the fit no longer finds that topic elsewhere, so a topic that drifts keeps its traces;
+ *   while the fit still finds the previous topic, such an outlying group is added as a topic of its own;
+ * - dropped otherwise, as a re-cut of topics that already cover its members.
+ * A previous topic is retired when its pattern ended: 3 consecutive fits missed it (fewer than 0.1% of the rows are
+ * its members that the fit places in a topic at least 0.9 similar to it) and its share of the rows fell to half its
+ * peak or less. A single fit can miss a stable pattern, and stray rows of neighbours can keep a topic's share up;
+ * together the two signals separate an ended pattern from both.
+ * Returns the candidates and each carried topic's state for the next refit, keyed by stable topic ID.
+ */
+export async function carryClaimedTopics(
+  embeddings: number[][],
+  fitTopics: readonly ClaimPrototype[],
+  previousTopics: readonly TopicDefinition[],
+  previousState: Record<string, ClaimTopicState>,
+  newVersionId: (topicVersionId: string) => string,
+) {
+  const previous = previousTopics.map((topic) => ({
+    id: topic.topicVersionId,
+    centroid: topic.centroid,
+    radius: topic.radius,
+  }));
+  const { claims, fitIds } = await classifyRows(embeddings, previous, [
+    ...fitTopics,
+  ]);
+  const claimed = claimedRows(claims);
+  const support = fitSupport(fitTopics, previous, fitIds, claims);
+  const { added, successors } = reconcileFitTopics(
+    fitTopics,
+    previous,
+    fitIds,
+    claims,
+    claimed,
+    support,
+  );
+  const members = new Map<string, number>();
+  for (const id of [...claims.map(({ topicId }) => topicId), ...fitIds])
+    if (id !== null) members.set(id, (members.get(id) ?? 0) + 1);
+  const shareOf = (id: string) => (members.get(id) ?? 0) / claims.length;
+  const state: Record<string, ClaimTopicState> = {};
+  for (const { topicVersionId, topicId } of previousTopics) {
+    const successor = successors.get(topicVersionId);
+    const share = shareOf(successor?.id ?? topicVersionId);
+    const before = previousState[topicId];
+    const found =
+      !!successor || support(topicVersionId) >= 0.001 * claims.length;
+    const next = {
+      misses: found ? 0 : (before?.misses ?? 0) + 1,
+      peakShare: Math.max(before?.peakShare ?? share, share),
+    };
+    if (next.misses < MAX_CLAIM_MISSES || share > next.peakShare / 2)
+      state[topicId] = next;
+  }
+  // New topics start tracking at their own share, so a burst that ends at once can be retired.
+  for (const { id } of added) state[id] = { misses: 0, peakShare: shareOf(id) };
+  const candidates = [
+    ...previousTopics
+      .filter(({ topicId }) => topicId in state)
+      .map((topic) =>
+        continuePreviousTopic(
+          topic,
+          successors.get(topic.topicVersionId),
+          newVersionId,
+        ),
+      ),
+    ...added.map((topic) => ({
+      topicVersionId: topic.id,
+      topicId: topic.id,
+      centroid: topic.centroid,
+      radius: topic.radius,
+      metadata: { continuity: { status: "new", rule: "claim" } },
+    })),
+  ];
+  return { candidates, state };
+}
+
+/** Every row's previous topic (within its radius) and fit topic. */
+async function classifyRows(
+  embeddings: number[][],
+  previous: ClaimPrototype[],
+  fit: ClaimPrototype[],
+) {
+  const claims: Classification[] = [];
+  const fitIds: (string | null)[] = [];
+  const yieldIfNeeded = createEventLoopYielder();
+  for (const embedding of embeddings) {
+    claims.push(classifyTopic(embedding, previous));
+    fitIds.push(classifyTopic(embedding, fit).topicId);
+    const pause = yieldIfNeeded();
+    if (pause) await pause;
+  }
+  return { claims, fitIds };
+}
+
+/** Rows within their previous topic's tight radius: the 75th percentile of its members' distances. */
+function claimedRows(claims: Classification[]) {
+  const memberDistances = new Map<string, number[]>();
+  for (const { topicId, distance } of claims) {
+    if (topicId === null) continue;
+    const distances = memberDistances.get(topicId) ?? [];
+    distances.push(distance!);
+    memberDistances.set(topicId, distances);
+  }
+  const tight = new Map(
+    [...memberDistances].map(([id, distances]) => [
+      id,
+      quantile(distances, 0.75),
+    ]),
+  );
+  return claims.map(
+    ({ topicId, distance }) =>
+      topicId !== null && distance! <= tight.get(topicId)!,
+  );
+}
+
+/** Splits fit topics into added topics and successors of drifted previous topics. */
+function reconcileFitTopics(
+  fitTopics: readonly ClaimPrototype[],
+  previous: ClaimPrototype[],
+  fitIds: (string | null)[],
+  claims: Classification[],
+  claimed: boolean[],
+  support: (previousId: string, exceptFitId?: string) => number,
+) {
+  const added: ClaimPrototype[] = [];
+  // The largest drifted fit topic succeeds its nearest previous topic; any other one is added.
+  const successors = new Map<string, { topic: ClaimPrototype; size: number }>();
+  for (const topic of fitTopics) {
+    const members = fitIds.flatMap((id, index) =>
+      id === topic.id ? [index] : [],
+    );
+    if (members.length === 0) continue;
+    const share = (test: (index: number) => boolean) =>
+      members.filter(test).length / members.length;
+    const nearest = previous.reduce((best, old) =>
+      cosineDistance(topic.centroid, old.centroid) <
+      cosineDistance(topic.centroid, best.centroid)
+        ? old
+        : best,
+    );
+    if (1 - cosineDistance(topic.centroid, nearest.centroid) < 0.9) {
+      if (share((index) => !claimed[index]) >= 0.5) added.push(topic);
+      continue;
+    }
+    if (share((index) => claims[index].topicId === null) < 0.5) continue;
+    // The fit still finds the previous topic elsewhere: this outlying group is a topic of its own.
+    if (support(nearest.id, topic.id) >= 0.001 * claims.length) {
+      added.push(topic);
+      continue;
+    }
+    const current = successors.get(nearest.id);
+    if (current && current.size >= members.length) {
+      added.push(topic);
+      continue;
+    }
+    if (current) added.push(current.topic);
+    successors.set(nearest.id, { topic, size: members.length });
+  }
+  return {
+    added,
+    successors: new Map([...successors].map(([id, { topic }]) => [id, topic])),
+  };
+}
+
+/**
+ * How many rows the fit still finds of a previous topic: its members that the fit places in a topic at least 0.9
+ * similar to it, optionally leaving out one fit topic.
+ */
+function fitSupport(
+  fitTopics: readonly ClaimPrototype[],
+  previous: ClaimPrototype[],
+  fitIds: (string | null)[],
+  claims: Classification[],
+) {
+  const fit = new Map(fitTopics.map((topic) => [topic.id, topic]));
+  const centroids = new Map(
+    previous.map((topic) => [topic.id, topic.centroid]),
+  );
+  const counts = new Map<string, Map<string, number>>();
+  claims.forEach(({ topicId }, index) => {
+    const fitTopic =
+      fitIds[index] === null ? undefined : fit.get(fitIds[index]!);
+    if (
+      topicId === null ||
+      !fitTopic ||
+      1 - cosineDistance(fitTopic.centroid, centroids.get(topicId)!) < 0.9
+    )
+      return;
+    const byFit = counts.get(topicId) ?? new Map<string, number>();
+    byFit.set(fitTopic.id, (byFit.get(fitTopic.id) ?? 0) + 1);
+    counts.set(topicId, byFit);
+  });
+  return (previousId: string, exceptFitId?: string) =>
+    [...(counts.get(previousId) ?? [])].reduce(
+      (sum, [fitId, count]) => (fitId === exceptFitId ? sum : sum + count),
+      0,
+    );
+}
+
+/** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
+function continuePreviousTopic(
+  { topicVersionId, topicId, centroid, radius, metadata }: TopicDefinition,
+  successor: ClaimPrototype | undefined,
+  newVersionId: (topicVersionId: string) => string,
+) {
+  if (successor)
+    return {
+      topicVersionId: successor.id,
+      topicId,
+      centroid: successor.centroid,
+      radius: successor.radius,
+      metadata: { continuity: { status: "continued", rule: "claim" } },
+    };
+  // A topic whose naming failed is named again, which needs a new version of the same topic.
+  const { namingFailure, ...rest } = metadata;
+  return {
+    topicVersionId: namingFailure
+      ? newVersionId(topicVersionId)
+      : topicVersionId,
+    topicId,
+    centroid,
+    radius,
+    metadata: rest,
+  };
+}
+
+function quantile(values: number[], q: number) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const position = (sorted.length - 1) * q;
+  const lower = Math.floor(position);
+  return (
+    sorted[lower] +
+    (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower)
+  );
+}
+
+/**
+ * A fit that collapsed: at least 500 summaries, at most 5 topics, the largest holding at least half of the
+ * clustered summaries. Seen in small fits, where excess of mass picks parents over real topics; such a map is
+ * not carried by the claim rule, so the next refit fits fresh.
+ */
+export function isCollapsedFit(labels: readonly number[]) {
+  const sizes = new Map<number, number>();
+  for (const label of labels)
+    if (label >= 0) sizes.set(label, (sizes.get(label) ?? 0) + 1);
+  const clustered = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  return (
+    labels.length >= 500 &&
+    sizes.size > 0 &&
+    sizes.size <= 5 &&
+    Math.max(...sizes.values()) >= clustered / 2
   );
 }

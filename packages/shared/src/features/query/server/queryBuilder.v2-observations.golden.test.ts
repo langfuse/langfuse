@@ -32,6 +32,7 @@ import {
 } from "vitest";
 
 import { env } from "../../../env";
+import type { AgentScope } from "../../../query-ast/agentScope";
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,
@@ -78,8 +79,14 @@ const BASE: QueryType = {
 };
 
 /** Runs one v2 observations query through the exec mock; returns the golden. */
-async function golden(overrides: Partial<QueryType>, singleLevel = true) {
-  await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel);
+async function golden(
+  overrides: Partial<QueryType>,
+  singleLevel = true,
+  agentScope?: AgentScope,
+) {
+  await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel, {
+    agentScope,
+  });
   return normalizeCapturedQueries(capturedQueries);
 }
 
@@ -452,6 +459,26 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
         ).toMatchSnapshot();
       },
     );
+
+    it("build bucket=time agent scope at metadata truncation boundary", async () => {
+      expect(
+        await golden(
+          {
+            timeDimension: { granularity: "day" },
+            filters: [
+              {
+                column: "userId",
+                type: "string",
+                operator: "=",
+                value: "selected-user",
+              },
+            ],
+          },
+          true,
+          { name: "研".repeat(200) },
+        ),
+      ).toMatchSnapshot();
+    });
 
     // A given ORDER BY drops WITH FILL; two items, one matched as the bucket
     // alias and one as a metric.

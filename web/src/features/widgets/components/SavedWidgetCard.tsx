@@ -26,7 +26,6 @@ import { type DashboardWidget } from "./DashboardWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 
 export function SavedWidgetCard({
   widget,
@@ -47,7 +46,6 @@ export function SavedWidgetCard({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const context = useContext(DashboardBlocksContext);
-  const authoring = useCanAuthorDashboardWidgets(props.projectId);
   const permission = useHasProjectAccess({
     projectId: props.projectId,
     scope: "dashboards:CUD",
@@ -74,6 +72,12 @@ export function SavedWidgetCard({
     observer.observe(container);
     return () => observer.disconnect();
   }, [contentSized, onContentHeightChange, placementId]);
+  const isTextCard = definition.kind === "markdown";
+  const onTextCardChange = props.onTextCardChange;
+  useEffect(() => {
+    onTextCardChange?.(placementId, isTextCard);
+    return () => onTextCardChange?.(placementId, false);
+  }, [isTextCard, onTextCardChange, placementId]);
   const chartContainer = useRef<HTMLDivElement>(null);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(false);
 
@@ -100,7 +104,6 @@ export function SavedWidgetCard({
 
   const editable =
     permission &&
-    authoring &&
     (Boolean(context?.capabilities[definition.kind]) ||
       (!props.readOnly && props.dashboardOwner === "PROJECT"));
   const edit = () => {

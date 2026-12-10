@@ -1,6 +1,7 @@
 import {
   EvalTemplateType,
   InvalidRequestError,
+  jsonSchema,
   ZodModelConfig,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -9,20 +10,33 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import {
+  assertCompleteEvaluatorVariableMapping,
+  extractEvaluatorPromptVariables,
+} from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
+import {
   encodeResourceCursor,
   type CreateEvaluatorBodyType,
+  type EvaluatorDefinitionType,
   type ResourceCursorType,
   type UpdateEvaluatorBodyType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import { PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   isPublicApiEvaluatorType,
   PUBLIC_API_EVALUATOR_TYPES,
   toEvaluatorServiceDefinition,
   toPublicEvaluator,
   toPublicEvaluatorVersion,
+  toRoundTrippedStoredMappingList,
 } from "./evaluationAdapters";
 
-async function assertPublicApiEvaluator(
+type ServiceEvaluator = Awaited<ReturnType<EvaluatorService["get"]>>;
+type ServiceEvaluatorVersion = ServiceEvaluator["versions"][number];
+type ServiceEvaluatorDefinition = ReturnType<
+  typeof toEvaluatorServiceDefinition
+>;
+
+async function getPublicApiEvaluator(
   service: EvaluatorService,
   projectId: string,
   evaluatorId: string,
@@ -32,6 +46,81 @@ async function assertPublicApiEvaluator(
     throw new InvalidRequestError(
       "This evaluator type is experimental and not available through the public API",
     );
+  }
+  return evaluator;
+}
+
+function withCurrentLlmJudgeDefaults(
+  definition: ServiceEvaluatorDefinition,
+  input: EvaluatorDefinitionType,
+  current: ServiceEvaluator,
+): ServiceEvaluatorDefinition {
+  const latestVersion = current.versions[0];
+  if (
+    definition.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    input.type !== PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE ||
+    current.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    !latestVersion
+  ) {
+    return definition;
+  }
+  return {
+    ...definition,
+    ...(input.modelConfig === undefined
+      ? {
+          provider: latestVersion.provider,
+          model: latestVersion.model,
+          modelParams: ZodModelConfig.nullable().parse(
+            latestVersion.modelParams,
+          ),
+        }
+      : {}),
+    ...(input.variableMapping === undefined
+      ? {
+          variableMapping: storedVariableMappingForPrompt(
+            latestVersion,
+            definition.promptMessages,
+          ),
+        }
+      : {}),
+  };
+}
+
+// The caller never sent the stored mapping, so keep it, as stored or with
+// legacy column aliases normalized, only when it fits the new prompt.
+// Otherwise reject the update: clearing the mapping would silently drop the
+// default that evaluation rules inherit.
+function storedVariableMappingForPrompt(
+  version: ServiceEvaluatorVersion,
+  promptMessages: Array<{ content: string }>,
+) {
+  const stored = jsonSchema.nullable().parse(version.variableMapping);
+  if (stored === null) return null;
+  const promptVariables = extractEvaluatorPromptVariables(promptMessages);
+  const roundTripped = toRoundTrippedStoredMappingList(stored);
+  let mismatch: string | null = null;
+  for (const candidate of roundTripped ? [stored, roundTripped] : [stored]) {
+    mismatch = variableMappingMismatch(promptVariables, candidate);
+    if (mismatch === null) return candidate;
+  }
+  throw new InvalidRequestError(
+    `The evaluator's current variableMapping does not fit the new prompt. Send variableMapping with this update, or null to clear it. ${mismatch}`,
+  );
+}
+
+function variableMappingMismatch(
+  promptVariables: string[],
+  variableMapping: unknown,
+) {
+  try {
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables,
+      variableMapping,
+    });
+    return null;
+  } catch (error) {
+    if (error instanceof InvalidRequestError) return error.message;
+    throw error;
   }
 }
 
@@ -58,6 +147,7 @@ export async function listEvaluatorsForPublicApi(params: {
     projectId: params.projectId,
     limit: params.limit,
     types: PUBLIC_API_EVALUATOR_TYPES,
+    includeTraceTranscriptAssignments: true,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -88,6 +178,7 @@ export async function getEvaluatorForPublicApi(params: {
     await evaluatorService(params.auditScope).get(
       params.projectId,
       params.evaluatorId,
+      { includeTraceTranscriptAssignments: true },
     ),
   );
 }
@@ -117,29 +208,19 @@ export async function updateEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
-  let definition =
+  const current = await getPublicApiEvaluator(
+    service,
+    params.projectId,
+    params.evaluatorId,
+  );
+  const definition =
     "type" in params.input
-      ? toEvaluatorServiceDefinition(params.input)
+      ? withCurrentLlmJudgeDefaults(
+          toEvaluatorServiceDefinition(params.input),
+          params.input,
+          current,
+        )
       : undefined;
-
-  if (
-    definition?.type === EvalTemplateType.LLM_AS_JUDGE &&
-    "type" in params.input &&
-    params.input.type === "llm_as_judge" &&
-    params.input.modelConfig === undefined
-  ) {
-    const current = await service.get(params.projectId, params.evaluatorId);
-    const latestVersion = current.versions[0];
-    if (current.type === EvalTemplateType.LLM_AS_JUDGE && latestVersion) {
-      definition = {
-        ...definition,
-        provider: latestVersion.provider,
-        model: latestVersion.model,
-        modelParams: ZodModelConfig.nullable().parse(latestVersion.modelParams),
-      };
-    }
-  }
 
   return toPublicEvaluator(
     await service.patch(
@@ -151,6 +232,10 @@ export async function updateEvaluatorForPublicApi(params: {
         definition,
       },
       null,
+      {
+        ruleVisibility: { includeTraceTranscriptRules: true },
+        includeTraceTranscriptAssignments: true,
+      },
     ),
   );
 }
@@ -161,7 +246,7 @@ export async function deleteEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
+  await getPublicApiEvaluator(service, params.projectId, params.evaluatorId);
   await service.delete(params.projectId, params.evaluatorId);
   return { id: params.evaluatorId };
 }

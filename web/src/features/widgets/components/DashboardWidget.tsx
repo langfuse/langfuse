@@ -77,6 +77,8 @@ export function DashboardWidget(
       placementId: string,
       height: number | null,
     ) => void;
+    /** Tells the grid whether this card is a text card, which may be one row tall. */
+    onTextCardChange?: (placementId: string, isTextCard: boolean) => void;
   },
 ) {
   const canEdit = useHasProjectAccess({
@@ -561,15 +563,6 @@ function ClassicDashboardWidget({
         chartType={widgetData.chartType}
         title={widgetData.name}
         description={widgetData.description}
-        badge={
-          dashboardOwner === "PROJECT" && widgetData.owner === "LANGFUSE"
-            ? {
-                text: "Langfuse",
-                description:
-                  "Maintained by Langfuse — editing creates your own copy",
-              }
-            : undefined
-        }
         content={(() => {
           if (!queryValidation.valid)
             return {

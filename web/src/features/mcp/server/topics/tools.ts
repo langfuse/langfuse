@@ -140,7 +140,15 @@ export const [listTopicMapsTool, handleListTopicMaps] = defineTool({
           ...result,
           data: result.data.map((map) => {
             const url = topicMapUrl(context.projectId, map.id);
-            return url ? { ...map, url } : map;
+            if (!url) return map;
+            return {
+              ...map,
+              url,
+              facets: map.facets.map((facet) => ({
+                ...facet,
+                url: topicMapUrl(context.projectId, map.id, facet.facetId),
+              })),
+            };
           }),
         };
       },
@@ -178,10 +186,20 @@ export const [listTopicFacetsTool, handleListTopicFacets] = defineTool({
     runMcpTool({
       spanName: "mcp.topics.list_facets",
       context,
-      fn: () =>
-        withAllowedValues(() =>
+      fn: async () => {
+        const result = await withAllowedValues(() =>
           listPublicTopicFacets({ projectId: context.projectId, ...input }),
-        ),
+        );
+        return {
+          ...result,
+          data: result.data.map((facet) => ({
+            ...facet,
+            liveMapUrls: facet.liveMapIds.flatMap(
+              (mapId) => topicMapUrl(context.projectId, mapId, facet.id) ?? [],
+            ),
+          })),
+        };
+      },
     }),
   annotations: { readOnlyHint: true },
 });

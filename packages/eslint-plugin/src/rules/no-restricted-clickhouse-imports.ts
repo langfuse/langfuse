@@ -45,7 +45,7 @@ const rule = createRule<[], Reason>({
     },
     messages: {
       rawSql:
-        "Raw ClickHouse SQL is not allowed in new code. Read through an existing repository function. Query-AST output runs through the shared executor, which needs an approved disable.",
+        "Raw ClickHouse SQL is not allowed in new code. Read through an existing repository function, or write a new one on the query AST and run it with `queryClickhouseAst`.",
       builder:
         "The legacy ClickHouse query builders are not allowed in new code. Use the query AST instead.",
       dynamic:

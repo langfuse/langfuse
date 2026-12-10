@@ -33,7 +33,7 @@ export const PostHogStatusSection = ({
                 : "Export disabled – action required"
             }
           >
-            {config.lastError}
+            <span className="ph-no-capture">{config.lastError}</span>
             {config.lastErrorAt && (
               <>
                 <br />

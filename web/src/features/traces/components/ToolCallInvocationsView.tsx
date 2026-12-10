@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props, @repo/no-null-render */
 import type { ReactNode } from "react";
 import type { ChatMlMessage } from "../hooks/useChatMLParser";
 import { Wrench } from "@langfuse/icons";
@@ -6,13 +5,7 @@ import { cn } from "@/src/utils/tailwind";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import type { z } from "zod";
 import type { ChatMlMessageSchema } from "@langfuse/shared";
-
-interface ToolCallInvocationsViewProps {
-  message: z.infer<typeof ChatMlMessageSchema>;
-  toolCallNumbers?: number[];
-  className?: string;
-  renderResponse: (message: ChatMlMessage) => ReactNode;
-}
+import type { parseToolCallsFromMessage } from "../fns/chatMessageUtils";
 
 /**
  * Projection-only extras on tool-call entries. The normalized-parser
@@ -32,6 +25,13 @@ type ToolCallEntry = NonNullable<
   } | null;
 };
 
+interface ToolCallInvocationsViewProps {
+  message: z.infer<typeof ChatMlMessageSchema>;
+  toolCalls: ReturnType<typeof parseToolCallsFromMessage>;
+  toolCallNumbers?: number[];
+  renderResponse: (message: ChatMlMessage) => ReactNode;
+}
+
 /** Tool outputs are frequently JSON serialized as a string; show the
  * structure when it parses, the raw string otherwise. */
 function parseIfJsonString(value: unknown): unknown {
@@ -45,20 +45,16 @@ function parseIfJsonString(value: unknown): unknown {
 
 export function ToolCallInvocationsView({
   message,
+  toolCalls,
   toolCallNumbers,
-  className,
   renderResponse,
 }: ToolCallInvocationsViewProps) {
-  const toolCalls = message.tool_calls as ToolCallEntry[] | undefined;
-
-  if (!toolCalls || !Array.isArray(toolCalls) || toolCalls.length === 0) {
-    return null;
-  }
+  const toolCallEntries = toolCalls as ToolCallEntry[];
 
   return (
     // pb-1 + the box's py-2 = the box's horizontal inset below the last table.
-    <div className={cn("flex flex-col gap-3 pb-1", className)}>
-      {toolCalls.map((toolCall, index) => {
+    <div className="flex flex-col gap-3 pb-1">
+      {toolCallEntries.map((toolCall, index) => {
         const invocationNumber = toolCallNumbers?.[index];
         // Without a paired result the arguments are the whole card and need no label.
         const response = toolCall.response ?? undefined;

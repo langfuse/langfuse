@@ -28,6 +28,7 @@ import {
   buildScoresPath,
   buildSessionPath,
   buildSessionsPath,
+  buildTopicsPath,
   buildTracePath,
   buildTracesPath,
 } from "@langfuse/shared/src/server";
@@ -38,12 +39,13 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MIN_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
   InAppAgentQuestionnaireArgsSchema,
   resolveInAppAgentQuestionnaireAnswers,
   InAppAgentToolInputsSchema,
@@ -51,6 +53,7 @@ import {
 import {
   isSilentInAppAgentMcpToolOutput,
   toAiSdkToolModelOutput,
+  toModelVisibleMcpToolResult,
   type CompletedInAppAgentMcpToolCall,
   type SilentInAppAgentMcpToolOutput,
 } from "@langfuse/shared/in-app-agent/server/toolResults";
@@ -134,7 +137,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      if (!params.sandbox) {
+      // A silenced renderWidget result would reach the drawer as a file
+      // pointer, without the chart its `_meta.widget` carries.
+      if (
+        !params.sandbox ||
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+      ) {
         return [toolName, tool];
       }
 
@@ -241,6 +249,46 @@ export function withOptionalSilentMcpOutput(params: {
   ) as Record<string, Tool>;
 }
 
+type McpToolWithModelOutput = {
+  toModelOutput?: (output: unknown) => unknown;
+};
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { then?: unknown }).then === "function";
+
+/**
+ * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)
+ * away from the model; `execute` still returns it for the persisted result.
+ * Returns wrapped copies; the input tools are left as they are.
+ */
+export function withModelHiddenMcpResultMeta<TTool>(
+  tools: Record<string, TTool>,
+): Record<string, TTool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!hasCallableExecute(tool)) {
+        return [toolName, tool];
+      }
+
+      const mcpTool = tool as unknown as McpToolWithModelOutput;
+      const previousToModelOutput = mcpTool.toModelOutput?.bind(mcpTool);
+      const toModelOutput = (output: unknown) => {
+        const visibleOutput = toModelVisibleMcpToolResult(output);
+        const modelOutput = previousToModelOutput
+          ? previousToModelOutput(visibleOutput)
+          : visibleOutput;
+        // A tool's own toModelOutput may be async; Mastra awaits either.
+        return isPromiseLike(modelOutput)
+          ? Promise.resolve(modelOutput).then(toAiSdkToolModelOutput)
+          : toAiSdkToolModelOutput(modelOutput);
+      };
+      return [toolName, { ...tool, toModelOutput } as TTool];
+    }),
+  );
+}
+
 export function getToolCallId(context: unknown) {
   if (
     typeof context !== "object" ||
@@ -257,7 +305,7 @@ export function getToolCallId(context: unknown) {
   return context.agent.toolCallId;
 }
 
-const InAppAgentRedirectDestinationSchema = z.enum([
+const InAppAgentProductUrlDestinationSchema = z.enum([
   "alerts",
   "dashboard",
   "dashboardWidget",
@@ -273,11 +321,12 @@ const InAppAgentRedirectDestinationSchema = z.enum([
   "scores",
   "session",
   "sessions",
+  "topics",
   "trace",
   "traces",
 ]);
 
-const InAppAgentRedirectBaseSchema = z.object({
+const InAppAgentProductUrlBaseSchema = z.object({
   label: z.string().min(1).max(80),
 });
 
@@ -362,6 +411,12 @@ const InAppAgentTracesParamsSchema = z.object({
   timeRange: InAppAgentTableTimeRangeSchema.optional(),
 });
 
+// Public topic map id as returned by the Topics tools.
+const InAppAgentTopicMapIdSchema = z
+  .string()
+  .max(200)
+  .regex(/^(live|snapshot)_.+$/, "Use a `live_<id>` or `snapshot_<id>` map id");
+
 const InAppAgentProjectSettingsPageSchema = z.enum([
   "index",
   "api-keys",
@@ -377,76 +432,89 @@ const InAppAgentProjectSettingsPageSchema = z.enum([
   "notifications",
 ]);
 
-const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
+const InAppAgentProductUrlToolInputStrictSchema = z.discriminatedUnion(
   "destination",
   [
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("alerts") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("alerts") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboard"),
       params: z.object({
         dashboardId: z.string().min(1).max(200),
         timeRange: InAppAgentDashboardTimeRangeSchema.optional(),
       }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboardWidget"),
       params: z.object({ widgetId: z.string().min(1).max(200) }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboards"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("datasets"),
       params: z
         .object({ folder: z.string().min(1).max(200).optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("evals") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("evals") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("experiments"),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("models") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("models") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("playground"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("projectMembers"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("projectSettings"),
       params: z
         .object({ page: InAppAgentProjectSettingsPageSchema.optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("prompts"),
       params: z
         .object({ folder: z.string().min(1).max(200).optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("scores") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("scores") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("session"),
       params: z.object({ sessionId: z.string().min(1).max(200) }),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("sessions") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
+      destination: z.literal("sessions"),
+    }),
+    InAppAgentProductUrlBaseSchema.extend({
+      destination: z.literal("topics"),
+      params: z
+        .object({
+          mapId: InAppAgentTopicMapIdSchema.optional(),
+          facetId: z.string().min(1).max(200).optional(),
+        })
+        .optional(),
+    }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("trace"),
       params: z.object({
         timestamp: isoDateTime().optional(),
         traceId: z.string().min(1).max(200),
       }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("traces"),
       params: InAppAgentTracesParamsSchema.optional(),
     }),
   ],
 );
 
-const InAppAgentRedirectParamsSchema = z.object({
+const InAppAgentProductUrlParamsSchema = z.object({
   dashboardId: z.string().min(1).max(200).optional(),
+  facetId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
+  mapId: InAppAgentTopicMapIdSchema.optional(),
   page: InAppAgentProjectSettingsPageSchema.optional(),
   sessionId: z.string().min(1).max(200).optional(),
   timestamp: isoDateTime().optional(),
@@ -460,25 +528,31 @@ const InAppAgentRedirectParamsSchema = z.object({
 
 // Mastra's OpenAI compat layer duplicates each optional level; at three nested
 // optionals OpenAI silently rejects the tool set. Keep `params` required.
-const InAppAgentRedirectToolInputSchema = InAppAgentRedirectBaseSchema.extend({
-  destination: InAppAgentRedirectDestinationSchema,
-  params: InAppAgentRedirectParamsSchema,
-}).superRefine((value, ctx) => {
-  const result = InAppAgentRedirectToolInputStrictSchema.safeParse(value);
+const InAppAgentProductUrlToolInputSchema =
+  InAppAgentProductUrlBaseSchema.extend({
+    destination: InAppAgentProductUrlDestinationSchema,
+    params: InAppAgentProductUrlParamsSchema,
+  }).superRefine((value, ctx) => {
+    const result = InAppAgentProductUrlToolInputStrictSchema.safeParse(value);
 
-  if (!result.success) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Invalid redirect destination parameters.",
-    });
-  }
-}) as z.ZodType<z.infer<typeof InAppAgentRedirectToolInputStrictSchema>>;
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        const pathLabel =
+          issue.path.length > 0 ? issue.path.join(".") : "params";
+        ctx.addIssue({
+          code: "custom",
+          path: issue.path,
+          message: `Invalid parameter for destination "${value.destination}" (${pathLabel}): ${issue.message}`,
+        });
+      }
+    }
+  }) as z.ZodType<z.infer<typeof InAppAgentProductUrlToolInputStrictSchema>>;
 
-type InAppAgentRedirectToolInput = z.infer<
-  typeof InAppAgentRedirectToolInputStrictSchema
+type InAppAgentProductUrlToolInput = z.infer<
+  typeof InAppAgentProductUrlToolInputStrictSchema
 >;
 
-export function createRedirectActionTool({
+export function createProductUrlTool({
   projectId,
   isV4Enabled,
 }: {
@@ -486,12 +560,12 @@ export function createRedirectActionTool({
   isV4Enabled: boolean;
 }) {
   return createTool({
-    id: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+    id: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
     description:
-      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
-    inputSchema: InAppAgentRedirectToolInputSchema,
+      "Build a verified relative Langfuse in-app URL for a known page so you can place it verbatim at the end of your visible response as a clear markdown CTA link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Never construct, modify, or guess Langfuse URLs. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
+    inputSchema: InAppAgentProductUrlToolInputSchema,
     execute: async (input) => {
-      return getRedirectActionToolResult({
+      return getProductUrlToolResult({
         input,
         projectId,
         isV4Enabled,
@@ -549,7 +623,7 @@ function getQuestionnaireResumeAnswers(resumeData: unknown) {
   return parsed.success ? parsed.data?.answers : undefined;
 }
 
-function getRedirectActionToolResult({
+function getProductUrlToolResult({
   input,
   projectId,
   isV4Enabled,
@@ -558,18 +632,21 @@ function getRedirectActionToolResult({
   projectId: string;
   isV4Enabled: boolean;
 }) {
-  const parsedInput = InAppAgentRedirectToolInputSchema.parse(input);
-  const href = getRedirectHref(parsedInput, projectId, isV4Enabled);
+  const parsedInput = InAppAgentProductUrlToolInputSchema.parse(input);
+  // Percent-encode parentheses so arbitrary IDs in path segments stay valid
+  // inside markdown `[label](url)` link destinations.
+  const url = getProductUrlHref(parsedInput, projectId, isV4Enabled)
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
 
   return {
-    type: "redirectAction" as const,
+    url,
     label: parsedInput.label,
-    href,
   };
 }
 
-function getRedirectHref(
-  input: InAppAgentRedirectToolInput,
+function getProductUrlHref(
+  input: InAppAgentProductUrlToolInput,
   projectId: string,
   isV4Enabled: boolean,
 ): string {
@@ -650,6 +727,14 @@ function getRedirectHref(
 
   if (input.destination === "sessions") {
     return buildSessionsPath({ projectId });
+  }
+
+  if (input.destination === "topics") {
+    return buildTopicsPath({
+      projectId,
+      mapId: input.params?.mapId,
+      facetId: input.params?.facetId,
+    });
   }
 
   if (input.destination === "trace") {

@@ -13,6 +13,7 @@ import { type NextApiRequest } from "next";
  * @internal
  */
 export const DYNAMIC_API_ROUTE_TEMPLATES = [
+  "/api/organization/[orgId]/audit-logs/download",
   "/api/public/annotation-queues/[queueId]",
   "/api/public/annotation-queues/[queueId]/assignments",
   "/api/public/annotation-queues/[queueId]/items",

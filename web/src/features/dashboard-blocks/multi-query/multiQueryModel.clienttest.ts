@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import {
   curatedDashboardWidgets,
+  multiQueryConfigSaveSchema,
   multiQueryTabSchema,
   multiQueryTabSaveSchema,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
-import { applyMultiQueryFormulas } from "./multiQueryFormulas";
+import {
+  applyMultiQueryFormulas,
+  multiQueryTabUnits,
+} from "./multiQueryFormulas";
+import { multiQueryFormatter } from "./multiQueryPresentation";
+import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
 import {
   formatMultiQueryFormula,
   parseMultiQueryFormulaInput,
@@ -88,6 +95,48 @@ describe("multi-query ordinary query composition", () => {
     expect(() => buildMultiQueryPlan(invalid, context)).toThrow(
       /Unknown measure/,
     );
+  });
+  it("rejects a pivot table with more breakdown fields than it can draw", () => {
+    for (const readPath of ["v3", "v4"] as const) {
+      const widget = curatedDashboardWidgets.find(
+        ({ id }) => id === `langfuse-chart-home-${readPath}-score-counts`,
+      );
+      if (widget?.definition.kind !== "multiQuery")
+        throw new Error("Expected the Home score counts chart");
+      expect(
+        widget.definition.config.queries[0]?.dimensions.length,
+      ).toBeLessThanOrEqual(MAX_PIVOT_TABLE_DIMENSIONS);
+      expect(
+        multiQueryConfigSaveSchema.safeParse(widget.definition.config).success,
+      ).toBe(true);
+    }
+
+    const pivot = structuredClone(config);
+    pivot.display.chartType = "PIVOT_TABLE";
+    pivot.queries = [pivot.queries[0]!];
+    pivot.queries[0]!.dimensions = [
+      { field: "name" },
+      { field: "type" },
+      { field: "providedModelName" },
+    ];
+    const saved = {
+      title: pivot.label,
+      description: "",
+      queries: pivot.queries,
+      display: pivot.display,
+    };
+    const rejected = multiQueryConfigSaveSchema.safeParse(saved);
+    expect(rejected.success).toBe(false);
+    if (!rejected.success) {
+      expect(rejected.error.issues.map((issue) => issue.message)).toContain(
+        `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+      );
+    }
+    expect(multiQueryTabSaveSchema.safeParse(pivot).success).toBe(true);
+
+    const series = structuredClone(saved);
+    series.display.chartType = "LINE_TIME_SERIES";
+    expect(multiQueryConfigSaveSchema.safeParse(series).success).toBe(true);
   });
   it("preserves a classic pivot table's saved dimension sort", () => {
     const pivot = structuredClone(config);
@@ -222,6 +271,21 @@ describe("multi-query ordinary query composition", () => {
       ["day1", "b", null, "percent"],
       ["day2", "a", null, "percent"],
     ]);
+    expect(computed.series.map((s) => s.label)).toEqual(["a", "b"]);
+    const visibleQueryPending = applyMultiQueryFormulas(
+      {
+        ...tab,
+        queries: [
+          ...tab.queries,
+          { ...tab.queries[0]!, id: "c", hidden: false },
+        ],
+      },
+      result,
+    );
+    expect(visibleQueryPending.series.map((s) => s.label)).toEqual([
+      "Error rate · a",
+      "Error rate · b",
+    ]);
     const emptyDenominator = applyMultiQueryFormulas(
       {
         ...tab,
@@ -236,6 +300,65 @@ describe("multi-query ordinary query composition", () => {
         [null, undefined],
       ],
     );
+  });
+
+  it("preserves cost and duration formatting when dividing by a count", () => {
+    for (const [measure, total, expectedUnit, expectedDisplay] of [
+      ["totalCost", 7, "USD/integer", "$3.50"],
+      ["latency", 4_000, "milliseconds/integer", "2s"],
+    ] as const) {
+      const tab: MultiQueryTab = {
+        ...config,
+        display: { chartType: "NUMBER" },
+        queries: [
+          {
+            ...config.queries[0]!,
+            id: "total",
+            hidden: true,
+            filters: [],
+            metrics: [{ id: "value", measure, aggregation: "sum" }],
+          },
+          {
+            ...config.queries[1]!,
+            id: "count",
+            hidden: true,
+            filters: [],
+          },
+        ],
+        formulas: [
+          {
+            id: "average",
+            label: "Average",
+            expression: "total.value / count.count",
+            format: "number",
+          },
+        ],
+      };
+      expect(multiQueryTabSaveSchema.safeParse(tab).success).toBe(true);
+      const plan = buildMultiQueryPlan(tab, context);
+      const raw = normalizeMultiQueryResults(
+        plan,
+        [{ [`sum_${measure}`]: total }, { count_count: 2 }].map((row) => ({
+          data: [row],
+          isPending: false,
+          isError: false,
+          error: null,
+        })),
+      );
+      const result = applyMultiQueryFormulas(tab, raw, context.readPath);
+      expect(result.failures).toEqual([]);
+      expect(result.values).toHaveLength(1);
+      const row = result.values[0]!;
+      expect(row).toMatchObject({ value: total / 2, unit: expectedUnit });
+      expect(multiQueryTabUnits(tab, context.readPath).get("average")).toEqual([
+        expectedUnit,
+      ]);
+      expect(
+        toFullMetricString(
+          multiQueryFormatter(row.unit, true)(row.value!, { style: "full" }),
+        ),
+      ).toBe(expectedDisplay);
+    }
   });
 
   it("labels unnamed formulas with letter expressions while preserving saved custom names", () => {

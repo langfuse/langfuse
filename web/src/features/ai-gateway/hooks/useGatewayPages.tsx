@@ -8,6 +8,8 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/GatewayApiKeysPage";
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
+import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
+import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/components/GatewayVirtualModelsHeaderActions/GatewayVirtualModelsHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayIngestionHeaderAction/GatewayIngestionHeaderAction";
@@ -198,17 +200,21 @@ export function useGatewayPages(): GatewayPageEntry[] {
       ) : (
         <GatewayModelsPage organizationId={organization.id} />
       ),
-      actions:
-        access.canManageGateway &&
-        !access.showNotDeployedNotice &&
-        modelsTab === GATEWAY_MODELS_TABS.providers ? (
-          <GatewayProvidersHeaderActions organizationId={organization.id} />
-        ) : undefined,
+      actions: getModelsPageHeaderActions({
+        organizationId: organization.id,
+        canManageGateway: access.canManageGateway,
+        showNotDeployedNotice: access.showNotDeployedNotice,
+        modelsTab,
+      }),
       scrollable: modelsTab === GATEWAY_MODELS_TABS.providers,
       tabsProps:
         access.showNotDeployedNotice || showsNotSetUpNotice || hasNoConnections
           ? undefined
-          : buildGatewayModelsTabs(organization.id, modelsTab),
+          : buildGatewayModelsTabs(
+              organization.id,
+              modelsTab,
+              access.canManageGateway,
+            ),
       hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
       show: visible[GATEWAY_PAGE_SLUGS.models],
       disabledReason,
@@ -294,4 +300,34 @@ export function useGatewayPages(): GatewayPageEntry[] {
       disabledReason,
     },
   ];
+}
+
+function getModelsPageHeaderActions({
+  organizationId,
+  canManageGateway,
+  showNotDeployedNotice,
+  modelsTab,
+}: {
+  organizationId: string;
+  canManageGateway: boolean;
+  showNotDeployedNotice: boolean;
+  modelsTab: string;
+}) {
+  if (!canManageGateway || showNotDeployedNotice) return undefined;
+  if (modelsTab === GATEWAY_MODELS_TABS.providers) {
+    return <GatewayProvidersHeaderActions organizationId={organizationId} />;
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.policies) {
+    return (
+      <GatewayModelAccessPoliciesHeaderActions
+        organizationId={organizationId}
+      />
+    );
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.virtualModels) {
+    return (
+      <GatewayVirtualModelsHeaderActions organizationId={organizationId} />
+    );
+  }
+  return undefined;
 }

@@ -9,20 +9,15 @@ import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Tes
 /** A labelled block of a Topics slice dialog, e.g. "Traces" or "Facets". */
 function TopicDialogSection({
   label,
-  description,
   children,
 }: {
   label: string;
-  description?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-col gap-0.5">
         <h3 className="text-sm leading-none font-bold">{label}</h3>
-        {description ? (
-          <p className="text-muted-foreground text-xs">{description}</p>
-        ) : null}
       </div>
       {children}
     </section>

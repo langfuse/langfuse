@@ -379,7 +379,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.from}
                       setDate={onStartTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -387,7 +386,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.to}
                       setDate={onEndTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                 </div>

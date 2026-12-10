@@ -17,18 +17,26 @@ export function DashboardMarkdown({
   return (
     <section
       className={cn(
-        "ph-no-capture bg-background text-card-foreground group relative rounded-lg border p-4 shadow-xs",
+        "ph-no-capture bg-background text-card-foreground group relative rounded-lg border px-4 pt-3 pb-4",
         fillContainer && "flex h-full min-h-0 flex-col overflow-hidden",
       )}
       aria-label={title || "Markdown"}
     >
       {actions && (
-        <div className="absolute top-2 right-2 z-1">
-          <DataCardActionBar placement="inline" noCapture actions={actions} />
+        <div className="absolute top-3 right-4 z-1">
+          <DataCardActionBar noCapture actions={actions} />
         </div>
       )}
       {title && (
-        <h2 className="mb-2 min-w-0 shrink-0 text-lg font-bold">{title}</h2>
+        <h2
+          data-card-drag-handle={actions?.draggable ? "" : undefined}
+          className={cn(
+            "mb-1.5 min-w-0 shrink-0 text-lg font-bold",
+            actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+          )}
+        >
+          {title}
+        </h2>
       )}
       <div
         className={cn(fillContainer && "min-h-0 flex-1 overflow-auto")}
@@ -39,7 +47,9 @@ export function DashboardMarkdown({
         {content.trim() ? (
           <MarkdownView
             markdown={content}
-            className="[&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground"
+            variant="muted"
+            className="p-0"
+            taskLists="text"
           />
         ) : (
           <p className="text-muted-foreground text-sm">No content.</p>

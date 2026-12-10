@@ -1372,13 +1372,25 @@ describe(
     });
 
     it.each([
-      "langfuse.trace.name",
-      "langfuse.version",
-      "langfuse.release",
-      "langfuse.observation.status_message",
+      {
+        key: "langfuse.trace.name",
+        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+      },
+      {
+        key: "langfuse.version",
+        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7, 8],
+      },
+      {
+        key: "langfuse.release",
+        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7, 8],
+      },
+      {
+        key: "langfuse.observation.status_message",
+        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+      },
     ])(
-      "matches evaluation eligibility before %s is stringified",
-      async (key) => {
+      "matches evaluation eligibility for OTLP values of $key",
+      async ({ key, expectedEvaluatedIndices }) => {
         const resource = buildFocusedResourceSpans({})[0]!;
         const scope = resource.scopeSpans![0]!;
         const template = scope.spans![0]!;
@@ -1391,6 +1403,7 @@ describe(
           { stringValue: '["text"]' },
           { stringValue: "" },
           {},
+          { doubleValue: 1.5 },
         ];
         const ids = values.map((_, index) =>
           (index + 1).toString(16).padStart(16, "0"),
@@ -1407,7 +1420,7 @@ describe(
         expect(comparison.originalTs.storedRows).toHaveLength(values.length);
         expect(
           comparison.originalTs.evaluatedSpans.map(([, id]) => id),
-        ).toEqual(ids.slice(3));
+        ).toEqual(expectedEvaluatedIndices.map((index) => ids[index]));
         expectRawNativeParity(comparison);
       },
     );

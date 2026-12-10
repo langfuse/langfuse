@@ -1,6 +1,9 @@
 import { createContext, useContext } from "react";
 import { type HomeDashboardPresetId, type FilterState } from "@langfuse/shared";
-import { type WidgetDefinition } from "@langfuse/shared/dashboards";
+import {
+  type MultiQueryTab,
+  type WidgetDefinition,
+} from "@langfuse/shared/dashboards";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import type { PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
 
@@ -16,12 +19,15 @@ export type BlockEditorRequest = (
       definition?: WidgetDefinition;
       initialTabId?: string;
       preset?: never;
+      /** The chart type a new chart opens on. */
+      chartType?: MultiQueryTab["display"]["chartType"];
     }
   | {
       kind: "multiQuery";
       definition?: never;
       initialTabId?: never;
       preset: HomePresetDraft;
+      chartType?: never;
     }
 ) & {
   onTabSaved?: (tabId: string) => void;
@@ -39,11 +45,12 @@ export type DashboardBlocksContextValue = {
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
   capabilitiesPending: boolean;
+  capabilitiesError: string | null;
+  retryCapabilities: () => void;
   capabilities: { multiQuery: boolean; markdown: boolean };
   openEditor: (request: BlockEditorRequest) => void;
   track: (
     action:
-      | "preview"
       | "add"
       | "edit"
       | "save"

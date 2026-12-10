@@ -270,7 +270,6 @@ describe("organization feature preview defaults", () => {
       sessionViewV2: false,
       sessionViewV2Timeline: false,
       unifiedTraceSessionView: false,
-      dashboardWidgets: false,
     });
   });
 
@@ -511,7 +510,6 @@ describe("organization member feature preview overrides", () => {
       sessionViewV2: true,
       sessionViewV2Timeline: false,
       unifiedTraceSessionView: false,
-      dashboardWidgets: false,
     });
     expect(row?.user).not.toHaveProperty("featureFlags");
     expect(row).not.toHaveProperty("organizationIds");

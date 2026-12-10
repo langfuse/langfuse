@@ -1,0 +1,13 @@
+# `up -- --build`: build web and worker from this checkout instead of
+# pulling released images, to benchmark unreleased MCP changes.
+services:
+  langfuse-worker:
+    image: mcp-bench/langfuse-worker:local
+    build:
+      context: ${MCP_BENCH_REPO_ROOT:?}
+      dockerfile: ./worker/Dockerfile
+  langfuse-web:
+    image: mcp-bench/langfuse-web:local
+    build:
+      context: ${MCP_BENCH_REPO_ROOT:?}
+      dockerfile: ./web/Dockerfile

@@ -465,10 +465,14 @@ describe.skipIf(skip)("AI gateway OpenAI end-to-end", () => {
           await gatewayControlPlaneRequest({
             apiFormat,
             virtualSecretKey: secretKey,
-            model: gatewayModelSlug("ai-gateway-e2e"),
+            model: gatewayModelSlug(COMPLETIONS[0].model),
           }),
         );
 
+        expect(resolved.version).toBe(1);
+        if (resolved.version !== 1) {
+          throw new Error(`Expected resolve v1, got ${resolved.version}`);
+        }
         expect(resolved.connection.api_format).toBe(apiFormat);
         expect(resolved.connection.base_url).toBe("https://api.openai.com/v1");
         expect(resolved.connection.auth).toMatchObject({
@@ -483,6 +487,10 @@ describe.skipIf(skip)("AI gateway OpenAI end-to-end", () => {
           key_name: `Gateway E2E ${connection.provider} ${apiFormat}`,
           user_name: admin.userName || null,
           user_email: admin.userEmail || null,
+          user_groups: [
+            { id: "seed-group-engineering", name: "Engineering" },
+            { id: "seed-group-platform", name: "Platform" },
+          ],
           key_metadata: {
             test: true,
             provider: connection.provider,
