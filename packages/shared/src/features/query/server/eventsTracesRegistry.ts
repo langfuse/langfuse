@@ -36,6 +36,7 @@ import {
   uniq,
   uniqIf,
 } from "../../../server/query-ast/extensions";
+import { QueryCompileError } from "../../../server/query-ast/errors";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import type {
   EventsFieldLowering,
@@ -165,7 +166,8 @@ type TracesFilterLowering = {
 /**
  * What a dashboard filter on `column` compares: the time dimension
  * `start_time`, the keyed `metadata`, or a dimension's
- * {@link DimensionEntry.filter} and `prunedBy`.
+ * {@link DimensionEntry.filter} and `prunedBy`. An agent filter reaching it
+ * is a bug and throws `QueryCompileError`.
  */
 export function eventsTracesFilterLowering(
   column: FilterColumn,
@@ -176,6 +178,11 @@ export function eventsTracesFilterLowering(
     };
   }
   if (column.kind === "metadata") return { filter: { kind: "metadata" } };
+  if (column.kind === "agent") {
+    throw new QueryCompileError(
+      "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
+    );
+  }
   const { filter, prunedBy } = eventsTracesDimension(column.name);
   return { filter, prunedBy };
 }

@@ -255,13 +255,19 @@ const METADATA_FILTER: FieldLowering<ScoresBuilder> = {
  * What a dashboard filter on `column` compares: the time dimension
  * `timestamp`, the keyed `metadata`, or a dimension's
  * {@link ScoreDimension.filter}. A `null` filter on the array dimension
- * `tags` tests emptiness, since ClickHouse arrays are never NULL.
+ * `tags` tests emptiness, since ClickHouse arrays are never NULL. An agent
+ * filter reaching it is a bug and throws `QueryCompileError`.
  */
 export function scoreFilterLowering(
   column: FilterColumn,
 ): FieldLowering<ScoresBuilder> {
   if (column.kind === "time") return TIMESTAMP_FILTER;
   if (column.kind === "metadata") return METADATA_FILTER;
+  if (column.kind === "agent") {
+    throw new QueryCompileError(
+      "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
+    );
+  }
   return scoreDimension(column.name).filter;
 }
 
