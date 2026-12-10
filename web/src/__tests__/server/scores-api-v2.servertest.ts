@@ -583,11 +583,11 @@ describe("/api/public/v2/scores API Endpoint", () => {
           data_type: "NUMERIC",
         });
 
-        const deletedScoreTombstone = {
+        const deletedScoreTombstone = createTraceScore({
           ...deletedScoreLiveVersion,
           event_ts: baseTimestamp + 1,
-          is_deleted: 1 as const,
-        };
+          is_deleted: 1,
+        });
 
         const visibleScore = createTraceScore({
           id: visibleScoreId,

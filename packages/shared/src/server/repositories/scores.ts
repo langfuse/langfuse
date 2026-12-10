@@ -3103,6 +3103,7 @@ const buildPublicApiScoresVersionedQuery = ({
           ${scoreScope === "traces_only" ? "AND s.session_id IS NULL AND s.dataset_run_id IS NULL" : ""}
           ${appliedScoresFilterQuery ? `AND ${appliedScoresFilterQuery}` : ""}
           ${hasTraceFilters && appliedTracesFilterQuery ? `AND ${appliedTracesFilterQuery}` : ""}
+          ${shouldSkipScoresDedup(projectId) && !needsTraceJoin ? "AND s.is_deleted = 0" : ""}
       ${
         shouldSkipScoresDedup(projectId) && !needsTraceJoin
           ? "ORDER BY toDate(s.timestamp) desc, s.timestamp desc, s.event_ts desc"
@@ -3167,7 +3168,10 @@ export const _handleGenerateScoresForPublicApi = async ({
     projectId,
   });
 
-  const query = `
+  const query = `${
+    shouldSkipScoresDedup(projectId) && !needsTraceJoin
+      ? versionedScoresQuery
+      : `
       SELECT *
       FROM (
         ${versionedScoresQuery}
@@ -3176,6 +3180,8 @@ export const _handleGenerateScoresForPublicApi = async ({
           is_deleted = 0
       ORDER BY
           timestamp desc, event_ts desc
+      `
+  }
       ${pagination !== undefined ? `LIMIT {limit: Int32} OFFSET {offset: Int32}` : ""}
       `;
 
