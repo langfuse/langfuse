@@ -1,16 +1,21 @@
-import { useRouter } from "next/router";
 import SessionsTable from "@/src/features/sessions/SessionsTable";
 import Page from "@/src/components/layouts/Page";
+import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TableReveal } from "@/src/features/onboarding/featureState/components/TableReveal/TableReveal";
 import { ConnectedFeatureEmptyState } from "@/src/features/onboarding/featureState/ConnectedFeatureEmptyState";
 import { FEATURE_ENTRIES } from "@/src/features/onboarding/featureState/constants/featureEntries";
 import { resolveFeatureState } from "@/src/features/onboarding/featureState/fns/resolveFeatureState";
 import { useFeatureFacts } from "@/src/features/onboarding/featureState/hooks/useFeatureFacts";
+import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 
 export default function SessionsPage() {
-  const router = useRouter();
-  const projectId = router.query.projectId as string;
+  const route = useReadyRouteParams(["projectId"]);
+  if (!route.ready) return <RouteParamsPendingFallback />;
+  return <SessionsPageView projectId={route.params.projectId} />;
+}
+
+function SessionsPageView({ projectId }: { projectId: string }) {
   const { isV4 } = useReadPath();
 
   const { facts, retry } = useFeatureFacts("sessions", projectId);
