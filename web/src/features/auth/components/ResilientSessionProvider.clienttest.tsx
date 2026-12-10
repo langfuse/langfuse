@@ -1,10 +1,10 @@
 import { act, render, screen } from "@testing-library/react";
 import { useContext } from "react";
 import type { MockInstance } from "vitest";
-import type { Session } from "next-auth";
 import { SessionContext, type SessionContextValue } from "next-auth/react";
 import type * as nextAuthReactModule from "next-auth/react";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { ResilientSessionProvider } from "@/src/features/auth/components/ResilientSessionProvider";
 
 const { useSessionMock } = vi.hoisted(() => ({ useSessionMock: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock("next-auth/react", async (importOriginal) => {
 });
 
 const authenticated = (email: string): SessionContextValue => ({
-  data: { user: { email }, expires: "2999-01-01" } as unknown as Session,
+  data: createSession({ user: { email }, expires: "2999-01-01" }),
   status: "authenticated",
   update: vi.fn(),
 });

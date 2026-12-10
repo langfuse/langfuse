@@ -1,22 +1,23 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import preview from "../../../../.storybook/preview";
 import { Dialog } from "@/src/components/ui/dialog";
-import { type Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
 import { expect, fn, spyOn, userEvent, within } from "storybook/test";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
 const sessionWithRoleSelection = {
-  expires: "2999-01-01T00:00:00.000Z",
+  ...createSession({
+    expires: "2999-01-01T00:00:00.000Z",
+    environment: {
+      apiKeyProjectRoleSelectionEnabled: true,
+      apiKeyOrgRoleSelectionEnabled: true,
+    },
+  }),
   user: null,
-  environment: {
-    enableExperimentalFeatures: false,
-    selfHostedInstancePlan: null,
-    apiKeyProjectRoleSelectionEnabled: true,
-    apiKeyOrgRoleSelectionEnabled: true,
-  },
-} as unknown as Session;
+  policies: [],
+};
 
 const meta = preview.meta({
   component: ApiKeyCreateDialogContent,
