@@ -229,8 +229,6 @@ export function HeatmapCard() {
             rows={10}
             cols={10}
             cellHeight={Math.floor(200 / 10)}
-            showLabels={true}
-            showAxisLabels={true}
           />
           <p className="text-muted-foreground text-center text-sm">
             Select a second score to view comparison heatmap
@@ -304,9 +302,7 @@ export function HeatmapCard() {
               </CardTitle>
               <CardDescription>{description}</CardDescription>
             </div>
-            {hasData && (
-              <HeatmapLegend min={0} max={maxValue} />
-            )}
+            {hasData && <HeatmapLegend min={0} max={maxValue} />}
           </div>
           {/* Placeholder to align with tabs in other cards */}
           <div className="h-10" />
@@ -341,8 +337,6 @@ export function HeatmapCard() {
             rows={numRows}
             cols={emptySkeletonColCount}
             cellHeight={calculatedCellHeight}
-            showLabels={true}
-            showAxisLabels={true}
           />
         )}
       </CardContent>
