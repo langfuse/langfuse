@@ -388,7 +388,7 @@ export const KeepsOnlyFailedEmails = meta.story({
       body.getByTitle("alan@example.com (already a member)"),
     ).toBeInTheDocument();
     await expect(body.getByRole("alert")).toHaveTextContent(
-      "Your 5 Hobby seats are taken.",
+      "You've used all 5 seats on Hobby.",
     );
     await expect(
       body.getByTitle("edsger@example.com (no seat left on your plan)"),
@@ -642,7 +642,7 @@ export const OwnerSeatsTaken = meta.story({
     ).toBeDisabled();
     await userEvent.click(
       body.getByRole("button", {
-        name: "Upgrade to Core for unlimited seats ↗",
+        name: "Upgrade to Core ↗",
       }),
     );
 
