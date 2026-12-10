@@ -9,7 +9,7 @@ import {
 export function toUserPrincipal(user: SessionUser): UserPrincipal {
   return {
     kind: "user",
-    userId: user.id,
+    user: { id: user.id, name: user.name ?? null, email: user.email ?? null },
     organizations: user.organizations.map(toPrincipalOrganization),
   };
 }
@@ -26,6 +26,7 @@ function toPrincipalOrganization(
     projectIds: org.projects.map((project) => project.id),
     isIngestionSuspended: org.isIngestionSuspended,
     accessAuditLogEnabled: org.accessAuditLogEnabled,
+    supportAccess: org.supportAccess,
   };
 }
 

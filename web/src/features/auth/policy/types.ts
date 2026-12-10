@@ -12,6 +12,8 @@ import {
   type Plan,
 } from "@langfuse/shared";
 
+import { type User } from "@langfuse/shared/src/db";
+
 import { type Policy } from "@/src/features/rbac/types";
 
 /** PrincipalOrganization carries an org's static caps and its ingestion-suspension liveness state, enforced at the seam not the PDP. */
@@ -25,12 +27,18 @@ export type PrincipalOrganization = {
   isIngestionSuspended: boolean;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
   accessAuditLogEnabled?: boolean;
+  /** supportAccess marks an org reached through a support access grant rather than a membership; only sessions set it. */
+  supportAccess?: boolean;
 };
 
 /** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
-  | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
+  | {
+      kind: "user";
+      user: Pick<User, "id" | "name" | "email">;
+      organizations: PrincipalOrganization[];
+    }
   | {
       kind: "ephemeral";
       userId: string;
@@ -48,7 +56,7 @@ export type Principal =
       boundResource: BoundResource;
     };
 
-/** UserPrincipal is a signed-in user with the organizations they belong to. */
+/** UserPrincipal is a signed-in user and the organizations they reach. */
 export type UserPrincipal = Extract<Principal, { kind: "user" }>;
 
 /** OrgResource identifies an org node. */

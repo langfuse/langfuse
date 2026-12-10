@@ -472,7 +472,7 @@ describe("resolves a session", () => {
       policies: _policies,
       ...session
     } = createSession({
-      user: { id: PROJECT_USER },
+      user: { id: PROJECT_USER, name: "Project User", email: "p@example.com" },
       organizations: [
         {
           id: ORG,
@@ -488,7 +488,7 @@ describe("resolves a session", () => {
     const ctx = await contextFor({ authorization: "session", session });
     expect(ctx.principal).toEqual({
       kind: "user",
-      userId: PROJECT_USER,
+      user: { id: PROJECT_USER, name: "Project User", email: "p@example.com" },
       organizations: [
         {
           orgId: ORG,
