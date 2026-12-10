@@ -169,6 +169,25 @@ export const OpenedInRememberedTool = meta.story({
   },
 });
 
+export const BackOnAppAfterASwitch = meta.story({
+  name: "(Test) A switch of path shows the prompt as not copied",
+  args: {
+    ...base,
+    state: setup({
+      done: { prompt: false, install: false, env: false },
+      via: { copied: true, openedInTool: true },
+    }),
+    keys: READY,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    // The prompt went out before a switch of path, which clears its tick: the step reads as not done again.
+    await expect(
+      canvas.getByRole("button", { name: "Copy prompt" }),
+    ).toBeVisible();
+    await expect(canvasElement).not.toHaveTextContent("Nothing happened?");
+  },
+});
+
 export const CodingAgentClaudeCode = meta.story({
   args: { ...base, state: setup({ path: "codingAgent" }), keys: READY },
 });

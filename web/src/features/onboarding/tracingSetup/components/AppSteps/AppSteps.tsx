@@ -34,7 +34,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
             <BlockHeader label="Paste it into your coding agent">
               <PromptActions
                 prompt={props.prompt}
-                isCopied={progress.via.copied}
+                isCopied={progress.done.prompt && progress.via.copied}
                 rememberedTool={props.rememberedTool}
                 onCopy={actions.onCopyPrompt}
                 onOpenIn={actions.onOpenIn}
@@ -42,7 +42,9 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
             </BlockHeader>
             <PromptStep
               prompt={props.prompt}
-              isOpenInHintShown={progress.via.openedInTool}
+              isOpenInHintShown={
+                progress.done.prompt && progress.via.openedInTool
+              }
             />
           </div>
           <ManualSetupLine

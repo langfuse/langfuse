@@ -14,12 +14,23 @@ vi.mock("@/src/utils/api", () => ({
             data: { secretKey: string },
             variables: { projectId: string },
           ) => void;
+          onSettled: (
+            data: unknown,
+            error: unknown,
+            variables: { projectId: string },
+          ) => void;
         }) => ({
           isPending: false,
           mutateAsync: async (variables: { projectId: string }) => {
-            const data = await mutateAsync(variables);
-            options.onSuccess(data, variables);
-            return data;
+            try {
+              const data = await mutateAsync(variables);
+              options.onSuccess(data, variables);
+              options.onSettled(data, null, variables);
+              return data;
+            } catch (error) {
+              options.onSettled(undefined, error, variables);
+              throw error;
+            }
           },
         }),
       },
@@ -86,5 +97,31 @@ describe("useSetupKeys", () => {
     });
 
     expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a key on its way for one project neither shows nor blocks in another", async () => {
+    mutateAsync.mockReturnValueOnce(new Promise(() => undefined));
+    mutateAsync.mockResolvedValueOnce({ secretKey: "sk-lf-project-e" });
+    const { result, rerender } = renderKeys("project-d");
+
+    act(() => result.current.createKeys("pathPick"));
+    // The real mutation re-renders as it starts; the stub doesn't, so render again.
+    rerender({ projectId: "project-d" });
+    expect(result.current.keys).toEqual({ status: "creating" });
+    rerender({ projectId: "project-e" });
+
+    expect(result.current.keys).toEqual({ status: "none" });
+    await act(async () => result.current.createKeys("pathPick"));
+    expect(mutateAsync).toHaveBeenCalledTimes(2);
+    expect(result.current.keys).toMatchObject({ status: "ready" });
+  });
+
+  it("a failed create offers the pick again", async () => {
+    mutateAsync.mockRejectedValueOnce(new Error("refused"));
+    const { result } = renderKeys("project-f");
+
+    await act(async () => result.current.createKeys("pathPick"));
+
+    expect(result.current.keys).toEqual({ status: "none" });
   });
 });
