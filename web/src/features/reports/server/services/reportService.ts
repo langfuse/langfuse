@@ -10,9 +10,9 @@ import {
 } from "@/src/features/audit-logs/auditLog";
 import { type z } from "zod";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
+import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   hasValidDocumentPropertyDepth,
-  MAIN_REPORT_DOCUMENT,
   MAX_REPORT_BLOCKS,
   MAX_REPORT_DOCUMENT_BYTES,
   MAX_REPORT_NESTING,
@@ -24,10 +24,6 @@ import {
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
 type ReportRef = ReportOwner & { reportId: string };
-
-export function visibleDocuments(layout: Draft["layout"]) {
-  return layout.kind === "default" ? [MAIN_REPORT_DOCUMENT] : layout.documents;
-}
 
 async function validateDocument(
   content: string | Prisma.JsonArray,

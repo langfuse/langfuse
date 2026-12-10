@@ -1,8 +1,8 @@
 import { type prisma } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
-import { visibleDocuments } from "./reportService";
 
 type ReportViewRef = {
   projectId: string;

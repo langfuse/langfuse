@@ -6,6 +6,7 @@ import { env } from "@/src/env.mjs";
 import { auditedQuery } from "@/src/features/audit-logs/server/auditedQuery";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
@@ -19,7 +20,6 @@ import {
   publishReport,
   readLatestDraft,
   validateReport,
-  visibleDocuments,
 } from "../services/reportService";
 import {
   queryReportChart,
