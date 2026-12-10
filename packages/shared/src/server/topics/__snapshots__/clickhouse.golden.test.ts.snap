@@ -59,7 +59,7 @@ exports[`golden: topics lookups > getTopicFacetSummariesHourlyForProject 1`] = `
     },
     "route": "core-data-topics-usage-export",
     "sql": "SELECT
-    formatDateTime(toStartOfHour(d.created_at), '%Y-%m-%dT%H:00:00.000Z') AS hour,
+    formatDateTime(toStartOfHour(d.created_at), '%Y-%m-%dT%H:00:00.000Z', 'UTC') AS hour,
     d.facet_id AS facetId,
     d.facet_version AS facetVersion,
     d.unit_type AS unitType,
@@ -80,7 +80,7 @@ exports[`golden: topics lookups > getTopicFacetSummariesHourlyForProject 1`] = `
         {param2:String}
     ) AS embeddingModel,
     count() AS summaryCount,
-    countIf(d.processing_state NOT IN ({param3:Array(String)})) AS billableSummaryCount,
+    countIf(toString(d.processing_state) NOT IN ({param3:Array(String)})) AS billableSummaryCount,
     uniqCombinedIf(d.trace_id, d.trace_id != '') AS uniqueTraceCount,
     uniqCombinedIf(d.session_id, d.session_id != '') AS uniqueSessionCount,
     sum(d.transcript_bytes) AS transcriptBytesSum,

@@ -1723,6 +1723,7 @@ export async function getTopicFacetSummariesHourlyForProject({
       formatDateTime(
         toStartOfHour(eb.ref("d.created_at")),
         literal("%Y-%m-%dT%H:00:00.000Z"),
+        literal("UTC"),
       ).as("hour"),
       eb.ref("d.facet_id").as("facetId"),
       eb.ref("d.facet_version").as("facetVersion"),
@@ -1751,7 +1752,7 @@ export async function getTopicFacetSummariesHourlyForProject({
       ).as("embeddingModel"),
       count().as("summaryCount"),
       countIf(
-        eb("d.processing_state", "not in", [
+        eb(toStringValue(eb.ref("d.processing_state")), "not in", [
           ...NON_BILLABLE_TOPIC_SUMMARY_STATES,
         ]),
       ).as("billableSummaryCount"),
