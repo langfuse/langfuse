@@ -27,7 +27,8 @@ const APIComment = z
  */
 
 // POST /comments
-// Note: Public API does not process mentions or inline comment positioning
+// Note: Mentions are validated against project members (no notifications are
+// sent); inline comment positioning is not supported.
 export const PostCommentsV1Body = z
   .object({
     projectId: z.string(),

@@ -8,8 +8,17 @@ import type {
   GetCommentsV1Query,
   PostCommentsV1Body,
 } from "@/src/features/public-api/types/comments";
-import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  extractUniqueMentionedUserIds,
+  sanitizeMentions,
+} from "@/src/features/comments/lib/mentionParser";
+import {
+  InvalidRequestError,
+  LangfuseNotFoundError,
+  Prisma,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { getUserProjectRoles } from "@langfuse/shared/src/server";
 
 type CommentAuditScope = {
   projectId: string;
@@ -95,6 +104,38 @@ const throwIfAuthorNotInOrganization = async ({
   }
 };
 
+// Mentions render as badges in the UI, so validate them against project
+// members and normalize display names, exactly as comments created in the UI.
+const sanitizeCommentMentions = async ({
+  content,
+  projectId,
+  orgId,
+}: {
+  content: string;
+  projectId: string;
+  orgId: string;
+}) => {
+  const mentionedUserIds = extractUniqueMentionedUserIds(content);
+  if (mentionedUserIds.length === 0) return content;
+
+  const projectMembers = await getUserProjectRoles({
+    projectId,
+    orgId,
+    searchFilter: Prisma.empty,
+    filterCondition: [
+      {
+        column: "userId",
+        operator: "any of",
+        value: mentionedUserIds,
+        type: "stringOptions",
+      },
+    ],
+    orderBy: Prisma.empty,
+  });
+
+  return sanitizeMentions(content, projectMembers).sanitizedContent;
+};
+
 export const createCommentForApi = async ({
   input,
   auditScope,
@@ -118,10 +159,17 @@ export const createCommentForApi = async ({
     throw new LangfuseNotFoundError(result.errorMessage);
   }
 
-  // Create comment with content as-is (no mention processing, no inline positioning).
+  // Mentions are validated like in the UI, but no notifications are sent.
+  // Inline positioning is not supported on the public API.
+  const content = await sanitizeCommentMentions({
+    content: input.content,
+    projectId: auditScope.projectId,
+    orgId: auditScope.orgId,
+  });
+
   const comment = await prisma.comment.create({
     data: {
-      content: input.content,
+      content,
       objectId: input.objectId,
       objectType: input.objectType,
       authorUserId: input.authorUserId,

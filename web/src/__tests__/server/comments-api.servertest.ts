@@ -504,7 +504,7 @@ describe("GET /api/public/comments API Endpoint", () => {
   });
 });
 
-describe("Public API does NOT process mentions", () => {
+describe("Public API sanitizes mentions", () => {
   beforeAll(async () => {
     const traces = [
       createTrace({
@@ -517,14 +517,13 @@ describe("Public API does NOT process mentions", () => {
     await createTracesCh(traces);
   });
 
-  it("should preserve mention markdown as-is without processing", async () => {
+  it("should normalize valid mentions and strip mentions of non-members", async () => {
     const commentResponse = await makeZodVerifiedAPICall(
       PostCommentsV1Response,
       "POST",
       "/api/public/comments",
       {
-        content:
-          "Hey @[FakeAdmin](user:user-1) and @[InvalidUser](user:invalid-id), check this!",
+        content: `Hey @[FakeAdmin](user:${orgMemberUserId}) and @[InvalidUser](user:invalid-id), check this!`,
         objectId: "no-mention-processing-trace",
         objectType: "TRACE",
         projectId: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
@@ -541,9 +540,8 @@ describe("Public API does NOT process mentions", () => {
     );
 
     expect(response.status).toBe(200);
-    // Content should be stored exactly as provided - NO sanitization or normalization
     expect(response.body.content).toBe(
-      "Hey @[FakeAdmin](user:user-1) and @[InvalidUser](user:invalid-id), check this!",
+      `Hey @[Comments API Author](user:${orgMemberUserId}) and InvalidUser, check this!`,
     );
   });
 });
