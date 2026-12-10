@@ -2,7 +2,6 @@ import { ToolCallInvocationsView } from "@/src/features/traces/components/ToolCa
 import {
   hasThinkingContent,
   hasRedactedThinkingContent,
-  parseToolCallsFromMessage,
 } from "../../../fns/chatMessageUtils";
 import { cn } from "@/src/utils/tailwind";
 import { ThinkingBlock } from "../../ThinkingBlock";
@@ -20,8 +19,8 @@ export function ChatMessageContent({
   >["renderResponse"];
   children?: React.ReactNode;
 }) {
-  const { message, toolCallNumbers, showThinking, showToolCalls } = body;
-  const hasToolCalls = parseToolCallsFromMessage(message).length > 0;
+  const { message, toolCallNumbers, toolCalls, showThinking, showToolCalls } =
+    body;
 
   return (
     <>
@@ -43,10 +42,11 @@ export function ChatMessageContent({
           />
         ))}
       {children}
-      {showToolCalls && hasToolCalls && (
+      {showToolCalls && toolCalls.length > 0 && (
         <div className={cn(showThinking && "mt-2")}>
           <ToolCallInvocationsView
             message={message}
+            toolCalls={toolCalls}
             toolCallNumbers={toolCallNumbers}
             renderResponse={renderToolResponse}
           />

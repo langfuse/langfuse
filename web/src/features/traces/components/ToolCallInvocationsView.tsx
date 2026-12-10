@@ -5,13 +5,7 @@ import { cn } from "@/src/utils/tailwind";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import type { z } from "zod";
 import type { ChatMlMessageSchema } from "@langfuse/shared";
-import { parseToolCallsFromMessage } from "../fns/chatMessageUtils";
-
-interface ToolCallInvocationsViewProps {
-  message: z.infer<typeof ChatMlMessageSchema>;
-  toolCallNumbers?: number[];
-  renderResponse: (message: ChatMlMessage) => ReactNode;
-}
+import type { parseToolCallsFromMessage } from "../fns/chatMessageUtils";
 
 /**
  * Projection-only extras on tool-call entries. The normalized-parser
@@ -31,6 +25,13 @@ type ToolCallEntry = NonNullable<
   } | null;
 };
 
+interface ToolCallInvocationsViewProps {
+  message: z.infer<typeof ChatMlMessageSchema>;
+  toolCalls: ReturnType<typeof parseToolCallsFromMessage>;
+  toolCallNumbers?: number[];
+  renderResponse: (message: ChatMlMessage) => ReactNode;
+}
+
 /** Tool outputs are frequently JSON serialized as a string; show the
  * structure when it parses, the raw string otherwise. */
 function parseIfJsonString(value: unknown): unknown {
@@ -44,15 +45,16 @@ function parseIfJsonString(value: unknown): unknown {
 
 export function ToolCallInvocationsView({
   message,
+  toolCalls,
   toolCallNumbers,
   renderResponse,
 }: ToolCallInvocationsViewProps) {
-  const toolCalls = parseToolCallsFromMessage(message) as ToolCallEntry[];
+  const toolCallEntries = toolCalls as ToolCallEntry[];
 
   return (
     // pb-1 + the box's py-2 = the box's horizontal inset below the last table.
     <div className="flex flex-col gap-3 pb-1">
-      {toolCalls.map((toolCall, index) => {
+      {toolCallEntries.map((toolCall, index) => {
         const invocationNumber = toolCallNumbers?.[index];
         // Without a paired result the arguments are the whole card and need no label.
         const response = toolCall.response ?? undefined;
