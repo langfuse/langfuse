@@ -4,7 +4,7 @@ import {
   protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
 import { requestableFeatureKeys } from "@/src/features/feature-enablement-requests/features";
-import { requestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestService";
+import { FeatureEnablementRequestService } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestService";
 
 export const featureEnablementRequestsRouter = createTRPCRouter({
   requestFromAdmins: protectedOrganizationProcedure
@@ -16,9 +16,8 @@ export const featureEnablementRequestsRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       const orgId = ctx.session.orgId;
-      return requestFeatureFromAdmins({
-        prisma: ctx.prisma,
-        requester: ctx.session.user,
+      return new FeatureEnablementRequestService(ctx.prisma).requestFromAdmins({
+        session: ctx.session,
         orgId,
         orgName: ctx.session.user.organizations.find((o) => o.id === orgId)
           ?.name,

@@ -3,7 +3,11 @@ import { useState } from "react";
 import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { type RequestableFeature } from "@/src/features/feature-enablement-requests/features";
+import {
+  FEATURE_REQUESTED_BUTTON_LABEL,
+  type RequestableFeature,
+  requestableFeatures,
+} from "@/src/features/feature-enablement-requests/features";
 
 const statusMessages = {
   sent: {
@@ -29,21 +33,28 @@ const showRequestWarning = (description: string) =>
     "WARNING",
   );
 
-/** Lets a member email their organization admins to enable a feature. */
+export type FeatureEnablementRequestState = {
+  isRequested: boolean;
+  isPending: boolean;
+  label: string;
+  request: () => void;
+};
+
+/** Lets a member email their organization admins to enable or set up a feature. */
 export function useRequestFeatureFromAdmins({
   organizationId,
   feature,
 }: {
   organizationId: string | undefined;
   feature: RequestableFeature;
-}) {
-  const [isRequested, setIsRequested] = useState(false);
+}): FeatureEnablementRequestState {
+  const [requestedOrgId, setRequestedOrgId] = useState<string | null>(null);
   const mutation = api.featureEnablementRequests.requestFromAdmins.useMutation({
-    onSuccess: ({ status }) => {
+    onSuccess: ({ status }, { orgId }) => {
       switch (status) {
         case "sent":
         case "already_requested":
-          setIsRequested(true);
+          setRequestedOrgId(orgId);
           showSuccessToast({
             ...statusMessages[status],
             operation: "featureEnablementRequests.requestFromAdmins",
@@ -67,11 +78,18 @@ export function useRequestFeatureFromAdmins({
     },
   });
 
+  const isRequested =
+    organizationId !== undefined && requestedOrgId === organizationId;
+  const label = isRequested
+    ? FEATURE_REQUESTED_BUTTON_LABEL
+    : requestableFeatures[feature].requestButtonLabel;
+
   return {
     isRequested,
     isPending: mutation.isPending,
+    label,
     request: () => {
-      if (!organizationId) return;
+      if (!organizationId || isRequested || mutation.isPending) return;
       mutation.mutate({ orgId: organizationId, feature });
     },
   };

@@ -52,6 +52,11 @@ export const AskAdmin = meta.story({
       state: "ask-admin",
       setupOptions: [],
     },
+    requestSetup: {
+      isRequested: false,
+      isPending: false,
+      request: fn(),
+    },
   },
 });
 

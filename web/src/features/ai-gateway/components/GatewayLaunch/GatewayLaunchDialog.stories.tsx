@@ -40,6 +40,39 @@ export const AskAdmin = meta.story({
     state: "ask-admin",
     open: true,
     onOpenChange: fn(),
+    requestSetup: {
+      isRequested: false,
+      isPending: false,
+      request: fn(),
+    },
+  },
+});
+
+export const AskAdminPending = meta.story({
+  args: {
+    organizationId,
+    state: "ask-admin",
+    open: true,
+    onOpenChange: fn(),
+    requestSetup: {
+      isRequested: false,
+      isPending: true,
+      request: fn(),
+    },
+  },
+});
+
+export const AskAdminRequested = meta.story({
+  args: {
+    organizationId,
+    state: "ask-admin",
+    open: true,
+    onOpenChange: fn(),
+    requestSetup: {
+      isRequested: true,
+      isPending: false,
+      request: fn(),
+    },
   },
 });
 

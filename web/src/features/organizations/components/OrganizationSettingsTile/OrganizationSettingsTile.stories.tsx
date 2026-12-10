@@ -1,3 +1,5 @@
+import { fn } from "storybook/test";
+
 import preview from "@/.storybook/preview";
 import { OrganizationSettingsTile } from "./OrganizationSettingsTile";
 
@@ -23,7 +25,25 @@ export const GatewayHasKey = meta.story({
 });
 
 export const GatewaySetupPending = meta.story({
-  args: { state: "gatewaySetupPending" },
+  args: {
+    state: "gatewaySetupPending",
+    requestGatewaySetup: {
+      isRequested: false,
+      isPending: false,
+      request: fn(),
+    },
+  },
+});
+
+export const GatewaySetupPendingRequested = meta.story({
+  args: {
+    state: "gatewaySetupPending",
+    requestGatewaySetup: {
+      isRequested: true,
+      isPending: false,
+      request: fn(),
+    },
+  },
 });
 
 export const GatewayLoading = meta.story({

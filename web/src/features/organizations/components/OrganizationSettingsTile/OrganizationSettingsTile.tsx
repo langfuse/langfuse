@@ -11,6 +11,8 @@ import {
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
+import { RequestFeatureFromAdminsButton } from "@/src/features/feature-enablement-requests/components/RequestFeatureFromAdminsButton/RequestFeatureFromAdminsButton";
+import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 
 export type OrganizationSettingsTileState =
   | "noProjects"
@@ -24,6 +26,10 @@ export type OrganizationSettingsTileProps = {
   orgId: string;
   orgName: string;
   state: OrganizationSettingsTileState;
+  requestGatewaySetup?: Pick<
+    FeatureEnablementRequestState,
+    "isRequested" | "isPending" | "request"
+  >;
 };
 
 /** OrganizationSettingsTile shows a member without projects their next step in the org */
@@ -31,8 +37,9 @@ export function OrganizationSettingsTile({
   orgId,
   orgName,
   state,
+  requestGatewaySetup,
 }: OrganizationSettingsTileProps) {
-  const actions = tileActions(state, orgId);
+  const actions = tileActions(state, orgId, requestGatewaySetup);
   return (
     <Card>
       <CardHeader>
@@ -77,7 +84,11 @@ function tileDescription(
   }
 }
 
-function tileActions(state: OrganizationSettingsTileState, orgId: string) {
+function tileActions(
+  state: OrganizationSettingsTileState,
+  orgId: string,
+  requestGatewaySetup?: OrganizationSettingsTileProps["requestGatewaySetup"],
+) {
   const settingsButton = (
     <Button
       variant="secondary"
@@ -112,7 +123,19 @@ function tileActions(state: OrganizationSettingsTileState, orgId: string) {
     case "gatewayLoading":
       return null;
     case "gatewaySetupPending":
-      return docsButton;
+      return (
+        <>
+          {requestGatewaySetup ? (
+            <RequestFeatureFromAdminsButton
+              feature="aiGateway"
+              isRequested={requestGatewaySetup.isRequested}
+              isPending={requestGatewaySetup.isPending}
+              onRequest={requestGatewaySetup.request}
+            />
+          ) : null}
+          {docsButton}
+        </>
+      );
     case "gatewayNoKey":
       return (
         <>

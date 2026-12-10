@@ -20,13 +20,10 @@ export function InAppAgentDisabledDialog({
     feature: "halo",
   });
   const canRequestFromAdmins = !canUpdateOrgSettings && Boolean(organizationId);
-  const requestLabel = adminRequest.isRequested
-    ? "Admins notified"
-    : "Ask admins to enable";
   const actions = canRequestFromAdmins
     ? [
         {
-          label: requestLabel,
+          label: adminRequest.label,
           loading: adminRequest.isPending,
           disabled: adminRequest.isRequested,
           onClick: adminRequest.request,

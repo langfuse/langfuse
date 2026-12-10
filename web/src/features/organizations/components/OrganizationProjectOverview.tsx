@@ -41,6 +41,7 @@ import { ErrorPage } from "@/src/components/ErrorPage";
 import { GatewayLaunchBanner } from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchBanner";
 import { useGatewayLaunchTarget } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
 import { gatewayOnlyLanding } from "@/src/features/organizations/utils/gatewayOnlyLanding";
 import { OrganizationSettingsTile } from "@/src/features/organizations/components/OrganizationSettingsTile/OrganizationSettingsTile";
@@ -308,8 +309,26 @@ const OrganizationActionButtons = ({ orgId }: { orgId: string }) => {
 /** ConnectedGatewayMemberTile loads the member's gateway status into the tile */
 const ConnectedGatewayMemberTile = ({ org }: { org: Organization }) => {
   const state = useGatewayMemberStatus(org.id);
+  const canManageGateway = useHasOrganizationAccess({
+    organizationId: org.id,
+    scope: "gateway:manage",
+  });
+  const gatewaySetupRequest = useRequestFeatureFromAdmins({
+    organizationId:
+      !canManageGateway && state === "gatewaySetupPending" ? org.id : undefined,
+    feature: "aiGateway",
+  });
   return (
-    <OrganizationSettingsTile orgId={org.id} orgName={org.name} state={state} />
+    <OrganizationSettingsTile
+      orgId={org.id}
+      orgName={org.name}
+      state={state}
+      requestGatewaySetup={
+        !canManageGateway && state === "gatewaySetupPending"
+          ? gatewaySetupRequest
+          : undefined
+      }
+    />
   );
 };
 
@@ -464,6 +483,13 @@ export const OrganizationProjectOverview = () => {
         ]
       : [];
   const gatewayLaunchTarget = useGatewayLaunchTarget(gatewayLaunchCandidates);
+  const gatewaySetupRequest = useRequestFeatureFromAdmins({
+    organizationId:
+      gatewayLaunchTarget?.state === "ask-admin"
+        ? gatewayLaunchTarget.organizationId
+        : undefined,
+    feature: "aiGateway",
+  });
   const userId = session.data?.user?.id;
 
   if (landing && !landing.canUseGateway) {
@@ -500,7 +526,15 @@ export const OrganizationProjectOverview = () => {
         v4UpgradeUiEnabled,
         gatewayBanner:
           gatewayLaunchTarget && userId ? (
-            <GatewayLaunchBanner target={gatewayLaunchTarget} userId={userId} />
+            <GatewayLaunchBanner
+              target={gatewayLaunchTarget}
+              userId={userId}
+              requestSetup={
+                gatewayLaunchTarget.state === "ask-admin"
+                  ? gatewaySetupRequest
+                  : undefined
+              }
+            />
           ) : null,
       })}
     />

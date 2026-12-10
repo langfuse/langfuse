@@ -8,6 +8,8 @@ import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDia
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { type GatewayLaunchState } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
+import { RequestFeatureFromAdminsButton } from "@/src/features/feature-enablement-requests/components/RequestFeatureFromAdminsButton/RequestFeatureFromAdminsButton";
+import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
 
@@ -29,20 +31,34 @@ const copy = {
   },
 };
 
+export type GatewayLaunchDialogProps = {
+  organizationId: string;
+  state: GatewayLaunchState;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  requestSetup?: Pick<
+    FeatureEnablementRequestState,
+    "isRequested" | "isPending" | "request"
+  >;
+};
+
 export function GatewayLaunchDialog({
   organizationId,
   state,
   open,
   onOpenChange,
-}: {
-  organizationId: string;
-  state: GatewayLaunchState;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+  requestSetup,
+}: GatewayLaunchDialogProps) {
   const capture = usePostHogClientCapture();
   const { title, lead, points } =
     copy[state === "get-key" ? "member" : "admin"];
+
+  const handleLearnMoreClick = () =>
+    capture("ai_gateway_launch:dialog_learn_more_clicked", { state });
+  const handleSetupClick = () =>
+    capture("ai_gateway_launch:dialog_setup_clicked");
+  const handleGetKeyClick = () =>
+    capture("ai_gateway_launch:dialog_get_key_clicked");
 
   return (
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- design-system Dialog has no hero slot
@@ -90,50 +106,78 @@ export function GatewayLaunchDialog({
               href={GATEWAY_OVERVIEW_DOCS_URL}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() =>
-                capture("ai_gateway_launch:dialog_learn_more_clicked", {
-                  state,
-                })
-              }
+              onClick={handleLearnMoreClick}
               className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm"
             >
               Learn more
               <ArrowUpRight size="sm" aria-hidden="true" />
             </Link>
-            {state === "setup" && (
-              <span
-                onClick={() =>
-                  capture("ai_gateway_launch:dialog_setup_clicked")
-                }
-              >
-                <Button
-                  variant="primary"
-                  text="Set up gateway"
-                  href={buildGatewayPagePath(organizationId)}
-                />
-              </span>
-            )}
-            {state === "get-key" && (
-              <span
-                onClick={() =>
-                  capture("ai_gateway_launch:dialog_get_key_clicked")
-                }
-              >
-                <Button
-                  variant="primary"
-                  text="Get gateway key"
-                  href={buildGatewayPagePath(organizationId, "api-keys")}
-                />
-              </span>
-            )}
-            {state === "ask-admin" && (
-              <p role="status" className="text-muted-foreground text-sm">
-                Ask your admin to set it up.
-              </p>
-            )}
+            <GatewayLaunchDialogAction
+              organizationId={organizationId}
+              state={state}
+              onSetupClick={handleSetupClick}
+              onGetKeyClick={handleGetKeyClick}
+              requestSetup={requestSetup}
+            />
           </div>
         </div>
       </DialogContent>
     </Dialog>
   );
+}
+
+function GatewayLaunchDialogAction({
+  organizationId,
+  state,
+  onSetupClick,
+  onGetKeyClick,
+  requestSetup,
+}: {
+  organizationId: string;
+  state: GatewayLaunchState;
+  onSetupClick: () => void;
+  onGetKeyClick: () => void;
+  requestSetup?: Pick<
+    FeatureEnablementRequestState,
+    "isRequested" | "isPending" | "request"
+  >;
+}) {
+  switch (state) {
+    case "setup":
+      return (
+        <span onClick={onSetupClick}>
+          <Button
+            variant="primary"
+            text="Set up gateway"
+            href={buildGatewayPagePath(organizationId)}
+          />
+        </span>
+      );
+    case "get-key":
+      return (
+        <span onClick={onGetKeyClick}>
+          <Button
+            variant="primary"
+            text="Get gateway key"
+            href={buildGatewayPagePath(organizationId, "api-keys")}
+          />
+        </span>
+      );
+    case "ask-admin":
+      if (requestSetup) {
+        return (
+          <RequestFeatureFromAdminsButton
+            feature="aiGateway"
+            isRequested={requestSetup.isRequested}
+            isPending={requestSetup.isPending}
+            onRequest={requestSetup.request}
+          />
+        );
+      }
+      return (
+        <p role="status" className="text-muted-foreground text-sm">
+          Ask your admin to set it up.
+        </p>
+      );
+  }
 }
