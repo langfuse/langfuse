@@ -1,9 +1,10 @@
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 
 /**
- * Copies the request a member sends to an admin, confirms it with a toast and
- * reports the copied state for the button label.
+ * Copies the request a member sends to an admin, reports the outcome with a
+ * toast and exposes the copied state for the button label.
  */
 export function useCopyAdminRequest() {
   const { copy, isCopied } = useCopyToClipboard({ successDuration: 2_000 });
@@ -17,7 +18,13 @@ export function useCopyAdminRequest() {
           description: "Paste it into a message to your admin.",
         });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        showErrorToast("Copy failed", "Could not write to the clipboard.", {
+          operation: "in_app_agent_admin_request.copy",
+          errorOrigin: "frontend",
+          errorCategory: "permission",
+        });
+      });
   };
 
   return { copyRequest, isRequestCopied: isCopied };
