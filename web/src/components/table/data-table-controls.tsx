@@ -1,5 +1,5 @@
 /* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/no-margin-on-root-elements */
 import {
   type default as React,
   useContext,
@@ -1311,12 +1311,12 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
 const FilterAccordionItemPrimitive = AccordionPrimitive.Item;
 
 const FilterAccordionContent = ({
-  className,
   children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) => (
-  <AccordionPrimitive.Content className="overflow-hidden text-sm" {...props}>
-    <div className={cn("pt-1 pb-2", className)}>{children}</div>
+}: {
+  children: React.ReactNode;
+}) => (
+  <AccordionPrimitive.Content className="overflow-hidden text-sm">
+    <div className="pt-1 pb-2">{children}</div>
   </AccordionPrimitive.Content>
 );
 
@@ -1415,7 +1415,7 @@ function FilterAccordionItem({
           </FacetHeader>
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
-      <FilterAccordionContent className="pb-2">
+      <FilterAccordionContent>
         <fieldset
           disabled={isDisabled}
           className={cn(
