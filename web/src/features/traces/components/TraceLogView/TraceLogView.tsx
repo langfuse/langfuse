@@ -417,12 +417,10 @@ export const TraceLogView = ({
           items={flatItems}
           columns={columns}
           getItemKey={(item) => item.node.id}
-          expandable
           renderExpanded={renderExpanded}
           expandedKeys={expandedKeys}
           onExpandedKeysChange={handleExpandedKeysChange}
           virtualized={isVirtualized}
-          overscan={100}
           collapsedRowHeight={COLLAPSED_ROW_HEIGHT}
           expandedRowHeight={EXPANDED_ROW_HEIGHT}
           renderRowPrefix={renderRowPrefix}
