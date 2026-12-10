@@ -1,5 +1,4 @@
 import { getVirtualModelHeaderError } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelHeaderError";
-import { normalizeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/normalizeVirtualModelConfig";
 import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
@@ -92,8 +91,8 @@ export function parseVirtualModelConfigDraft(
 
   const hasErrors = Object.values(errors).some(Boolean);
   const config =
-    !hasErrors && parsed.success
-      ? normalizeVirtualModelConfig(parsed.data)
+    !hasErrors && parsed.success && Object.keys(parsed.data).length > 0
+      ? parsed.data
       : undefined;
 
   const configuredCount = countConfiguredSections(draft);

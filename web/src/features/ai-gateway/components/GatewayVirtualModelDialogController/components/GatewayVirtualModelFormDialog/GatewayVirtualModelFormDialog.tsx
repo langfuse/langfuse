@@ -15,11 +15,9 @@ import {
   GATEWAY_VIRTUAL_MODEL_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
-import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
   type GatewayVirtualModelConfig,
-  GatewayVirtualModelConfigSchema,
   GatewayVirtualModelSlugSchema,
   type GatewayVirtualModelStep,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -493,19 +491,9 @@ function getSubmitDisabledReason(params: {
       }
     }
     const targetStates = params.parsedTargetConfigs[stepIndex] ?? [];
-    for (const [targetIndex, targetState] of targetStates.entries()) {
+    for (const targetState of targetStates) {
       if (targetState.hasErrors) {
         return `Fix invalid target overrides in ${stepLabel}`;
-      }
-      const merged = mergeVirtualModelConfig(
-        params.parsedVmConfig.config,
-        targetState.config,
-      );
-      if (
-        merged &&
-        !GatewayVirtualModelConfigSchema.safeParse(merged).success
-      ) {
-        return `Combined configuration for model ${targetIndex + 1} in ${stepLabel} exceeds limits`;
       }
     }
   }

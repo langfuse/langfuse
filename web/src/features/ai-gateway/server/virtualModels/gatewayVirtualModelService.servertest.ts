@@ -8,7 +8,6 @@ import {
 } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
-import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
 import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import {
   GatewayVirtualModelConfigSchema,
@@ -276,7 +275,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
   });
 
   it("merges virtual-model defaults with target overrides cleanly", () => {
-    const merged = mergeVirtualModelConfig(
+    const merged = GatewayVirtualModelService.mergeConfig(
       {
         defaultParams: {
           max_tokens: 4096,

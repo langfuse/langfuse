@@ -27,7 +27,7 @@ import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
+import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -727,7 +727,7 @@ function buildVirtualModelRouteSteps(
       ) {
         continue;
       }
-      const requestConfig = mergeVirtualModelConfig(
+      const requestConfig = GatewayVirtualModelService.mergeConfig(
         virtualModelConfig,
         target.config,
       );
