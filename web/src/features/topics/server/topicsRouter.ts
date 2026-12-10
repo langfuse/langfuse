@@ -188,7 +188,7 @@ const withTopicsWriteAccess = (
   });
 const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
 const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
-// Model checks return raw provider error messages, which can echo credentials.
+// Model checks return or throw raw provider error messages, which can echo credentials.
 const topicsUntracedWriteProcedure = withTopicsWriteAccess(
   protectedProjectProcedureWithoutTracing,
 );
@@ -705,7 +705,7 @@ export const topicsRouter = createTRPCRouter({
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
     ),
-  saveSetup: topicsWriteProcedure
+  saveSetup: topicsUntracedWriteProcedure
     .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
@@ -721,7 +721,7 @@ export const topicsRouter = createTRPCRouter({
         });
       return rule;
     }),
-  setAutomaticProcessing: topicsWriteProcedure
+  setAutomaticProcessing: topicsUntracedWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
       const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(
