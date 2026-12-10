@@ -114,11 +114,7 @@ export function JsonRowScrollable({
       />
 
       {/* Copy button (optional, on hover) */}
-      {enableCopy && (
-        <span className="contents [&>button]:mt-0.5 [&>button]:ml-[4px]">
-          <CopyButton value={row.value} theme={theme} />
-        </span>
-      )}
+      {enableCopy && <CopyButton value={row.value} theme={theme} />}
     </div>
   );
 }

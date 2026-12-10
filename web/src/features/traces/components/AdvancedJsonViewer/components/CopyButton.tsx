@@ -38,7 +38,7 @@ export function CopyButton({ value, theme }: CopyButtonProps) {
     <button
       type="button"
       onClick={handleCopy}
-      className="inline-flex items-center justify-center transition-opacity hover:opacity-100"
+      className="mt-0.5 ml-1 inline-flex items-center justify-center transition-opacity hover:opacity-100"
       style={{
         width: "12px",
         height: "12px",
