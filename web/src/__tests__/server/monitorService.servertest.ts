@@ -24,6 +24,7 @@ const baseMonitorInput = (projectId: string) => ({
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
   renotify: { mode: "OFF" as const },
+  notifyOnRecovery: true,
   status: MonitorStatusSchema.enum.ACTIVE,
   name: "High error rate",
   tags: [],

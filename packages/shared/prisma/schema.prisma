@@ -2656,8 +2656,9 @@ model Monitor {
   severity          MonitorSeverity @default(UNKNOWN)
   severityChangedAt DateTime?       @map("severity_changed_at")
 
-  noData   Json @map("no_data")
-  renotify Json
+  noData           Json    @map("no_data")
+  renotify         Json
+  notifyOnRecovery Boolean @default(true) @map("notify_on_recovery")
 
   // === Scheduling ===
   status           MonitorStatus @default(ACTIVE)
