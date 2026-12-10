@@ -505,9 +505,9 @@ export const OpenGroup = meta.story({
   },
 });
 
-/** Picking a collapsed group in the rail shows it among the groups again. */
-export const ReshowCollapsedGroup = meta.story({
-  name: "(Test) Picking a collapsed group in the rail shows it",
+/** Picking a collapsed group in the rail opens it; closing it leaves it collapsed. */
+export const OpenCollapsedGroup = meta.story({
+  name: "(Test) Picking a collapsed group in the rail opens it and keeps it collapsed",
   ...groupedStory(sentimentGroupsStory),
   play: async ({ canvas }) => {
     const rail = await canvas.findByRole("list", { name: "Other groups" });
@@ -515,10 +515,15 @@ export const ReshowCollapsedGroup = meta.story({
       within(rail).getByRole("button", { name: /^Neutral/ }),
     );
     await expect(
-      await canvas.findByRole("button", { name: /^Neutral, 3 topics/ }),
+      await canvas.findByRole("button", { name: /^Labels: Neutral/ }),
+    ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    const railAgain = await canvas.findByRole("list", { name: "Other groups" });
+    await expect(
+      within(railAgain).getByRole("button", { name: /^Neutral/ }),
     ).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: /Labels: 3 of 3 shown/ }),
+      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
     ).toBeVisible();
   },
 });

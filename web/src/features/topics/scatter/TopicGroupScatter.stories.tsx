@@ -52,7 +52,7 @@ export const Groups = meta.story({});
 
 /** Labels; Neutral is collapsed by default and waits under the map until picked. */
 export const Labels = meta.story({
-  name: "(Test) Picking a collapsed label shows it on the map",
+  name: "(Test) Picking a collapsed label opens it",
   args: { story: sentimentGroupsStory },
   play: async ({ canvas }) => {
     const rail = await canvas.findByRole("list", { name: "Other groups" });
@@ -60,11 +60,8 @@ export const Labels = meta.story({
       within(rail).getByRole("button", { name: /^Neutral/ }),
     );
     await expect(
-      await canvas.findByRole("button", { name: /Labels: 3 of 3 shown/ }),
+      await canvas.findByRole("button", { name: /^Labels: Neutral/ }),
     ).toBeVisible();
-    await expect(
-      canvas.queryByRole("list", { name: "Other groups" }),
-    ).not.toBeInTheDocument();
   },
 });
 

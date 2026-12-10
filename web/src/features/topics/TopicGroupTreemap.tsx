@@ -129,7 +129,8 @@ export function TopicGroupTreemap({
     );
   }
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    // The container spans the rail, so the map's right inset gives way to the rail at tile spacing.
+    <div className="@container flex min-h-0 min-w-0 flex-1 gap-2">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{content()}</div>
       {items.length > 0 && <TopicGroupRail items={items} />}
     </div>
@@ -230,7 +231,7 @@ function GroupArea({
 }) {
   const [ref, size] = useElementSize<HTMLDivElement>();
   return (
-    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden py-4 pl-4">
         <section
           ref={ref}

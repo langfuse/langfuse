@@ -1,5 +1,6 @@
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
-import { topicValue } from "./topic-value-display";
+import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
 import {
   type TopicGroupControls,
@@ -11,6 +12,8 @@ export type RailItem = {
   name: string;
   detail: string;
   count: number;
+  /** Trace count and share, shown on hover. */
+  counts: string;
   color?: string;
   selected?: boolean;
   onClick: () => void;
@@ -41,6 +44,8 @@ export function railItems({
   if (controls.openGroupId) return [];
   const items: RailItem[] = [];
   const value = (count: number) => topicValue(count, total).primary;
+  const counts = (count: number) =>
+    `${count.toLocaleString()} traces · ${shareLabel(count, total)} of traces`;
   for (const group of groups) {
     if (controls.shownGroupIds.has(group.id)) continue;
     items.push({
@@ -48,8 +53,9 @@ export function railItems({
       name: group.name,
       detail: `${value(group.count)} · collapsed`,
       count: group.count,
+      counts: counts(group.count),
       color: group.color,
-      onClick: () => controls.setGroupShown(group.id, true),
+      onClick: () => controls.openGroup(group.id),
     });
   }
   if (unassigned && controls.showUnassigned && onSelectTopic)
@@ -58,6 +64,7 @@ export function railItems({
       name: unassigned.name,
       detail: `${value(unassigned.count)} · shown smaller`,
       count: unassigned.count,
+      counts: counts(unassigned.count),
       color: unassigned.color,
       selected: selectedTopicId === unassigned.id,
       onClick: () => onSelectTopic(unassigned.id),
@@ -83,29 +90,45 @@ export function TopicGroupRail({ items }: { items: RailItem[] }) {
           // Heights follow the square root of the counts, so a dominant group cannot squeeze the rest.
           style={{ flexGrow: Math.sqrt(Math.max(1, item.count)), flexBasis: 0 }}
         >
-          <button
-            type="button"
-            onClick={item.onClick}
-            aria-pressed={item.selected}
-            className={cn(
-              "bg-muted hover:bg-accent text-muted-foreground hover:text-foreground flex min-h-0 w-full flex-col items-start gap-0.5 overflow-hidden rounded-md p-2 text-left",
-              item.selected && "text-foreground outline-foreground outline-2",
-            )}
-          >
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-bold">
-              {item.color && (
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: item.color }}
-                />
-              )}
-              <span className="truncate" title={item.name}>
-                {item.name}
+          <CustomTooltip
+            placement="left"
+            content={
+              <span className="ph-no-capture flex flex-col gap-0.5">
+                <span className="font-bold">{item.name}</span>
+                <span className="text-muted-foreground text-xs">
+                  {item.counts}
+                </span>
               </span>
-            </span>
-            <span className="text-xs">{item.detail}</span>
-          </button>
+            }
+          >
+            {({ getTriggerProps }) => (
+              <button
+                {...getTriggerProps()}
+                type="button"
+                onClick={item.onClick}
+                aria-pressed={item.selected}
+                className={cn(
+                  "bg-muted hover:bg-accent text-muted-foreground hover:text-foreground flex min-h-0 w-full flex-col items-start gap-0.5 overflow-hidden rounded-md p-2 text-left",
+                  item.selected &&
+                    "text-foreground outline-foreground outline-2",
+                )}
+              >
+                <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-bold">
+                  {item.color && (
+                    <span
+                      aria-hidden
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                  )}
+                  <span className="truncate" title={item.name}>
+                    {item.name}
+                  </span>
+                </span>
+                <span className="text-xs">{item.detail}</span>
+              </button>
+            )}
+          </CustomTooltip>
         </li>
       ))}
     </ul>

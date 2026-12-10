@@ -182,8 +182,7 @@ export function useTopicGroupView({
     if (!shown && openGroupId === groupId) setOpen(null);
   }
   function openGroup(groupId: string | null) {
-    // Opening a hidden group shows it, so the switch and the "N of M" count agree.
-    if (groupId && !shownGroupIds.has(groupId)) setGroupShown(groupId, true);
+    // Opening a collapsed group leaves it collapsed.
     setOpen(groupId ? { key: viewKey, id: groupId } : null);
   }
   function reset() {
