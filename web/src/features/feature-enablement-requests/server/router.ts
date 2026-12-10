@@ -4,7 +4,7 @@ import {
   protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
 import { requestableFeatureKeys } from "@/src/features/feature-enablement-requests/features";
-import { requestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/server/requestFeatureFromAdmins";
+import { requestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestService";
 
 export const featureEnablementRequestsRouter = createTRPCRouter({
   requestFromAdmins: protectedOrganizationProcedure
