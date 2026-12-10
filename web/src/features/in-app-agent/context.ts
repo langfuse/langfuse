@@ -65,7 +65,7 @@ export function getInAppAgentScreenContextDescription(
     return { type: "observation" };
   }
 
-  if (section === "traces" && ((detailId && detailId !== "setup") || peekId)) {
+  if (section === "traces" && (detailId || peekId)) {
     return { type: "trace" };
   }
 
