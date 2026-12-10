@@ -16,7 +16,10 @@ import {
   TOPICS_TEXT_VERSION,
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
-import { topicExecutionInputSchema } from "@langfuse/shared/topics";
+import {
+  topicExecutionInputSchema,
+  topicFacetLabels,
+} from "@langfuse/shared/topics";
 import { env } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
@@ -172,6 +175,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        outputConfig: {
+          clustering: { mode: "per_label" },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -926,6 +933,124 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("fits each label on its own only while facet labels are enabled", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const labelOf = (traceId: string) =>
+      Number(traceId.replace("trace", "")) % 2 ? "Negative" : "Positive";
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [labelOf(summary.traceId!)];
+
+    // Off: one fit across all summaries, as today.
+    state.executions.set("off", execution("off", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "off",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    const global = [...state.runs.values()].at(-1)!;
+    expect(global.config).not.toHaveProperty("clusteringMode");
+    expect(global.topics.every((topic) => topic.labels.length === 0)).toBe(
+      true,
+    );
+
+    topicFacetLabels.enabled = true;
+    try {
+      state.numeric.mockClear();
+      state.assignments.clear();
+      state.executions.set("on", execution("on", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "on",
+      });
+      expect(state.numeric).toHaveBeenCalledTimes(2);
+      const run = [...state.runs.values()].at(-1)!;
+      expect(run.config.clusteringMode).toBe("per_label");
+      expect(new Set(run.topics.map((topic) => topic.labels[0]))).toEqual(
+        new Set(["Negative", "Positive"]),
+      );
+      // Every trace lands on a topic of its own label.
+      const labelOfTopic = new Map(
+        run.topics.map((topic) => [topic.topicVersionId, topic.labels[0]]),
+      );
+      const placed = [...state.assignments.values()].filter(
+        (row) => row.runId === run.id && row.topicVersionId,
+      );
+      expect(placed.length).toBeGreaterThan(0);
+      for (const row of placed)
+        expect(labelOfTopic.get(row.topicVersionId!)).toBe(
+          labelOf(row.traceId!),
+        );
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("starts a refit from scratch when the clustering mode changed", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Labels follow the seeded clusters, so both modes find the same members.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.replace("trace", "")) < 50
+          ? "Negative"
+          : "Positive",
+      ];
+    state.executions.set("global", execution("global", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "global",
+    });
+    const topicIds = (id: string) =>
+      [...state.runs.values()]
+        .filter((run) => run.id === id || (id === "global" && !run.ruleId))
+        .at(-1)!
+        .topics.map((topic) => topic.topicId);
+    const global = topicIds("global");
+
+    topicFacetLabels.enabled = true;
+    try {
+      await refitContinuing("per-label", [labeled]);
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+    const perLabel = state.runs.get("per-label")!;
+    expect(perLabel.status).toBe("completed");
+    expect(perLabel.config.clusteringMode).toBe("per_label");
+    expect(topicIds("per-label").filter((id) => global.includes(id))).toEqual(
+      [],
+    );
+    expect(
+      perLabel.topics.every(
+        (topic) => topic.metadata.clusteringMode === "per_label",
+      ),
+    ).toBe(true);
+
+    await refitContinuing("global-again", [labeled]);
+    expect(state.runs.get("global-again")!.status).toBe("completed");
+    expect(
+      topicIds("global-again").filter((id) =>
+        topicIds("per-label").includes(id),
+      ),
+    ).toEqual([]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {
