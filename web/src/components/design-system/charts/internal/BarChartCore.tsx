@@ -9,16 +9,16 @@ import {
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
-import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
+import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
-import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import {
   ChartLegend,
   type ChartLegendItem,
 } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
-import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels";
+import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels.pure";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 
 export type BarChartDatum = {

@@ -7,8 +7,11 @@ export function measureYTickLabelWidth(label: string) {
       typeof document !== "undefined" && "CanvasRenderingContext2D" in window
         ? document.createElement("canvas").getContext("2d")
         : null;
-    if (measureContext)
+    if (measureContext) {
+      // The chart inherits the page font; measure labels with that same font.
+      // oxlint-disable-next-line @repo/no-impure-browser-apis
       measureContext.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+    }
   }
   return measureContext
     ? measureContext.measureText(label).width

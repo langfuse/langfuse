@@ -1,16 +1,16 @@
 "use client";
 
-import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
+import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine.pure";
 import type { ReactNode, ComponentProps } from "react";
-import { truncateWithSuffix } from "@langfuse/shared";
+import { truncateWithSuffix } from "@/src/fns/truncateWithSuffix.pure";
 
 import type { CartesianPlot } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { CartesianLayout, Y_AXIS_LABEL_GAP } from "./CartesianLayout.pure";
-import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartContainer } from "./ChartContainer.pure";
-import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
+import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants.pure";
 import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth.pure";
-import { shouldHideXAxisLabels } from "./fns/shouldHideXAxisLabels";
+import { shouldHideXAxisLabels } from "./fns/shouldHideXAxisLabels.pure";
 
 function ChartGrid({
   yTicks,
