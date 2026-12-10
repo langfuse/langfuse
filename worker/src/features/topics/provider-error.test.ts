@@ -138,20 +138,53 @@ describe("topicProviderError", () => {
     },
   );
 
-  it("keeps non-context 400 validation errors as invalid_input", () => {
-    const error = Object.assign(
-      new Error(
-        "Invalid parameter max_tokens: 8192 exceeds maximum allowed output tokens (4096).",
+  it.each([
+    [
+      "max_tokens output limit error",
+      Object.assign(
+        new Error(
+          "Invalid parameter max_tokens: 8192 exceeds maximum allowed output tokens (4096).",
+        ),
+        {
+          [Symbol.for("vercel.ai.error")]: true,
+          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
+          name: "AI_APICallError",
+          statusCode: 400,
+          isRetryable: false,
+        },
       ),
-      {
+    ],
+    [
+      "parameter length validation mentioning input is too long",
+      Object.assign(
+        new Error("Invalid parameter: input is too long for field user_id."),
+        {
+          [Symbol.for("vercel.ai.error")]: true,
+          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
+          name: "AI_APICallError",
+          statusCode: 400,
+          isRetryable: false,
+        },
+      ),
+    ],
+    [
+      "unrelated 400 echoing context-length phrases in non-message responseBody fields",
+      Object.assign(new Error("Invalid schema"), {
         [Symbol.for("vercel.ai.error")]: true,
         [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
         name: "AI_APICallError",
         statusCode: 400,
         isRetryable: false,
-      },
-    );
-
+        responseBody: JSON.stringify({
+          error: {
+            message: "Invalid schema",
+            param:
+              "Input is too long for requested model. This model's maximum context length is 128000 tokens.",
+          },
+        }),
+      }),
+    ],
+  ])("keeps %s as invalid_input", (_label, error) => {
     const failure = topicProviderError(error, {
       slot: "summary",
       provider: "OpenAI",

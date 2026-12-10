@@ -152,20 +152,32 @@ const CONTEXT_LENGTH_ERROR_CODES = new Set([
 ]);
 
 const CONTEXT_LENGTH_ERROR_PATTERNS = [
-  /context[_\s-]?(?:length|window)[_\s-]?exceeded/i,
-  /maximum (?:context|prompt) length/i,
-  /exceeds? (?:the )?(?:model'?s )?(?:maximum )?context (?:length|window|limit)/i,
-  /\b(?:prompt|input) is too long\b/i,
-  /\btoo many input tokens\b/i,
+  /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded(?:error)?\b/i,
+  /\b(?:model|endpoint)'?s maximum (?:context|prompt) length is \d+/i,
+  /\bmaximum context length is \d+ tokens\b/i,
+  /\btoo large for model with \d+ maximum context length\b/i,
+  /\b(?:input|prompt|messages?|request) exceeds? (?:the )?(?:model'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
+  /\binput length and max_tokens exceed context limit\b/i,
+  /\bprompt is too long:\s*\d+\s+tokens\b/i,
+  /\binput is too long for requested model\b/i,
   /\b(?:prompt|input)\s+tokens?\s+limit\s+exceeded\b/i,
-  /\b(?:input|prompt|total)\s+(?:number of\s+)?tokens?(?:\s+count)?\b[^.\n]{0,40}\bexceeds?\b/i,
-  /\bexceeds? (?:the )?(?:model'?s )?maximum (?:number of )?input tokens?\b/i,
+  /\b(?:input|prompt)\s+token(?:s|\s+count)\b[^.\n]{0,30}\bexceeds?\b[^.\n]{0,30}\b(?:max(?:imum)?|limit)\b/i,
+  /\bprompt exceeds the maximum number of tokens\b/i,
+  /\btoo many input tokens\b/i,
 ];
 
 function toRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object"
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+function parseJsonRecord(text: string): Record<string, unknown> | undefined {
+  try {
+    return toRecord(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
 }
 
 function hasContextLengthSignal(codes: string[], messages: string[]): boolean {
@@ -194,6 +206,16 @@ function collectDataSignals(
   }
 }
 
+function collectResponseBodySignals(
+  responseBody: unknown,
+  codes: string[],
+  messages: string[],
+): void {
+  if (typeof responseBody !== "string") return;
+  // Parse structured JSON fields rather than scanning raw responseBody text, which may echo request parameters.
+  collectDataSignals(parseJsonRecord(responseBody), codes, messages);
+}
+
 function isContextLengthExceededError(error: unknown): boolean {
   const codes: string[] = [];
   const messages: string[] = [];
@@ -202,9 +224,8 @@ function isContextLengthExceededError(error: unknown): boolean {
   if (providerError) {
     if (typeof providerError.message === "string")
       messages.push(providerError.message);
-    if (typeof providerError.responseBody === "string")
-      messages.push(providerError.responseBody);
     collectDataSignals(providerError.data, codes, messages);
+    collectResponseBodySignals(providerError.responseBody, codes, messages);
   }
 
   let current = error;
@@ -216,9 +237,8 @@ function isContextLengthExceededError(error: unknown): boolean {
     const record = current as Record<string, unknown>;
     if (typeof record.code === "string") codes.push(record.code);
     if (typeof record.message === "string") messages.push(record.message);
-    if (typeof record.responseBody === "string")
-      messages.push(record.responseBody);
     collectDataSignals(record.data, codes, messages);
+    collectResponseBodySignals(record.responseBody, codes, messages);
     current = record.cause ?? record.lastError;
   }
 
