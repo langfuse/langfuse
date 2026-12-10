@@ -214,7 +214,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
                       >
                         <ScoreCacheProvider>
                           <CorrectionCacheProvider>
-                            <SupportDrawerProvider defaultOpen={false}>
+                            <SupportDrawerProvider>
                               <V4MigrationPanelProvider defaultOpen={false}>
                                 <InAppAiAgentProvider defaultOpen={false}>
                                   {skipAppLayout ? (
