@@ -1,8 +1,8 @@
 import { Info } from "@langfuse/icons";
 import { type ComponentProps, type ReactElement } from "react";
 
-import { type CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { type CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip.pure";
+import { FormError } from "@/src/components/design-system/FormError/FormError.pure";
 import { FormFieldDescription } from "./components/FormFieldDescription/FormFieldDescription.pure";
 
 export function FormFieldLayout(
