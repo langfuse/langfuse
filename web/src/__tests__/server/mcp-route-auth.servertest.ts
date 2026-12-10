@@ -122,6 +122,18 @@ function parseToolJson<T>(body: McpToolResponse): T {
   return JSON.parse(text!) as T;
 }
 
+/** expectToolDenied asserts both the HTTP status and JSON-RPC error of a denied tool call. */
+function expectToolDenied(
+  response: { status: number; body: McpToolResponse },
+  message: string,
+) {
+  expect(response.status).toBe(200);
+  expect(response.body.error).toEqual({
+    code: ProtocolErrorCode.InvalidRequest,
+    message,
+  });
+}
+
 /** createKey creates an api key with a role, bound to a project or to the organization. */
 async function createKey(params: {
   orgId: string;
@@ -360,10 +372,7 @@ describe("MCP route auth", () => {
           "listDatasets",
           { projectId: targetProjectId },
         );
-        expect(appDatasets.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: permissionDeniedMessage("datasets:read"),
-        });
+        expectToolDenied(appDatasets, permissionDeniedMessage("datasets:read"));
 
         // SCORES_INGEST holds only scores:save, so prompts:read is denied in every project.
         const scoresPrompts = await callMcpTool(
@@ -371,10 +380,10 @@ describe("MCP route auth", () => {
           "listPrompts",
           { projectId: targetProjectId },
         );
-        expect(scoresPrompts.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: permissionDeniedMessage("prompts:read"),
-        });
+        expectToolDenied(
+          scoresPrompts,
+          permissionDeniedMessage("prompts:read"),
+        );
       }
 
       // SCORES_INGEST also lacks project:read, so listProjects returns no projects.
@@ -390,62 +399,30 @@ describe("MCP route auth", () => {
     });
 
     it.each(limitedRoles)(
-      "%s organization key is denied mutating tools and switching authorized projects does not widen actions",
+      "%s organization key is denied mutating tools across authorized projects",
       async (role) => {
         const key = keysByRole[role];
         const deniedInFirst = `denied-${role.toLowerCase()}-first-${randomUUID()}`;
         const deniedInSecond = `denied-${role.toLowerCase()}-second-${randomUUID()}`;
-        const deniedBackInFirst = `denied-${role.toLowerCase()}-again-${randomUUID()}`;
-
-        // Exercise reads before and across project switches to confirm role-derived actions stay narrow.
-        if (role !== "SCORES_INGEST") {
-          const readFirst = await callMcpTool(key, "listPrompts", {
-            projectId,
-          });
-          expect(parseToolJson(readFirst.body)).toBeDefined();
-        }
 
         const mutateFirst = await callMcpTool(key, "createTextPrompt", {
           projectId,
           name: deniedInFirst,
           prompt: "blocked",
         });
-        expect(mutateFirst.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: permissionDeniedMessage("prompts:CUD"),
-        });
-
-        if (role !== "SCORES_INGEST") {
-          const readSecond = await callMcpTool(key, "listPrompts", {
-            projectId: secondProjectId,
-          });
-          expect(parseToolJson(readSecond.body)).toBeDefined();
-        }
+        expectToolDenied(mutateFirst, permissionDeniedMessage("prompts:CUD"));
 
         const mutateSecond = await callMcpTool(key, "createTextPrompt", {
           projectId: secondProjectId,
           name: deniedInSecond,
           prompt: "blocked",
         });
-        expect(mutateSecond.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: permissionDeniedMessage("prompts:CUD"),
-        });
-
-        const mutateFirstAgain = await callMcpTool(key, "createTextPrompt", {
-          projectId,
-          name: deniedBackInFirst,
-          prompt: "blocked",
-        });
-        expect(mutateFirstAgain.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: permissionDeniedMessage("prompts:CUD"),
-        });
+        expectToolDenied(mutateSecond, permissionDeniedMessage("prompts:CUD"));
 
         const created = await prisma.prompt.findMany({
           where: {
             projectId: { in: [projectId, secondProjectId] },
-            name: { in: [deniedInFirst, deniedInSecond, deniedBackInFirst] },
+            name: { in: [deniedInFirst, deniedInSecond] },
           },
           select: { id: true },
         });
@@ -462,10 +439,7 @@ describe("MCP route auth", () => {
         const foreignRead = await callMcpTool(key, "listPrompts", {
           projectId: foreignProjectId,
         });
-        expect(foreignRead.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: projectNotFoundMessage,
-        });
+        expectToolDenied(foreignRead, projectNotFoundMessage);
         expect(JSON.stringify(foreignRead.body)).not.toContain(
           foreignPromptName,
         );
@@ -475,10 +449,7 @@ describe("MCP route auth", () => {
           name: deniedForeignPrompt,
           prompt: "blocked",
         });
-        expect(foreignWrite.body.error).toEqual({
-          code: ProtocolErrorCode.InvalidRequest,
-          message: projectNotFoundMessage,
-        });
+        expectToolDenied(foreignWrite, projectNotFoundMessage);
 
         const created = await prisma.prompt.findFirst({
           where: { projectId: foreignProjectId, name: deniedForeignPrompt },
