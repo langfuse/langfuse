@@ -646,7 +646,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -1291,7 +1290,6 @@ interface BooleanKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: BooleanKeyValueFilterEntry[];
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface StringKeyValueFacetProps extends BaseFacetProps {
@@ -1958,7 +1956,6 @@ function BooleanKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: BooleanKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1983,7 +1980,7 @@ function BooleanKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
