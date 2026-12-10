@@ -4,7 +4,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { SLOW_QUERY_HINT_TEXT, truncate } from "@langfuse/shared";
 import { Tooltip } from "../../Tooltip/Tooltip";
 import { ExpandToggle } from "../../ExpandToggle/ExpandToggle";
-import { useFitRowCount } from "./useFitRowCount";
+import { useFitRowCount } from "./useFitRowCount.pure";
 import { LineChart } from "../LineChart/LineChart";
 import { AreaChart } from "../AreaChart/AreaChart";
 import { BarChart } from "../BarChart/BarChart";
