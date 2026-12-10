@@ -11,6 +11,7 @@ import {
 } from "@langfuse/shared/src/server";
 
 import { getServerAuthSession } from "@/src/server/auth";
+import { clampQueryToDataAccess } from "@/src/features/dashboard/server/clampQueryToDataAccess";
 import {
   prepareExecuteQuery,
   toClickhouseQueryOpts,
@@ -82,7 +83,7 @@ export default async function handler(
     return;
   }
 
-  const { projectId, query, version, agentScope } = parsed.data;
+  const { projectId, query, version, agentScope, planHistory } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -136,7 +137,9 @@ export default async function handler(
     const prepared = await prepareExecuteQuery({
       projectId,
       agentScope,
-      query,
+      query: planHistory
+        ? clampQueryToDataAccess(query, sessionProject.organization.plan)
+        : query,
       version,
       enableSingleLevelOptimization: version === "v2",
     });

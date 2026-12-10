@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 
 import { ErrorPage } from "@/src/components/ErrorPage";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -26,7 +26,7 @@ export function MonitorPagePermissions({
   }
 
   if (!hasAccess) {
-    return <SupportOrUpgradePage />;
+    return <RoleLockedPage />;
   }
 
   return children;

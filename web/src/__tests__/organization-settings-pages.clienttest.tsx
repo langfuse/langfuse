@@ -70,6 +70,13 @@ vi.mock("@/src/features/entitlements/hooks", () => ({
   useHasEntitlement: vi.fn(),
   usePlan: vi.fn(),
 }));
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: () => ({
+    state: { kind: "open" },
+    plan: "oss",
+    organizationId: undefined,
+  }),
+}));
 
 vi.mock("@/src/ee/features/sso-settings/components/SSOSettings", () => ({
   SSOSettings: () => null,
@@ -143,6 +150,7 @@ describe("useOrganizationSettingsPages", () => {
     );
     vi.mocked(useHasOrganizationAccess).mockReturnValue(false);
     vi.mocked(usePlan).mockReturnValue("oss");
+    vi.mocked(isCloudPlan).mockReturnValue(false);
     vi.mocked(useIsCloudBillingAvailable).mockReturnValue(false);
     vi.mocked(useV4UpgradeUiFlag).mockReturnValue(false);
     vi.mocked(useIsFeatureEnabled).mockReturnValue(false);
@@ -183,6 +191,19 @@ describe("useOrganizationSettingsPages", () => {
 
     expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
       false,
+    );
+  });
+
+  it("keeps organization API key settings, locked, on Cloud without the admin-api entitlement", () => {
+    vi.mocked(useHasEntitlement).mockImplementation(() => false);
+    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
+    vi.mocked(usePlan).mockReturnValue("cloud:hobby");
+    vi.mocked(isCloudPlan).mockReturnValue(true);
+
+    const { result } = renderHook(() => useOrganizationSettingsPages());
+
+    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
+      true,
     );
   });
 
