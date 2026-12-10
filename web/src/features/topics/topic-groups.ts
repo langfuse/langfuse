@@ -18,7 +18,7 @@ export type TopicGroup = {
 };
 
 /** Leaves whose group is not on the map, e.g. a new topic not placed under a parent yet. */
-export const OTHER_GROUP_ID = "__other";
+const OTHER_GROUP_ID = "__other";
 
 export type TopicGroupDisplay = Omit<TopicGroup, "kind"> & {
   kind: TopicGroup["kind"] | "other";
@@ -128,7 +128,7 @@ export type TopicGroupControls = {
 type GroupOverrides = Record<string, boolean>;
 
 /** Shown groups: the user's switches, else the facet's defaults. Stale group IDs are ignored. */
-export function resolveShownGroups(
+function resolveShownGroups(
   groups: readonly Pick<TopicGroupDisplay, "id" | "collapsedByDefault">[],
   overrides: GroupOverrides | undefined,
 ): Set<string> {

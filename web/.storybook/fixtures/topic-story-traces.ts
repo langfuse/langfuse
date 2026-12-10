@@ -104,7 +104,7 @@ function jitter(seed: number) {
 }
 
 /** A grouped facet with its trace rows and a map whose groups sit in their own regions. */
-export function groupedStoryFacet({
+function groupedStoryFacet({
   facetId,
   name,
   groups,

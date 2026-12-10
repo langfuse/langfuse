@@ -563,7 +563,8 @@ function TopicsWorkspaceContent({
     (facet) => facet.facetId === selectedFacetId,
   );
   const facetGroups = useMemo(() => {
-    if (!groupFacet) return { groups: [], unassigned: undefined };
+    if (!groupFacet || groupFacet.groups.length === 0)
+      return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
       groups: prepareTopicGroups(groupFacet, topics),
