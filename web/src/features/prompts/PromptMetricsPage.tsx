@@ -1,9 +1,12 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { DataTable } from "@/src/components/table/data-table";
-import { useRowHeightLocalStorage } from "@/src/components/table/data-table-row-height-switch";
+import {
+  customRowHeightMenu,
+  useRowHeightLocalStorage,
+} from "@/src/components/table/data-table-row-height-switch";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { useOrderByState } from "@/src/features/orderBy";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { NumberParam, useQueryParams, withDefault } from "use-query-params";
@@ -13,26 +16,27 @@ import { createNumberTableColumn } from "@/src/components/design-system/table/co
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import {
-  useColumnVisibility,
-  useColumnOrder,
-} from "@/src/features/column-visibility";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type ScoreAggregate } from "@langfuse/shared";
-import Page from "@/src/components/layouts/page";
-import { DetailPageNav } from "@/src/features/navigate-detail-pages";
-import { TruncatedLabels } from "@/src/components/TruncatedLabels";
-import { getPromptTabs, PROMPT_TABS } from "@/src/features/navigation";
+import Page from "@/src/components/layouts/Page";
+import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
+import { toPromptLabelListItems } from "@/src/features/prompts/utils";
+import { LabelList } from "@/src/components/design-system/LabelList/LabelList";
 import {
-  useScoreColumns,
+  getPromptTabs,
+  PROMPT_TABS,
+} from "@/src/features/navigation/utils/prompt-tabs";
+import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
+import {
   scoreFilters,
   addPrefixToScoreKeys,
-} from "@/src/features/scores";
+} from "@/src/features/scores/lib/scoreColumns";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { useMemo } from "react";
-import { TableHeaderControls } from "@/src/components/table/table-header-controls";
+import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 
 export type PromptVersionTableRow = {
   version: number;
@@ -88,11 +92,7 @@ function joinPromptCoreAndMetricData(
 
 export default function PromptMetricsPage({
   promptName: promptNameProp,
-  // Defaults to true because this component always renders its own `Page`, so
-  // the header controls slot is available. Set false if ever embedded without
-  // a `Page` ancestor, to fall back to the toolbar.
-  showControlsInPageHeader = true,
-}: { promptName?: string; showControlsInPageHeader?: boolean } = {}) {
+}: { promptName?: string } = {}) {
   const router = useRouter();
   const projectId = useProjectIdFromURL() ?? "";
   const promptNameFromQuery = router.query.promptName;
@@ -110,7 +110,7 @@ export default function PromptMetricsPage({
     column: "startTime",
     order: "DESC",
   });
-  const [rowHeight, setRowHeight] = useRowHeightLocalStorage(
+  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "promptVersion",
     "s",
   );
@@ -194,17 +194,15 @@ export default function PromptMetricsPage({
       id: "labels",
       header: "Labels",
       isPinnedLeft: true,
-      size: 160,
+      size: 240,
       cell: ({ row }) => {
         const values: string[] = row.getValue("labels");
         return (
           values &&
           values.length > 0 && (
-            <TruncatedLabels
-              labels={values}
-              maxVisibleLabels={3}
-              className="-mr-8 flex max-h-full flex-wrap gap-1"
-              showSimpleBadges={true}
+            <LabelList
+              labels={toPromptLabelListItems(values)}
+              shouldWrap={false}
             />
           )
         );
@@ -218,7 +216,7 @@ export default function PromptMetricsPage({
       formatter: (value) => formatIntervalSeconds(value / 1000, 3),
       getValue: (value) => {
         if (!promptMetrics.isSuccess) return { type: "loading" };
-        if (!value) return undefined;
+        if (value == null) return undefined;
 
         return value;
       },
@@ -280,7 +278,7 @@ export default function PromptMetricsPage({
       columns: traceScoreColumns,
       cell: () => {
         return isTraceColumnLoading ? (
-          <Skeleton className="h-3 w-1/2"></Skeleton>
+          <div className="bg-skeleton h-3 w-1/2 rounded-md"></div>
         ) : null;
       },
     },
@@ -292,7 +290,7 @@ export default function PromptMetricsPage({
       columns: generationScoreColumns,
       cell: () => {
         return isGenerationColumnLoading ? (
-          <Skeleton className="h-3 w-1/2"></Skeleton>
+          <div className="bg-skeleton h-3 w-1/2 rounded-md"></div>
         ) : null;
       },
     },
@@ -402,20 +400,14 @@ export default function PromptMetricsPage({
         },
       }}
     >
-      {showControlsInPageHeader && (
-        <TableHeaderControls
-          timeRange={timeRange}
-          setTimeRange={setTimeRange}
-        />
-      )}
+      <TableHeaderControls timeRange={timeRange} setTimeRange={setTimeRange} />
       <div className="gap-3">
         <DataTableToolbar
           tableName="prompt-versions"
           columns={columns}
-          timeRange={showControlsInPageHeader ? undefined : timeRange}
-          setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
           rowHeight={rowHeight}
           setRowHeight={setRowHeight}
+          customRowHeight={customRowHeightMenu(rowHeights)}
           columnVisibility={columnVisibility}
           setColumnVisibility={setColumnVisibilityState}
           columnOrder={columnOrder}
@@ -452,6 +444,9 @@ export default function PromptMetricsPage({
         columnOrder={columnOrder}
         onColumnOrderChange={setColumnOrder}
         rowHeight={rowHeight}
+        customRowHeightPx={rowHeights.activeHeightPx}
+        onCustomRowHeightChange={rowHeights.setCustomPx}
+        onSelectRowHeight={setRowHeight}
       />
     </Page>
   );

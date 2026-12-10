@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { z } from "zod";
 
 import {
@@ -7,12 +6,15 @@ import {
 } from "@/src/server/api/trpc";
 import {
   getScoresGroupedByNameSourceType,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   convertDateToClickhouseDateTime,
+  shouldSkipScoresDedup,
 } from "@langfuse/shared/src/server";
 import { buildEstimateQuery } from "./buildEstimateQuery";
 import { buildScoreComparisonQuery } from "./buildScoreComparisonQuery";
 
+/** @internal */
 export const createScoreAnalyticsRouter = ({
   adaptiveFinalThreshold = 100_000,
   samplingThreshold = 100_000,
@@ -112,14 +114,18 @@ export const createScoreAnalyticsRouter = ({
           estimates.score2Count >= adaptiveFinalThreshold;
 
         // Estimate query time based on dataset size
-        const estimatedQueryTime =
-          estimates.estimatedMatchedCount > 1_000_000
-            ? "30-60s"
-            : estimates.estimatedMatchedCount > 500_000
-              ? "15-30s"
-              : estimates.estimatedMatchedCount > 100_000
-                ? "10-20s"
-                : "<10s";
+        const estimatedQueryTime = (() => {
+          if (estimates.estimatedMatchedCount > 1_000_000) {
+            return "30-60s";
+          }
+          if (estimates.estimatedMatchedCount > 500_000) {
+            return "15-30s";
+          }
+          if (estimates.estimatedMatchedCount > 100_000) {
+            return "10-20s";
+          }
+          return "<10s";
+        })();
 
         return {
           score1Count: estimates.score1Count,
@@ -264,6 +270,7 @@ export const createScoreAnalyticsRouter = ({
         // Adaptive FINAL logic: Only use FINAL for small datasets to avoid expensive merge
         // For large datasets, skip FINAL to improve performance (scores can be updated, so accuracy matters for recent data)
         const shouldUseFinal =
+          !shouldSkipScoresDedup(projectId) &&
           estimates.score1Count < adaptiveFinalThreshold &&
           estimates.score2Count < adaptiveFinalThreshold;
 
@@ -357,6 +364,7 @@ export const createScoreAnalyticsRouter = ({
             nBins,
           },
           tags: { projectId },
+          preferredClickhouseService: "ReadOnly",
           clickhouseSettings: {
             // Enable short-circuit evaluation to prevent correlation errors
             // This ensures if() conditions are evaluated before function calls

@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/export-rules */
 import { type FilterState, type QueryType } from "@langfuse/shared";
 import {
   AGGREGATION_LABELS,
@@ -6,11 +6,9 @@ import {
   GRANULARITIES,
   isTimeSeriesChartType,
 } from "@/src/features/chart-view/vocab";
-import { type ChartWidgetInput } from "@/src/features/chart-view";
-import {
-  type DataPoint,
-  getWidgetMissingBucketValue,
-} from "@/src/features/widgets";
+import type { ChartWidgetInput } from "@/src/features/chart-view/lib/chartConfigToWidget";
+import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
+import { getWidgetMissingBucketValue } from "@/src/features/widgets/utils";
 import { getScoreDimensionsForDataset } from "@/src/features/scores-chart-view/constants/scoreDimensions";
 import {
   getScoreMetricsForDataset,
@@ -68,6 +66,7 @@ const getScoreDimension = (
 };
 
 /** The executeQuery column name for a metric, e.g. `avg_value`, `count_count`. */
+/** @internal */
 export const scoreMetricField = (config: ScoreChartViewConfig): string =>
   `${config.aggregation}_${getScoreMetric(config.metric, config.dataset).measure}`;
 
@@ -277,16 +276,24 @@ export function scoreRowsToDataPoints(
       }
     }
 
-    const dim = hasBreakdown
-      ? dimensionValue(row[dimension.field as string])
-      : isNumber
-        ? undefined
-        : metric.label;
-    const metricValue = Array.isArray(value)
-      ? value
-      : isTimeSeries && value == null
-        ? null
-        : Number(value ?? 0);
+    const dim = (() => {
+      if (hasBreakdown) {
+        return dimensionValue(row[dimension.field as string]);
+      }
+      if (isNumber) {
+        return undefined;
+      }
+      return metric.label;
+    })();
+    const metricValue = (() => {
+      if (Array.isArray(value)) {
+        return value;
+      }
+      if (isTimeSeries && value == null) {
+        return null;
+      }
+      return Number(value ?? 0);
+    })();
     return { time_dimension, dimension: dim, metric: metricValue };
   });
 }

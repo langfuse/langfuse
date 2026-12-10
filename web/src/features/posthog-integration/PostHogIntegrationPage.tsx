@@ -1,10 +1,9 @@
-/* eslint-disable no-nested-ternary */
-import { PostHogLogo } from "@/src/components/PosthogLogo";
+import { PostHogLogo } from "@/src/components/PostHogLogo";
 import Header from "@/src/components/layouts/header";
-import ContainerPage from "@/src/components/layouts/container-page";
+import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { PostHogStatusSection } from "@/src/features/posthog-integration/components/PostHogStatusSection";
 import {
   PostHogIntegrationForm,
@@ -19,107 +18,17 @@ import {
 import {
   buildExportSourceContext,
   getExportSourceFormValue,
-  IntegrationSettingsSkeleton,
-} from "@/src/features/analytics-integrations";
-import { useLangfuseCloudRegion } from "@/src/features/organizations";
-import { useQueryProject } from "@/src/features/projects";
-import { useHasProjectAccess } from "@/src/features/rbac";
+} from "@/src/features/analytics-integrations/exportSource";
+import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { useQueryProject } from "@/src/features/projects/hooks";
+import { usePostHogIntegration } from "@/src/features/posthog-integration/usePostHogIntegration";
 import { api } from "@/src/utils/api";
 import { type RouterOutput } from "@/src/utils/types";
 import { Card } from "@/src/components/ui/card";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMemo } from "react";
-
-export default function PostHogIntegrationPage() {
-  const router = useRouter();
-  const projectId = router.query.projectId as string;
-
-  const hasAccess = useHasProjectAccess({
-    projectId,
-    scope: "integrations:CRUD",
-  });
-  const state = api.posthogIntegration.get.useQuery(
-    { projectId },
-    {
-      enabled: hasAccess,
-    },
-  );
-
-  const { project } = useQueryProject();
-
-  // A persisted fault outranks active/inactive: it is the state the admin has
-  // to act on, and it is cleared by the next successful sync.
-  const status =
-    state.isLoading || !hasAccess
-      ? undefined
-      : state.data?.config?.lastError
-        ? "error"
-        : state.data?.config?.enabled
-          ? "active"
-          : "inactive";
-
-  return (
-    <ContainerPage
-      headerProps={{
-        title: "PostHog Integration",
-        breadcrumb: [
-          { name: "Settings", href: `/project/${projectId}/settings` },
-        ],
-        actionButtonsLeft: <>{status && <StatusBadge type={status} />}</>,
-        actionButtonsRight: (
-          <Button
-            href="https://langfuse.com/integrations/analytics/posthog"
-            text="Integration Docs"
-            variant="secondary"
-          />
-        ),
-      }}
-    >
-      <p className="text-primary mb-4 text-sm">
-        We have teamed up with{" "}
-        <Link href="https://posthog.com" className="underline">
-          PostHog
-        </Link>{" "}
-        (OSS product analytics) to make Langfuse events/metrics available in
-        your PostHog dashboards. Upon activation, all historical data from your
-        project will be synced. After the initial sync, new data is
-        automatically synced every hour to keep your PostHog dashboards up to
-        date.
-      </p>
-      {!hasAccess && (
-        <p className="text-sm">
-          You current role does not grant you access to these settings, please
-          reach out to your project admin or owner.
-        </p>
-      )}
-      {hasAccess && (
-        <>
-          <Header title="Configuration" />
-          <Card className="p-3">
-            <PostHogLogo className="text-foreground mb-4 w-36" />
-            {!state.data || !project ? (
-              <IntegrationSettingsSkeleton />
-            ) : (
-              <ConnectedPostHogIntegrationForm
-                // Draft lifetime = entity identity, so background refetches
-                // cannot reset a draft in progress.
-                key={`${projectId}:${state.data.config ? "configured" : "new"}`}
-                state={state.data.config ?? undefined}
-                projectId={projectId}
-                writeMode={state.data.writeMode}
-                projectCreatedAt={project.createdAt}
-              />
-            )}
-          </Card>
-        </>
-      )}
-      {state.data?.config && (
-        <PostHogStatusSection config={state.data.config} />
-      )}
-    </ContainerPage>
-  );
-}
 
 const ConnectedPostHogIntegrationForm = ({
   state,
@@ -175,11 +84,19 @@ const ConnectedPostHogIntegrationForm = ({
     });
   }
 
+  const actionState = ((): "idle" | "saving" | "resetting" => {
+    if (mut.isPending) {
+      return "saving";
+    }
+    if (mutDelete.isPending) {
+      return "resetting";
+    }
+    return "idle";
+  })();
+
   return (
     <PostHogIntegrationForm
-      actionState={
-        mut.isPending ? "saving" : mutDelete.isPending ? "resetting" : "idle"
-      }
+      actionState={actionState}
       configurationState={state ? "configured" : "new"}
       defaultValues={{
         posthogHostname: state?.posthogHostName ?? "",
@@ -195,3 +112,73 @@ const ConnectedPostHogIntegrationForm = ({
     />
   );
 };
+
+export default function PostHogIntegrationPage() {
+  const router = useRouter();
+  const projectId = router.query.projectId as string;
+
+  const { hasAccess, query: state, status } = usePostHogIntegration(projectId);
+
+  const { project } = useQueryProject();
+
+  return (
+    <ContainerPage
+      headerProps={{
+        title: "PostHog Integration",
+        breadcrumb: [
+          { name: "Settings", href: `/project/${projectId}/settings` },
+        ],
+        actionButtonsLeft: status && <StatusBadge type={status} />,
+        actionButtonsRight: (
+          <Button
+            href="https://langfuse.com/integrations/analytics/posthog"
+            text="Integration Docs"
+            variant="secondary"
+          />
+        ),
+      }}
+    >
+      <p className="text-primary mb-4 text-sm">
+        We have teamed up with{" "}
+        <Link href="https://posthog.com" className="underline">
+          PostHog
+        </Link>{" "}
+        (OSS product analytics) to make Langfuse events/metrics available in
+        your PostHog dashboards. Upon activation, all historical data from your
+        project will be synced. After the initial sync, new data is
+        automatically synced every hour to keep your PostHog dashboards up to
+        date.
+      </p>
+      {!hasAccess && (
+        <p className="text-sm">
+          You current role does not grant you access to these settings, please
+          reach out to your project admin or owner.
+        </p>
+      )}
+      {hasAccess && (
+        <>
+          <Header title="Configuration" />
+          <Card className="p-3">
+            <PostHogLogo className="text-foreground mb-4 w-36" />
+            {!state.data || !project ? (
+              <IntegrationSettingsSkeleton />
+            ) : (
+              <ConnectedPostHogIntegrationForm
+                // Draft lifetime = entity identity, so background refetches
+                // cannot reset a draft in progress.
+                key={`${projectId}:${state.data.config ? "configured" : "new"}`}
+                state={state.data.config ?? undefined}
+                projectId={projectId}
+                writeMode={state.data.writeMode}
+                projectCreatedAt={project.createdAt}
+              />
+            )}
+          </Card>
+        </>
+      )}
+      {state.data?.config && (
+        <PostHogStatusSection config={state.data.config} />
+      )}
+    </ContainerPage>
+  );
+}

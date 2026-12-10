@@ -1,11 +1,17 @@
+mod aws_sigv4;
 mod capture;
 pub mod config;
+mod correlation;
+mod cpu;
+mod guardrails;
 pub mod http;
 pub mod inference;
 pub mod observability;
+mod policy_limits;
 pub mod providers;
 pub mod resolution;
 pub mod server;
+mod spend;
 pub mod telemetry;
 mod transport;
 

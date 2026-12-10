@@ -30,13 +30,19 @@ applicable instead of inventing keys or prices.
 
 For a reasoning model with prompt caching, use:
 
-| Bucket               | Required keys when supported                                         |
-| -------------------- | -------------------------------------------------------------------- |
-| Input                | `input`                                                              |
-| Cache read           | `input_cached_tokens`, `input_cache_read`, `cache_read_input_tokens` |
-| Explicit cache write | `input_cache_creation`, `cache_write_tokens`                         |
-| Output               | `output`                                                             |
-| Reasoning            | `output_reasoning_tokens`, `output_reasoning`, `reasoning_tokens`    |
+| Bucket               | Required keys when supported                                             |
+| -------------------- | ------------------------------------------------------------------------ |
+| Input                | `input`                                                                  |
+| Cache read           | `input_cached_tokens`, `input_cache_read`, `cache_read_input_tokens`     |
+| Explicit cache write | `input_cache_creation`, `cache_write_tokens`, `input_cache_write_tokens` |
+| Output               | `output`                                                                 |
+| Reasoning            | `output_reasoning_tokens`, `output_reasoning`, `reasoning_tokens`        |
+
+The ingestion usage mapping stores OpenAI `cache_write_tokens` details as
+`input_cache_write_tokens` and subtracts them from `input`, so every
+prompt-caching OpenAI model needs the cache-write family. Use the published
+write rate where OpenAI lists one; otherwise use the tier's `input` rate,
+because OpenAI bills those writes as ordinary input.
 
 Use only the applicable families for models without caching or reasoning.
 `gpt-5.6-sol` is the complete reasoning-and-caching template. Older
@@ -55,6 +61,10 @@ Use this mature Claude set when prompt caching is supported:
 | Five-minute cache write | `input_cache_creation_5m`                                            |
 | One-hour cache write    | `input_cache_creation_1h`                                            |
 | Cache read              | `cache_read_input_tokens`, `input_cache_read`, `input_cached_tokens` |
+| Thinking                | `output_reasoning_tokens`, `output_reasoning`, `reasoning_tokens`    |
+
+Ingestion subtracts reported thinking tokens from `output`, and Anthropic bills
+them as output, so price the thinking keys at the tier's output rate.
 
 The TTL-specific prices can differ, so do not treat the 5-minute and 1-hour
 keys as equal-price aliases. Verify which TTLs the model supports. Current

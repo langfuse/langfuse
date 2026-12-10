@@ -1,5 +1,7 @@
 import { Button } from "@/src/components/ui/button";
-import { usePlaygroundContext } from "@/src/features/playground/page/context";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
+import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,14 +9,14 @@ import {
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { Settings } from "lucide-react";
+import { Settings } from "@langfuse/icons";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { env } from "@/src/env.mjs";
 import { STREAMING_PREF_KEY } from "@/src/features/playground/page/storage/keys";
 import { captureUnknownError } from "@/src/utils/captureUnknownError";
 
 import { GenerationOutput } from "./GenerationOutput";
-import { ChatMessages } from "@/src/components/ChatMessages";
+import { ChatMessages } from "@/src/components/ChatMessages/ChatMessages";
 import { type MessagesContext } from "@/src/components/ChatMessages/types";
 import {
   ResizableHandle,
@@ -22,29 +24,13 @@ import {
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
 
-export const Messages: React.FC<MessagesContext> = (props) => {
-  return (
-    <div className="flex h-full flex-col space-y-4 pt-2">
-      <ResizablePanelGroup orientation="vertical">
-        <ResizablePanel minSize="10%">
-          <ChatMessages {...props} />
-        </ResizablePanel>
-        <ResizableHandle withHandle className="bg-transparent" />
-        <ResizablePanel
-          minSize="20%"
-          defaultSize="20%"
-          className="flex flex-col space-y-4"
-        >
-          <GenerationOutput />
-        </ResizablePanel>
-      </ResizablePanelGroup>
-      <SubmitButton />
-    </div>
-  );
-};
-
 const SubmitButton = () => {
   const { handleSubmit, isStreaming } = usePlaygroundContext();
+  const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
   const defaultStreamingEnabled =
     env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
   const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
@@ -56,6 +42,12 @@ const SubmitButton = () => {
     <div className="flex items-center gap-2">
       <Button
         className="flex-1"
+        disabled={!canExecute}
+        title={
+          canExecute
+            ? undefined
+            : "You don't have permission to execute the playground"
+        }
         onClick={() => {
           handleSubmit(streamingEnabled).catch((err) =>
             captureUnknownError("playground.run", err),
@@ -73,7 +65,7 @@ const SubmitButton = () => {
             className="h-8 w-8 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
             disabled={isStreaming}
           >
-            <Settings className="h-4 w-4" />
+            <Settings size="base" color="default" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
@@ -96,6 +88,27 @@ const SubmitButton = () => {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+    </div>
+  );
+};
+
+export const Messages: React.FC<MessagesContext> = (props) => {
+  return (
+    <div className="flex h-full flex-col space-y-4 pt-2">
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel minSize="10%">
+          <ChatMessages {...props} />
+        </ResizablePanel>
+        <ResizableHandle withHandle className="bg-transparent" />
+        <ResizablePanel
+          minSize="20%"
+          defaultSize="20%"
+          className="flex flex-col space-y-4"
+        >
+          <GenerationOutput />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+      <SubmitButton />
     </div>
   );
 };

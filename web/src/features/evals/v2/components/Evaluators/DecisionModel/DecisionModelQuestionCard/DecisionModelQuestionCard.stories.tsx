@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DecisionModelQuestionType } from "@langfuse/shared";
+import { DecisionModelQuestionType, EvalTargetObject } from "@langfuse/shared";
 import { fn } from "storybook/test";
 
 import preview from "../../../../../../../../.storybook/preview";
@@ -9,9 +9,9 @@ import { DecisionModelQuestionCard } from "./DecisionModelQuestionCard";
 const meta = preview.meta({ component: DecisionModelQuestionCard });
 
 const STATE_KEYS = ["input", "output"];
+const EXAMPLES = QUESTION_EXAMPLES[EvalTargetObject.EVENT];
 
 const base = {
-  index: 0,
   stateKeys: STATE_KEYS,
   expanded: true,
   onExpandedChange: fn(),
@@ -24,7 +24,7 @@ export const Choice = meta.story({
     ...base,
     question: {
       id: "q1",
-      ...QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      ...EXAMPLES[DecisionModelQuestionType.CHOICE],
     },
   },
   render: (args) => {
@@ -53,7 +53,7 @@ export const Score = meta.story({
     ...base,
     question: {
       id: "q2",
-      ...QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+      ...EXAMPLES[DecisionModelQuestionType.SCORE],
     },
   },
 });
@@ -63,7 +63,7 @@ export const YesNo = meta.story({
     ...base,
     question: {
       id: "q3",
-      ...QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
+      ...EXAMPLES[DecisionModelQuestionType.NOUL],
     },
   },
 });
@@ -106,7 +106,9 @@ export const Collapsed = meta.story({
     expanded: false,
     question: {
       id: "q1",
-      ...QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      ...EXAMPLES[DecisionModelQuestionType.NOUL],
+      scoreName: "user_frustrated",
+      instructions: "Does the user seem frustrated?",
     },
   },
 });
@@ -116,7 +118,7 @@ export const WithErrors = meta.story({
     ...base,
     question: {
       id: "q5",
-      ...QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      ...EXAMPLES[DecisionModelQuestionType.CHOICE],
       scoreName: "send_readiness",
       options: [
         { value: "ready", description: "" },

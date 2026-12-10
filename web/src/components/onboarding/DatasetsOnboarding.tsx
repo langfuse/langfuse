@@ -1,11 +1,19 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   SplashScreen,
   type ValueProposition,
-} from "@/src/components/ui/splash-screen";
+} from "@/src/components/ui/SplashScreen";
 import { ButtonWithIcon } from "@/src/components/ButtonWithIcon";
 import { DialogTrigger } from "@/src/components/ui/dialog";
 import { CreateDatasetDialogController } from "@/src/features/datasets/components/CreateDatasetDialogController";
-import { Database, Beaker, Zap, Code, LockIcon, PlusIcon } from "lucide-react";
+import {
+  Database,
+  Beaker,
+  Zap,
+  Code,
+  LockIcon,
+  PlusIcon,
+} from "@langfuse/icons";
 
 export function DatasetsOnboarding({ projectId }: { projectId: string }) {
   const valuePropositions: ValueProposition[] = [
@@ -65,7 +73,7 @@ export function DatasetsOnboarding({ projectId }: { projectId: string }) {
         label: "Learn More",
         href: "https://langfuse.com/docs/datasets",
       }}
-      videoSrc="https://static.langfuse.com/prod-assets/onboarding/datasets-overview-v1.mp4"
+      videoSrc="https://static.langfuse.com/prod-assets/onboarding/datasets-overview-v2.mp4"
     />
   );
 }

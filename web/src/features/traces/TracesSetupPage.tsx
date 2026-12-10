@@ -1,15 +1,22 @@
+/* eslint-disable @repo/component-file-structure */
 import React, { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { api, reportNonTrpcError } from "@/src/utils/api";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import ContainerPage from "@/src/components/layouts/container-page";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { ActionButton } from "@/src/components/ActionButton";
 import { SubHeader } from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import {
+  onboardingApiKeyCreateInput,
+  onboardingApiKeyHint,
+} from "@/src/features/apiKey/fns/onboardingApiKey";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
-import { type RouterOutput } from "@/src/utils/types";
-import { useQueryProject } from "@/src/features/projects";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { useQueryProject } from "@/src/features/projects/hooks";
 
 export const TracingSetup = ({
   projectId,
@@ -19,20 +26,37 @@ export const TracingSetup = ({
   hasTracingConfigured?: boolean;
 }) => {
   const baseUrl = useLangfuseBaseUrl();
-  const [apiKeys, setApiKeys] = useState<
-    RouterOutput["projectApiKeys"]["create"] | null
-  >(null);
+  const hasApiKeyCreateAccess = useHasProjectAccess({
+    projectId,
+    scope: "apiKeys:CUD",
+  });
+  const { data: session } = useSession();
+  const roleSelectionEnabled =
+    session?.environment?.apiKeyProjectRoleSelectionEnabled ?? false;
+  const keyHint = onboardingApiKeyHint(roleSelectionEnabled);
+  // The secret only works with the project it was created in, so a key
+  // created before switching projects must not show under the new one.
+  const [createdKey, setCreatedKey] = useState<{
+    projectId: string;
+    secretKey: string;
+  } | null>(null);
+  const apiKeys = createdKey?.projectId === projectId ? createdKey : null;
   const utils = api.useUtils();
   const mutCreateApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       utils.projectApiKeys.invalidate();
-      setApiKeys(data);
+      setCreatedKey({
+        projectId: variables.projectId,
+        secretKey: data.secretKey,
+      });
     },
   });
 
   const createApiKey = async () => {
     try {
-      await mutCreateApiKey.mutateAsync({ projectId });
+      await mutCreateApiKey.mutateAsync(
+        onboardingApiKeyCreateInput(projectId, roleSelectionEnabled),
+      );
     } catch (error) {
       reportNonTrpcError(error, "setup");
     }
@@ -46,16 +70,28 @@ export const TracingSetup = ({
           <ApiKeyDetailContent
             scope="project"
             secretKey={apiKeys.secretKey}
-            publicKey={apiKeys.publicKey}
+            projectId={projectId}
             baseUrl={baseUrl}
             className="mt-4"
-            showMcpSection={false}
+            showSetupTabs={false}
           />
         ) : (
           <div className="flex flex-col gap-4">
             <p className="text-muted-foreground text-sm">
               You need to create an API key to start tracing your application.
               You can create more keys later in the project settings.
+              {hasApiKeyCreateAccess && (
+                <>
+                  {" "}
+                  {keyHint.sentence}{" "}
+                  <span className="inline-flex align-middle">
+                    <InfoHint
+                      label={keyHint.tooltip.label}
+                      content={keyHint.tooltip.text}
+                    />
+                  </span>
+                </>
+              )}
             </p>
             <div className="flex gap-2">
               <Button

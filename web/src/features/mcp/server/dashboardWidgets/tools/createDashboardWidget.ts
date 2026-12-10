@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { z } from "zod";
 import {
   DashboardWidgetChartType,
@@ -6,17 +5,21 @@ import {
 } from "@langfuse/shared";
 import { metricAggregations } from "@langfuse/shared/query";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
-import { createPublicDashboardWidget } from "@/src/features/widgets/server";
-import { getWidgetImportFilterConfig } from "@/src/features/dashboard/server";
-import { StructuredPublicApiError } from "@/src/features/public-api";
+import { getWidgetImportFilterConfig } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 import {
-  PostUnstableDashboardWidgetBody,
+  type PostUnstableDashboardWidgetBody,
   PostUnstableDashboardWidgetView,
-} from "@/src/features/public-api/server";
-import { buildDashboardWidgetUrl } from "@langfuse/shared/src/server";
+} from "@/src/features/public-api/types/unstable-dashboard-widgets";
+import {
+  widgetDefinitionInput,
+  widgetCreateInput,
+  saveMcpWidget,
+} from "../widgetContract";
 
-export const DashboardWidgetFilterBaseSchema = z
+const DashboardWidgetFilterBaseSchema = z
   .object({
     column: z.string(),
     operator: z.string(),
@@ -26,7 +29,7 @@ export const DashboardWidgetFilterBaseSchema = z
   })
   .loose();
 
-export const DashboardWidgetChartConfigBaseSchema = z.object({
+const DashboardWidgetChartConfigBaseSchema = z.object({
   type: z.enum(DashboardWidgetChartType).optional(),
   row_limit: z.number().int().positive().max(1000).optional(),
   show_value_labels: z.boolean().optional(),
@@ -39,7 +42,8 @@ export const DashboardWidgetChartConfigBaseSchema = z.object({
     .optional(),
 });
 
-const CreateDashboardWidgetBaseSchema = z.object({
+/** A widget definition; renderWidget charts the same shape ad hoc. */
+export const CreateDashboardWidgetBaseSchema = z.object({
   name: z.string().min(1).describe("Human-readable widget name."),
   description: z
     .string()
@@ -50,8 +54,11 @@ const CreateDashboardWidgetBaseSchema = z.object({
   ),
   dimensions: z
     .array(z.object({ field: z.string().min(1) }))
+    .max(MAX_PIVOT_TABLE_DIMENSIONS, {
+      error: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+    })
     .describe(
-      "Breakdown dimensions. Non-pivot charts support at most one dimension.",
+      `Breakdown dimensions. Pivot tables support at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions. Non-pivot charts support at most one dimension.`,
     ),
   metrics: z
     .array(
@@ -73,7 +80,7 @@ const CreateDashboardWidgetBaseSchema = z.object({
   ),
 });
 
-const throwActionableDashboardWidgetError = (
+export const throwActionableDashboardWidgetError = (
   error: unknown,
   input: z.infer<typeof PostUnstableDashboardWidgetBody>,
 ): never => {
@@ -85,15 +92,21 @@ const throwActionableDashboardWidgetError = (
     (field === "filters"
       ? Array.from(getWidgetImportFilterConfig(input.view).allowedColumns)
       : []);
-  const fieldLabel = field?.startsWith("dimensions")
-    ? "dimensions"
-    : field?.endsWith(".agg")
-      ? "aggregations"
-      : field?.endsWith(".measure")
-        ? "measures"
-        : field === "filters"
-          ? "filter columns"
-          : "values";
+  const fieldLabel = (() => {
+    if (field?.startsWith("dimensions")) {
+      return "dimensions";
+    }
+    if (field?.endsWith(".agg")) {
+      return "aggregations";
+    }
+    if (field?.endsWith(".measure")) {
+      return "measures";
+    }
+    if (field === "filters") {
+      return "filter columns";
+    }
+    return "values";
+  })();
   const supportedValuesHint =
     allowedValues.length > 0
       ? ` Supported ${fieldLabel} for "${input.view}": ${allowedValues.join(", ")}.`
@@ -108,41 +121,22 @@ export const [createDashboardWidgetTool, handleCreateDashboardWidget] =
   defineTool({
     name: "createDashboardWidget",
     action: "dashboards:CUD",
-    description: [
-      "Create a dashboard widget (a standalone chart definition you place on any dashboard).",
-      "Widgets are useful to visualize Langfuse project data and give informative breakdowns to the user.",
-      "This creates the widget only; place it on a dashboard with the addDashboardPlacement tool.",
-      "The result includes a url field; use it to link to the created widget.",
-    ].join(" "),
-    baseSchema: CreateDashboardWidgetBaseSchema,
-    inputSchema: PostUnstableDashboardWidgetBody,
-    destructiveHint: true,
-    handler: async (input, context) =>
+    description:
+      "Create a chart or Markdown widget using {definition: {schemaVersion: 1, kind, config}}. Read getDashboardWidgetGuide first. Classic view/metrics/chartType inputs are not accepted: use one query in a multiQuery definition instead. Place the returned id on a dashboard with addDashboardPlacement. Halo writes require approval.",
+    baseSchema: z.strictObject({ definition: widgetDefinitionInput }),
+    inputSchema: widgetCreateInput,
+    annotations: { destructiveHint: true },
+    handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboard_widgets.create",
         context,
-        attributes: {
-          "mcp.dashboard_widget_name": input.name,
-          "mcp.dashboard_widget_view": input.view,
-        },
-        fn: async (span) => {
-          const widget = await createPublicDashboardWidget({
-            projectId: context.projectId,
+        fn: async () => {
+          const result = await saveMcpWidget(
             input,
-            auditScope: context,
-          }).catch((error) =>
-            throwActionableDashboardWidgetError(error, input),
+            context,
+            "createDashboardWidget",
           );
-
-          span.setAttribute("mcp.dashboard_widget_id", widget.id);
-
-          return {
-            ...widget,
-            url: buildDashboardWidgetUrl({
-              projectId: context.projectId,
-              widgetId: widget.id,
-            }),
-          };
+          return { ...result.widget, url: result.url };
         },
       }),
   });

@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import type { ELK, ElkNode } from "elkjs";
 
 import {
@@ -115,8 +114,10 @@ const MAX_WRAP_NODES = 300;
  * The expanded (RIGHT) path is exempt: it unrolls loops into an ACYCLIC DAG and
  * is already bounded upstream (MAX_EXPANDED_EDGES + the MAX_WRAP_NODES wrapping
  * cap), so it lays out in ~2.5s even at its own limits.
+ * @internal
  */
 export const MAX_GRAPH_LAYOUT_EDGES = 2_000;
+/** @internal */
 export const MAX_GRAPH_LAYOUT_NODES = 2_500;
 
 /**
@@ -129,6 +130,7 @@ export const MAX_GRAPH_LAYOUT_NODES = 2_500;
  * graph freeze the tab for minutes on the fallback path.
  */
 const MAX_MAIN_THREAD_LAYOUT_EDGES = 250;
+/** @internal */
 export const MAX_MAIN_THREAD_LAYOUT_NODES = 500;
 
 /** True when a request is too big to lay out on the calling thread. */
@@ -190,6 +192,7 @@ function tooLargeLayout(request: GraphLayoutRequest): GraphLayout {
  *
  * JSON key, not a space-joined one: node ids are SDK-supplied names that
  * commonly contain spaces, so two distinct edges must not collide.
+ * @internal
  */
 export function dedupeEdges(
   edges: GraphCanvasData["edges"],
@@ -219,14 +222,21 @@ function buildElkGraph(request: GraphLayoutRequest): ElkNode {
     // the first/last layer so edge shape can't strand them mid-graph (e.g.
     // a root span's `root→__end__` edge would otherwise place __end__ in
     // the second column while the run continues to the right of it).
-    const constraint =
-      node.id === LANGFUSE_START_NODE_NAME ||
-      node.id === LANGGRAPH_START_NODE_NAME
-        ? "FIRST"
-        : node.id === LANGFUSE_END_NODE_NAME ||
-            node.id === LANGGRAPH_END_NODE_NAME
-          ? "LAST"
-          : null;
+    const constraint = (() => {
+      if (
+        node.id === LANGFUSE_START_NODE_NAME ||
+        node.id === LANGGRAPH_START_NODE_NAME
+      ) {
+        return "FIRST";
+      }
+      if (
+        node.id === LANGFUSE_END_NODE_NAME ||
+        node.id === LANGGRAPH_END_NODE_NAME
+      ) {
+        return "LAST";
+      }
+      return null;
+    })();
     return {
       id: node.id,
       width,
@@ -272,8 +282,8 @@ let elkInstance: Promise<ELK> | null = null;
 
 /**
  * Lazy-load ELK (~1MB) and reuse the instance. Only the main-thread fallback
- * path uses this — the worker imports elkjs directly (see
- * `workers/elk-layout.worker.ts`).
+ * path uses this — the worker runs elkjs's own prebuilt worker bundle, served
+ * by `pages/api/workers/elk-worker.ts`.
  */
 function getElk(): Promise<ELK> {
   if (!elkInstance) {
@@ -436,6 +446,7 @@ export async function layoutGraphOnThisThread(
 /**
  * Whole layout pipeline on the calling thread. The renderer goes through the
  * worker client instead; this is what the layout tests exercise.
+ * @internal
  */
 export async function computeGraphLayout(
   graph: GraphCanvasData,

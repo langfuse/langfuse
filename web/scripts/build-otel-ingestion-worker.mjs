@@ -4,9 +4,8 @@ import path from "node:path";
 import { build } from "esbuild";
 import Piscina from "piscina";
 
-const distDir = process.env.NEXT_DIST_DIR || ".next";
 const outfile = path.resolve(
-  distDir,
+  ".next",
   "standalone",
   "web",
   "otelIngestionWorker.js",
@@ -21,7 +20,7 @@ await build({
   bundle: true,
   format: "cjs",
   platform: "node",
-  target: "node24",
+  target: "node26",
   tsconfig: "tsconfig.json",
   footer: { js: "module.exports = module.exports.default;" },
   sourcemap: false,

@@ -3,6 +3,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   QueueName,
   TQueueJobTypes,
+  PostHogIntegrationProcessingQueue,
   logger,
   getTracesForAnalyticsIntegrations,
   getGenerationsForAnalyticsIntegrations,
@@ -25,21 +26,44 @@ import {
   transformEventForPostHog,
   transformScoreForPostHog,
 } from "./transformers";
+import { buildPostHogIntegrationProcessingJob } from "./handlePostHogIntegrationSchedule";
 import { decrypt } from "@langfuse/shared/encryption";
 import { PostHog } from "posthog-node";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
-import { recordExportFreshnessLag } from "../../services/exportFreshnessLagMetric";
+import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
-import { classifyCustomerFault } from "../integrations/customerFaultClassification";
-import { isRecordNotFoundError } from "../integrations/prismaErrors";
+import {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "../integrations/customerFaultClassification";
+import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { env, v4WritesToLegacyTables } from "../../env";
 
 // Counter for PostHog integrations auto-disabled after a deterministic
 // customer-config fault, tagged by `reason`. A classifier-regression
 // mass-disable shows up as a spike in the non-SSRF buckets vs a near-zero
 // baseline, separate from expected SSRF/abuse disables (mirrors blob's metric).
+/** @internal */
 export const POSTHOG_INTEGRATION_DISABLED_METRIC =
   "langfuse.posthog.integration_disabled.count";
+
+// How long a host must keep answering 404 before the export is disabled. A
+// self-hosted PostHog can 404 while it redeploys, longer than one run's retries.
+/** @internal */
+export const POSTHOG_NOT_FOUND_DISABLE_AFTER_MS = 6 * 60 * 60 * 1000;
+
+// Stored in lastError while the integration stays enabled, and shown in the
+// settings status section. Naming the host restarts the window on a host change.
+/** @internal */
+export const postHogNotFoundError = (host: string) =>
+  `PostHog returned 404 for ${host}. This host does not accept PostHog events; check the PostHog host setting.`;
+
+// Written on disable. It must not equal postHogNotFoundError(host): the
+// re-enable keeps lastError, and time spent disabled must not count toward
+// the next window.
+/** @internal */
+export const postHogNotFoundDisabledError = (host: string) =>
+  `${postHogNotFoundError(host)} The export was disabled after the host kept returning 404 for ${POSTHOG_NOT_FOUND_DISABLE_AFTER_MS / 3_600_000} hours.`;
 
 type PostHogExecutionConfig = {
   projectId: string;
@@ -93,6 +117,7 @@ type PostHogClientOptions = NonNullable<
 // Wrap the SDK's fetch transport to count gzipped on-wire upload volume for
 // the export-volume metric. Capture V0 uses /batch/ and the opt-in Capture V1
 // mode uses /i/v1/analytics/events; feature-flag requests are excluded.
+/** @internal */
 export const countingFetch =
   (volume: { bytes: number }): PostHogClientOptions["fetch"] =>
   async (url, options) => {
@@ -102,12 +127,14 @@ export const countingFetch =
       const body = options.body;
       if (typeof body === "string") {
         volume.bytes += Buffer.byteLength(body);
+      } else if (body instanceof Uint8Array) {
+        volume.bytes += body.byteLength;
       } else if (body instanceof Blob) {
         volume.bytes += body.size;
       } else {
-        // The SDK sends gzipped Blob bodies today; warn (rather than silently
-        // counting 0) if a future SDK version uses another body type, so the
-        // export-volume under-reporting is observable.
+        // The SDK sends gzipped Uint8Array bodies on Node; warn (rather than
+        // silently counting 0) if a future SDK version uses another body type,
+        // so the export-volume under-reporting is observable.
         logger.warn(
           `[POSTHOG] Unexpected capture body type "${typeof body}"; export volume under-reported`,
         );
@@ -313,8 +340,8 @@ export const handlePostHogIntegrationProjectJob = async (
     // per-run work so a stuck integration (or a backfill on an older project)
     // does not re-scan an ever-growing window on each hourly retry, and aligns
     // with the toDate(...) ClickHouse partition/ordering keys for better
-    // pruning. Healthy integrations are unaffected because uncappedMaxTimestamp
-    // wins whenever the sync is within one day of present.
+    // pruning. A run the cap cuts short queues the next window right away (see
+    // below), so an export crossing midnight does not wait a full tick.
     const nextDayBoundary = new Date(
       Date.UTC(
         minTimestamp.getUTCFullYear(),
@@ -330,13 +357,6 @@ export const handlePostHogIntegrationProjectJob = async (
       logger.info(
         `[POSTHOG] Skipping PostHog integration for project ${projectId}: empty sync window (min: ${minTimestamp.toISOString()}, max: ${maxTimestamp.toISOString()})`,
       );
-      recordExportFreshnessLag({
-        integration: "posthog",
-        window: "1h",
-        status: "success",
-        runStartTime,
-        maxExportedTimestamp: postHogIntegration.lastSyncAt,
-      });
       return;
     }
 
@@ -416,6 +436,11 @@ export const handlePostHogIntegrationProjectJob = async (
     await posthog.shutdown();
     throwIfPostHogSendError(executionConfig);
 
+    const caughtUp = isExportCaughtUp({
+      lastSyncAt: executionConfig.maxTimestamp,
+      runStartTime,
+    });
+
     // Update the last run information for the postHogIntegration record.
     // Clear any prior error state so a fixed + re-enabled integration reads as
     // healthy.
@@ -427,6 +452,7 @@ export const handlePostHogIntegrationProjectJob = async (
         lastSyncAt: executionConfig.maxTimestamp,
         lastError: null,
         lastErrorAt: null,
+        ...(caughtUp ? { backfill: false } : {}),
       },
     });
     // Record gzipped on-wire export volume once the run has succeeded.
@@ -435,39 +461,40 @@ export const handlePostHogIntegrationProjectJob = async (
       bytes: executionConfig.volume.bytes,
       projectId,
     });
-    recordExportFreshnessLag({
-      integration: "posthog",
-      window: "1h",
-      status: "success",
-      runStartTime,
-      maxExportedTimestamp: executionConfig.maxTimestamp,
-    });
     logger.info(
       `[POSTHOG] PostHog integration processing complete for project ${projectId}`,
     );
+
+    // The day cap stopped this run short of the live tail. Sync the rest now
+    // rather than on the next scheduler tick. Backfills keep their pace of one
+    // day per tick so a long history does not fill the queue.
+    const stillBackfilling = postHogIntegration.backfill && !caughtUp;
+    if (maxTimestamp < uncappedMaxTimestamp && !stillBackfilling) {
+      await enqueuePostHogFollowUpSync(projectId, maxTimestamp);
+    }
   } catch (error) {
-    // A deterministic customer-config fault (a bad/malicious hostname rejected
-    // by validateWebhookURL) can't succeed until the customer fixes it.
+    // A deterministic customer-config fault (a blocked hostname, a rejected
+    // API key, or a host that is not a PostHog endpoint) can't succeed until
+    // the customer fixes it.
     // Classify it, disable the integration, persist the error, notify once,
     // and RESOLVE (return) — a throw would increment the BullMQ `type:failed`
     // metric on every attempt and keep the Failures monitor lit for a fault
     // that will never clear on its own. Transient/infra faults stay on the
     // retry+alert path unchanged.
-    const reason = classifyCustomerFault(error);
-    // Bounded like blob's extractStorageErrorMessage: today's classified
-    // messages are short static strings, but persisted error text should not
-    // grow unbounded if a future classified path carries a large SDK body.
-    const message = (
-      error instanceof Error ? error.message : String(error)
-    ).slice(0, 1000);
+    const faultReason = classifyCustomerFault(error);
+    const reason =
+      faultReason === "endpoint_not_found"
+        ? await confirmPersistentNotFound(job, error, postHogIntegration)
+        : faultReason;
+    const message = persistedErrorMessage(
+      reason,
+      error,
+      postHogIntegration.posthogHostName,
+    );
 
-    recordExportFreshnessLag({
-      integration: "posthog",
-      window: "1h",
-      status: "failure",
-      runStartTime,
-      maxExportedTimestamp: postHogIntegration.lastSyncAt,
-    });
+    if (faultReason === undefined) {
+      await endNotFoundWindow(job, error, postHogIntegration);
+    }
 
     if (reason === undefined) {
       // Defensive fallback: every code today either classifies above and
@@ -486,47 +513,28 @@ export const handlePostHogIntegrationProjectJob = async (
       throw error;
     }
 
-    try {
-      await prisma.posthogIntegration.update({
-        where: { projectId },
-        data: { lastError: message, lastErrorAt: new Date() },
-      });
-    } catch (persistError) {
-      if (isRecordNotFoundError(persistError)) {
-        // Integration deleted mid-run: nothing to persist, nobody to notify.
-        // Drop the obsolete job instead of retrying it.
-        logger.info(
-          `[POSTHOG] PostHog integration for project ${projectId} was deleted mid-run; dropping obsolete job after error: ${message}`,
-        );
-        return;
-      }
-      // Persisting failed for an infra reason (e.g. DB unavailable). Don't claim
-      // the customer fault as handled — rethrow so BullMQ retries and reclassifies.
-      logger.error(
-        `[POSTHOG] Failed to persist PostHog integration error for project ${projectId}`,
-        persistError,
-      );
-      throw persistError;
-    }
-
     // Atomic disable: count === 1 means THIS worker flipped enabled true→false,
     // so the terminal notification fires exactly once even if a concurrent run
-    // (distinct jobId, not queue-deduped) races the same fault. The host is
-    // part of the predicate so a run carrying stale config cannot disable a
-    // hostname the customer corrected mid-run — the fault we caught refers to a
-    // config that no longer exists, and the next scheduled run re-evaluates.
+    // (distinct jobId, not queue-deduped) races the same fault. The host and
+    // API key are part of the predicate so a run carrying stale config cannot
+    // disable, or leave an error on, a host or key the customer corrected
+    // mid-run — the fault we caught refers to a config that no longer exists,
+    // and the next run re-evaluates. A failed write (e.g. DB unavailable)
+    // throws, so BullMQ retries and reclassifies.
     const { count } = await prisma.posthogIntegration.updateMany({
       where: {
         projectId,
         enabled: true,
         posthogHostName: postHogIntegration.posthogHostName,
+        encryptedPosthogApiKey: postHogIntegration.encryptedPosthogApiKey,
       },
-      data: { enabled: false },
+      data: { enabled: false, lastError: message, lastErrorAt: new Date() },
     });
     if (count === 0) {
-      // Already disabled by a concurrent run, or the host changed under us.
+      // Already disabled by a concurrent run, the host or API key changed
+      // under us, or the integration was deleted mid-run.
       logger.info(
-        `[POSTHOG] Skipped disabling PostHog integration for project ${projectId}: already disabled or host changed mid-run`,
+        `[POSTHOG] Skipped disabling PostHog integration for project ${projectId}: already disabled, deleted, or host/API key changed mid-run`,
       );
       return;
     }
@@ -548,6 +556,103 @@ export const handlePostHogIntegrationProjectJob = async (
     return;
   }
 };
+
+// Returns "endpoint_not_found" once this host has answered 404 on the final
+// attempt of runs spanning POSTHOG_NOT_FOUND_DISABLE_AFTER_MS. The first such
+// run records the start in lastError/lastErrorAt; a successful run clears it.
+async function confirmPersistentNotFound(
+  job: Job,
+  error: unknown,
+  integration: {
+    projectId: string;
+    posthogHostName: string;
+    encryptedPosthogApiKey: string;
+    lastError: string | null;
+    lastErrorAt: Date | null;
+  },
+): Promise<"endpoint_not_found" | undefined> {
+  if (!isFinalBullmqAttempt(job, error)) return undefined;
+
+  const marker = postHogNotFoundError(integration.posthogHostName);
+  if (integration.lastError === marker && integration.lastErrorAt) {
+    const age = Date.now() - integration.lastErrorAt.getTime();
+    return age >= POSTHOG_NOT_FOUND_DISABLE_AFTER_MS
+      ? "endpoint_not_found"
+      : undefined;
+  }
+
+  // Same predicate as the disable: a run with stale config records nothing.
+  await prisma.posthogIntegration.updateMany({
+    where: {
+      projectId: integration.projectId,
+      enabled: true,
+      posthogHostName: integration.posthogHostName,
+      encryptedPosthogApiKey: integration.encryptedPosthogApiKey,
+    },
+    data: { lastError: marker, lastErrorAt: new Date() },
+  });
+  return undefined;
+}
+
+// Bounded like blob's extractStorageErrorMessage: today's classified messages
+// are short static strings, but persisted error text should not grow unbounded
+// if a future classified path carries a large SDK body.
+function persistedErrorMessage(
+  reason: CustomerFaultReason | undefined,
+  error: unknown,
+  host: string,
+): string {
+  if (reason === "endpoint_not_found") {
+    return postHogNotFoundDisabledError(host);
+  }
+  const text = error instanceof Error ? error.message : String(error);
+  return text.slice(0, 1000);
+}
+
+// Only an unbroken series of 404 runs counts toward the window, so a run that
+// ends on any other unclassified failure discards the recorded 404 start.
+async function endNotFoundWindow(
+  job: Job,
+  error: unknown,
+  integration: {
+    projectId: string;
+    posthogHostName: string;
+    lastError: string | null;
+  },
+): Promise<void> {
+  const marker = postHogNotFoundError(integration.posthogHostName);
+  if (!isFinalBullmqAttempt(job, error) || integration.lastError !== marker) {
+    return;
+  }
+  await prisma.posthogIntegration.updateMany({
+    where: { projectId: integration.projectId, lastError: marker },
+    data: { lastError: null, lastErrorAt: null },
+  });
+}
+
+// Best effort: lastSyncAt has already advanced, so a failed enqueue only delays
+// the next window until the scheduler's next tick and must not fail the run.
+async function enqueuePostHogFollowUpSync(
+  projectId: string,
+  lastSyncAt: Date,
+): Promise<void> {
+  try {
+    const queue = PostHogIntegrationProcessingQueue.getInstance();
+    if (!queue) {
+      throw new Error("PostHogIntegrationProcessingQueue not initialized");
+    }
+    const job = buildPostHogIntegrationProcessingJob(projectId, lastSyncAt);
+    await queue.add(job.name, job.data, job.opts);
+    logger.info(
+      `[POSTHOG] Queued follow-up sync for project ${projectId} from ${lastSyncAt.toISOString()}`,
+    );
+  } catch (error) {
+    logger.warn(
+      `[POSTHOG] Failed to queue follow-up sync for project ${projectId}; the next scheduled run picks it up`,
+      error,
+    );
+  }
+}
 
 // Terminal "export disabled" notification. Called at most once per broken
 // integration, guarded by the atomic enabled true→false claim, so it needs no
@@ -573,7 +678,7 @@ async function notifyPostHogExportFailed(
         // useful human label for the failing export destination.
         resourceId: projectId,
         resourceName: host || "PostHog integration",
-        message: `PostHog export disabled for project "${projectName}" after a configuration fault.`,
+        message: `The PostHog export for project "${projectName}" has been disabled after a configuration fault. This usually means the PostHog host is no longer reachable or valid, or PostHog rejected the API key. Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
         url: env.NEXTAUTH_URL
           ? `${env.NEXTAUTH_URL}${settingsPath}`
           : undefined,

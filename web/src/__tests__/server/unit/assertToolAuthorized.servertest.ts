@@ -1,148 +1,96 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
-
-import { ForbiddenError } from "@langfuse/shared";
-
-const { env } = vi.hoisted(() => ({
-  env: { API_AUTH_MIGRATION: "enforce" as string },
-}));
-
-vi.mock("@/src/env.mjs", () => ({ env }));
-
-const { shadowAuthDiff } = vi.hoisted(() => ({ shadowAuthDiff: vi.fn() }));
-
-vi.mock("@/src/features/public-api/server/shadowAuthDiff", () => ({
-  shadowAuthDiff,
-}));
+import { describe, expect, it } from "vitest";
+import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
 
 import { __test } from "@/src/features/mcp/server/mcpServer";
-import type { ToolDefinition } from "@/src/features/mcp/core/define-tool";
 import {
-  __dangerouslySkipAuthz,
-  type ApiAction,
-} from "@/src/features/public-api/server";
-import type { ServerContext } from "@/src/features/mcp/types";
-import {
-  type AuthorizationContext,
-  type Policy,
-  type ProjectAction,
-} from "@/src/features/auth/policy/types";
+  mockAuthContext,
+  mockKeyContext,
+} from "@/src/__tests__/server/mcp-auth-fixtures";
 
 const { assertToolAuthorized } = __test;
 
-const PRJ = "prj_1";
+const projectKey = mockKeyContext(
+  mockAuthContext({
+    orgId: "org_1",
+    projectId: "prj_1",
+    actions: ["prompts:read"],
+    organizations: [{ orgId: "org_1", projectIds: ["prj_1", "prj_2"] }],
+  }),
+);
 
-const allowPrompts: Policy = {
-  kind: "project",
-  source: { kind: "role", id: "PROJECT" },
-  actions: ["prompts:read"] as ProjectAction[] as never,
-  resources: [PRJ],
-  effect: "allow",
-};
+const orgKey = mockKeyContext(
+  mockAuthContext({
+    orgId: "org_1",
+    actions: ["prompts:read"],
+    organizations: [{ orgId: "org_1", projectIds: ["prj_1", "prj_2"] }],
+  }),
+);
 
-const authContext = (policies: Policy[]): AuthorizationContext => ({
-  principal: {
-    kind: "apiKey",
-    apiKeyId: "key_1",
-    userId: null,
-    isInAppAgentKey: false,
-    publicKey: "pk-lf-1",
-    scope: "PROJECT",
-    presentation: "privateKey",
-    organizations: [],
-    boundResource: { orgId: "org_1", projectId: PRJ },
-  },
-  policies,
-});
+const permissionDenied = (action: string) =>
+  new ForbiddenError(
+    `Access denied. The "${action}" permission is required to access this resource.`,
+  );
 
-const serverContext = (auth?: AuthorizationContext): ServerContext => ({
-  projectId: PRJ,
-  orgId: "org_1",
-  apiKeyId: "key_1",
-  accessLevel: "project",
-  publicKey: "pk-lf-1",
-  plan: "cloud:hobby",
-  rateLimitOverrides: [],
-  auth,
-});
-
-const tool = (action: ApiAction): ToolDefinition => ({
-  name: "someTool",
-  description: "",
-  action,
-  inputSchema: { type: "object" },
-});
+const projectNotFound = new ForbiddenError(
+  "Project not found or this API key has no access to it.",
+);
 
 describe("assertToolAuthorized", () => {
-  beforeEach(() => {
-    env.API_AUTH_MIGRATION = "enforce";
-    shadowAuthDiff.mockReset();
-  });
-
-  it("throws a formatted InvalidRequest error when the context lacks the tool's action", () => {
-    expect(() =>
-      assertToolAuthorized(
-        tool("prompts:CUD"),
-        serverContext(authContext([allowPrompts])),
-      ),
-    ).toThrow(
-      expect.objectContaining({ code: ErrorCode.InvalidRequest }) as Error,
+  it("runs a project key's call in its bound project by default", () => {
+    expect(assertToolAuthorized("prompts:read", projectKey, undefined)).toEqual(
+      projectKey,
     );
   });
 
-  it("passes when the resolved context holds the tool's action", () => {
+  it("denies a project key's call in another project of its organization", () => {
     expect(() =>
-      assertToolAuthorized(
-        tool("prompts:read"),
-        serverContext(authContext([allowPrompts])),
+      assertToolAuthorized("prompts:read", projectKey, {
+        projectId: "prj_2",
+      }),
+    ).toThrow(permissionDenied("prompts:read"));
+  });
+
+  it("denies an action the key does not hold", () => {
+    expect(() =>
+      assertToolAuthorized("prompts:CUD", projectKey, undefined),
+    ).toThrow(permissionDenied("prompts:CUD"));
+  });
+
+  it("runs an organization key's call in the project it names", () => {
+    expect(
+      assertToolAuthorized("prompts:read", orgKey, {
+        projectId: "prj_2",
+      }),
+    ).toEqual({ ...orgKey, projectId: "prj_2" });
+  });
+
+  it("asks an organization key's call for a project when it names none", () => {
+    expect(() => assertToolAuthorized("prompts:read", orgKey, {})).toThrow(
+      new InvalidRequestError(
+        "This API key is not bound to a project. Pass `projectId`, or call `listProjects` to find one.",
       ),
-    ).not.toThrow();
+    );
   });
 
-  it("passes an ungated tool regardless of context", () => {
+  it("denies a project of another organization despite the project/* policy", () => {
     expect(() =>
-      assertToolAuthorized(
-        tool(__dangerouslySkipAuthz),
-        serverContext(authContext([])),
-      ),
-    ).not.toThrow();
+      assertToolAuthorized("prompts:read", orgKey, {
+        projectId: "prj_other_org",
+      }),
+    ).toThrow(projectNotFound);
   });
 
-  it("passes when no context resolved (legacy)", () => {
+  it("denies the wildcard project id", () => {
     expect(() =>
-      assertToolAuthorized(tool("prompts:CUD"), serverContext(undefined)),
-    ).not.toThrow();
+      assertToolAuthorized("prompts:read", orgKey, { projectId: "*" }),
+    ).toThrow(projectNotFound);
   });
 
-  describe("shadow mode", () => {
-    beforeEach(() => {
-      env.API_AUTH_MIGRATION = "shadow";
-    });
-
-    it("diffs a denied action without throwing", () => {
-      expect(() =>
-        assertToolAuthorized(
-          tool("prompts:CUD"),
-          serverContext(authContext([allowPrompts])),
-        ),
-      ).not.toThrow();
-      expect(shadowAuthDiff).toHaveBeenCalledWith(
-        { success: false, error: expect.any(ForbiddenError) },
-        { success: true, scope: { accessLevel: "project" } },
-        "prompts:CUD",
-      );
-    });
-
-    it("diffs an allowed action", () => {
-      assertToolAuthorized(
-        tool("prompts:read"),
-        serverContext(authContext([allowPrompts])),
-      );
-      expect(shadowAuthDiff).toHaveBeenCalledWith(
-        { success: true },
-        { success: true, scope: { accessLevel: "project" } },
-        "prompts:read",
-      );
-    });
+  it.each([1, "", null])("rejects projectId %j", (projectId) => {
+    expect(() =>
+      assertToolAuthorized("prompts:read", orgKey, { projectId }),
+    ).toThrow(
+      new InvalidRequestError("`projectId` must be a non-empty string."),
+    );
   });
 });

@@ -1,5 +1,3 @@
-/* eslint-disable no-nested-ternary */
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { v4 } from "uuid";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { type QueryType } from "@langfuse/shared/query";
@@ -27,6 +25,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type { Session } from "next-auth";
 import { env } from "@/src/env.mjs";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 // Skip when events table is not enabled (v2 queries require events_core).
 const maybe =
@@ -482,41 +481,17 @@ describe("dashboard v1 vs v2 consistency", () => {
   }
 
   function makeCaller() {
-    const session: Session = {
-      expires: "1",
-      user: {
-        id: "user-1",
-        canCreateOrganizations: true,
-        name: "Test User",
-        organizations: [
-          {
-            id: orgId,
-            name: "Test Organization",
-            role: "OWNER",
-            plan: "cloud:hobby",
-            cloudConfig: undefined,
-            metadata: {},
-            aiFeaturesEnabled: false,
-            aiTelemetryEnabled: true,
-            projects: [
-              {
-                id: projectId,
-                role: "ADMIN",
-                retentionDays: 30,
-                deletedAt: null,
-                name: "Test Project",
-                hasTraces: true,
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          },
-        ],
-        featureFlags: testFeatureFlags(),
-        admin: true,
-      },
-      environment: {} as any,
-    };
+    const session: Session = createSession({
+      user: { name: "Test User" },
+      organizations: [
+        {
+          id: orgId,
+          role: "OWNER",
+          aiTelemetryEnabled: true,
+          projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
+        },
+      ],
+    });
     const ctx = createInnerTRPCContext({ session, headers: {} });
     return appRouter.createCaller({ ...ctx, prisma });
   }
@@ -550,7 +525,15 @@ describe("dashboard v1 vs v2 consistency", () => {
 
   /** Assert v2 count is within a relative tolerance of v1 count. */
   function expectWithinFactor(v1Val: number, v2Val: number, maxFactor: number) {
-    const ratio = v1Val > 0 ? v2Val / v1Val : v2Val === 0 ? 1 : Infinity;
+    const ratio = (() => {
+      if (v1Val > 0) {
+        return v2Val / v1Val;
+      }
+      if (v2Val === 0) {
+        return 1;
+      }
+      return Infinity;
+    })();
     expect(ratio).toBeGreaterThan(1 / maxFactor);
     expect(ratio).toBeLessThan(maxFactor);
   }

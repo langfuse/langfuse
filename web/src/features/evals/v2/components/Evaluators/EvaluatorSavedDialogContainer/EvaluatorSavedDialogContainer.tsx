@@ -3,14 +3,18 @@
 import {
   EvalTemplateType,
   EvalTargetObject,
+  TopicsTargetObject,
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
-import { ChevronDown } from "lucide-react";
+import { Callout } from "@/src/components/design-system/Callout/Callout";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import Link from "next/link";
+import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { getRuleNavigationUrl } from "@/src/features/evals/v2/utils/ruleNavigation";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Button } from "@/src/components/ui/button";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import {
   EvaluatorSavedDialog,
   type EvaluatorSavedMode,
@@ -19,8 +23,8 @@ import { EvaluatorSavedCostSummary } from "@/src/features/evals/v2/components/Ev
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
 import { RuleFilterPills } from "@/src/features/evals/v2/components/Rules/RuleFilterPills/RuleFilterPills";
-import { useActivationConfirmation } from "@/src/features/evals/v2/hooks/useActivationConfirmation";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useActivationEstimate } from "@/src/features/evals/v2/hooks/useActivationEstimate";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { cn } from "@/src/utils/tailwind";
@@ -29,6 +33,7 @@ import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFil
 import { EvaluatorSavedRuleFilterPreview } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSavedDialog/EvaluatorSavedRuleFilterPreview";
 import { EvaluatorBackfillSettings } from "@/src/features/evals/v2/components/Evaluators/EvaluatorBackfillSettings/EvaluatorBackfillSettings";
 import { useEvaluatorSavedBackfill } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSavedDialogContainer/hooks/useEvaluatorSavedBackfill";
+import type { createEvalOnboardingAnalytics } from "@/src/features/evals/v2/fns/createEvalOnboardingAnalytics";
 
 type Rule = RouterOutputs["evalsV2"]["rules"]["list"]["rules"][number];
 type DialogPhase = "saved" | "closing-saved" | "create-rule" | "closed";
@@ -41,24 +46,33 @@ type EvaluatorSavedDialogEvaluator = {
   sampleFilter: FilterState;
   hasCompletedTestCall?: boolean;
   testRunCostUsd?: number | null;
+  /** Defaults to observations. */
+  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
 };
 
 export function EvaluatorSavedDialogContainer({
   projectId,
   evaluator,
+  rulesNeedingOverride = [],
+  onboardingAnalytics,
   onDismiss,
   onFinish,
 }: {
   projectId: string;
   evaluator: EvaluatorSavedDialogEvaluator;
+  rulesNeedingOverride?: RuleNeedingOverride[];
+  onboardingAnalytics: ReturnType<typeof createEvalOnboardingAnalytics> | null;
   onDismiss: () => Promise<void>;
   onFinish: () => Promise<void>;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
-  const activation = useActivationConfirmation({ projectId });
+  const isTraceTranscript = evaluator.targetObject === TopicsTargetObject;
+  const ruleTargetObjects = isTraceTranscript
+    ? [TopicsTargetObject]
+    : [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT];
+  const activation = useActivationEstimate({ projectId });
   const requestActivation = activation.requestActivation;
-  const setActivationOpen = activation.setOpen;
   const setActivationSampling = activation.setSampling;
   const [dialogPhase, setDialogPhase] = useState<DialogPhase>("saved");
   const [mode, setMode] = useState<EvaluatorSavedMode>("test-filters");
@@ -69,9 +83,12 @@ export function EvaluatorSavedDialogContainer({
   const [isEstimating, setIsEstimating] = useState(false);
   const [testFilterSampling, setTestFilterSampling] = useState(1);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [overrideWarningDismissed, setOverrideWarningDismissed] =
+    useState(false);
   const estimateRequestId = useRef(0);
   const initialEstimateRequested = useRef(false);
   const createRuleHandoffPending = useRef(false);
+  const ruleCreatedInEditor = useRef(false);
   const hasRequestedMissingCostTest = useRef(
     evaluator.hasCompletedTestCall ?? false,
   );
@@ -90,7 +107,7 @@ export function EvaluatorSavedDialogContainer({
       page: 1,
       limit: 100,
       enabled: true,
-      targetObjects: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+      targetObjects: ruleTargetObjects,
     },
     { enabled: dialogPhase === "saved" },
   );
@@ -100,7 +117,7 @@ export function EvaluatorSavedDialogContainer({
       page: 1,
       limit: 100,
       enabled: false,
-      targetObjects: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+      targetObjects: ruleTargetObjects,
     },
     { enabled: dialogPhase === "saved" },
   );
@@ -130,18 +147,22 @@ export function EvaluatorSavedDialogContainer({
     supportedFilters: supportedRuleFilters,
     unsupportedReasons: unsupportedRuleFilterReasons,
   } = useMemo(
-    () => classifySampleFiltersForRule(evaluator.sampleFilter),
-    [evaluator.sampleFilter],
+    () =>
+      classifySampleFiltersForRule(
+        evaluator.sampleFilter,
+        isTraceTranscript ? TopicsTargetObject : EvalTargetObject.EVENT,
+      ),
+    [evaluator.sampleFilter, isTraceTranscript],
   );
   const selectedRule = availableRules.find(
     (rule) => rule.id === selectedRuleId,
   );
   const attach = api.evalsV2.rules.attach.useMutation({
-    onError: trpcErrorToast,
+    onError: (error) => trpcErrorToast(error, "evaluator_rule.attach"),
   });
   const createOrAttachFromEvaluatorFilters =
     api.evalsV2.rules.createOrAttachFromEvaluatorFilters.useMutation({
-      onError: trpcErrorToast,
+      onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
     });
 
   const finish = async () => {
@@ -180,16 +201,25 @@ export function EvaluatorSavedDialogContainer({
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     }
     const currentRule = await utils.client.evalsV2.rules.get.query({
       projectId,
       ruleId: rule.id,
     });
-    await backfill.schedule(
-      { filter: currentRule.filter, sampling: currentRule.sampling },
-      backfill.executionRange,
-    );
+    if (!isTraceTranscript) {
+      await backfill.schedule(
+        { filter: currentRule.filter, sampling: currentRule.sampling },
+        backfill.executionRange,
+      );
+    }
+    onboardingAnalytics?.completeOnboarding({
+      executionPath: "existing_rule",
+      hasBackfill: backfill.enabled,
+      samplingPercent: Math.round(currentRule.sampling * 100),
+    });
     await invalidateRuleQueries();
     await finish();
   };
@@ -201,6 +231,7 @@ export function EvaluatorSavedDialogContainer({
       evaluatorId: evaluator.id,
       filter: supportedRuleFilters,
       sampling,
+      ...(isTraceTranscript ? { targetObject: TopicsTargetObject } : {}),
     });
     if (result.action === "created") {
       capture("evaluation_rules:create", {
@@ -209,25 +240,37 @@ export function EvaluatorSavedDialogContainer({
         samplingPercent: Math.round(sampling * 100),
         isEnabled: true,
         source: "evaluator_create_test_filters",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     } else {
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create_test_filters",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     }
-    await backfill.schedule(
-      { filter: supportedRuleFilters, sampling },
-      backfill.executionRange,
-    );
+    if (!isTraceTranscript) {
+      await backfill.schedule(
+        { filter: supportedRuleFilters, sampling },
+        backfill.executionRange,
+      );
+    }
+    onboardingAnalytics?.completeOnboarding({
+      executionPath: "test_filters",
+      hasBackfill: backfill.enabled,
+      samplingPercent: Math.round(sampling * 100),
+    });
     await invalidateRuleQueries();
     await finish();
   };
 
   const requestEstimate = useCallback(
     async ({ filter, sampling }: { filter: FilterState; sampling: number }) => {
+      // Cost estimates only cover observation targets.
+      if (isTraceTranscript) return;
       const requestId = ++estimateRequestId.current;
-      setActivationOpen(false);
       // Stay in the loading state for the whole request: the numbers on screen
       // belong to the previous scope, so a rule switch must not show the old
       // match count and cost under the newly selected rule.
@@ -288,9 +331,9 @@ export function EvaluatorSavedDialogContainer({
       evaluator.id,
       evaluator.name,
       evaluator.testRunCostUsd,
+      isTraceTranscript,
       requestActivation,
       resetMissingCostTest,
-      setActivationOpen,
     ],
   );
 
@@ -333,15 +376,18 @@ export function EvaluatorSavedDialogContainer({
 
   const selectNewRule = () => {
     estimateRequestId.current += 1;
-    setActivationOpen(false);
     setIsEstimating(false);
     setSelectedRuleId(null);
     backfill.clearScope();
   };
 
   const handleModeChange = (nextMode: EvaluatorSavedMode) => {
+    if (nextMode !== mode) {
+      onboardingAnalytics?.track("eval:onboarding_scope_changed", {
+        scope: nextMode === "test-filters" ? "test_filters" : "different_scope",
+      });
+    }
     const modeChangeRequestId = ++estimateRequestId.current;
-    setActivationOpen(false);
     setIsEstimating(false);
     setMode(nextMode);
 
@@ -395,17 +441,21 @@ export function EvaluatorSavedDialogContainer({
     }
   };
 
-  const currentBackfillScope =
-    mode === "test-filters"
-      ? { filter: supportedRuleFilters, sampling: testFilterSampling }
-      : selectedRule
-        ? { filter: selectedRule.filter, sampling: selectedRule.sampling }
-        : null;
+  const currentBackfillScope = (() => {
+    if (mode === "test-filters") {
+      return { filter: supportedRuleFilters, sampling: testFilterSampling };
+    }
+    if (selectedRule) {
+      return { filter: selectedRule.filter, sampling: selectedRule.sampling };
+    }
+    return null;
+  })();
 
   const handlePrimaryAction = () => {
     if (mode === "test-filters") {
       capture("evaluators:saved_dialog_submit", {
         action: "test_filters",
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -419,6 +469,7 @@ export function EvaluatorSavedDialogContainer({
     if (selectedRule) {
       capture("evaluators:saved_dialog_submit", {
         action: "existing_rule",
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -430,8 +481,10 @@ export function EvaluatorSavedDialogContainer({
     } else {
       capture("evaluators:saved_dialog_submit", {
         action: "new_rule",
+        targetObject: evaluator.targetObject,
         hasBackfill: false,
       });
+      onboardingAnalytics?.track("eval:onboarding_create_rule_opened", {});
       openCreateRule();
     }
   };
@@ -448,10 +501,9 @@ export function EvaluatorSavedDialogContainer({
     >
       {() => (
         <PopoverTrigger asChild>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            className={cn(selectTriggerClassName, "w-full min-w-0")}
+            className={cn(selectTriggerButtonClassName, "w-full min-w-0")}
           >
             <span
               className="truncate"
@@ -463,8 +515,8 @@ export function EvaluatorSavedDialogContainer({
               {selectedRule?.name ??
                 (selectedRuleId === null ? "New rule" : "Select a rule")}
             </span>
-            <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
-          </Button>
+            <DropdownIndicator />
+          </button>
         </PopoverTrigger>
       )}
     </EvaluationRulePicker>
@@ -505,7 +557,8 @@ export function EvaluatorSavedDialogContainer({
   };
 
   const hasConfiguredScope = mode === "test-filters" || Boolean(selectedRule);
-  const backfillContent = (
+  // Trace transcripts have no batch evaluation path yet, so there is nothing to backfill.
+  const backfillContent = isTraceTranscript ? undefined : (
     <EvaluatorBackfillSettings
       enabled={backfill.enabled}
       canEnable={hasConfiguredScope}
@@ -514,10 +567,14 @@ export function EvaluatorSavedDialogContainer({
       maxItems={backfill.effectiveMaxItems}
       maxAllowedItems={backfill.allowedItems}
       matchingObservations={backfill.matchingObservations}
+      sampling={currentBackfillScope?.sampling ?? 1}
       isEstimating={backfill.isEstimating}
-      onEnabledChange={(enabled) =>
-        backfill.setEnabled(enabled, currentBackfillScope)
-      }
+      onEnabledChange={(enabled) => {
+        onboardingAnalytics?.track("eval:onboarding_historic_eval_toggled", {
+          isEnabled: enabled,
+        });
+        backfill.setEnabled(enabled, currentBackfillScope);
+      }}
       onWindowChange={(window) =>
         backfill.updateWindow(window, currentBackfillScope)
       }
@@ -539,6 +596,7 @@ export function EvaluatorSavedDialogContainer({
       }
       isEstimating={isEstimating}
       evaluatorType={evaluator.type}
+      targetObject={evaluator.targetObject}
       backfill={
         backfill.enabled
           ? {
@@ -555,11 +613,16 @@ export function EvaluatorSavedDialogContainer({
           ? (sampling) => {
               setTestFilterSampling(sampling);
               setActivationSampling(sampling);
+              onboardingAnalytics?.track(
+                "eval:onboarding_sampling_changed",
+                {},
+                { onceKey: "sampling_changed" },
+              );
             }
           : null
       }
     />
-  ) : evaluator.type !== EvalTemplateType.CODE ? (
+  ) : evaluator.type !== EvalTemplateType.CODE && !isTraceTranscript ? (
     <div className="space-y-2">
       <h3 className="text-sm font-bold">Cost estimate</h3>
       <p className="text-muted-foreground text-sm">
@@ -568,59 +631,134 @@ export function EvaluatorSavedDialogContainer({
     </div>
   ) : null;
 
-  return dialogPhase === "saved" || dialogPhase === "closing-saved" ? (
-    <EvaluatorSavedDialog
-      open={dialogPhase === "saved"}
-      mode={mode}
-      modeContentByMode={modeContentByMode}
-      backfillContent={backfillContent}
-      costSummary={costSummary}
-      canSubmit={
-        !isEstimating &&
-        !isCompleting &&
-        (!backfill.enabled || !backfill.isEstimating) &&
-        (!backfill.enabled || historicEvaluationLimit.isSuccess) &&
-        (mode === "test-filters" || selectedRuleId !== undefined)
-      }
-      isSubmitting={
-        attach.isPending ||
-        createOrAttachFromEvaluatorFilters.isPending ||
-        backfill.isScheduling ||
-        isCompleting
-      }
-      primaryActionLabel={
-        mode === "test-filters"
-          ? "Execute"
-          : selectedRule
-            ? "Execute"
-            : "Open rule editor"
-      }
-      onModeChange={handleModeChange}
-      onOpenAutoFocus={requestInitialEstimate}
-      onDismiss={() => {
-        createRuleHandoffPending.current = false;
-        setDialogPhase("closed");
-        onDismiss().catch(trpcErrorToast);
-      }}
-      onSecondaryAction={() => {
-        setDialogPhase("closed");
-        finish().catch(trpcErrorToast);
-      }}
-      onPrimaryAction={handlePrimaryAction}
-      onCloseAnimationEnd={completeCreateRuleHandoff}
-    />
-  ) : dialogPhase === "create-rule" ? (
-    <CreateRuleDialog
-      projectId={projectId}
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          setDialogPhase("closed");
-          finish().catch(() => undefined);
+  const overrideWarning =
+    rulesNeedingOverride.length > 0 && !overrideWarningDismissed ? (
+      <Callout
+        variant="warning"
+        align="top"
+        actions={[]}
+        onDismiss={() => setOverrideWarningDismissed(true)}
+      >
+        <div>
+          <p>
+            These rules inherit this evaluator&apos;s mapping, but their scope
+            can&apos;t read it. Set an override mapping on each:
+          </p>
+          <ul className="mt-1 list-disc pl-4">
+            {rulesNeedingOverride.map((rule) => (
+              <li key={rule.id}>
+                <Link
+                  className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                  href={getRuleNavigationUrl({
+                    projectId,
+                    ruleId: rule.id,
+                    targetObject: rule.targetObject,
+                    enabled: rule.enabled,
+                  })}
+                  title={rule.name}
+                  prefetch={false}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {rule.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Callout>
+    ) : null;
+
+  if (dialogPhase === "saved" || dialogPhase === "closing-saved") {
+    return (
+      <EvaluatorSavedDialog
+        open={dialogPhase === "saved"}
+        mode={mode}
+        modeContentByMode={modeContentByMode}
+        backfillContent={backfillContent}
+        warning={overrideWarning}
+        costSummary={costSummary}
+        targetObject={evaluator.targetObject}
+        canSubmit={
+          !isEstimating &&
+          !isCompleting &&
+          (!backfill.enabled || !backfill.isEstimating) &&
+          (!backfill.enabled || historicEvaluationLimit.isSuccess) &&
+          (mode === "test-filters" || selectedRuleId !== undefined)
         }
-      }}
-      initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
-      successNotification="none"
-    />
-  ) : null;
+        isSubmitting={
+          attach.isPending ||
+          createOrAttachFromEvaluatorFilters.isPending ||
+          backfill.isScheduling ||
+          isCompleting
+        }
+        primaryActionLabel={
+          mode === "test-filters"
+            ? "Execute"
+            : selectedRule
+              ? "Execute"
+              : "Open rule editor"
+        }
+        onModeChange={handleModeChange}
+        onOpenAutoFocus={requestInitialEstimate}
+        onDismiss={() => {
+          onboardingAnalytics?.track("eval:onboarding_execution_skipped", {
+            method: "dialog_dismissed",
+          });
+          createRuleHandoffPending.current = false;
+          setDialogPhase("closed");
+          onDismiss().catch((error) =>
+            trpcErrorToast(error, "evaluator_saved_dialog.dismiss"),
+          );
+        }}
+        onSecondaryAction={() => {
+          onboardingAnalytics?.track("eval:onboarding_execution_skipped", {
+            method: "skip_button",
+          });
+          setDialogPhase("closed");
+          finish().catch((error) =>
+            trpcErrorToast(error, "evaluator_saved_dialog.finish"),
+          );
+        }}
+        onPrimaryAction={handlePrimaryAction}
+        onCloseAnimationEnd={completeCreateRuleHandoff}
+      />
+    );
+  }
+  if (dialogPhase === "create-rule") {
+    return (
+      <CreateRuleDialog
+        projectId={projectId}
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            if (!ruleCreatedInEditor.current) {
+              onboardingAnalytics?.track("eval:onboarding_execution_skipped", {
+                method: "rule_editor_closed",
+              });
+            }
+            setDialogPhase("closed");
+            finish().catch(() => undefined);
+          }
+        }}
+        onCreated={() => {
+          ruleCreatedInEditor.current = true;
+          onboardingAnalytics?.completeOnboarding({
+            executionPath: "new_rule",
+            hasBackfill: false,
+          });
+        }}
+        initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
+        {...(isTraceTranscript
+          ? {
+              targetObject: TopicsTargetObject,
+              lockScope: true,
+              initialFilter: supportedRuleFilters,
+            }
+          : {})}
+        successNotification="none"
+      />
+    );
+  }
+  return null;
 }

@@ -1,9 +1,8 @@
-/* eslint-disable no-nested-ternary */
 import Header from "@/src/components/layouts/header";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConnectedAuditLogsTable } from "@/src/ee/features/audit-log-viewer/AuditLogsTable/ConnectedAuditLogsTable";
-import { useHasEntitlement } from "@/src/features/entitlements";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 export function AuditLogsSettingsPage(props: { projectId: string }) {
   const hasAccess = useHasProjectAccess({
@@ -12,21 +11,24 @@ export function AuditLogsSettingsPage(props: { projectId: string }) {
   });
   const hasEntitlement = useHasEntitlement("audit-logs");
 
-  const body = !hasEntitlement ? (
-    <p className="text-muted-foreground text-sm">
-      Audit logs are an Enterprise feature. Upgrade your plan to track all
-      changes made to your project.
-    </p>
-  ) : !hasAccess ? (
-    <Alert>
-      <Alert.Title>Access Denied</Alert.Title>
-      <Alert.Description>
-        Contact your project administrator to request access.
-      </Alert.Description>
-    </Alert>
-  ) : (
-    <ConnectedAuditLogsTable scope="project" projectId={props.projectId} />
-  );
+  const body = (() => {
+    if (!hasEntitlement) {
+      return (
+        <p className="text-muted-foreground text-sm">
+          Audit logs are an Enterprise feature. Upgrade your plan to track all
+          changes made to your project.
+        </p>
+      );
+    }
+    if (!hasAccess) {
+      return (
+        <Banner title="Access denied">
+          Contact your project administrator to request access.
+        </Banner>
+      );
+    }
+    return <ConnectedAuditLogsTable.Project projectId={props.projectId} />;
+  })();
 
   return (
     <>

@@ -16,7 +16,8 @@ export type CustomerFaultReason =
   | "ssrf_blocked_endpoint"
   | "invalid_endpoint_url"
   | "credentials"
-  | "bucket_or_container";
+  | "bucket_or_container"
+  | "endpoint_not_found";
 
 // AWS SDK v3 sets `.name`/`.Code`; Azure RestError sets `.code`. S3-compatible
 // providers (incl. GCS S3-interop) surface the S3 codes.
@@ -35,15 +36,21 @@ const CREDENTIAL_FAULT_CODES = new Set<string>([
   "InvalidAuthenticationInfo",
   "AccountIsDisabled",
   "InsufficientAccountPermissions",
+  // GCS — stored secret is not a service account JSON key (worker guard)
+  "InvalidGcsServiceAccountKey",
 ]);
 
 const BUCKET_FAULT_CODES = new Set<string>([
   // S3 — bucket & path
   "NoSuchBucket",
   "InvalidBucketName",
+  // S3 — bucket lives in a different region than the configured region/endpoint
+  "PermanentRedirect",
   // Azure — container & path
   "ContainerNotFound",
   "InvalidResourceName",
+  // GCS — bucket not allowed for default credentials (Langfuse guard)
+  "GcsBucketNotAllowedError",
 ]);
 
 // Langfuse outbound-URL / SSRF validation rejections (OutboundUrlValidationError
@@ -56,6 +63,7 @@ const BUCKET_FAULT_CODES = new Set<string>([
 const SSRF_BLOCKED_OUTBOUND_URL_CODES = new Set<string>([
   "blocked-hostname",
   "blocked-ip",
+  "host-not-allowed",
 ]);
 
 const INVALID_URL_OUTBOUND_URL_CODES = new Set<string>([
@@ -95,6 +103,17 @@ function extractHttpStatus(err: object): number | undefined {
 
   const numericCode = (err as { code?: unknown }).code;
   if (typeof numericCode === "number") return numericCode;
+
+  // posthog-node exposes the status only via a `status` getter. Gated on the
+  // name so an arbitrary `.status` field elsewhere stays unclassified.
+  if ((err as { name?: unknown }).name === "PostHogFetchHttpError") {
+    try {
+      const status = (err as { status?: unknown }).status;
+      if (typeof status === "number") return status;
+    } catch {
+      return undefined;
+    }
+  }
 
   return undefined;
 }
@@ -151,8 +170,18 @@ function classifyCustomerFaultLink(
     return "bucket_or_container";
 
   // 401 = credentials rejected: unambiguous, so it trips without a code. A bare
-  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403).
-  if (extractHttpStatus(err) === 401) return "credentials";
+  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403, a missing
+  // S3 object is a 404).
+  const status = extractHttpStatus(err);
+  if (status === 401) return "credentials";
+  // PostHog only: a 404 on the capture route means the configured host is not
+  // a PostHog ingestion endpoint.
+  if (
+    status === 404 &&
+    (err as { name?: unknown }).name === "PostHogFetchHttpError"
+  ) {
+    return "endpoint_not_found";
+  }
   if (extractGcsReasons(err).some((r) => CUSTOMER_FAULT_GCS_REASONS.has(r))) {
     return "credentials";
   }
@@ -173,6 +202,7 @@ export function classifyCustomerFault(
   return undefined;
 }
 
+/** @internal */
 export function isCustomerFaultError(error: unknown): boolean {
   return classifyCustomerFault(error) !== undefined;
 }

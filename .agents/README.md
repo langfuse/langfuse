@@ -7,6 +7,8 @@ Use `.agents/` for configuration and guidance that should apply across tools.
 Do not put durable shared guidance only in `.claude/`, `.codex/`, `.cursor/`,
 or `.vscode/`.
 
+Organization branch protection applies to agent output too: use a task branch and PR for default-branch changes, then obtain the required approval. The [Git workflow](skills/git-workflow/SKILL.md) owns the approval, automation identity, and emergency escalation process. Agent setup or MCP permissions cannot override it.
+
 ## Layout
 
 - `AGENTS.md`: canonical shared root instructions
@@ -19,7 +21,7 @@ or `.vscode/`.
 
 ## `config.json`
 
-`.agents/config.json` contains four kinds of data:
+`.agents/config.json` contains five kinds of data:
 
 - `shared`: defaults used across tools
 - `mcpServers`: project MCP servers and how to connect to them
@@ -27,81 +29,13 @@ or `.vscode/`.
 - `codex`: Codex-specific generated settings inputs
 - `cursor`: Cursor-specific generated settings inputs
 
-Current shape:
+See [config.json](config.json) for the current configuration.
 
-```json
-{
-  "shared": {
-    "setupScript": "bash scripts/agents/setup.sh",
-    "devCommand": "pnpm run dev",
-    "devTerminalDescription": "Main development terminal running the development server"
-  },
-  "mcpServers": {
-    "playwright": {
-      "transport": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@playwright/mcp@latest",
-        "--isolated",
-        "--save-session",
-        "--output-dir",
-        "/tmp/playwright-mcp",
-        "--test-id-attribute",
-        "data-testid"
-      ]
-    },
-    "langfuse-docs": {
-      "transport": "http",
-      "url": "https://langfuse.com/api/mcp"
-    },
-    "linear": {
-      "transport": "http",
-      "url": "https://mcp.linear.app/mcp"
-    }
-  },
-  "claude": {
-    "settings": {
-      "permissions": {
-        "allow": [
-          "Bash(find:*)",
-          "Bash(rg:*)",
-          "Bash(grep:*)",
-          "Bash(ls:*)",
-          "Bash(cat:*)",
-          "Bash(head:*)",
-          "Bash(tail:*)"
-        ],
-        "deny": []
-      },
-      "enableAllProjectMcpServers": true
-    }
-  },
-  "codex": {
-    "environment": {
-      "version": 1,
-      "name": "langfuse"
-    }
-  },
-  "cursor": {
-    "environment": {
-      "name": "langfuse",
-      "user": "ubuntu",
-      "build": {
-        "dockerfile": "Dockerfile",
-        "context": ".."
-      },
-      "install": "bash scripts/agents/setup-cursor-cloud.sh",
-      "start": "bash scripts/agents/start-cursor-cloud.sh",
-      "ports": [
-        { "name": "Langfuse web", "port": 3000 },
-        { "name": "Langfuse worker health", "port": 3030 }
-      ],
-      "agentCanUpdateSnapshot": false
-    }
-  }
-}
-```
+## Next.js Runtime Diagnostics
+
+With `pnpm run dev:web` running, use `next-devtools`: `nextjs_index` finds the
+server; `nextjs_call` reads errors, routes, and logs. Use `compile_route` for
+compilation checks and Playwright for browser interaction.
 
 ## How Shims Are Generated
 
@@ -135,6 +69,10 @@ mode. That release does not support this mode on Bedrock, Vertex, or Foundry.
 Project-local `CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` files can
 disable the fallback; remove local compatibility files or choose the mode
 that loads both formats. See the [instruction loader documentation](https://github.com/anthropics/claude-code/blob/main/mods/agents-md/README.md).
+
+## Hosted Claude Code Review
+
+Root [`REVIEW.md`](../REVIEW.md) defines review rules, severity, and reporting. It references domain skills for technical guidance. Claude's hosted reviewer loads it automatically; request it explicitly for local `/code-review` runs. Follow the [PR review loop](skills/git-workflow/references/protected-branches.md#pr-follow-up-and-completion); bot-authored `@claude review` mentions are rejected.
 
 ## Validation
 
@@ -182,8 +120,8 @@ For `stdio` servers:
   "mcpServers": {
     "example": {
       "transport": "stdio",
-      "command": "npx",
-      "args": ["-y", "some-package"]
+      "command": "pnpm",
+      "args": ["dlx", "some-package"]
     }
   }
 }
@@ -222,12 +160,7 @@ file for a supported tool. Keep the shared config minimal and neutral.
 
 ## Cursor Cloud
 
-Cursor Cloud uses the committed environment file to build an Ubuntu 24.04
-machine with Node.js 24 and nested Docker support. Builds run
-`scripts/agents/setup-cursor-cloud.sh`, which delegates to the shared,
-idempotent setup and then installs Cursor's Playwright system dependencies.
-Each agent run starts the six-service source stack with
-`scripts/agents/start-cursor-cloud.sh`.
+Cursor Cloud uses the committed environment file to build an Ubuntu 24.04 machine with Node.js 26 and nested Docker support. Builds run `scripts/agents/setup-cursor-cloud.sh`, which delegates to the shared, idempotent setup and then installs Cursor's Playwright system dependencies. Each agent run starts the six-service source stack with `scripts/agents/start-cursor-cloud.sh`.
 
 The start script builds and waits for web, worker, PostgreSQL, ClickHouse,
 Redis, and MinIO, seeds the synthetic demo project, and verifies the web and
@@ -257,7 +190,7 @@ Use HTTP/OAuth where available so credentials remain outside the agent VM.
 
 | Tool group | Cursor distribution | Default policy |
 | --- | --- | --- |
-| GitHub | Cursor GitHub App | Enabled for same-repo branches, draft PRs, CI, and preview status |
+| GitHub | Cursor GitHub App | Enabled for same-repo task branches, reviewable PRs, CI, and preview status; merge approval follows the Git workflow |
 | Langfuse Docs | Shared HTTP MCP | Enabled, read-only |
 | Linear | Shared OAuth MCP | Enabled; allow read/search tools only. Cursor Cloud cannot complete that OAuth prompt — maintainers add a personal `LINEAR_API_KEY` secret at https://cursor.com/dashboard/cloud-agents and start a new run. |
 | Datadog EU and US | Team Marketplace MCPs | Enabled; allow logs, metrics, traces, dashboards, and monitor reads only |
@@ -271,11 +204,7 @@ Use HTTP/OAuth where available so credentials remain outside the agent VM.
 | PostHog | Cursor Marketplace integration | Enabled; allow analytics, schema, query, and insight reads only |
 | Browser automation | Cursor computer use in Cloud; Playwright MCP locally | Enabled; never reuse a developer's local authenticated browser session |
 
-Do not approve create, save, update, delete, comment, reply, send, resolve,
-archive, acknowledge, execute-DDL, or settings-management tools. Review the
-server's discovered tool list whenever an MCP version changes; naming heuristics
-do not replace an explicit allowlist. Production/support data must not be copied
-into public preview accounts or Cursor PR artifacts.
+For integrations described as `read-only` or permitting `reads only` above, do not approve create, save, update, delete, comment, reply, send, resolve, archive, acknowledge, execute-DDL, or settings-management tools. GitHub review requests and thread actions follow the accepted PR loop within existing permissions. Review the server's discovered tool list whenever an MCP version changes; naming heuristics do not replace an explicit allowlist. Production/support data must not be copied into public preview accounts or Cursor PR artifacts.
 
 Use `Default + allowlist` network mode. Include the package and container
 registries used by the Dockerfile and Compose stack, GitHub, Langfuse preview

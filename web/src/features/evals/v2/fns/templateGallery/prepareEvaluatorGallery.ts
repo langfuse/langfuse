@@ -3,14 +3,13 @@ import type {
   GalleryNavigationItem,
   GallerySection,
 } from "@/src/features/evals/v2/types/templateGallery";
-import { getGalleryCategoryPresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryCategoryPresentation";
 import { managedEvaluatorTemplateService } from "@/src/features/evals/v2/fns/templateGallery/managedEvaluatorTemplateService";
 import { EVALUATOR_GALLERY_PROJECT_SECTION_KEY } from "@/src/features/evals/v2/constants/evaluatorGallery";
 
 const RECOMMENDED_TEMPLATE_ORDER = [
   "topic-decision-model",
   "topic-classifier",
-  "out-of-scope-request",
+  "conversation-signals",
   "quality-criterion",
 ] as const;
 
@@ -25,11 +24,17 @@ const RECOMMENDED_TEMPLATE_RANK = new Map<string, number>(
 export function prepareEvaluatorGallery({
   customTemplates,
   customTemplateCount,
+  hasCustomTemplates = customTemplateCount > 0,
   search,
+  traceEvalsAvailable = false,
 }: {
   customTemplates: CustomEvaluatorTemplate[];
+  /** Saved evaluators matching the current search. */
   customTemplateCount: number;
+  /** Whether the project has any saved evaluators, ignoring the search. */
+  hasCustomTemplates?: boolean;
   search: string;
+  traceEvalsAvailable?: boolean;
 }): {
   navigationItems: GalleryNavigationItem[];
   sections: GallerySection[];
@@ -42,7 +47,10 @@ export function prepareEvaluatorGallery({
   const filteredCustom = customTemplates.filter((template) =>
     matches(template.name, template.description),
   );
-  const managedCatalog = managedEvaluatorTemplateService.list({ search });
+  const managedCatalog = managedEvaluatorTemplateService.list({
+    search,
+    includeTraceOnly: traceEvalsAvailable,
+  });
   const managedByCategory = new Map(
     managedCatalog.categories.map((category) => {
       const templatesInCategory = managedCatalog.templates.filter((template) =>
@@ -76,23 +84,40 @@ export function prepareEvaluatorGallery({
     }),
   );
   const navigationItems: GalleryNavigationItem[] = [
-    {
-      key: EVALUATOR_GALLERY_PROJECT_SECTION_KEY,
-      label: "Your templates",
-      icon: getGalleryCategoryPresentation(
-        EVALUATOR_GALLERY_PROJECT_SECTION_KEY,
-      ).icon,
-      count: customTemplateCount,
-    },
     ...managedCatalog.categories.map((category) => ({
       key: category.key,
       label: category.label,
-      icon: getGalleryCategoryPresentation(category.key).icon,
       count: managedByCategory.get(category.key)?.length ?? 0,
     })),
+    // Projects without saved evaluators get no empty "Your templates" entry.
+    ...(hasCustomTemplates
+      ? [
+          {
+            key: EVALUATOR_GALLERY_PROJECT_SECTION_KEY,
+            label: "Your templates",
+            count: customTemplateCount,
+          },
+        ]
+      : []),
   ];
+
+  // Own templates last: catalog sections lead the browse view.
   const sections: GallerySection[] = [
-    ...(filteredCustom.length
+    ...managedCatalog.categories.flatMap((category) => {
+      const templates = managedByCategory.get(category.key) ?? [];
+      return templates.length > 0
+        ? [
+            {
+              key: category.key,
+              label: category.label,
+              description: category.description,
+              templates,
+            },
+          ]
+        : [];
+    }),
+    // Kept while the sidebar lists it, so selecting it lands even at 0 matches.
+    ...(hasCustomTemplates
       ? [
           {
             key: EVALUATOR_GALLERY_PROJECT_SECTION_KEY,
@@ -106,19 +131,6 @@ export function prepareEvaluatorGallery({
           },
         ]
       : []),
-    ...managedCatalog.categories.flatMap((category) => {
-      const templates = managedByCategory.get(category.key) ?? [];
-      return templates.length
-        ? [
-            {
-              key: category.key,
-              label: category.label,
-              description: category.description,
-              templates,
-            },
-          ]
-        : [];
-    }),
   ];
 
   return { navigationItems, sections };

@@ -1,11 +1,17 @@
 import React from "react";
 import { useRouter } from "next/router";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
-import Page from "@/src/components/layouts/page";
+import Page from "@/src/components/layouts/Page";
 import { api } from "@/src/utils/api";
 import { TracesOnboarding } from "@/src/components/onboarding/TracesOnboarding";
-import { getTracingTabs, TRACING_TABS } from "@/src/features/navigation";
-import { useQueryProject } from "@/src/features/projects";
+import {
+  getTracingTabs,
+  TRACING_TABS,
+} from "@/src/features/navigation/utils/tracing-tabs";
+import { useQueryProject } from "@/src/features/projects/hooks";
+import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
+import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 
 export default function EventsPage() {
   const router = useRouter();
@@ -14,7 +20,7 @@ export default function EventsPage() {
 
   // Check if the user has tracing configured
   // Skip polling entirely if the project flag is already set in the session
-  const { data: hasTracingConfigured, isLoading } =
+  const { data: hasTracingConfigured, isPending } =
     api.traces.hasTracingConfigured.useQuery(
       { projectId },
       {
@@ -30,12 +36,18 @@ export default function EventsPage() {
       },
     );
 
-  const showOnboarding = !isLoading && !hasTracingConfigured;
+  const view = tracingPageView({ isPending, hasTracingConfigured });
+  const isFirstTraceReceived = useFirstTraceReceived(
+    projectId,
+    view === "table",
+  );
 
   return (
     <Page
       headerProps={{
         title: "Tracing - Events Table (New)",
+        divider: false,
+        titleBadges: isFirstTraceReceived ? <FirstTraceBadge /> : undefined,
         help: {
           description:
             "An observation captures a single function call in an application. This view uses the new ClickHouse events table.",
@@ -46,12 +58,12 @@ export default function EventsPage() {
           activeTab: TRACING_TABS.OBSERVATIONS,
         },
       }}
-      scrollable={showOnboarding}
+      scrollable={view !== "table"}
     >
-      {/* Show onboarding screen if user has no traces */}
-      {showOnboarding ? (
-        <TracesOnboarding projectId={projectId} />
-      ) : (
+      {view === "onboarding" && (
+        <TracesOnboarding projectId={projectId} pageName="events" />
+      )}
+      {view === "table" && (
         <ObservationsEventsTable
           projectId={projectId}
           showControlsInPageHeader

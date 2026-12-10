@@ -1,7 +1,7 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import Header from "@/src/components/layouts/header";
-import ContainerPage from "@/src/components/layouts/container-page";
+import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -13,15 +13,12 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from "@/src/components/ui/tooltip";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { ExportSourceHelp } from "@/src/features/analytics-integrations/components/ExportSourceHelp/ExportSourceHelp";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   mixpanelIntegrationFormSchema,
   MIXPANEL_REGIONS,
@@ -33,7 +30,7 @@ import {
   type V4WriteMode,
   type ExportSourceContext,
 } from "@langfuse/shared";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 // Shared export-source UI adapters; policy in export-source-policy.ts.
 import {
@@ -41,11 +38,11 @@ import {
   getExportSourceFieldState,
   getExportSourceUnavailableMessage,
   isExportSourceSelectable,
-  IntegrationSettingsSkeleton,
-} from "@/src/features/analytics-integrations";
-import { useLangfuseCloudRegion } from "@/src/features/organizations";
-import { useQueryProject } from "@/src/features/projects";
-import { useHasProjectAccess } from "@/src/features/rbac";
+} from "@/src/features/analytics-integrations/exportSource";
+import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { useQueryProject } from "@/src/features/projects/hooks";
+import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
 import { api } from "@/src/utils/api";
 import { type RouterOutput } from "@/src/utils/types";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -55,31 +52,15 @@ import { useRouter } from "next/router";
 import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { type z } from "zod";
-import { Info, ExternalLink } from "lucide-react";
+import { Info } from "@langfuse/icons";
 
 export default function MixpanelIntegrationPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
 
-  const hasAccess = useHasProjectAccess({
-    projectId,
-    scope: "integrations:CRUD",
-  });
-  const state = api.mixpanelIntegration.get.useQuery(
-    { projectId },
-    {
-      enabled: hasAccess,
-    },
-  );
+  const { hasAccess, query: state, status } = useMixpanelIntegration(projectId);
 
   const { project } = useQueryProject();
-
-  const status =
-    state.isLoading || !hasAccess
-      ? undefined
-      : state.data?.config?.enabled
-        ? "active"
-        : "inactive";
 
   return (
     <ContainerPage
@@ -88,7 +69,7 @@ export default function MixpanelIntegrationPage() {
         breadcrumb: [
           { name: "Settings", href: `/project/${projectId}/settings` },
         ],
-        actionButtonsLeft: <>{status && <StatusBadge type={status} />}</>,
+        actionButtonsLeft: status && <StatusBadge type={status} />,
         actionButtonsRight: (
           <Button asChild variant="secondary">
             <Link href="https://langfuse.com/integrations/analytics/mixpanel">
@@ -308,38 +289,23 @@ const MixpanelIntegrationSettingsForm = ({
             name="exportSource"
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="flex items-center gap-1.5 pt-2">
-                  Export Source
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Info className="text-muted-foreground h-3.5 w-3.5" />
-                    </TooltipTrigger>
-                    <TooltipContent
-                      side="bottom"
-                      className="max-w-[350px] space-y-2 p-3"
-                    >
-                      {exportSourceOptions.map((option) => (
-                        <div key={option.value} className="space-y-0.5">
-                          <div className="font-bold">{option.label}</div>
-                          <div className="text-muted-foreground text-xs">
-                            {option.description}
-                          </div>
-                        </div>
-                      ))}
-                      <div className="border-t pt-2">
-                        <a
-                          href="https://langfuse.com/docs/integrations/export-sources"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-muted-foreground hover:text-primary inline-flex items-center gap-1 text-xs hover:underline"
-                        >
-                          For further information see
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                </FormLabel>
+                <div className="flex items-center gap-1.5 pt-2">
+                  <FormLabel>Export Source</FormLabel>
+                  <ExportSourceHelp
+                    options={exportSourceOptions}
+                    docsHref="https://langfuse.com/integrations/analytics/mixpanel#migrate-export-source"
+                  >
+                    {({ getTriggerProps }) => (
+                      <IconButton
+                        {...getTriggerProps()}
+                        icon={Info}
+                        label="About export sources"
+                        size="xsTouch"
+                        variant="plain"
+                      />
+                    )}
+                  </ExportSourceHelp>
+                </div>
                 <FormControl>
                   <SelectInput
                     onValueChange={field.onChange}
@@ -369,14 +335,12 @@ const MixpanelIntegrationSettingsForm = ({
           />
         )}
         {!watchedValidation.ok && (
-          <Alert variant="destructive">
-            <Alert.Title>
-              Saved export source is no longer available
-            </Alert.Title>
-            <Alert.Description>
-              {getExportSourceUnavailableMessage(watchedValidation.reason)}
-            </Alert.Description>
-          </Alert>
+          <Banner
+            variant="error"
+            title="Saved export source is no longer available"
+          >
+            {getExportSourceUnavailableMessage(watchedValidation.reason)}
+          </Banner>
         )}
         <FormField
           control={mixpanelForm.control}

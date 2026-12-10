@@ -5,14 +5,10 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { Home, Settings } from "lucide-react";
 
 import { APP_SHELL_CHROME_ROW_TEST_ID } from "@/src/components/layouts/app-shell-chrome";
-import { MobilePageTitle } from "@/src/components/layouts/mobile-page-title";
+import { MobilePageTitle } from "@/src/components/layouts/MobilePageTitle";
 import PageHeader from "@/src/components/layouts/page-header";
-import { AppSidebar } from "@/src/components/nav/AppSidebar/AppSidebar";
-import { SidebarPresenceProvider } from "@/src/components/nav/sidebar-presence";
-import { SidebarProvider } from "@/src/components/ui/sidebar";
 
 vi.mock("next/router", () => ({
   useRouter: () => ({
@@ -51,7 +47,7 @@ vi.mock("@/src/features/projects/hooks", () => ({
   }),
 }));
 
-vi.mock("@/src/components/nav/in-app-ai-agent-button", () => ({
+vi.mock("@/src/components/nav/InAppAiAgentButton", () => ({
   InAppAiAgentButton: () => null,
 }));
 
@@ -59,101 +55,27 @@ vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
   useIsInAppAgentLauncherVisible: () => true,
 }));
 
-vi.mock("@/src/components/nav/topbar-brand", () => ({
+vi.mock("@/src/components/nav/TopbarBrand", () => ({
   TopbarBrand: () => null,
 }));
 
-const sidebarArgs = {
-  navItems: {
-    ungrouped: [{ title: "Home", url: "/", icon: Home, isActive: true }],
-    grouped: null,
-  },
-  secondaryNavItems: {
-    ungrouped: [{ title: "Settings", url: "/settings", icon: Settings }],
-    grouped: null,
-  },
-  user: { name: "Ada Lovelace", email: "ada@example.com", avatar: "" },
-  userMenuItems: [
-    {
-      type: "link" as const,
-      name: "Account Settings",
-      href: "/account/settings",
-    },
-  ],
-  isMobile: false,
-  logo: {},
-  versionState: { deployment: "cloud" as const },
-  showDemoBadge: false,
-  v4UpgradeUiEnabled: true,
-  notificationState: {
-    dismissedIds: [] as string[],
-    onDismiss: vi.fn(),
-    onLinkClick: vi.fn(),
-  },
-  organization: null,
-  project: null,
-  organizations: null,
-  canCreateOrganizations: false,
-  canCreateProjects: false,
-};
-
-const Shell = () => (
-  <SidebarPresenceProvider>
-    <SidebarProvider>
-      <AppSidebar {...sidebarArgs} />
-      <PageHeader title="Tracing" />
-    </SidebarProvider>
-  </SidebarPresenceProvider>
-);
-
 describe("app shell chrome row", () => {
-  it("puts the sidebar and page-header dividers on the same min-h-11 row", () => {
-    const { container } = render(<Shell />);
-
-    const rows = screen.getAllByTestId(APP_SHELL_CHROME_ROW_TEST_ID);
-    expect(rows).toHaveLength(2);
-
-    for (const row of rows) {
-      expect(row.className).toContain("min-h-11");
-      expect(row.className).toContain("border-b");
-      expect(row.className).toContain("items-center");
-    }
-
-    expect(container.querySelector(".h-1.flex-1.border-b")).toBeNull();
-  });
-
-  it("sizes each page-header flex line as a full chrome row", () => {
-    const { container } = render(<Shell />);
+  it("sizes the page-header row to a full chrome line", () => {
+    const { container } = render(<PageHeader title="Tracing" />);
 
     const pageHeaderRow = container.querySelector(
       `#page-header [data-testid="${APP_SHELL_CHROME_ROW_TEST_ID}"]`,
     );
-    const rowContent = pageHeaderRow?.firstElementChild;
+    expect(pageHeaderRow?.className).toContain("min-h-11");
 
+    const rowContent = pageHeaderRow?.firstElementChild;
     expect(rowContent?.className).toContain("gap-y-px");
     expect(rowContent?.firstElementChild?.className).toContain("min-h-[43px]");
     expect(rowContent?.lastElementChild?.className).toContain("min-h-[43px]");
   });
 
-  it("sizes the desktop sidebar toggle to the same 20px as the wordmark", () => {
-    const { container } = render(<Shell />);
-
-    const desktopToggle = [
-      ...container.querySelectorAll("[data-sidebar=trigger] svg"),
-    ].find((svg) => (svg.getAttribute("class") ?? "").includes("md:block"));
-
-    expect(desktopToggle?.getAttribute("class")).toContain("size-5");
-    expect(desktopToggle?.getAttribute("class")).not.toContain("size-4");
-  });
-
   it("keeps the page-header chrome divider full-width on container pages", () => {
-    render(
-      <SidebarPresenceProvider>
-        <SidebarProvider>
-          <PageHeader title="Settings" container />
-        </SidebarProvider>
-      </SidebarPresenceProvider>,
-    );
+    render(<PageHeader title="Settings" container />);
 
     const row = screen.getByTestId(APP_SHELL_CHROME_ROW_TEST_ID);
     expect(row.className).toContain("border-b");
@@ -167,9 +89,50 @@ describe("app shell chrome row", () => {
 });
 
 describe("mobile page action focus handoff", () => {
+  it("keeps breadcrumbs without a duplicate entity title or actions", () => {
+    render(
+      <MobilePageTitle
+        headerProps={{
+          title: "Session ID",
+          hideTitleRow: true,
+          breadcrumb: [{ name: "Sessions", href: "/project/p1/sessions" }],
+          actionButtonsRight: <button>Annotate</button>,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Sessions", { selector: "a" })).toHaveAttribute(
+      "href",
+      "/project/p1/sessions",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Session ID" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "More actions" }),
+    ).not.toBeInTheDocument();
+  });
+
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it("keeps an explicit mobile primary action out of the overflow menu", () => {
+    render(
+      <MobilePageTitle
+        headerProps={{
+          title: "Evaluators",
+          mobileActionButtons: <button>New evaluator</button>,
+          actionButtonsRight: <button>Desktop evaluator actions</button>,
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "New evaluator" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "More actions" }),
+    ).not.toBeInTheDocument();
   });
 
   it("closes before panel focus and restores the trigger only on ordinary dismissals", async () => {

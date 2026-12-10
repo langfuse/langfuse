@@ -8,6 +8,7 @@ import {
   getAppRootDefaultPolicy,
   getAppRootFallbackDecision,
   getAppRootSuppressionToPersist,
+  isAppRootDefaultEligible,
   storedViewOwnsEventsTableState,
   urlOwnsEventsTableState,
   viewOwnsEventsTableState,
@@ -19,11 +20,35 @@ import {
   useBrowserStorageValue,
   writeStorage,
 } from "@/src/features/events/lib/appRootDefaultStorage";
-import {
-  getSdkVersionCapability,
-  useProjectSdkVersionInfo,
-  clearProjectSdkVersionInfo,
-} from "@/src/features/sdk-version";
+import { getSdkVersionCapability } from "@/src/features/sdk-version/lib/sdkVersionCapabilities";
+import { useProjectSdkVersionInfo } from "@/src/features/sdk-version/hooks/useProjectSdkVersionInfo";
+import { clearProjectSdkVersionInfo } from "@/src/features/sdk-version/lib/sdkVersionStorage";
+
+export function useAppRootDefaultEligible(params: {
+  enabled: boolean;
+  projectId: string;
+}) {
+  const { enabled, projectId } = params;
+  const preference = useBrowserStorageValue(
+    "localStorage",
+    appRootPreferenceStorageKey(projectId),
+  );
+  const sdkVersionState = useProjectSdkVersionInfo({
+    projectId,
+    enabled: enabled && preference !== "suppressed",
+  });
+  const appRootSupported = getSdkVersionCapability(
+    sdkVersionState.sdkVersion,
+    "appRootObservations",
+  );
+
+  return isAppRootDefaultEligible({
+    enabled,
+    appRootSupported,
+    sdkCheckedAt: sdkVersionState.checkedAt,
+    preference,
+  });
+}
 
 export function useAppRootDefault(params: {
   enabled: boolean;

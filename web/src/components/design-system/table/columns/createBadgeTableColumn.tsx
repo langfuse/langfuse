@@ -1,15 +1,16 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
-import { type LucideIcon } from "lucide-react";
+import { type IconComponent } from "@langfuse/icons";
 
-import { Badge, type BadgeProps } from "@/src/components/ui/badge";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   createTableColumn,
   type TableColumnOptions,
 } from "./utils/createTableColumn";
+import {
+  badgeVariantToColor,
+  type BadgeVariant,
+} from "./utils/badgeVariantColor";
 
-type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 type SemanticBadgeVariant = Extract<
   BadgeVariant,
   "destructive" | "error" | "success" | "warning"
@@ -31,13 +32,16 @@ type NeutralBadgeVariant = Extract<
   "default" | "secondary" | "tertiary"
 >;
 
-type GetBadge<TData extends RowData, TVariant extends BadgeVariant> = (
+type GetBadge<
+  TData extends RowData,
+  TVariant extends BadgeVariant | "unknown",
+> = (
   value: string,
   context: CellContext<TData, string | null | undefined>,
 ) => {
   value: string;
   variant: TVariant;
-  icon?: LucideIcon;
+  icon?: IconComponent;
 };
 
 type BadgeTableColumnOptions<TData extends RowData> =
@@ -51,7 +55,7 @@ type BadgeTableColumnOptions<TData extends RowData> =
     })
   | (TableColumnOptions<TData, string> & {
       range: "semantic";
-      getBadge: GetBadge<TData, SemanticBadgeVariant>;
+      getBadge: GetBadge<TData, SemanticBadgeVariant | "unknown">;
     });
 
 export function createBadgeTableColumn<TData extends RowData>({
@@ -62,7 +66,7 @@ export function createBadgeTableColumn<TData extends RowData>({
 }: BadgeTableColumnOptions<TData> & { nullValue?: string }) {
   return createTableColumn<TData, string>({
     ...options,
-    loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
     renderCell: (value, context) => {
       if (!value) {
         return nullValue ? (
@@ -76,19 +80,18 @@ export function createBadgeTableColumn<TData extends RowData>({
         range === "semantic" || range === "decorative"
           ? getBadge(value, context)
           : (getBadge?.(value, context) ?? { value, variant: "secondary" });
-      const Icon = badge.icon;
 
       return (
         <Badge
-          variant={badge.variant ?? "secondary"}
-          className="max-w-fit gap-1 truncate rounded-sm px-1 font-normal"
-          title={badge.value}
-        >
-          {Icon && <Icon className="size-3 shrink-0" aria-hidden />}
-          <span className="truncate" title={badge.value}>
-            {badge.value}
-          </span>
-        </Badge>
+          color={badgeVariantToColor(
+            badge.variant === "unknown"
+              ? "default"
+              : (badge.variant ?? "secondary"),
+          )}
+          size="md"
+          text={badge.value}
+          leadingIcon={badge.icon}
+        />
       );
     },
   });

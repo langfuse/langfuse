@@ -1,6 +1,6 @@
 import { useRef } from "react";
-import { ChevronDown } from "lucide-react";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,7 +66,11 @@ export function ScoreOutlierStripHeader({
   // rows, so flag that explicitly rather than leaving it a silent gap.
   const valueModeInfo =
     mode === "value" ? (
-      <DocPopup description="Categorical and text scores have no numeric value, so they're excluded from Value." />
+      <DocPopup description="Categorical and text scores have no numeric value, so they're excluded from Value.">
+        {({ getTriggerProps }) => (
+          <DocPopupTrigger triggerProps={getTriggerProps()} />
+        )}
+      </DocPopup>
     ) : null;
 
   const modeMenu = (
@@ -76,7 +80,7 @@ export function ScoreOutlierStripHeader({
         className="text-foreground hover:text-muted-foreground flex items-center gap-0.5 text-xs leading-none font-bold"
       >
         {modeLabel(mode)}
-        <ChevronDown className="h-2.5 w-2.5" />
+        <DropdownIndicator size="sm" nudge />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -107,7 +111,7 @@ export function ScoreOutlierStripHeader({
             className="text-muted-foreground hover:text-foreground flex items-center gap-0.5 text-xs leading-none underline-offset-2 hover:underline"
           >
             {aggregation}
-            <ChevronDown className="h-2.5 w-2.5" />
+            <DropdownIndicator size="sm" nudge />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"

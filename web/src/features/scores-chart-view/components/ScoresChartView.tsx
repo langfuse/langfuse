@@ -1,9 +1,8 @@
-/* eslint-disable no-nested-ternary */
 import React, { useMemo } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard";
+import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { VIEW_BY_DATASET } from "@/src/features/scores-chart-view/constants/viewByDataset";
 import {
   buildScoresChartQuery,
@@ -15,8 +14,8 @@ import { ScoreChartViewPanel } from "@/src/features/scores-chart-view/components
 
 // Shared with the observations chart view; only the widget-input mapper
 // passed to it (`scoreChartConfigToWidgetInput`) is scores-specific.
-import { AddToDashboardButton } from "@/src/features/chart-view";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { AddToDashboardButton } from "@/src/features/chart-view/components/AddToDashboardButton";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 /**
  * Production chart view for the scores table. Mirrors `EventsChartView` (the
@@ -28,7 +27,7 @@ import { useHasProjectAccess } from "@/src/features/rbac";
  * `filterState` is mapped onto the config's dataset view (`scores-numeric`,
  * `scores-boolean`, or `scores-categorical`) via the existing
  * `mapLegacyUiTableFilterToView` helper (the same one
- * `ChartScores`/`CategoricalScoreChart` use), so a
+ * `ScoresCard`/`CategoricalScoreCard` use), so a
  * scores-table filter that has no dimension on that view (e.g. the numeric
  * "Value" range, which is a measure, not a filterable dimension) is silently
  * dropped from the chart query rather than erroring — it keeps narrowing the
@@ -36,8 +35,7 @@ import { useHasProjectAccess } from "@/src/features/rbac";
  *
  * `viewVersion` MUST come from the caller's own `isV4` check (the
  * same one `scores.tsx` already uses to pick `scoresV3`/`scoresV4` for the
- * table rows, and the same one `ChartScores`/`WidgetForm` use as
- * `metricsVersion`/`activeVersion`) — hardcoding "v2" here would run the
+ * table rows, and the same one `ScoresCard` uses as `metricsVersion`) — hardcoding "v2" here would run the
  * events-backed view against a project that isn't events-backed yet, and
  * silently return empty groups for any trace/observation breakdown.
  */
@@ -97,12 +95,18 @@ export function ScoresChartView({
     [queryResult.data, config],
   );
 
-  const error = !validRange
-    ? "Pick a wider time range to chart."
-    : queryResult.isError
-      ? (queryResult.error?.message ??
-        "Couldn't build a chart for the current view.")
-      : null;
+  const error = (() => {
+    if (!validRange) {
+      return "Pick a wider time range to chart.";
+    }
+    if (queryResult.isError) {
+      return (
+        queryResult.error?.message ??
+        "Couldn't build a chart for the current view."
+      );
+    }
+    return null;
+  })();
 
   const widgetInput = useMemo(
     () => scoreChartConfigToWidgetInput({ config, filters }),

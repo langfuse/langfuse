@@ -1,5 +1,3 @@
-/* eslint-disable no-nested-ternary */
-/* eslint-disable @repo/no-style-props */
 /**
  * JsonRowScrollable - Scrollable column content (indent + key + value + badges + copy)
  *
@@ -21,7 +19,6 @@ export interface JsonRowScrollableProps {
   enableCopy?: boolean;
   searchMatch?: SearchMatch;
   isCurrentMatch?: boolean;
-  className?: string;
   jsonPath?: string;
   commentRanges?: CommentRange[];
   sectionKey?: string; // For inline comments - identifies which section (input/output/metadata) this row belongs to
@@ -35,7 +32,6 @@ export function JsonRowScrollable({
   enableCopy = false,
   searchMatch,
   isCurrentMatch = false,
-  className,
   jsonPath,
   commentRanges,
   sectionKey,
@@ -52,15 +48,18 @@ export function JsonRowScrollable({
   const valueOffset = keyLength + colonLength + quoteLength;
 
   // Calculate background based on search match only (comment highlighting is now character-level)
-  const backgroundColor = isCurrentMatch
-    ? theme.searchCurrentBackground
-    : searchMatch
-      ? theme.searchMatchBackground
-      : "transparent";
+  const backgroundColor = (() => {
+    if (isCurrentMatch) {
+      return theme.searchCurrentBackground;
+    }
+    if (searchMatch) {
+      return theme.searchMatchBackground;
+    }
+    return "transparent";
+  })();
 
   return (
     <div
-      className={className}
       data-json-path={jsonPath}
       data-section-key={sectionKey}
       data-json-key-value="true"

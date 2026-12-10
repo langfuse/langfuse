@@ -1,6 +1,14 @@
 import {
+  DECISION_MODEL_LIMITS,
+  DecisionModelChoiceOptionSchema,
+  DecisionModelChoiceQuestionSchema,
+  DecisionModelQuestionType,
+  DecisionModelQuestionsSchema,
+  DecisionModelStateKeySchema,
   EvalOutputDataTypeSchema,
   EvalTemplateType,
+  evalVariableMappingListSchema,
+  getEvalVariableColumnIds,
   observationVariableMapping,
 } from "@langfuse/shared";
 import { z } from "zod";
@@ -15,7 +23,7 @@ const CreateEvaluatorWithoutProjectSchema = CreateEvaluatorSchema.omit({
   projectId: true,
 });
 
-const McpEvaluatorModelConfigSchema = EvaluatorModelConfigSchema.extend({
+export const McpEvaluatorModelConfigSchema = EvaluatorModelConfigSchema.extend({
   modelParams: z
     .object({
       max_tokens: z.number().optional(),
@@ -27,8 +35,59 @@ const McpEvaluatorModelConfigSchema = EvaluatorModelConfigSchema.extend({
     .optional(),
 });
 
-const McpObservationVariableMappingSchema = observationVariableMapping.extend({
+const McpVariableMappingSchema = observationVariableMapping.extend({
+  selectedColumnId: observationVariableMapping.shape.selectedColumnId.describe(
+    `Column the variable reads from. One of: ${getEvalVariableColumnIds().join(", ")}. \`threads\` holds the trace messages and is read by trace evaluation rules; use either \`threads\` or observation columns for all variables, not both.`,
+  ),
   jsonSelector: z.string().optional(),
+});
+
+const McpVariableMappingColumnsSchema = evalVariableMappingListSchema();
+
+const McpDecisionModelQuestionBaseSchema = z.object({
+  id: DecisionModelChoiceQuestionSchema.shape.id.describe(
+    "Stable question identifier.",
+  ),
+  type: z.enum(DecisionModelQuestionType).describe("Decision question type."),
+  scoreName: DecisionModelChoiceQuestionSchema.shape.scoreName.describe(
+    "Name of the score produced by the question.",
+  ),
+  instructions: z
+    .unknown()
+    .describe("Question instructions as text or structured JSON."),
+  options: z
+    .array(
+      z.object({
+        value: DecisionModelChoiceOptionSchema.shape.value,
+        description: z
+          .unknown()
+          .optional()
+          .describe("Option description as text or structured JSON."),
+      }),
+    )
+    .min(DECISION_MODEL_LIMITS.minChoiceOptions)
+    .max(DECISION_MODEL_LIMITS.maxChoiceOptions)
+    .optional()
+    .describe("Choice options. Required when type is `choice`."),
+  levels: z
+    .array(
+      z.object({
+        description: z
+          .unknown()
+          .describe("Level description as text or structured JSON."),
+      }),
+    )
+    .min(DECISION_MODEL_LIMITS.minScoreLevels)
+    .max(DECISION_MODEL_LIMITS.maxScoreLevels)
+    .optional()
+    .describe("Ordered score levels. Required when type is `score`."),
+  criteria: z
+    .object({
+      true: z.unknown().optional(),
+      false: z.unknown().optional(),
+    })
+    .optional()
+    .describe("Optional true/false criteria when type is `noul`."),
 });
 
 const McpEvalOutputDefinitionSchema = z.object({
@@ -75,24 +134,62 @@ const McpEvalOutputDefinitionSchema = z.object({
     ),
 });
 
+export const EVALUATOR_DEFINITION_FIELDS_DESCRIPTION =
+  "Required fields by type: `LLM_AS_JUDGE` needs prompt and outputDefinition, with optional modelConfig and variableMapping. `CODE` needs sourceCode and sourceCodeLanguage (`PYTHON` or `TYPESCRIPT`) and accepts no variableMapping. `DECISION_MODEL` needs questions, a modelConfig with provider and model only, and at least one variableMapping entry defining its state.";
+
+export const EVALUATOR_ID_DESCRIPTION =
+  "Evaluator id: the `id` field returned by listEvaluators, getEvaluator, or createEvaluator.";
+
 export const McpEvaluatorInputBase = z.object({
-  name: CreateEvaluatorSchema.shape.name,
-  description: CreateEvaluatorSchema.shape.description.unwrap().optional(),
-  type: z.enum(EvalTemplateType),
-  prompt: z.string().min(1).optional(),
+  name: CreateEvaluatorSchema.shape.name.describe(
+    "Required. Evaluator display name. Names are not unique identifiers.",
+  ),
+  description: CreateEvaluatorSchema.shape.description
+    .unwrap()
+    .optional()
+    .describe("Optional human-readable description of what is evaluated."),
+  type: z
+    .enum([
+      EvalTemplateType.LLM_AS_JUDGE,
+      EvalTemplateType.CODE,
+      EvalTemplateType.DECISION_MODEL,
+    ])
+    .describe(
+      "Evaluator type. Determines which definition fields must be provided.",
+    ),
+  prompt: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Required for LLM-as-a-judge evaluators. Judge prompt; reference mapped variables as {{variable}}.",
+    ),
   modelConfig: McpEvaluatorModelConfigSchema.optional().describe(
-    "Optional custom model configuration. Omit to use the project default model.",
+    "Model configuration. Required for decision-model evaluators. Optional for LLM-as-a-judge evaluators, which use the project default when omitted.",
   ),
   outputDefinition: McpEvalOutputDefinitionSchema.optional().describe(
     "Required for LLM-as-a-judge evaluators. Defines the reasoning and score returned by the evaluator.",
   ),
-  sourceCode: CodeEvaluatorDefinitionSchema.shape.sourceCode.optional(),
-  sourceCodeLanguage:
-    CodeEvaluatorDefinitionSchema.shape.sourceCodeLanguage.optional(),
-  variableMapping: z
-    .array(McpObservationVariableMappingSchema)
+  questions: z
+    .array(McpDecisionModelQuestionBaseSchema)
+    .min(1)
+    .max(DECISION_MODEL_LIMITS.maxQuestions)
     .optional()
-    .describe("Variable mappings for LLM-as-a-judge evaluators only."),
+    .describe(
+      "Required for decision-model evaluators. Each question produces its own score.",
+    ),
+  sourceCode: CodeEvaluatorDefinitionSchema.shape.sourceCode
+    .optional()
+    .describe("Required for code evaluators. Evaluator source code."),
+  sourceCodeLanguage: CodeEvaluatorDefinitionSchema.shape.sourceCodeLanguage
+    .optional()
+    .describe("Required for code evaluators. Language of sourceCode."),
+  variableMapping: z
+    .array(McpVariableMappingSchema)
+    .optional()
+    .describe(
+      "Variable mappings for LLM-as-a-judge and decision-model evaluators. Decision-model mappings define the state and require at least one entry.",
+    ),
 });
 
 export const McpEvaluatorDefinitionInputBase = McpEvaluatorInputBase.omit({
@@ -100,7 +197,13 @@ export const McpEvaluatorDefinitionInputBase = McpEvaluatorInputBase.omit({
   description: true,
 });
 
-function toEvaluatorInput(input: z.infer<typeof McpEvaluatorInputBase>) {
+const McpEvaluatorRuntimeInputBase = McpEvaluatorInputBase.extend({
+  questions: DecisionModelQuestionsSchema.optional().describe(
+    "Required for decision-model evaluators. Each question produces its own score.",
+  ),
+});
+
+function toEvaluatorInput(input: z.infer<typeof McpEvaluatorRuntimeInputBase>) {
   if (input.type === EvalTemplateType.LLM_AS_JUDGE) {
     return {
       name: input.name,
@@ -117,6 +220,19 @@ function toEvaluatorInput(input: z.infer<typeof McpEvaluatorInputBase>) {
     };
   }
 
+  if (input.type === EvalTemplateType.DECISION_MODEL) {
+    return {
+      name: input.name,
+      description: input.description ?? null,
+      definition: {
+        type: input.type,
+        questions: input.questions,
+        modelConfig: input.modelConfig,
+        variableMapping: input.variableMapping,
+      },
+    };
+  }
+
   return {
     name: input.name,
     description: input.description ?? null,
@@ -129,7 +245,7 @@ function toEvaluatorInput(input: z.infer<typeof McpEvaluatorInputBase>) {
 }
 
 function validateEvaluatorInput(
-  input: z.infer<typeof McpEvaluatorInputBase>,
+  input: z.infer<typeof McpEvaluatorRuntimeInputBase>,
   ctx: z.RefinementCtx,
 ) {
   if (input.type === EvalTemplateType.LLM_AS_JUDGE && !input.prompt?.trim()) {
@@ -138,6 +254,43 @@ function validateEvaluatorInput(
       path: ["prompt"],
       message: "Prompt is required for LLM-as-a-judge evaluators.",
     });
+  }
+
+  if (
+    input.type === EvalTemplateType.DECISION_MODEL &&
+    input.variableMapping?.length === 0
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["variableMapping"],
+      message:
+        "Decision-model evaluators require at least one state variable mapping.",
+    });
+  }
+
+  if (input.type === EvalTemplateType.DECISION_MODEL) {
+    input.variableMapping?.forEach(({ templateVariable }, index) => {
+      const parsedStateKey =
+        DecisionModelStateKeySchema.safeParse(templateVariable);
+      if (parsedStateKey.success) return;
+
+      for (const issue of parsedStateKey.error.issues) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["variableMapping", index, "templateVariable"],
+          message: issue.message,
+        });
+      }
+    });
+
+    if (input.modelConfig?.modelParams !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["modelConfig", "modelParams"],
+        message:
+          "Decision-model evaluators do not support model parameters. Provide only provider and model.",
+      });
+    }
   }
 
   if (
@@ -150,6 +303,19 @@ function validateEvaluatorInput(
       message:
         "Code evaluator mappings are managed by Langfuse and cannot be provided.",
     });
+  }
+
+  if (input.type !== EvalTemplateType.CODE && input.variableMapping) {
+    const columns = McpVariableMappingColumnsSchema.safeParse(
+      input.variableMapping,
+    );
+    for (const issue of columns.error?.issues ?? []) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["variableMapping", ...issue.path],
+        message: issue.message,
+      });
+    }
   }
 
   const parsed = CreateEvaluatorWithoutProjectSchema.safeParse(
@@ -166,21 +332,26 @@ function validateEvaluatorInput(
   }
 }
 
-export const McpEvaluatorInput = McpEvaluatorInputBase.superRefine(
+export const McpEvaluatorInput = McpEvaluatorRuntimeInputBase.superRefine(
   validateEvaluatorInput,
 );
 
 export const McpUpdateEvaluatorInputBase = McpEvaluatorInputBase.extend({
+  evaluatorId: z.string().describe(`Required. ${EVALUATOR_ID_DESCRIPTION}`),
+});
+
+const McpUpdateEvaluatorRuntimeInputBase = McpEvaluatorRuntimeInputBase.extend({
   evaluatorId: z.string(),
 });
 
-export const McpUpdateEvaluatorInput = McpUpdateEvaluatorInputBase.superRefine(
-  ({ evaluatorId: _evaluatorId, ...input }, ctx) =>
-    validateEvaluatorInput(input, ctx),
-);
+export const McpUpdateEvaluatorInput =
+  McpUpdateEvaluatorRuntimeInputBase.superRefine(
+    ({ evaluatorId: _evaluatorId, ...input }, ctx) =>
+      validateEvaluatorInput(input, ctx),
+  );
 
 export function toEvaluatorServiceInput(
-  input: z.infer<typeof McpEvaluatorInputBase>,
+  input: z.infer<typeof McpEvaluatorRuntimeInputBase>,
 ) {
   return CreateEvaluatorWithoutProjectSchema.parse(toEvaluatorInput(input));
 }

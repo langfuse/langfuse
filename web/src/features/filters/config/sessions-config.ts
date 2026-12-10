@@ -1,4 +1,5 @@
 import {
+  dropNumericMetadataFilters,
   omitFilterFacets,
   type Facet,
   type FilterConfig,
@@ -16,6 +17,7 @@ export const SESSION_COLUMN_TO_BACKEND_KEY: ColumnToBackendKeyMap = {
   tags: "traceTags",
 };
 
+/** @internal */
 export const sessionFilterConfig: FilterConfig = {
   tableName: "sessions",
 
@@ -149,8 +151,33 @@ export const sessionEventsFilterConfig: FilterConfig = {
   columnDefinitions: sessionsEventsViewCols.filter(
     (col) => col.id !== "bookmarked",
   ),
+  // The sessions query rejects numeric metadata comparisons that the events
+  // table writes into the same URL param.
+  migrateFilterState: dropNumericMetadataFilters,
   facets: sessionFilterConfig.facets.flatMap((facet) =>
-    facet.column === "tags" ? [facet, sessionMetadataFacet] : [facet],
+    facet.column === "tags"
+      ? [
+          facet,
+          sessionMetadataFacet,
+          {
+            type: "categorical" as const,
+            column: "toolNames",
+            label: "Tool Names (Available)",
+          },
+          {
+            type: "categorical" as const,
+            column: "calledToolNames",
+            label: "Tool Names (Called)",
+          },
+          {
+            type: "numeric" as const,
+            column: "toolCalls",
+            label: "Tool Calls",
+            min: 0,
+            max: 25,
+          },
+        ]
+      : [facet],
   ),
 };
 

@@ -4,19 +4,33 @@ import {
   authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
-import { StringNoHTML } from "@langfuse/shared";
+import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
 import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import { canToggleV4 } from "@/src/features/events/server";
+import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
-import { getSfdcService } from "@/src/ee/features/sfdc-sync/server";
+import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
-  featurePreviewFlags,
-  setUserFeaturePreview,
-  hasInternalAccess,
+  isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
+  personalFeaturePreviewFlags,
   INTERNAL_FEATURE_FLAG,
-} from "@/src/features/feature-flags/server";
+} from "@/src/features/feature-flags/available-flags";
+import { setUserFeaturePreview } from "@/src/features/feature-flags/server/organizationFeatureFlags";
+import {
+  hasInternalAccess,
+  isInternalViewEnabled,
+} from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
+
+// Deleting a user fires a foreign-key action on every table that references
+// users, and many of those columns are unindexed, so the delete scans those
+// tables. On a cold cache that exceeds Prisma's 5s interactive default.
+const DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS = 30_000;
 
 const updateDisplayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -83,21 +97,17 @@ export const userAccountRouter = createTRPCRouter({
   setViewMode: authenticatedProcedure
     .input(z.object({ mode: z.enum(["INTERNAL", "EXTERNAL"]) }))
     .mutation(async ({ input, ctx }) => {
-      const canEnableFeaturePreviews =
-        Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
-
       if (
+        input.mode === "INTERNAL" &&
         !hasInternalAccess({
-          isAdmin: ctx.session.user.admin === true,
+          email: ctx.session.user.email,
           isExperimentalFeaturesEnabled:
             env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        }) ||
-        !canEnableFeaturePreviews
+        })
       ) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
-          message: `Internal view mode requires ${V4_PREVIEW_LABEL} on self-hosted deployments.`,
+          message: "Internal view is only available to eligible users.",
         });
       }
       await setUserFeaturePreview({
@@ -142,18 +152,35 @@ export const userAccountRouter = createTRPCRouter({
       z.object({
         // Allowlist of user-toggleable Feature Preview flags (the Feature
         // Preview modal). Keep in sync with the modal's preview registry.
-        flag: z.enum(featurePreviewFlags),
+        flag: z.enum(personalFeaturePreviewFlags),
         enabled: z.boolean(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session.user.id;
 
+      if (
+        isInternalFeaturePreviewFlag(input.flag) &&
+        !isInternalViewEnabled(ctx.session) &&
+        !ctx.session.user.featureFlags[input.flag]
+      ) {
+        throw new ForbiddenError(
+          "This feature preview requires Internal view or an existing feature grant.",
+        );
+      }
+
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
 
-      if (input.enabled && !canEnableFeaturePreviews) {
+      if (
+        input.enabled &&
+        !isInternalFeaturePreviewFlag(input.flag) &&
+        !canEnableFeaturePreviews
+      ) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message: `Feature previews require ${V4_PREVIEW_LABEL} on self-hosted deployments.`,
@@ -181,8 +208,9 @@ export const userAccountRouter = createTRPCRouter({
 
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
-    const sfdcRemovals = await ctx.prisma.$transaction(
-      async (tx) => {
+    const { sfdcRemovals } = await withTransaction(
+      withPrisma(ctx.session, ctx.prisma),
+      async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
 
@@ -206,18 +234,26 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
+        await deleteApiKeys(txCtx, { userId });
+
         // Delete the user (cascade will handle related records)
+        await tx.sessionView.deleteMany({
+          where: { createdBy: userId, ownership: "PRIVATE" },
+        });
         await tx.user.delete({
           where: { id: userId },
         });
 
-        return memberships.map(({ orgId }) => ({
-          orgId,
-          email: user?.email,
-        }));
+        return {
+          sfdcRemovals: memberships.map(({ orgId }) => ({
+            orgId,
+            email: user?.email,
+          })),
+        };
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS,
       },
     );
 
@@ -318,23 +354,21 @@ export const userAccountRouter = createTRPCRouter({
         });
       }
 
-      const userCanToggleV4 = canToggleV4(
-        {
-          userCreatedAt: userRolloutState.createdAt,
-          organizations: userRolloutState.organizationMemberships.map(
-            (membership) => ({
-              id: membership.organization.id,
-              createdAt: membership.organization.createdAt,
-            }),
-          ),
-          excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-            ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-            : [],
-        },
-        { isLangfuseCloudAdmin: ctx.session.user.admin === true },
-      );
+      const userCanToggleV4 = canToggleV4({
+        userCreatedAt: userRolloutState.createdAt,
+        organizations: userRolloutState.organizationMemberships.map(
+          (membership) => ({
+            id: membership.organization.id,
+            createdAt: membership.organization.createdAt,
+          }),
+        ),
+        excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
+          ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
+          : [],
+      });
 
-      if (!userCanToggleV4) {
+      // Rollout-locked users may recover a missing opt-in, but cannot opt out.
+      if (!userCanToggleV4 && !input.enabled) {
         return {
           success: true,
           v4BetaEnabled: userRolloutState.v4BetaEnabled,
@@ -350,7 +384,7 @@ export const userAccountRouter = createTRPCRouter({
       return {
         success: true,
         v4BetaEnabled: input.enabled,
-        canToggleV4: true,
+        canToggleV4: userCanToggleV4,
       };
     }),
 });

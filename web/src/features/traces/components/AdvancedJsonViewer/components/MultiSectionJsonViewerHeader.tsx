@@ -1,6 +1,6 @@
-import { ChevronRight, ChevronDown, MessageSquare } from "lucide-react";
+import { ChevronRight, ChevronDown, MessageSquare } from "@langfuse/icons";
 import type { SectionContext } from "../types";
-import { type MediaReturnType } from "@/src/features/media";
+import type { MediaReturnType } from "@/src/features/media/validation";
 import { MediaButtonGroup } from "./MediaButtonGroup";
 
 export interface MultiSectionJsonViewerHeaderProps {
@@ -35,7 +35,7 @@ export function MultiSectionJsonViewerHeader({
         padding: "6px 8px",
         cursor: "pointer",
         userSelect: "none",
-        fontWeight: 500,
+        fontWeight: "var(--font-weight-bold)",
       }}
       onClick={() => context.setExpanded(!context.isExpanded)}
     >
@@ -50,9 +50,9 @@ export function MultiSectionJsonViewerHeader({
         }}
       >
         {context.isExpanded ? (
-          <ChevronDown size={14} />
+          <ChevronDown size="base" />
         ) : (
-          <ChevronRight size={14} />
+          <ChevronRight size="base" />
         )}
       </span>
       <span className="text-xs font-bold">{title}</span>
@@ -60,7 +60,7 @@ export function MultiSectionJsonViewerHeader({
         style={{
           marginLeft: "8px",
           color: "#6b7280",
-          fontWeight: 400,
+          fontWeight: "var(--font-weight-normal)",
           fontSize: "0.65rem",
         }}
       >
@@ -77,7 +77,7 @@ export function MultiSectionJsonViewerHeader({
             fontSize: "0.65rem",
           }}
         >
-          <MessageSquare size={10} />
+          <MessageSquare size="sm" />
           {commentCount}
         </span>
       )}

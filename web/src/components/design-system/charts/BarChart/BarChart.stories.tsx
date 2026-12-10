@@ -1,6 +1,7 @@
 import preview from "../../../../../.storybook/preview";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 
+import { chartFillColors } from "../constants";
 import { BarChart } from "./BarChart";
 
 const data = [
@@ -24,13 +25,55 @@ const meta = preview.meta({
 
 export const Default = meta.story({});
 
+export const YAxisTickDensity = meta.story({
+  name: "(Test) Y-axis Tick Density",
+  render: (args) => (
+    <div className="flex w-[400px] flex-col gap-4">
+      {["h-[50px]", "h-[100px]", "h-[224px]"].map((heightClass) => (
+        <div key={heightClass} className={heightClass}>
+          <BarChart {...args} />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => {
+      const charts = within(canvasElement).getAllByRole("group", {
+        name: "Bar chart",
+      });
+      await expect(charts).toHaveLength(3);
+      for (const chart of charts) {
+        const labels = Array.from(
+          chart.querySelectorAll('text[text-anchor="end"][dominant-baseline]'),
+        );
+        await expect(labels.length).toBeGreaterThan(0);
+        const bounds = labels
+          .map((label) => label.getBoundingClientRect())
+          .sort((left, right) => left.top - right.top);
+        for (const bound of bounds) {
+          await expect(bound.height).toBeGreaterThan(0);
+        }
+        for (let index = 1; index < bounds.length; index++) {
+          const previous = bounds[index - 1];
+          const current = bounds[index];
+          if (!previous || !current) throw new Error("Label bounds not found");
+          // Allow minor font-metric and subpixel differences between browsers.
+          await expect(current.top).toBeGreaterThanOrEqual(previous.bottom - 1);
+        }
+        await expect(labels[0]).toHaveTextContent("0");
+      }
+    });
+  },
+});
+
 export const PositiveBaseline = meta.story({
   name: "(Test) Positive Baseline",
   play: async ({ canvasElement }) => {
     const bars = within(canvasElement).getAllByRole("graphics-symbol");
     const smallestBar = bars[0];
-    if (!smallestBar) throw new Error("Bar not found");
-    await expect(Number(smallestBar.getAttribute("height"))).toBeGreaterThan(1);
+    if (!(smallestBar instanceof SVGGraphicsElement))
+      throw new Error("Bar not found");
+    await expect(smallestBar.getBBox().height).toBeGreaterThan(1);
   },
 });
 
@@ -45,9 +88,7 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Alpha");
     await expect(tooltip).toHaveTextContent("12");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(firstBar);
@@ -58,13 +99,6 @@ export const KeyboardFocus = meta.story({
     } finally {
       copy.mockRestore();
     }
-    await expect(
-      tooltip.querySelector("svg.lucide-check")?.parentElement,
-    ).toHaveClass("visible");
-    await expect(firstBar).toHaveAttribute("fill", "hsl(var(--chart-1))");
-    await expect(
-      canvas.getByRole("graphics-symbol", { name: "Beta: 24" }),
-    ).toHaveAttribute("fill", expect.stringContaining("20%"));
     await userEvent.tab();
     await expect(
       canvas.getByRole("graphics-symbol", { name: "Beta: 24" }),
@@ -72,45 +106,17 @@ export const KeyboardFocus = meta.story({
   },
 });
 
-export const CategoryHoverArea = meta.story({
-  name: "(Test) Category Hover Area",
-  play: async ({ canvasElement }) => {
-    const area = canvasElement.querySelector<SVGRectElement>(
-      "[data-bar-hover-area]",
-    );
-    const bar = within(canvasElement).getByRole("graphics-symbol", {
-      name: "Alpha: 12",
-    });
-    if (!area) throw new Error("Hover area not found");
-    await expect(Number(area.getAttribute("height"))).toBeGreaterThan(
-      Number(bar.getAttribute("height")),
-    );
-    await userEvent.hover(area);
-    const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
-      "tooltip",
-    );
-    await expect(tooltip).toHaveTextContent("Alpha");
-    const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-    try {
-      await userEvent.click(area);
-      await expect(copy).toHaveBeenCalledWith("Alpha");
-    } finally {
-      copy.mockRestore();
-    }
-  },
-});
-
 export const CategoryColors = meta.story({
   args: {
     data: data.map((item, index) => ({
       ...item,
-      color: ["#3a3dee", "#07b9d5", "#f18a42"][index],
+      color: chartFillColors[index],
     })),
     legend: {
       items: data.map((item, index) => ({
         id: item.label,
         label: item.label,
-        color: ["#3a3dee", "#07b9d5", "#f18a42"][index] ?? "",
+        color: chartFillColors[index] ?? "",
       })),
     },
   },
@@ -121,7 +127,7 @@ export const CategoryColorTooltip = meta.story({
   args: {
     data: data.map((item, index) => ({
       ...item,
-      color: ["#3a3dee", "#07b9d5", "#f18a42"][index],
+      color: chartFillColors[index],
     })),
   },
   play: async ({ canvasElement }) => {
@@ -132,7 +138,7 @@ export const CategoryColorTooltip = meta.story({
     );
     await expect(tooltip.querySelector("svg rect")).toHaveAttribute(
       "fill",
-      "#3a3dee",
+      chartFillColors[0],
     );
   },
 });
@@ -141,7 +147,7 @@ export const CategoryColorsWithoutLegend = meta.story({
   args: {
     data: data.map((item, index) => ({
       ...item,
-      color: ["#3a3dee", "#07b9d5", "#f18a42"][index],
+      color: chartFillColors[index],
     })),
   },
 });
@@ -153,13 +159,13 @@ export const CompactLegend = meta.story({
     data: data.map((item, index) => ({
       ...item,
       label: `production-evaluation-run-${item.label}-with-a-long-name`,
-      color: ["#3a3dee", "#07b9d5", "#f18a42"][index],
+      color: chartFillColors[index],
     })),
     legend: {
       items: data.map((item, index) => ({
         id: item.label,
         label: `production-evaluation-run-${item.label}-with-a-long-name`,
-        color: ["#3a3dee", "#07b9d5", "#f18a42"][index] ?? "",
+        color: chartFillColors[index] ?? "",
       })),
     },
   },
@@ -185,35 +191,27 @@ export const ManyCategories = meta.story({
   },
 });
 
-export const SubtleFill = meta.story({
-  args: { variant: "subtle" },
-});
-
 export const LongLabels = meta.story({
-  name: "(Test) Long Labels",
   args: {
     data: Array.from({ length: 12 }, (_, index) => ({
       label: `production-evaluation-run-${index + 1}-with-a-long-name`,
       value: 12 + index,
     })),
   },
+});
+
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[62px]">
+        <Story />
+      </div>
+    ),
+  ],
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const firstBar = canvas.getAllByRole("graphics-symbol")[0];
-    if (!firstBar) throw new Error("Bar not found");
-    for (const label of canvasElement.querySelectorAll("[data-x-axis-label]")) {
-      await expect(label).toHaveAttribute("text-anchor", "middle");
-    }
-    await expect(
-      canvasElement.querySelector("[data-x-axis-label]"),
-    ).toHaveTextContent(/…$/);
-    await userEvent.hover(firstBar);
-    await expect(
-      canvasElement.querySelector("[data-active-x-axis-label]"),
-    ).toHaveTextContent("production-evaluation-run-1-with-a-long-name");
-    await expect(
-      canvasElement.querySelector("[data-active-x-axis-label-background]"),
-    ).toBeInTheDocument();
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
   },
 });
 
@@ -238,16 +236,11 @@ export const EdgeLabels = meta.story({
       const label = canvasElement.querySelector<SVGTextElement>(
         "[data-active-x-axis-label]",
       );
-      const background = canvasElement.querySelector<SVGRectElement>(
-        "[data-active-x-axis-label-background]",
-      );
-      if (!label || !background) throw new Error("Active label not found");
+      if (!label) throw new Error("Active label not found");
       const chartWidth = label.ownerSVGElement?.width.baseVal.value ?? 0;
-      for (const element of [label, background]) {
-        const bounds = element.getBBox();
-        await expect(bounds.x).toBeGreaterThanOrEqual(0);
-        await expect(bounds.x + bounds.width).toBeLessThanOrEqual(chartWidth);
-      }
+      const bounds = label.getBBox();
+      await expect(bounds.x).toBeGreaterThanOrEqual(0);
+      await expect(bounds.x + bounds.width).toBeLessThanOrEqual(chartWidth);
     }
   },
 });
@@ -272,9 +265,6 @@ export const FullyTruncatedLabels = meta.story({
     await expect(
       canvasElement.querySelectorAll("[data-x-axis-label]"),
     ).toHaveLength(0);
-    await expect(
-      canvasElement.querySelectorAll("[data-category-tick]"),
-    ).toHaveLength(20);
     const firstBar = canvas.getByRole("graphics-symbol", {
       name: "Experiment 1: 1",
     });

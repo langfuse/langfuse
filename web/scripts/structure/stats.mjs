@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* eslint-disable no-nested-ternary */
 // Structure stats — violations per project-structure-RFC rule over web/src.
 //
 //   pnpm structure:stats                     per-rule counts (+ Δ vs baseline)
@@ -320,7 +319,7 @@ if (flag("next")) {
     for (const s of it.samples) console.log(dim(`         e.g. ${s}`));
     console.log();
   });
-  if (!items.length)
+  if (items.length === 0)
     console.log(
       `Nothing left to fix here — ${where} might already be the best project structure ever 🏆`,
     );
@@ -353,8 +352,15 @@ if (flag("json")) {
 }
 
 /** @type {(delta: number) => string} */
-const fmtDelta = (delta) =>
-  delta === 0 ? dim("±0") : delta < 0 ? green(String(delta)) : red(`+${delta}`);
+const fmtDelta = (delta) => {
+  if (delta === 0) {
+    return dim("±0");
+  }
+  if (delta < 0) {
+    return green(String(delta));
+  }
+  return red(`+${delta}`);
+};
 
 if (ruleFilter) {
   const id = Number(ruleFilter);
@@ -392,7 +398,7 @@ if (flag("diff")) {
     const base = new Set(baselineKeys(r.id) ?? []);
     const fixed = [...base].filter((k) => !now.has(k));
     const added = [...now].filter((k) => !base.has(k));
-    if (!fixed.length && !added.length) continue;
+    if (fixed.length === 0 && added.length === 0) continue;
     anything = true;
     console.log(
       bold(`rule ${r.id} — ${r.title}  (${fmtDelta(now.size - base.size)})`),

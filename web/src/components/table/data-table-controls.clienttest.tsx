@@ -1,12 +1,12 @@
-/* eslint-disable @repo/no-exotic-operators */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { eventsTableCols, type FilterState } from "@langfuse/shared";
 import { useStore } from "zustand";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   CategoricalFacet,
   DataTableControls,
+  DataTableControlsProvider,
   type QueryFilter,
 } from "./data-table-controls";
 import {
@@ -16,6 +16,8 @@ import {
 } from "@/src/features/filters/hooks/useSidebarFilterState";
 import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
+import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
+import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
 
 vi.mock("use-query-params", async () => ({
   ...(await vi.importActual("use-query-params")),
@@ -43,6 +45,36 @@ beforeAll(() => {
   );
   Element.prototype.scrollIntoView = vi.fn();
 });
+
+function MobileDraftSearchInput() {
+  const { store } = useEventsSearchBar({
+    tableName: "draft-persistence-test",
+    enabled: true,
+    isV4: false,
+    filterState: [],
+    searchQuery: null,
+    searchType: ["id"],
+    observed: undefined,
+    setFilterState: vi.fn(),
+    setSearchQuery: vi.fn(),
+    setSearchType: vi.fn(),
+  });
+  const draft = useStore(store, (state) => state.draft);
+
+  return (
+    <input
+      aria-label="Mobile grammar search"
+      value={draft}
+      onChange={(event) =>
+        store.getState().actions.setDraft(event.target.value)
+      }
+    />
+  );
+}
+
+function TestFilterSidebar() {
+  return <div>Facet controls</div>;
+}
 
 describe("delayed sidebar edits and search-bar commits", () => {
   const config: FilterConfig = {
@@ -111,7 +143,7 @@ describe("delayed sidebar edits and search-bar commits", () => {
       vi.useFakeTimers();
       sessionStorage.clear();
       const { container, unmount } = render(<Harness />, {
-        wrapper: TooltipProvider,
+        wrapper: LayerProvider,
       });
       const appliedFilters = (): FilterState =>
         JSON.parse(screen.getByTestId("applied-filters").textContent ?? "[]");
@@ -205,7 +237,7 @@ describe("DataTableControls numeric conditions", () => {
     };
 
     render(<DataTableControls queryFilter={queryFilter} />, {
-      wrapper: TooltipProvider,
+      wrapper: LayerProvider,
     });
 
     expect(
@@ -215,6 +247,68 @@ describe("DataTableControls numeric conditions", () => {
       screen.getByRole("button", { name: "Remove Latency < 80" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Min.")).not.toBeInTheDocument();
+  });
+});
+
+describe("mobile searchable filter layout", () => {
+  it("keeps secondary controls inside the Filters sheet", () => {
+    render(
+      <DataTableControlsProvider tableName="mobile-controls-test">
+        <SearchableTableFilterLayout
+          search={<MobileDraftSearchInput />}
+          toolbar={<FilterToggleButton />}
+          mobileControls={<button>Past 30 days</button>}
+        >
+          <TestFilterSidebar />
+          <div>Table content</div>
+        </SearchableTableFilterLayout>
+      </DataTableControlsProvider>,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Past 30 days" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+
+    expect(
+      screen.getByRole("button", { name: "Past 30 days" }),
+    ).toBeInTheDocument();
+  });
+
+  it("preserves an unsubmitted grammar-search draft across sheet close", () => {
+    const layout = (searchKey: string) => (
+      <DataTableControlsProvider tableName="draft-persistence-test">
+        <SearchableTableFilterLayout
+          search={<MobileDraftSearchInput key={searchKey} />}
+          toolbar={<FilterToggleButton />}
+        >
+          <TestFilterSidebar />
+          <div>Table content</div>
+        </SearchableTableFilterLayout>
+      </DataTableControlsProvider>
+    );
+    const { rerender } = render(layout("initial"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Mobile grammar search" }),
+      { target: { value: "level:ERROR" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+
+    expect(
+      screen.getByRole("textbox", { name: "Mobile grammar search" }),
+    ).toHaveValue("level:ERROR");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close filters" }));
+    rerender(layout("new-search-scope"));
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+
+    expect(
+      screen.getByRole("textbox", { name: "Mobile grammar search" }),
+    ).toHaveValue("");
   });
 });
 
@@ -238,7 +332,7 @@ describe("CategoricalFacet", () => {
           onReset={() => {}}
         />
       </AccordionPrimitive.Root>,
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     expect(screen.getByText("Answer quality")).toHaveAttribute(
@@ -267,12 +361,13 @@ describe("CategoricalFacet", () => {
           onReset={() => {}}
         />
       </AccordionPrimitive.Root>,
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     const label = screen.getByText("gpt-4.1");
     const suffix = screen.getByText("Project default");
     expect(
+      // eslint-disable-next-line @repo/no-exotic-operators
       label.compareDocumentPosition(suffix) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(label).not.toHaveClass("flex-1");
@@ -298,7 +393,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     expect(screen.getByText("AGENT")).toBeInTheDocument();
@@ -324,7 +419,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     expect(screen.getByLabelText("Clear Type filter")).toBeInTheDocument();
@@ -352,7 +447,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     // The list is long enough to be capped...
@@ -366,6 +461,7 @@ describe("CategoricalFacet", () => {
     const firstUnselected = screen.getByText("opt-0");
     expect(selected).toBeInTheDocument();
     expect(
+      // eslint-disable-next-line @repo/no-exotic-operators
       selected.compareDocumentPosition(firstUnselected) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -391,7 +487,7 @@ describe("CategoricalFacet", () => {
           onReset={() => {}}
         />
       </AccordionPrimitive.Root>,
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Show more values" }));
@@ -438,7 +534,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     // The cap is preserved: "Show more" still renders and a deep value stays hidden.
@@ -471,7 +567,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     expect(
@@ -508,7 +604,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     // The cap still applies...
@@ -522,6 +618,7 @@ describe("CategoricalFacet", () => {
     const firstKept = screen.getByText("opt-0");
     expect(excluded).toBeInTheDocument();
     expect(
+      // eslint-disable-next-line @repo/no-exotic-operators
       excluded.compareDocumentPosition(firstKept) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -549,7 +646,7 @@ describe("CategoricalFacet", () => {
           onReset={() => {}}
         />
       </AccordionPrimitive.Root>,
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
     expect(screen.getByRole("tab", { name: "None of" })).toBeDisabled();
 
@@ -572,7 +669,7 @@ describe("CategoricalFacet", () => {
           onReset={() => {}}
         />
       </AccordionPrimitive.Root>,
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
     const tabs = screen.getAllByRole("tab", { name: "None of" });
     expect(tabs[tabs.length - 1]).toBeEnabled();
@@ -597,7 +694,7 @@ describe("CategoricalFacet", () => {
       </AccordionPrimitive.Root>,
       // The active-facet clear affordance renders a Tooltip, which needs the
       // provider the app supplies globally.
-      { wrapper: TooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     // No cap, no "Show more": the natural order is preserved (a, b, c) — the
@@ -605,6 +702,7 @@ describe("CategoricalFacet", () => {
     const a = screen.getByText("a");
     const c = screen.getByText("c");
     expect(
+      // eslint-disable-next-line @repo/no-exotic-operators
       a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -647,20 +745,21 @@ describe("DataTableControls facet ordering", () => {
     const a = screen.getByText(first);
     const b = screen.getByText(second);
     return Boolean(
+      // eslint-disable-next-line @repo/no-exotic-operators
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
     );
   };
 
   it("promotes facets with an active filter above inactive ones", () => {
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     // Config order is [Alpha, Beta]; active Beta renders first.
@@ -669,14 +768,14 @@ describe("DataTableControls facet ordering", () => {
 
   it("keeps the order while the user works the list, and re-settles on an external change (LFE-14843)", () => {
     const { rerender } = render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 
@@ -684,28 +783,28 @@ describe("DataTableControls facet ordering", () => {
     // edit: Alpha activating must not teleport out from under the cursor.
     fireEvent.pointerDown(screen.getByText("Alpha"));
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", true),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 
     // A change from outside the sidebar (search bar, saved view, Clear all,
     // AI apply) carries no facet interaction, so the order settles.
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", true),
             categoricalFilter("beta", "Beta", false),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Alpha", "Beta")).toBe(true);
   });
@@ -713,13 +812,11 @@ describe("DataTableControls facet ordering", () => {
   it("clears drafts and view selection even when no filters are applied", () => {
     const clearAll = vi.fn();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={{ ...queryFilter([]), clearAll }} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
-    fireEvent.keyDown(screen.getByRole("button", { name: "Filter options" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
     const clear = screen.getByRole("menuitem", { name: "Clear all filters" });
     expect(clear).not.toHaveAttribute("aria-disabled", "true");
     fireEvent.click(clear);
@@ -728,79 +825,75 @@ describe("DataTableControls facet ordering", () => {
 
   it("restores catalog order on Clear all, even with an in-list interaction outstanding", () => {
     const { rerender } = render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 
     // An in-list interaction that changes no promotion leaves its attribution
     // outstanding — Clear all must not inherit it and keep Beta pinned.
     fireEvent.pointerDown(screen.getByText("Beta"));
-    // Radix opens the menu on pointer-down, which jsdom doesn't synthesize
-    // reliably; the keyboard path opens it without PointerEvent support.
-    fireEvent.keyDown(screen.getByRole("button", { name: "Filter options" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Clear all filters" }),
     );
 
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", false),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Alpha", "Beta")).toBe(true);
   });
 
   it("re-sorts immediately when a facet's activity changes externally", () => {
     const { rerender } = render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 
     // Alpha becoming active promotes it right away (config order among
     // equally-active facets)…
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", true),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Alpha", "Beta")).toBe(true);
 
     // …and Beta clearing demotes it below the still-active Alpha.
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", true),
             categoricalFilter("beta", "Beta", false),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Alpha", "Beta")).toBe(true);
   });
@@ -808,7 +901,7 @@ describe("DataTableControls facet ordering", () => {
   it("captures sidebar_toggled and facet_mode_switched with their dimensions", () => {
     captureSpy.mockClear();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={{
             ...queryFilter([categoricalFilter("alpha", "Alpha", true)]),
@@ -817,7 +910,7 @@ describe("DataTableControls facet ordering", () => {
             isV4: true,
           }}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     // Header hide button -> one sidebar_toggled with trigger + dimension.
@@ -862,9 +955,9 @@ describe("DataTableControls facet ordering", () => {
     qf.isV4 = true;
     captureSpy.mockClear();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     // Nothing expanded -> the toggle offers Expand all with every column.
@@ -901,9 +994,9 @@ describe("DataTableControls facet ordering", () => {
     qf.isV4 = false;
     captureSpy.mockClear();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     fireEvent.click(
@@ -934,9 +1027,9 @@ describe("DataTableControls facet ordering", () => {
     qf.isV4 = true;
     captureSpy.mockClear();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Alpha All" }));
@@ -966,14 +1059,14 @@ describe("DataTableControls facet ordering", () => {
     localStorage.setItem("data-table-controls-active-only", "true");
     try {
       render(
-        <TooltipProvider>
+        <LayerProvider>
           <DataTableControls
             queryFilter={queryFilter([
               categoricalFilter("alpha", "Alpha", false),
               categoricalFilter("beta", "Beta", true),
             ])}
           />
-        </TooltipProvider>,
+        </LayerProvider>,
       );
 
       expect(screen.getByText("Beta")).toBeInTheDocument();
@@ -986,36 +1079,84 @@ describe("DataTableControls facet ordering", () => {
     }
   });
 
+  it.each([false, true])(
+    "distinguishes metadata conditions from the catalog picker with active-only mode %s",
+    (activeOnly) => {
+      localStorage.setItem(
+        "data-table-controls-active-only",
+        String(activeOnly),
+      );
+      try {
+        const metadata: UIFilter = {
+          type: "stringKeyValue",
+          column: "metadata",
+          label: "Metadata",
+          loading: false,
+          expanded: true,
+          isActive: true,
+          isDisabled: false,
+          value: [{ key: "region", operator: "=", value: "eu" }],
+          keyOptions: ["region"],
+          onChange: () => {},
+          onReset: () => {},
+        };
+        render(
+          <LayerProvider>
+            <DataTableControls
+              queryFilter={{
+                ...queryFilter([
+                  metadata,
+                  categoricalFilter("alpha", "Alpha", false),
+                ]),
+                expanded: ["metadata"],
+              }}
+            />
+          </LayerProvider>,
+        );
+        expect(
+          screen.getByRole("button", { name: "Add condition" }),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryAllByRole("button", { name: "Add filter" }),
+        ).toHaveLength(activeOnly ? 1 : 0);
+        fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+        expect(screen.getAllByPlaceholderText("Key")).toHaveLength(2);
+      } finally {
+        localStorage.removeItem("data-table-controls-active-only");
+      }
+    },
+  );
+
   it("tracks late-arriving URL filters (Pages Router populates params after mount)", () => {
     const { rerender } = render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", false),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Alpha", "Beta")).toBe(true);
 
     // Filters decoded from the URL a few renders after mount still promote.
     rerender(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             categoricalFilter("alpha", "Alpha", false),
             categoricalFilter("beta", "Beta", true),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
   });
 
   it("shows the 'what is selected' summary in the facet header", () => {
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter([
             {
@@ -1026,7 +1167,7 @@ describe("DataTableControls facet ordering", () => {
             categoricalFilter("beta", "Beta", false),
           ])}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByText("2 selected")).toBeInTheDocument();
@@ -1075,7 +1216,7 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
     // an empty facet on an unavailable column stayed usable. Now a column the
     // surface can't honour blocks regardless of whether it holds a value.
     const { container } = render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={queryFilter(
             [
@@ -1089,7 +1230,7 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
             column === "blocked" ? REASON : null
           }
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     // The inactive-but-blocked facet's inputs are disabled (fieldset) even
@@ -1116,7 +1257,7 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
     localStorage.setItem("data-table-controls-active-only", "true");
     try {
       render(
-        <TooltipProvider>
+        <LayerProvider>
           <DataTableControls
             queryFilter={queryFilter([
               // One active facet so active-only mode has something to show
@@ -1129,7 +1270,7 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
               column === "blocked" ? REASON : null
             }
           />
-        </TooltipProvider>,
+        </LayerProvider>,
       );
 
       fireEvent.click(screen.getByRole("button", { name: /Add filter/ }));
@@ -1189,9 +1330,9 @@ describe("DataTableControls facet catalog", () => {
 
   it("keeps every facet visible so browser find can reach it", () => {
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={queryFilter(CATALOG)} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByText("Environment")).toBeVisible();
@@ -1206,14 +1347,14 @@ describe("DataTableControls facet catalog", () => {
   it("expand-all expands every facet in the catalog", () => {
     const onExpandedChange = vi.fn();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls
           queryFilter={{
             ...queryFilter(CATALOG),
             onExpandedChange,
           }}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Expand all filters" }));
@@ -1274,9 +1415,9 @@ describe("DataTableControls facet-name search", () => {
   });
 
   const controls = (filters: UIFilter[]) => (
-    <TooltipProvider>
+    <LayerProvider>
       <DataTableControls queryFilter={queryFilter(filters)} />
-    </TooltipProvider>
+    </LayerProvider>
   );
 
   const searchFor = (query: string) =>
@@ -1288,6 +1429,7 @@ describe("DataTableControls facet-name search", () => {
     const a = screen.getByText(first);
     const b = screen.getByText(second);
     return Boolean(
+      // eslint-disable-next-line @repo/no-exotic-operators
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
     );
   };
@@ -1305,9 +1447,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText("User ID")).toBeVisible();
     expect(screen.getByText("Trace Name")).not.toBeVisible();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
     // The selection was never touched — its header summary still reads it.
     expect(screen.getByText("x")).toBeInTheDocument();
@@ -1331,9 +1471,9 @@ describe("DataTableControls facet-name search", () => {
       onExpandedChange: () => mutations.push("expand"),
     };
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     searchFor("zzz");
@@ -1342,9 +1482,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText('No filters match "zzz"')).toBeInTheDocument();
     expect(mutations).toEqual([]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     // Back in full, selection intact — its header summary still reads it.
     expect(screen.getByText("User ID")).toBeVisible();
     expect(screen.getByText("x")).toBeInTheDocument();
@@ -1359,9 +1497,9 @@ describe("DataTableControls facet-name search", () => {
     const qf = queryFilter(catalog());
     qf.expanded = ["environment"];
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
     // Radix Tabs commit on mouse-down; jsdom needs both events.
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Text" }));
@@ -1375,9 +1513,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByPlaceholderText("Enter value...")).toBe(draft);
     expect(draft).toHaveValue("half-typed");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
     expect(draft).toHaveValue("half-typed");
   });
@@ -1403,9 +1539,9 @@ describe("DataTableControls facet-name search", () => {
     qf.expanded = ["environment"];
     qf.onExpandedChange = (value) => expandedChanges.push(value);
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <DataTableControls queryFilter={qf} />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     // Environment is expanded but a "token" query hides it, so the toggle must

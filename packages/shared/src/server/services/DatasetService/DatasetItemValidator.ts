@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { Prisma } from "../../../db";
 import { FieldValidationError } from "../../../utils/jsonSchemaValidation";
 import { parseJsonPrioritised } from "../../../utils/json";
@@ -26,10 +25,29 @@ type ValidateAndNormalizeResult =
     }
   | PayloadError;
 
+const NUL_JSON_KEY = Symbol("NUL in JSON object key");
+
+function hasNulInJsonKeys(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+
+  const pending = [value];
+  const visited = new WeakSet<object>();
+  for (let current = pending.pop(); current; current = pending.pop()) {
+    if (visited.has(current)) continue;
+    visited.add(current);
+    for (const [key, nestedValue] of Object.entries(current)) {
+      if (key.includes("\u0000")) return true;
+      if (typeof nestedValue === "object" && nestedValue !== null) {
+        pending.push(nestedValue);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Validator for dataset item payloads (normalization + schema validation).
  *
- * @internal
  * **This class is internal to DatasetService. Use dataset-items repository methods instead.**
  *
  * **Purpose:**
@@ -114,7 +132,7 @@ export class DatasetItemValidator {
   private normalize(
     data: string | unknown | null | undefined,
     opts?: { sanitizeControlChars?: boolean },
-  ): Prisma.InputJsonValue | null | undefined {
+  ): Prisma.InputJsonValue | null | undefined | typeof NUL_JSON_KEY {
     if (data === "") return null;
     if (data === undefined) return undefined;
     if (data === null) return null;
@@ -134,6 +152,8 @@ export class DatasetItemValidator {
         // Public API sends already-parsed values - use directly
         parsed = data as Prisma.InputJsonValue;
       }
+
+      if (hasNulInJsonKeys(parsed)) return NUL_JSON_KEY;
 
       if (opts?.sanitizeControlChars) {
         // Sanitize control characters from parsed value before sending to PostgreSQL
@@ -163,17 +183,28 @@ export class DatasetItemValidator {
     normalizeUndefinedToNull?: boolean;
   }): ValidateItemResult {
     // 1. Normalize IO for validation
-    const inputToValidate = params.normalizeUndefinedToNull
-      ? params.input === undefined || params.input === null
-        ? null
-        : params.input
-      : params.input;
+    const inputToValidate = (() => {
+      if (params.normalizeUndefinedToNull) {
+        if (params.input === undefined || params.input === null) {
+          return null;
+        }
+        return params.input;
+      }
+      return params.input;
+    })();
 
-    const outputToValidate = params.normalizeUndefinedToNull
-      ? params.expectedOutput === undefined || params.expectedOutput === null
-        ? null
-        : params.expectedOutput
-      : params.expectedOutput;
+    const outputToValidate = (() => {
+      if (params.normalizeUndefinedToNull) {
+        if (
+          params.expectedOutput === undefined ||
+          params.expectedOutput === null
+        ) {
+          return null;
+        }
+        return params.expectedOutput;
+      }
+      return params.expectedOutput;
+    })();
 
     // 2. Validate IO against schema
     return this.validator.validateItem({
@@ -221,21 +252,28 @@ export class DatasetItemValidator {
       };
     }
 
-    // 1. Normalize IO
-    const normalizedInput = this.normalize(params.input, params.normalizeOpts);
-    const normalizedExpectedOutput = this.normalize(
-      params.expectedOutput,
-      params.normalizeOpts,
-    );
-    const normalizedMetadata = this.normalize(
-      params.metadata,
-      params.normalizeOpts,
-    );
+    // 1. Normalize the JSON fields
+    const fields = ["input", "expectedOutput", "metadata"] as const;
+    const normalized: Partial<
+      Record<(typeof fields)[number], Prisma.InputJsonValue | null>
+    > = {};
+    for (const field of fields) {
+      const value = this.normalize(params[field], params.normalizeOpts);
+      if (value === NUL_JSON_KEY) {
+        const message = `JSON object keys in ${field} cannot contain NUL characters`;
+        return {
+          success: false,
+          message,
+          cause: { [`${field}Errors`]: [{ message, path: "/" }] },
+        };
+      }
+      normalized[field] = value;
+    }
 
     // 2. Validate IO against schema
     const result = this.validateDatasetItemData({
-      input: normalizedInput,
-      expectedOutput: normalizedExpectedOutput,
+      input: normalized.input,
+      expectedOutput: normalized.expectedOutput,
       normalizeUndefinedToNull: params.validateOpts.normalizeUndefinedToNull,
     });
 
@@ -264,9 +302,9 @@ export class DatasetItemValidator {
 
     return {
       success: true,
-      input: this.toPrismaValue(normalizedInput),
-      expectedOutput: this.toPrismaValue(normalizedExpectedOutput),
-      metadata: this.toPrismaValue(normalizedMetadata),
+      input: this.toPrismaValue(normalized.input),
+      expectedOutput: this.toPrismaValue(normalized.expectedOutput),
+      metadata: this.toPrismaValue(normalized.metadata),
     };
   }
 }

@@ -1,112 +1,256 @@
-import { api } from "@/src/utils/api";
-import { PublishTraceSwitch } from "@/src/components/publish-object-switch";
-import { DeleteTraceButton } from "@/src/components/deleteButton";
+import { Download, FileText, MoreVertical, TrashIcon } from "@langfuse/icons";
+import type { EntityDetailHeaderAction } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
+import type { DropdownMenuItemDefinition } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { useShareMenuItems } from "@/src/components/useShareMenuItems";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/ConnectedDetailHeaderActionsMenuController";
+import { DeleteTraceDialogController } from "@/src/features/traces/components/DeleteTraceDialogController";
+import {
+  type OpenPublicShareDialog,
+  PublicShareDialogController,
+} from "@/src/features/sharing/components/PublicShareDialogController";
+import { TopicsTranscriptDialogController } from "@/src/features/traces/components/TopicsTranscriptDialogController";
+import { TraceTranscriptDialogController } from "@/src/features/traces/components/TraceTranscriptDialogController";
+import { useDownloadTraceAsJson } from "@/src/features/traces/hooks/useDownloadTraceAsJson";
+import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
+import { useRouter } from "next/router";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
+import { useSessionScopeActions } from "@/src/features/traces/hooks/useSessionScopeActions";
 
-/**
- * Trace-level header actions (publish / delete) shared by the peek and
- * the standalone trace page, so both surfaces expose the same controls. Each
- * sub-component renders DISABLED (not hidden) when the user lacks the relevant
- * project scope, matching the page's long-standing behavior.
- *
- * `layout="toolbar"` (default) is the inline icon row; `layout="menu"` renders
- * the same controls as full-width labeled rows for the peek's overflow popover
- * (whole row clickable) — Share keeps its URL popover, Delete its confirm.
- *
- * Delete always targets the whole trace (same as the page, even when reached
- * from an observation/event row — the surface shows that trace). Behavior
- * differs only by surface:
- * - **page**: pass `deleteRedirectUrl` → navigates to the list after delete.
- * - **peek**: pass `onAfterDelete` (e.g. `closePeek`) → closes in place. It
- *   receives the deleted trace id so the peek can stay open if K/J-navigation
- *   already moved on to another trace (LFE-10535). We invalidate broadly
- *   because the peek is hosted over many different lists (traces, observations,
- *   events, sessions, experiments, datasets), each backed by a different query
- *   — so the deleted row disappears everywhere.
- */
-export function TraceDetailActions({
-  traceId,
-  projectId,
-  isPublic,
-  shareUrl,
-  name,
-  timestamp,
-  deleteRedirectUrl,
-  onAfterDelete,
-  size = "icon-xs",
-  layout = "toolbar",
-}: {
-  traceId: string;
-  projectId: string;
-  isPublic: boolean;
+type TraceDetailData = NonNullable<
+  ReturnType<typeof useTraceDetailData>["data"]
+>;
+
+type TraceDetailActionsProps = {
+  trace: TraceDetailData | undefined;
+  traceContext: "fullscreen" | "peek";
   shareUrl?: string;
-  name?: string | null;
   timestamp?: Date;
   deleteRedirectUrl?: string;
   onAfterDelete?: (deletedTraceId: string) => void;
-  size?: "icon" | "icon-xs";
-  layout?: "toolbar" | "menu";
-}) {
-  const utils = api.useUtils();
-  const isMenu = layout === "menu";
+  isPlaceholderData?: boolean;
+  children: (actions: readonly EntityDetailHeaderAction[]) => React.ReactNode;
+};
 
-  // The page path navigates away (redirectUrl) and never calls this. The peek
-  // path is hosted over many different lists, so invalidate all queries to
-  // refresh whichever list is behind the peek, then close it. We hand the
-  // deleted trace id to onAfterDelete so the peek can skip closing when it has
-  // already navigated to a different trace (LFE-10535).
-  const onDeleteInvalidate = () => {
-    utils.invalidate();
-    onAfterDelete?.(traceId);
-  };
-
-  if (isMenu) {
-    return (
-      <div className="flex w-full flex-col gap-0.5">
-        <PublishTraceSwitch
-          projectId={projectId}
-          traceId={traceId}
-          timestamp={timestamp}
-          isPublic={isPublic}
-          shareUrl={shareUrl}
-          label="Share"
-        />
-        <DeleteTraceButton
-          itemId={traceId}
-          projectId={projectId}
-          redirectUrl={deleteRedirectUrl}
-          invalidateFunc={onDeleteInvalidate}
-          deleteConfirmation={name ?? ""}
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start font-normal"
-        />
-      </div>
-    );
-  }
-
+/** Owns trace workflows; the shared header renders their action definitions. */
+export function TraceDetailActions({
+  trace,
+  children,
+  ...props
+}: TraceDetailActionsProps) {
+  const router = useRouter();
+  const projectId = trace?.projectId ?? "";
+  const { isV4 } = useReadPath();
+  const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
+  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
+    "unifiedTraceSessionView",
+    { projectId },
+  );
+  const { isSessionScope } = resolveTraceScope({
+    unifiedTraceSessionViewEnabled,
+    isV4,
+    isProjectMember,
+    sessionId: trace?.sessionId,
+    aggregation: router.query.aggregation,
+    context: props.traceContext,
+  });
+  if (!trace)
+    return children([
+      {
+        id: "download-json",
+        type: "button",
+        label: "Download JSON",
+        icon: Download,
+        iconOnly: true,
+        disabled: true,
+        onClick: () => {},
+      },
+      {
+        id: "trace-options",
+        type: "dropdown",
+        label: "More actions",
+        icon: MoreVertical,
+        iconOnly: true,
+        placement: "trailing",
+        disabled: true,
+        items: [],
+      },
+    ]);
+  // Scope switches must keep the detail body's controller ancestry unchanged.
   return (
-    <div className="flex flex-row items-center gap-1">
-      <PublishTraceSwitch
-        projectId={projectId}
-        traceId={traceId}
-        timestamp={timestamp}
-        isPublic={isPublic}
-        shareUrl={shareUrl}
-        size={size}
-        tooltip={isPublic ? "Shared (public)" : "Share"}
-      />
-      <DeleteTraceButton
-        itemId={traceId}
-        projectId={projectId}
-        redirectUrl={deleteRedirectUrl}
-        invalidateFunc={onDeleteInvalidate}
-        deleteConfirmation={name ?? ""}
-        icon
-        // Match Publish so both icons share one row height and a ghost (not
-        // boxed "outline") style.
-        size={size}
-        variant="ghost"
-      />
-    </div>
+    <TraceTranscriptDialogController
+      projectId={trace.projectId}
+      traceId={trace.id}
+      timestamp={trace.timestamp}
+    >
+      {({ openDialog: openTranscriptDialog }) => (
+        <TopicsTranscriptDialogController
+          projectId={trace.projectId}
+          traceId={trace.id}
+          timestamp={trace.timestamp}
+        >
+          {({ openDialog: openTopicsTranscriptDialog }) => (
+            <PublicShareDialogController kind="trace">
+              {({ openShareDialog }) => (
+                <PublicShareDialogController kind="session">
+                  {({ openShareDialog: openSessionShareDialog }) => (
+                    <LoadedTraceDetailActions
+                      trace={trace}
+                      isSessionScope={isSessionScope}
+                      {...props}
+                      onShowTranscript={openTranscriptDialog}
+                      onShowTopicsTranscript={openTopicsTranscriptDialog}
+                      openShareDialog={openShareDialog}
+                      openSessionShareDialog={openSessionShareDialog}
+                    >
+                      {children}
+                    </LoadedTraceDetailActions>
+                  )}
+                </PublicShareDialogController>
+              )}
+            </PublicShareDialogController>
+          )}
+        </TopicsTranscriptDialogController>
+      )}
+    </TraceTranscriptDialogController>
+  );
+}
+
+function LoadedTraceDetailActions({
+  trace,
+  isSessionScope,
+  traceContext,
+  shareUrl,
+  timestamp,
+  deleteRedirectUrl,
+  onAfterDelete,
+  isPlaceholderData,
+  onShowTranscript,
+  onShowTopicsTranscript,
+  openShareDialog,
+  openSessionShareDialog,
+  children,
+}: Omit<TraceDetailActionsProps, "trace"> & {
+  trace: TraceDetailData;
+  isSessionScope: boolean;
+  onShowTranscript?: () => void;
+  onShowTopicsTranscript?: () => void;
+  openShareDialog: OpenPublicShareDialog;
+  openSessionShareDialog: OpenPublicShareDialog;
+}) {
+  const sessionActions = useSessionScopeActions({
+    projectId: trace.projectId,
+    sessionId: trace.sessionId ?? "",
+    isPlaceholderData,
+    enabled: isSessionScope,
+    openShareDialog: openSessionShareDialog,
+  });
+  const shareItems = useShareMenuItems({
+    kind: "trace",
+    projectId: trace.projectId,
+    objectId: trace.id,
+    isPublic: trace.public,
+    shareUrl,
+    timestamp,
+    openShareDialog,
+  });
+  const [handleDownload, isDownloading] = useDownloadTraceAsJson({
+    trace,
+    observations: trace.observations,
+    traceContext,
+  });
+  return (
+    <DeleteTraceDialogController
+      projectId={trace.projectId}
+      traceId={trace.id}
+      traceName={trace.name}
+      redirectUrl={deleteRedirectUrl}
+      onAfterDelete={onAfterDelete}
+    >
+      {({ disabled: deleteDisabled, openDialog: openDeleteDialog }) => (
+        <ConnectedDetailHeaderActionsMenuController
+          idItems={[
+            { id: trace.id, name: "trace ID" },
+            ...(trace.name ? [{ id: trace.name, name: "trace name" }] : []),
+          ]}
+          projectId={trace.projectId}
+          renderMenu={(copyItems) => {
+            const items: DropdownMenuItemDefinition[] = [
+              ...shareItems,
+              ...copyItems,
+              ...(onShowTranscript
+                ? [
+                    {
+                      type: "item" as const,
+                      id: "show-trace-transcript",
+                      title: "Show trace transcript",
+                      icon: FileText,
+                      badge: <FeatureReleaseStatus status="internal" />,
+                      onClick: onShowTranscript,
+                    },
+                  ]
+                : []),
+              ...(onShowTopicsTranscript
+                ? [
+                    {
+                      type: "item" as const,
+                      id: "show-topics-transcript",
+                      title: "Show topics transcript",
+                      icon: FileText,
+                      badge: <FeatureReleaseStatus status="beta" />,
+                      onClick: onShowTopicsTranscript,
+                    },
+                  ]
+                : []),
+              { id: "delete-separator", type: "separator" },
+              {
+                type: "item",
+                id: "delete",
+                title: "Delete",
+                icon: TrashIcon,
+                variant: "destructive",
+                disabled: deleteDisabled,
+                onClick: openDeleteDialog,
+              },
+            ];
+            return children(
+              isSessionScope
+                ? sessionActions
+                : [
+                    {
+                      id: "download-json",
+                      type: "button",
+                      label: "Download JSON",
+                      icon: Download,
+                      isLoading: isDownloading,
+                      iconOnly: true,
+                      disabled: isDownloading || isPlaceholderData,
+                      onClick: () => {
+                        handleDownload();
+                      },
+                    },
+                    {
+                      id: JSON.stringify([
+                        "trace-options",
+                        trace.id,
+                        isPlaceholderData,
+                      ]),
+                      type: "dropdown",
+                      label: "More actions",
+                      icon: MoreVertical,
+                      iconOnly: true,
+                      placement: "trailing",
+                      disabled: isPlaceholderData,
+                      items,
+                    },
+                  ],
+            );
+          }}
+        />
+      )}
+    </DeleteTraceDialogController>
   );
 }

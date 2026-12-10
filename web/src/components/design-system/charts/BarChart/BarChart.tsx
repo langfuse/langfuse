@@ -3,9 +3,7 @@
 import {
   BarChartCore,
   type SingleBarChartCoreProps,
-} from "@/src/components/design-system/internal/charts/BarChartCore";
-
-export type { BarChartDatum } from "@/src/components/design-system/internal/charts/BarChartCore";
+} from "@/src/components/design-system/charts/internal/BarChartCore";
 
 type BarChartProps = Omit<SingleBarChartCoreProps, "barSpacing" | "layout">;
 

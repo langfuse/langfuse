@@ -3,6 +3,7 @@ export const ClickhouseTableNames = {
   observations: "observations",
   scores: "scores",
   dataset_run_items_rmt: "dataset_run_items_rmt",
+  audit_logs: "audit_logs",
 
   // Virtual table for UI column mappings validation (eventsTableUiColumnDefinitions).
   events_proto: "events_proto",
@@ -22,6 +23,9 @@ export const ClickhouseTableNames = {
   scores_listable_count: "scores_listable_count",
   events_traces: "events_traces",
   events_observations: "events_observations",
+  // Billing ledger and its dashboard view alias (`billableUnitsView`).
+  billable_events: "billable_events",
+  billable_units: "billable_units",
 } as const;
 
 export type ClickhouseTableName = keyof typeof ClickhouseTableNames;

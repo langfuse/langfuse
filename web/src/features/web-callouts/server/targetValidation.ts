@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { TRPCError } from "@trpc/server";
 
 import { env } from "@/src/env.mjs";
@@ -6,12 +7,13 @@ import { LangfuseNotFoundError } from "@langfuse/shared";
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTraceByIdFromEventsTable,
   getTracesIdentifierForSession,
   getTracesIdentifierForSessionFromEvents,
   logger,
+  isStorableTraceSessionId,
 } from "@langfuse/shared/src/server";
 
 export const assertTargetBelongsToProject = async ({
@@ -353,16 +355,11 @@ const tryGetObservationFromEvents = async ({
   startTimeLowerBound?: Date;
 }): Promise<ObservationLookupResult> => {
   try {
-    const observation = await getObservationByIdFromEventsTable({
+    const observation = await getObservationIdentityByIdFromEventsTable({
       id: observationId,
       projectId,
       traceId,
       startTimeLowerBound,
-      fetchWithInputOutput: false,
-      renderingProps: {
-        truncated: true,
-        shouldJsonParse: false,
-      },
     });
     return { observation, transientError: false };
   } catch (error) {
@@ -389,15 +386,17 @@ const sessionBelongsToProject = async ({
   sessionId: string;
   useEventsTable: boolean;
 }) => {
-  const postgresSession = await prisma.traceSession.findFirst({
-    where: {
-      id: sessionId,
-      projectId,
-    },
-    select: {
-      id: true,
-    },
-  });
+  const postgresSession = isStorableTraceSessionId(sessionId)
+    ? await prisma.traceSession.findFirst({
+        where: {
+          id: sessionId,
+          projectId,
+        },
+        select: {
+          id: true,
+        },
+      })
+    : null;
 
   if (postgresSession) {
     return true;

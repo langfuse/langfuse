@@ -16,6 +16,7 @@ export const EvalTemplateTypeEnum = {
   LLM_AS_JUDGE: "LLM_AS_JUDGE",
   CODE: "CODE",
   DECISION_MODEL: "DECISION_MODEL",
+  FACET: "FACET",
 } as const satisfies Record<EvalTemplateType, EvalTemplateType>;
 
 export const EvalTemplateSourceCodeLanguageEnum = {
@@ -118,6 +119,11 @@ export const EvalTargetObject = {
   EVENT: "event",
   EXPERIMENT: "experiment",
 } as const;
+
+export const TopicsTargetObject = "trace_transcript" as const;
+
+/** The only column trace transcript evaluators can map variables to. */
+export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];

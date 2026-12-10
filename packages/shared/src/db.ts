@@ -1,10 +1,16 @@
-/* eslint-disable @repo/no-exotic-operators */
+/* eslint-disable @typescript-eslint/no-use-before-define */
 // This file exports the prisma db connection, the Prisma Object, and the Typescript types.
 // This is not imported in the index.ts file of this package, as we must not import this into FE code.
 
-import { Prisma, PrismaClient } from "@prisma/client";
+import { type Prisma, PrismaClient } from "@prisma/client";
 import { env } from "process";
-import { logger } from "./server";
+import { logger } from "./server/logger";
+import { withPostgresApplicationName } from "./server/postgresApplicationName";
+import { postgresConnectionRetryExtension } from "./dbConnectionRetry";
+import {
+  createPostgresQueryTimingExtension,
+  isPostgresQueryTimingEnabled,
+} from "./dbQueryTiming";
 
 export class PrismaClientSingleton {
   private static instance: PrismaClient;
@@ -25,6 +31,7 @@ const createPrismaInstance = () => {
     Prisma.PrismaClientOptions,
     "warn" | "error" | "query"
   >({
+    datasourceUrl: withPostgresApplicationName(env.DATABASE_URL),
     log: [
       { emit: "event", level: "query" },
       { emit: "event", level: "error" },
@@ -56,7 +63,15 @@ const createPrismaInstance = () => {
   client.$on("error", (event) => {
     logger.error(`prisma:error ${event.message}`);
   });
-  return client;
+
+  // A query extension leaves model and result types untouched, so the
+  // extended client is still a PrismaClient for every caller.
+  const withRetry = client.$extends(postgresConnectionRetryExtension);
+  // Extensions added later run inside earlier ones, so each retry attempt is
+  // timed on its own and backoff sleeps do not count as database time.
+  return (isPostgresQueryTimingEnabled()
+    ? withRetry.$extends(createPostgresQueryTimingExtension())
+    : withRetry) as unknown as PrismaClient;
 };
 
 declare const globalThis: {
@@ -65,10 +80,14 @@ declare const globalThis: {
 
 // eslint-disable-next-line turbo/no-undeclared-env-vars
 if (process.env.NODE_ENV === "development") {
-  globalThis.prismaGlobal ??= createPrismaInstance(); // regular instantiation
+  if (globalThis.prismaGlobal === undefined) {
+    globalThis.prismaGlobal = createPrismaInstance();
+  }
 }
 
 export const prisma =
   globalThis.prismaGlobal ?? PrismaClientSingleton.getInstance();
 
 export * from "@prisma/client";
+export { withPostgresConnectionRetry } from "./dbConnectionRetry";
+export { withPostgresQueryName } from "./dbQueryTiming";

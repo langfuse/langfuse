@@ -1,6 +1,5 @@
-/* eslint-disable no-nested-ternary */
 import type { UIFilter } from "@/src/features/filters/hooks/useSidebarFilterState";
-import { filterRank } from "@/src/features/search-bar";
+import { filterRank } from "@/src/features/search-bar/lib/rank";
 
 // Pure display helpers for the faceted filter sidebar
 // (data-table-controls.tsx). No React, no state — unit-testable.
@@ -27,6 +26,9 @@ const displayValue = (
  */
 export function getFacetSummary(filter: UIFilter): string | null {
   if (filter.type === "categorical") {
+    if (filter.conditionCount !== undefined) {
+      return `${filter.conditionCount} condition${filter.conditionCount === 1 ? "" : "s"}`;
+    }
     if (!filter.isActive) {
       // "All" only makes sense once there are several options to keep; while
       // options are loading, absent, or a lone value the header stays quiet.
@@ -78,16 +80,8 @@ export function getFacetSummary(filter: UIFilter): string | null {
       parts.push(displayValue(filter.value[0], filter.displayByValue));
     } else if (
       filter.value.length > 1 &&
-      filter.value.length === filter.options.length &&
-      filter.operator === "any of"
-    ) {
-      // An explicit keep-everything filter (the managed-env column persists
-      // an all-selected override): an ACTIVE "All" chip reads truer than
-      // "N selected".
-      parts.push("All");
-    } else if (
-      filter.value.length > 1 &&
       (filter.value.length < filter.options.length ||
+        filter.operator === "any of" ||
         filter.operator === "all of")
     ) {
       parts.push(`${filter.value.length} selected`);
@@ -141,6 +135,7 @@ export function getFacetSummary(filter: UIFilter): string | null {
  */
 export function getFacetSummaryValue(filter: UIFilter): string | null {
   if (filter.type !== "categorical") return null;
+  if (filter.conditionCount !== undefined) return null;
   if (filter.textFilters && filter.textFilters.length > 0) return null;
 
   if (!filter.isActive) {
@@ -174,8 +169,15 @@ export function getFacetSummaryValue(filter: UIFilter): string | null {
 }
 
 /** Better of two ranks when either string may not match at all. */
-const bestRank = (a: number | null, b: number | null): number | null =>
-  a === null ? b : b === null ? a : Math.min(a, b);
+const bestRank = (a: number | null, b: number | null): number | null => {
+  if (a === null) {
+    return b;
+  }
+  if (b === null) {
+    return a;
+  }
+  return Math.min(a, b);
+};
 
 /**
  * Rank a facet's option values for its search box the way the search bar

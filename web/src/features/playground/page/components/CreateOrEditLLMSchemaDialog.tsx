@@ -1,10 +1,12 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "@langfuse/icons";
 import * as z from "zod";
 
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   Dialog,
   DialogBody,
@@ -25,12 +27,12 @@ import {
 } from "@/src/components/ui/form";
 import { Input } from "@/src/components/ui/input";
 import { Textarea } from "@/src/components/ui/textarea";
-import { LLMSchemaNameSchema } from "@/src/features/llm-schemas";
+import { LLMSchemaNameSchema } from "@/src/features/llm-schemas/validation";
 import { api } from "@/src/utils/api";
 
 import { JSONSchemaFormSchema, type LlmSchema } from "@langfuse/shared";
-import { CodeMirrorEditor } from "@/src/components/editor";
-import { showErrorToast } from "@/src/features/notifications";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 
 const formSchema = z.object({
   name: LLMSchemaNameSchema,
@@ -58,6 +60,10 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
   CreateOrEditLLMSchemaDialog
 > = (props) => {
   const { projectId, onSave, existingLlmSchema, open, onOpenChange } = props;
+  const canManageSchemas = useHasProjectAccess({
+    projectId,
+    scope: "llmSchemas:CUD",
+  });
 
   const utils = api.useUtils();
   const createLlmSchema = api.llmSchemas.create.useMutation();
@@ -94,6 +100,8 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
   }, [existingLlmSchema, form, props.defaultValues]);
 
   async function onSubmit(values: FormValues) {
+    if (!canManageSchemas) return;
+
     let result;
     if (existingLlmSchema) {
       result = await updateLlmSchema.mutateAsync({
@@ -119,7 +127,7 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
   }
 
   async function handleDelete() {
-    if (!existingLlmSchema) return;
+    if (!canManageSchemas || !existingLlmSchema) return;
 
     await deleteLlmSchema.mutateAsync({
       id: existingLlmSchema.id,
@@ -142,6 +150,11 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
       showErrorToast(
         "Failed to prettify JSON",
         "Please verify your input is valid JSON",
+        {
+          operation: "playground_schema.prettify",
+          errorOrigin: "frontend",
+          errorCategory: "user_input",
+        },
         "WARNING",
       );
     }
@@ -225,7 +238,7 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
                           className="flex items-center"
                         >
                           See JSON Schema examples here
-                          <ArrowUpRight className="h-3 w-3" />
+                          <ArrowUpRight size="sm" />
                         </a>
                       </FormDescription>
                       <FormControl>
@@ -264,11 +277,17 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
                   Note: Changes to schemas are reflected to all members of this
                   project.
                 </p>
+                {!canManageSchemas && (
+                  <p className="text-muted-foreground text-xs">
+                    You don&apos;t have permission to manage project schemas.
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   {existingLlmSchema && (
                     <Button
                       type="button"
                       variant="destructive"
+                      disabled={!canManageSchemas}
                       onClick={handleDelete}
                       className="mr-auto"
                     >
@@ -282,7 +301,9 @@ export const CreateOrEditLLMSchemaDialog: React.FC<
                   >
                     Cancel
                   </Button>
-                  <Button type="submit">Save</Button>
+                  <Button type="submit" disabled={!canManageSchemas}>
+                    Save
+                  </Button>
                 </div>
               </div>
             </DialogFooter>

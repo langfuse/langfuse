@@ -443,6 +443,17 @@ describe("UI Prompts Table", () => {
           usage_details: { input: 100, output: 200, total: 300 },
           cost_details: { input: 1, output: 2, total: 3 },
         }),
+        createEvent({
+          project_id: projectId,
+          trace_id: v4(),
+          span_id: v4(),
+          type: "GENERATION",
+          prompt_id: promptId,
+          prompt_name: "folder/test-prompt",
+          prompt_version: 8,
+          start_time: startTime,
+          end_time: null,
+        }),
       ]);
 
       const result = await getObservationMetricsForPromptsFromEvents(
@@ -451,6 +462,7 @@ describe("UI Prompts Table", () => {
       );
 
       expect(result).toEqual([
+        expect.objectContaining({ promptVersion: 8, medianLatencyMs: null }),
         {
           count: 1,
           firstObservation: new Date("2026-07-16T13:42:33.028Z"),
@@ -569,6 +581,7 @@ describe("UI Prompts Table", () => {
         promptId,
         name: "observation-score",
         value: 1,
+        timestamp: expect.any(Date),
       }),
     ]);
     expect(traceScores).toEqual([
@@ -587,9 +600,9 @@ describe("UI Prompts Table", () => {
       "observation",
     );
 
-    expect(query).toContain("INNER JOIN prompt_events");
-    expect(query).toContain(
-      "(s.trace_id, s.observation_id) IN (SELECT trace_id, span_id FROM prompt_events",
+    expect(query).toMatch(/inner join prompt_events/i);
+    expect(query).toMatch(
+      /\(s\.trace_id, s\.observation_id\) in \(select trace_id, span_id from prompt_events/i,
     );
   });
 

@@ -1,4 +1,4 @@
-import { fn } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
 import {
@@ -15,6 +15,7 @@ const members: MembersSettingsTableRow[] = [
     providers: ["google"],
     createdAt: new Date("2026-09-01"),
     orgRole: "ADMIN",
+    groupRoles: [],
     featurePreviews: null,
     featurePreviewManagement: null,
     meta: { userId: "user-1", orgMembershipId: "membership-1" },
@@ -25,6 +26,17 @@ const members: MembersSettingsTableRow[] = [
     providers: ["github"],
     createdAt: new Date("2026-08-14"),
     orgRole: "MEMBER",
+    groupRoles: [
+      {
+        groupId: "group-1",
+        groupName: "platform-admins",
+        groupSource: "SCIM",
+        memberCount: 12,
+        memberPreview: [],
+        role: "ADMIN",
+        level: "organization",
+      },
+    ],
     featurePreviews: null,
     featurePreviewManagement: null,
     meta: { userId: "user-2", orgMembershipId: "membership-2" },
@@ -35,6 +47,7 @@ const members: MembersSettingsTableRow[] = [
     providers: [],
     createdAt: new Date("2026-07-03"),
     orgRole: "VIEWER",
+    groupRoles: [],
     featurePreviews: null,
     featurePreviewManagement: null,
     meta: { userId: "user-3", orgMembershipId: "membership-3" },
@@ -45,6 +58,7 @@ const members: MembersSettingsTableRow[] = [
     providers: ["google", "github"],
     createdAt: new Date("2026-06-21"),
     orgRole: "ADMIN",
+    groupRoles: [],
     featurePreviews: null,
     featurePreviewManagement: null,
     meta: { userId: "user-4", orgMembershipId: "membership-4" },
@@ -55,6 +69,7 @@ const members: MembersSettingsTableRow[] = [
     providers: ["email"],
     createdAt: new Date("2026-05-09"),
     orgRole: "MEMBER",
+    groupRoles: [],
     featurePreviews: null,
     featurePreviewManagement: null,
     meta: { userId: "user-5", orgMembershipId: "membership-5" },
@@ -65,7 +80,13 @@ export const Default = meta.story({
   args: {
     orgId: "org-1",
     hasOrgCudAccess: true,
+    canSeeOrgGroups: true,
+    canSeeProjectGroups: true,
     hasProjectCudAccess: false,
+    canManageOrgOwnership: true,
+    canManageProjectOwnership: true,
+    isAiGatewayEnabled: true,
+    isGroupsEnabled: true,
     projectRolesEntitlement: true,
     showFeaturePreviews: false,
     updatingOrgRoleMembershipIds: new Set(),
@@ -79,6 +100,7 @@ export const Default = meta.story({
       { id: "add-member", label: "Add new member", onClick: fn() },
     ],
     pagination: {
+      mode: "offset",
       totalCount: 5,
       state: { pageIndex: 0, pageSize: 10 },
       onChange: fn(),
@@ -87,11 +109,61 @@ export const Default = meta.story({
   },
 });
 
+export const AdminViewingOwner = meta.story({
+  name: "(Test) Admin cannot change an owner",
+  args: {
+    ...Default.input.args,
+    canManageOrgOwnership: false,
+    data: {
+      status: "success",
+      data: [
+        {
+          user: { name: "Barbara Liskov", image: null },
+          email: "barbara@example.com",
+          providers: ["email"],
+          createdAt: new Date("2026-04-02"),
+          orgRole: "OWNER",
+          groupRoles: [],
+          featurePreviews: null,
+          featurePreviewManagement: null,
+          meta: { userId: "user-6", orgMembershipId: "membership-6" },
+        },
+        ...members,
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const openRoleDialogFor = async (name: RegExp) => {
+      const row = within(canvas.getByRole("row", { name }));
+      await userEvent.click(
+        row.getByRole("button", { name: /Open role details/ }),
+      );
+      return within(await screen.findByRole("dialog"));
+    };
+
+    const owner = await openRoleDialogFor(/Barbara Liskov/);
+    await expect(owner.getByRole("combobox")).toBeDisabled();
+    await expect(owner.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(owner.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const admin = await openRoleDialogFor(/Ada Lovelace/);
+    await expect(admin.getByRole("combobox")).toBeEnabled();
+  },
+});
+
 export const FilteredByRole = meta.story({
   args: {
     orgId: "org-1",
     hasOrgCudAccess: true,
+    canSeeOrgGroups: true,
+    canSeeProjectGroups: true,
     hasProjectCudAccess: false,
+    canManageOrgOwnership: true,
+    canManageProjectOwnership: true,
+    isAiGatewayEnabled: true,
+    isGroupsEnabled: true,
     projectRolesEntitlement: true,
     showFeaturePreviews: false,
     updatingOrgRoleMembershipIds: new Set(),
@@ -105,6 +177,7 @@ export const FilteredByRole = meta.story({
       { id: "add-member", label: "Add new member", onClick: fn() },
     ],
     pagination: {
+      mode: "offset",
       totalCount: 2,
       state: { pageIndex: 0, pageSize: 10 },
       onChange: fn(),
@@ -120,7 +193,13 @@ export const Loading = meta.story({
   args: {
     orgId: "org-1",
     hasOrgCudAccess: true,
+    canSeeOrgGroups: true,
+    canSeeProjectGroups: true,
     hasProjectCudAccess: false,
+    canManageOrgOwnership: true,
+    canManageProjectOwnership: true,
+    isAiGatewayEnabled: true,
+    isGroupsEnabled: true,
     projectRolesEntitlement: true,
     showFeaturePreviews: false,
     updatingOrgRoleMembershipIds: new Set(),
@@ -134,10 +213,69 @@ export const Loading = meta.story({
       { id: "add-member", label: "Add new member", onClick: fn() },
     ],
     pagination: {
+      mode: "offset",
       totalCount: null,
       state: { pageIndex: 0, pageSize: 10 },
       onChange: fn(),
     },
     data: { status: "loading" },
+  },
+});
+
+const groupMember: MembersSettingsTableRow = {
+  user: { name: "Vera Viewer", image: null },
+  email: "vera@example.com",
+  providers: ["okta"],
+  createdAt: new Date("2026-10-01"),
+  orgRole: "VIEWER",
+  projectRole: "VIEWER",
+  groupRoles: [
+    {
+      groupId: "group-admins",
+      groupName: "langfuse-org-admins",
+      groupSource: "SCIM",
+      memberCount: 4,
+      memberPreview: [],
+      role: "ADMIN",
+      level: "organization",
+    },
+    {
+      groupId: "group-maintainers",
+      groupName: "llm-app-maintainers",
+      groupSource: "MANUAL",
+      memberCount: 17,
+      memberPreview: [],
+      role: "MEMBER",
+      level: "project",
+    },
+  ],
+  featurePreviews: null,
+  featurePreviewManagement: null,
+  meta: { userId: "user-7", orgMembershipId: "membership-7" },
+};
+
+export const EffectiveRoleFromGroup = meta.story({
+  name: "(Test) A group raises the effective role",
+  args: {
+    ...Default.input.args,
+    data: { status: "success", data: [groupMember, ...members] },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const vera = within(canvas.getByRole("row", { name: /Vera Viewer/ }));
+    await expect(
+      vera.getByRole("button", {
+        name: "Admin, From langfuse-org-admins. Open role details",
+      }),
+    ).toBeInTheDocument();
+  },
+});
+
+export const ProjectMembersWithGroups = meta.story({
+  args: {
+    ...Default.input.args,
+    project: { id: "project-1", name: "LLM app" },
+    hasProjectCudAccess: true,
+    data: { status: "success", data: [groupMember, ...members] },
   },
 });

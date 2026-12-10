@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import {
   Card,
   CardContent,
@@ -143,12 +142,18 @@ export function HeatmapCard() {
   const { data, isLoading, params, getColorForScore } = useScoreAnalytics();
 
   // Compute max value for color scaling (must be before early returns)
-  const maxValue =
-    data?.heatmap && data.heatmap.cells && data.heatmap.cells.length > 0
-      ? "maxValue" in data.heatmap && typeof data.heatmap.maxValue === "number"
-        ? data.heatmap.maxValue
-        : Math.max(...data.heatmap.cells.map((c: HeatmapCell) => c.value))
-      : 0;
+  const maxValue = (() => {
+    if (!data?.heatmap?.cells || data.heatmap.cells.length === 0) {
+      return 0;
+    }
+    if (
+      "maxValue" in data.heatmap &&
+      typeof data.heatmap.maxValue === "number"
+    ) {
+      return data.heatmap.maxValue;
+    }
+    return Math.max(...data.heatmap.cells.map((c: HeatmapCell) => c.value));
+  })();
 
   // Create color function using score1's color (must be before early returns)
   const getColor = useCallback(
@@ -198,14 +203,18 @@ export function HeatmapCard() {
   const title =
     dataType === "NUMERIC" ? "Score Comparison Heatmap" : "Confusion Matrix";
 
-  const description =
-    mode === "single"
-      ? dataType === "NUMERIC"
-        ? "Distribution of matched score pairs showing correlation patterns"
-        : "Agreement matrix between categorical scores"
-      : dataType === "NUMERIC"
-        ? `${totalMatchedPairs.toLocaleString()} matched pairs showing correlation patterns`
-        : `${totalMatchedPairs.toLocaleString()} matched pairs showing agreement`;
+  const description = (() => {
+    if (mode === "single") {
+      if (dataType === "NUMERIC") {
+        return "Distribution of matched score pairs showing correlation patterns";
+      }
+      return "Agreement matrix between categorical scores";
+    }
+    if (dataType === "NUMERIC") {
+      return `${totalMatchedPairs.toLocaleString()} matched pairs showing correlation patterns`;
+    }
+    return `${totalMatchedPairs.toLocaleString()} matched pairs showing agreement`;
+  })();
 
   // Single score mode - show placeholder
   if (mode === "single") {
@@ -237,13 +246,46 @@ export function HeatmapCard() {
   // Calculate dynamic cell height based on available space
   // Magic number 230px represents approximate available height for grid
   // (card height minus header, labels, legend, gaps)
-  const numRows =
-    dataType === "NUMERIC"
-      ? 10
-      : heatmap && "rows" in heatmap
-        ? heatmap.rows
-        : 10;
+  const numRows = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "rows" in heatmap) {
+      return heatmap.rows;
+    }
+    return 10;
+  })();
   const calculatedCellHeight = Math.floor(200 / numRows);
+
+  const heatmapRowCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "rows" in heatmap) {
+      return heatmap.rows;
+    }
+    return 0;
+  })();
+
+  const heatmapColCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "cols" in heatmap) {
+      return heatmap.cols;
+    }
+    return 0;
+  })();
+
+  const emptySkeletonColCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "cols" in heatmap) {
+      return heatmap.cols;
+    }
+    return 10;
+  })();
 
   return (
     <Card>
@@ -282,20 +324,8 @@ export function HeatmapCard() {
             height="100%"
             cellHeight={calculatedCellHeight}
             data={heatmap.cells}
-            rows={
-              dataType === "NUMERIC"
-                ? 10
-                : "rows" in heatmap
-                  ? (heatmap.rows as number)
-                  : 0
-            }
-            cols={
-              dataType === "NUMERIC"
-                ? 10
-                : "cols" in heatmap
-                  ? (heatmap.cols as number)
-                  : 0
-            }
+            rows={heatmapRowCount}
+            cols={heatmapColCount}
             rowLabels={heatmap.rowLabels}
             colLabels={heatmap.colLabels}
             xAxisLabel={`${score2?.name} (${score2?.source})`}
@@ -317,13 +347,7 @@ export function HeatmapCard() {
         ) : (
           <HeatmapSkeleton
             rows={numRows}
-            cols={
-              dataType === "NUMERIC"
-                ? 10
-                : heatmap && "cols" in heatmap
-                  ? (heatmap.cols as number)
-                  : 10
-            }
+            cols={emptySkeletonColCount}
             cellHeight={calculatedCellHeight}
             showLabels={true}
             showAxisLabels={true}

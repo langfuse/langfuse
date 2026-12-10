@@ -1,20 +1,18 @@
-/* eslint-disable @repo/no-style-props */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { getNumberFromMap } from "@/src/utils/map-utils";
-import { ActionButtonCountBadge } from "@/src/components/ui/action-button-count-badge";
+import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { Button } from "@/src/components/ui/button";
-import { AnnotateDrawerController } from "@/src/features/scores";
-import { CommentDrawerController } from "@/src/features/comments";
+import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
+import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
-import { cn } from "@/src/utils/tailwind";
 import {
-  ChevronDown,
   LockIcon,
   MessageSquare,
   MessageSquareOff,
   PlusIcon,
   SquarePen,
-} from "lucide-react";
+} from "@langfuse/icons";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 type TraceScores =
   RouterOutputs["sessions"]["byIdWithScores"]["traces"][number]["scores"];
@@ -27,8 +25,6 @@ export function SessionTraceActionButtons({
   scores,
   traceCommentCounts,
   isV4,
-  density = "default",
-  className,
 }: {
   projectId: string;
   traceId: string;
@@ -37,10 +33,7 @@ export function SessionTraceActionButtons({
   scores: TraceScores;
   traceCommentCounts: Map<string, number> | undefined;
   isV4: boolean;
-  density?: "default" | "compact";
-  className?: string;
 }) {
-  const size = density === "compact" ? "xs" : "default";
   const commentCount = getNumberFromMap(traceCommentCounts, traceId);
   // SessionIO already fetches the trace, so this doesn't add an extra request
   const trace = api.traces.byId.useQuery(
@@ -61,7 +54,7 @@ export function SessionTraceActionButtons({
   );
 
   return (
-    <div className={cn("flex flex-wrap items-start gap-2", className)}>
+    <div className="flex flex-wrap items-start gap-2">
       {trace.data ? (
         <ConnectedTraceObservationAddToDropdownMenuController
           projectId={projectId}
@@ -75,13 +68,13 @@ export function SessionTraceActionButtons({
           {({ getTriggerProps }) => (
             <Button
               variant="outline"
-              size={size}
+              size="default"
               className="gap-1.5"
               {...getTriggerProps()}
             >
-              <PlusIcon className="h-4 w-4" />
+              <PlusIcon size="base" color="default" />
               <span>Add to</span>
-              <ChevronDown className="h-3 w-3" />
+              <DropdownIndicator size="sm" nudge />
             </Button>
           )}
         </ConnectedTraceObservationAddToDropdownMenuController>
@@ -91,7 +84,7 @@ export function SessionTraceActionButtons({
           {({ disabled, openDrawer }) => (
             <Button
               variant="outline"
-              size={size}
+              size="default"
               disabled={disabled}
               onClick={() =>
                 openDrawer({
@@ -110,9 +103,13 @@ export function SessionTraceActionButtons({
               }
             >
               {disabled ? (
-                <LockIcon className="mr-1.5 h-3 w-3" />
+                <LockIcon size="sm" color="default" __rawClassName="mr-1.5" />
               ) : (
-                <SquarePen className="mr-1.5 h-4 w-4" />
+                <SquarePen
+                  size="base"
+                  color="default"
+                  __rawClassName="mr-1.5"
+                />
               )}
               <span>Annotate</span>
             </Button>
@@ -124,7 +121,7 @@ export function SessionTraceActionButtons({
           <Button
             type="button"
             variant="outline"
-            size={size}
+            size="default"
             disabled={disabled}
             onClick={() =>
               openDrawer({
@@ -136,10 +133,10 @@ export function SessionTraceActionButtons({
             className="gap-1"
           >
             {disabled ? (
-              <MessageSquareOff className="text-muted-foreground h-4 w-4" />
+              <MessageSquareOff size="base" color="muted" />
             ) : (
               <>
-                <MessageSquare className="h-4 w-4" />
+                <MessageSquare size="base" color="default" />
                 <span>{commentCount ? "Comments" : "Comment"}</span>
                 {!!commentCount ? (
                   <ActionButtonCountBadge count={commentCount} />

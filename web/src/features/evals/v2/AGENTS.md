@@ -12,6 +12,14 @@ The new data model is
 - Rule (basically the old `job_configuration`)
 - Rule assignments (association table handling the n:m relationship)
 
+FACET evaluators are internal and must be excluded from user-facing evaluator and rule queries.
+
+## Rule visibility
+
+- Every evaluation-rule read must go through `visibleRuleWhere` (in `server/rules/ruleRepository.ts`). It is the single place that hides FACET-assigned rules and, unless the caller opts in, trace transcript rules.
+- The tRPC rule router opts into `trace_transcript` rules (via `includeTraceTranscriptRules`) behind the trace transcript evals gate; the public REST API and the MCP rule tools opt in unconditionally and name them `target: "trace"`. Evaluator reads and writes that return rule assignments opt in the same way with `includeTraceTranscriptAssignments`, including the MCP evaluator tools.
+- Never expose `trace_transcript` in public API or MCP responses, errors, or docs. Public names are "trace" for the target and `threads` for the mapping source.
+
 Traces captured during the eval executions in the past only captured `job_configuration_id`.
 Only new runs capture `evaluator_id` and `evaluation_rule_id`.
 

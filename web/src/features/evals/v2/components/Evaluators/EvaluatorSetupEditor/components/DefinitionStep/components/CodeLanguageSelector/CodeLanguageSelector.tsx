@@ -1,18 +1,13 @@
-import { useStore } from "zustand";
-
 import { EvaluatorCodeLanguageSelector } from "@/src/features/evals/v2/components/Evaluators/Code/EvaluatorCodeLanguageSelector/EvaluatorCodeLanguageSelector";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
-export function CodeLanguageSelector({
-  store,
-}: {
-  store: EvaluatorSetupStore;
-}) {
-  const sourceCodeLanguage = useStore(
-    store,
+export function CodeLanguageSelector() {
+  const sourceCodeLanguage = useEvaluatorSetupStore(
     (state) => state.sourceCodeLanguage,
   );
-  const setSourceCodeLanguage = store.getState().actions.setSourceCodeLanguage;
+  const setSourceCodeLanguage = useEvaluatorSetupStore(
+    (state) => state.actions.setSourceCodeLanguage,
+  );
 
   return (
     <EvaluatorCodeLanguageSelector

@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 /**
  * SDK / events_core usage checks for the v4 transition.
  *
@@ -11,10 +10,11 @@
 import {
   convertDateToClickhouseDateTime,
   INTERNAL_INGESTION_SDK_NAMES,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   type IngestionSdkAttributionStatus,
 } from "@langfuse/shared/src/server";
-import { getSdkVersionCapabilityStatus } from "@/src/features/sdk-version/server";
+import { getSdkVersionCapabilityStatus } from "@/src/features/sdk-version/lib/sdkVersionCapabilities";
 import { getExperimentPostUsageByProject } from "@/src/features/v4/server/v4TransitionQueryLogUsage";
 import {
   getV4TransitionDetectionWindow,
@@ -514,11 +514,13 @@ export const deriveExperimentInstrumentationMigration = ({
         currentInstrumentationStatus !== "supported")
     );
   });
-  return hasCurrentExperimentInstrumentation
-    ? { status: "not_required", upgradePath: null }
-    : hasInconclusiveExperimentSdkUsage
-      ? { status: "sdk_usage_inconclusive", upgradePath: "sdk" }
-      : { status: "required", upgradePath: "api" };
+  if (hasCurrentExperimentInstrumentation) {
+    return { status: "not_required", upgradePath: null };
+  }
+  if (hasInconclusiveExperimentSdkUsage) {
+    return { status: "sdk_usage_inconclusive", upgradePath: "sdk" };
+  }
+  return { status: "required", upgradePath: "api" };
 };
 
 export const getSdkUsageSummaries = async ({

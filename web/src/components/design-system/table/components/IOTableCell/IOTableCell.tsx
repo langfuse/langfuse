@@ -1,22 +1,26 @@
-/* eslint-disable boundaries/dependencies */
+import { clsx } from "clsx";
 import {
   JsonSkeleton,
   stringifyJsonNode,
   IO_TABLE_CHAR_LIMIT,
   JSONView,
+  // eslint-disable-next-line boundaries/dependencies -- Existing IO preview renderer.
 } from "@/src/components/ui/CodeJsonViewer";
 import {
   splitStringByMediaReferences,
   type MediaDescriptor,
+  // eslint-disable-next-line boundaries/dependencies -- Existing IO media reference parser.
 } from "@/src/components/ui/media/mediaUtils";
-import { cn } from "@/src/utils/tailwind";
-import { Fragment, memo, useRef, useState, type ReactNode } from "react";
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/src/components/ui/hover-card";
-import { decodeUnicodeEscapesOnly } from "@/src/utils/unicode";
+  Fragment,
+  memo,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
+import { decodeUnicodeEscapesOnly } from "@langfuse/shared";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 
 export type IOTableCellVariant = "default" | "input" | "output";
@@ -28,7 +32,7 @@ export type IOTableCellMediaRenderer = (
 const ioTableCellVariantClassNames: Record<IOTableCellVariant, string> = {
   default: "",
   input: "bg-muted/50",
-  output: "bg-accent-light-green",
+  output: "bg-surface-section",
 };
 
 const ioTableCellPaddingClassNames: Record<IOTableCellSize, string> = {
@@ -113,9 +117,6 @@ export const IOTableCell = memo(function IOTableCell({
   variant = "default",
   ...state
 }: IOTableCellProps) {
-  const paddingClassName = ioTableCellPaddingClassNames[size];
-  const variantClassName = ioTableCellVariantClassNames[variant];
-
   // Media chips inside the cell carry their own hover peek; opening the
   // cell-wide expand card on top of it stacks two popovers. Track whether the
   // pointer is over a chip and keep the expand card closed for that region —
@@ -123,20 +124,6 @@ export const IOTableCell = memo(function IOTableCell({
   const [isExpandOpen, setIsExpandOpen] = useState(false);
   const [isPointerOverMediaTag, setIsPointerOverMediaTag] = useState(false);
   const isPointerOverMediaTagRef = useRef(false);
-
-  if (state.isLoading) {
-    return (
-      <JsonSkeleton
-        borderless
-        numRows={singleLine ? 1 : undefined}
-        className={cn(
-          "h-full w-full overflow-hidden rounded-sm",
-          paddingClassName,
-          variantClassName,
-        )}
-      />
-    );
-  }
 
   const { data } = state;
   const stringifiedJson =
@@ -151,90 +138,119 @@ export const IOTableCell = memo(function IOTableCell({
   // marked `scrollbar-visible`: a region that scrolls without ever painting a
   // scrollbar is indistinguishable from one whose content was cut off, and
   // nobody reaches for the wheel on content they read as truncated.
-  let content: ReactNode;
-  if (!stringifiedJson) {
-    // The payload arrived and is empty. Handing that to the JSON viewer renders
-    // the word `null` (or a bare pair of quotes), which a reader takes for a
-    // value, and a blank cell says nothing at all — so it gets the shared
-    // empty treatment. A payload that is only PARTLY empty is untouched: a
-    // `null` nested in a document is content and still renders as `null`.
-    content = (
-      <div
-        className={cn(
-          "h-full w-full self-stretch rounded-sm",
-          paddingClassName,
-          variantClassName,
-        )}
-      >
-        <EmptyValue />
-      </div>
-    );
-  } else if (singleLine) {
-    content = (
-      <div
-        className={cn(
-          "ph-no-capture h-full w-full self-stretch truncate overflow-hidden overflow-y-auto rounded-sm",
-          paddingClassName,
-          variantClassName,
-        )}
-        title={
-          enableExpandOnHover || isPointerOverMediaTag
-            ? undefined
-            : singleLineText
-        }
-        onPointerOver={
-          enableExpandOnHover
-            ? undefined
-            : (event) =>
-                setIsPointerOverMediaTag(
-                  Boolean(
-                    (event.target as Element).closest("[data-media-tag]"),
-                  ),
-                )
-        }
-      >
-        {renderStringWithMediaReferences(singleLineText, renderMediaReference)}
-      </div>
-    );
-  } else if (shouldTruncate) {
-    content = (
-      <div className="grid h-full grid-cols-1">
-        <JSONView
-          json={decodeUnicodeEscapesOnly(
-            stringifiedJson.slice(0, IO_TABLE_CHAR_LIMIT) +
-              `...[truncated ${stringifiedJson.length - IO_TABLE_CHAR_LIMIT} characters]`,
-            true,
+  const content = useMemo(() => {
+    if (!stringifiedJson) {
+      // The payload arrived and is empty. Handing that to the JSON viewer renders
+      // the word `null` (or a bare pair of quotes), which a reader takes for a
+      // value, and a blank cell says nothing at all — so it gets the shared
+      // empty treatment. A payload that is only PARTLY empty is untouched: a
+      // `null` nested in a document is content and still renders as `null`.
+      return (
+        <div
+          className={clsx(
+            "h-full w-full self-stretch rounded-sm",
+            ioTableCellPaddingClassNames[size],
+            ioTableCellVariantClassNames[variant],
           )}
-          className={cn(
-            "h-full w-full self-stretch overflow-hidden rounded-sm",
-            variantClassName,
-          )}
-          codeClassName={cn(
-            "scrollbar-visible min-h-0 h-full overflow-y-auto",
-            paddingClassName,
-          )}
-          collapseStringsAfterLength={null}
-          borderless
-        />
-        <div className="text-muted-foreground text-xs">
-          Content was truncated.
+        >
+          <EmptyValue />
         </div>
-      </div>
-    );
-  } else {
-    content = (
+      );
+    }
+    if (singleLine) {
+      return (
+        <div
+          className={clsx(
+            "ph-no-capture h-full w-full self-stretch truncate overflow-hidden overflow-y-auto rounded-sm",
+            ioTableCellPaddingClassNames[size],
+            ioTableCellVariantClassNames[variant],
+          )}
+          title={
+            enableExpandOnHover || isPointerOverMediaTag
+              ? undefined
+              : singleLineText
+          }
+          onPointerOver={
+            enableExpandOnHover
+              ? undefined
+              : (event) =>
+                  setIsPointerOverMediaTag(
+                    Boolean(
+                      (event.target as Element).closest("[data-media-tag]"),
+                    ),
+                  )
+          }
+        >
+          {renderStringWithMediaReferences(
+            singleLineText,
+            renderMediaReference,
+          )}
+        </div>
+      );
+    }
+    if (shouldTruncate) {
+      return (
+        <div className="grid h-full grid-cols-1">
+          <JSONView
+            json={decodeUnicodeEscapesOnly(
+              stringifiedJson.slice(0, IO_TABLE_CHAR_LIMIT) +
+                `...[truncated ${stringifiedJson.length - IO_TABLE_CHAR_LIMIT} characters]`,
+              true,
+            )}
+            className={clsx(
+              "h-full w-full self-stretch overflow-hidden rounded-sm",
+              ioTableCellVariantClassNames[variant],
+            )}
+            codeClassName={clsx(
+              "scrollbar-visible min-h-0 h-full overflow-y-auto",
+              ioTableCellPaddingClassNames[size],
+            )}
+            collapseStringsAfterLength={null}
+            borderless
+          />
+          <div className="text-muted-foreground text-xs">
+            Content was truncated.
+          </div>
+        </div>
+      );
+    }
+    return (
       <JSONView
         json={decodeUnicodeEscapesOnly(stringifiedJson, true)}
-        className={cn(
+        className={clsx(
           "h-full w-full self-stretch overflow-hidden rounded-sm",
-          variantClassName,
+          ioTableCellVariantClassNames[variant],
         )}
-        codeClassName={cn(
+        codeClassName={clsx(
           "scrollbar-visible min-h-0 h-full overflow-y-auto",
-          paddingClassName,
+          ioTableCellPaddingClassNames[size],
         )}
         collapseStringsAfterLength={null}
         borderless
+      />
+    );
+  }, [
+    stringifiedJson,
+    singleLine,
+    shouldTruncate,
+    size,
+    variant,
+    enableExpandOnHover,
+    isPointerOverMediaTag,
+    singleLineText,
+    renderMediaReference,
+  ]);
+
+  if (state.isLoading) {
+    return (
+      <JsonSkeleton
+        borderless
+        numRows={singleLine ? 1 : undefined}
+        className={clsx(
+          "h-full w-full overflow-hidden rounded-sm",
+          ioTableCellPaddingClassNames[size],
+          ioTableCellVariantClassNames[variant],
+        )}
       />
     );
   }
@@ -247,40 +263,40 @@ export const IOTableCell = memo(function IOTableCell({
   }
 
   return (
-    <HoverCard
-      openDelay={700}
+    <ControlledHoverCard
       closeDelay={100}
       open={isExpandOpen}
       onOpenChange={(open) => {
         if (open && isPointerOverMediaTagRef.current) return;
         setIsExpandOpen(open);
       }}
+      placement="top-start"
+      content={
+        <div className="ph-no-capture max-h-[40vh] w-[400px] overflow-y-auto p-3">
+          <JSONView
+            json={data}
+            className="w-full"
+            codeClassName="p-0 border-none"
+          />
+        </div>
+      }
     >
-      <HoverCardTrigger asChild>
+      {({ getTriggerProps }) => (
         <div
           className="group/io-cell relative h-full w-full"
-          onPointerOver={(event) => {
-            const overMediaTag = Boolean(
-              (event.target as Element).closest("[data-media-tag]"),
-            );
-            isPointerOverMediaTagRef.current = overMediaTag;
-            if (overMediaTag) setIsExpandOpen(false);
-          }}
+          {...getTriggerProps({
+            onPointerOver: (event) => {
+              const overMediaTag = Boolean(
+                (event.target as Element).closest("[data-media-tag]"),
+              );
+              isPointerOverMediaTagRef.current = overMediaTag;
+              if (overMediaTag) setIsExpandOpen(false);
+            },
+          })}
         >
           {content}
         </div>
-      </HoverCardTrigger>
-      <HoverCardContent
-        className="ph-no-capture max-h-[40vh] w-[400px] overflow-y-auto"
-        side="top"
-        align="start"
-      >
-        <JSONView
-          json={data}
-          className="w-full"
-          codeClassName="p-0 border-none"
-        />
-      </HoverCardContent>
-    </HoverCard>
+      )}
+    </ControlledHoverCard>
   );
 });

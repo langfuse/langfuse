@@ -1,38 +1,42 @@
-/* eslint-disable @repo/no-style-props */
+/* eslint-disable @repo/component-file-structure */
 import {
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
+  BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/src/components/ui/breadcrumb";
 import { Fragment } from "react";
-import { ChevronDownIcon, Slash } from "lucide-react";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { env } from "@/src/env.mjs";
+import { isCloudPlan, planLabels } from "@langfuse/shared";
 import {
   useOrgProjectSwitchPaths,
   useQueryProjectOrOrganization,
-} from "@/src/features/projects";
+} from "@/src/features/projects/hooks";
 import { useSession } from "next-auth/react";
-import { useHasOrganizationAccess } from "@/src/features/rbac";
-import { isCloudPlan, planLabels } from "@langfuse/shared";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import Link from "next/link";
-import { Badge } from "@/src/components/ui/badge";
+import { cn } from "@/src/utils/tailwind";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { OrganizationDropdownMenu } from "@/src/components/OrganizationDropdownMenu/OrganizationDropdownMenu";
 import { ProjectDropdownMenu } from "@/src/components/ProjectDropdownMenu/ProjectDropdownMenu";
 
 const BreadcrumbComponent = ({
   items,
-  className,
 }: {
   items?: { name: string; href?: string }[];
-  className?: string;
 }) => {
   const session = useSession();
   const { organization, project } = useQueryProjectOrOrganization();
   const { getProjectPath, getOrgPath } = useOrgProjectSwitchPaths();
 
   const organizations = session.data?.user?.organizations;
+  // The expanded desktop sidebar shows the org switcher, so the breadcrumb
+  // drops it there.
+  const orgInSidebar = useAppNavigation()?.isSidebarExpanded ?? false;
 
   const canCreateOrganizations = session.data?.user?.canCreateOrganizations;
   const canCreateProjects = useHasOrganizationAccess({
@@ -41,7 +45,7 @@ const BreadcrumbComponent = ({
   });
 
   return (
-    <Breadcrumb className={className}>
+    <Breadcrumb>
       <BreadcrumbList>
         {organization && (
           <OrganizationDropdownMenu
@@ -50,29 +54,46 @@ const BreadcrumbComponent = ({
               : { state: "loading" })}
             canCreateOrganizations={!!canCreateOrganizations}
             getOrgPath={getOrgPath}
+            currentOrganizationId={organization.id}
           >
             {({ getTriggerProps }) => (
               <button
                 type="button"
-                className="text-primary flex h-5 items-center gap-1 p-0 text-sm leading-none"
+                className={cn(
+                  "text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 text-sm leading-none",
+                  orgInSidebar && "md:hidden",
+                )}
                 {...getTriggerProps()}
               >
-                {organization?.name ?? "Organization"}
-                {isCloudPlan(organization?.plan) &&
+                <span className="ph-no-capture font-bold">
+                  {organization?.name ?? "Organization"}
+                </span>
+                {isCloudPlan(organization.plan) &&
                   organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID && (
-                    <Badge className="ml-1" variant="secondary">
-                      {planLabels[organization.plan]}
-                    </Badge>
+                    <Badge
+                      color="filled"
+                      size="sm"
+                      text={planLabels[organization.plan].toUpperCase()}
+                    />
                   )}
-                <ChevronDownIcon className="h-4 w-4" />
+                <DropdownIndicator
+                  direction="up-down"
+                  size="sm"
+                  color="muted"
+                />
               </button>
             )}
           </OrganizationDropdownMenu>
         )}
         {organization && project && (
           <>
-            <BreadcrumbSeparator>
-              <Slash />
+            <BreadcrumbSeparator
+              className={cn(
+                "text-foreground-tertiary",
+                orgInSidebar && "md:hidden",
+              )}
+            >
+              /
             </BreadcrumbSeparator>
             <ProjectDropdownMenu
               organizationId={organization.id}
@@ -86,36 +107,58 @@ const BreadcrumbComponent = ({
                 : { state: "loading" })}
               canCreateProjects={!!canCreateProjects}
               getProjectPath={getProjectPath}
+              currentProjectId={project.id}
             >
               {({ getTriggerProps }) => (
                 <button
                   type="button"
-                  className="text-primary flex h-5 items-center gap-1 p-0 leading-none"
+                  className="text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 leading-none"
                   {...getTriggerProps()}
                 >
-                  {project.name}
-                  <ChevronDownIcon className="h-4 w-4" />
+                  <span className="ph-no-capture font-bold">
+                    {project.name}
+                  </span>
+                  <DropdownIndicator
+                    direction="up-down"
+                    size="sm"
+                    color="muted"
+                  />
                 </button>
               )}
             </ProjectDropdownMenu>
           </>
         )}
-        {items?.map((item, index) => (
-          <Fragment key={index}>
-            <BreadcrumbSeparator>
-              <Slash />
-            </BreadcrumbSeparator>
-            <BreadcrumbItem key={index}>
-              {item.href ? (
-                <BreadcrumbLink asChild>
-                  <Link href={item.href}>{item.name}</Link>
-                </BreadcrumbLink>
-              ) : (
-                <span>{item.name}</span>
-              )}
-            </BreadcrumbItem>
-          </Fragment>
-        ))}
+        {items?.map((item, index) => {
+          const isCurrentPage = index === items.length - 1;
+          const name = item.href ? (
+            <Link href={item.href}>{item.name}</Link>
+          ) : (
+            item.name
+          );
+          return (
+            <Fragment key={index}>
+              <BreadcrumbSeparator
+                className={cn(
+                  "text-foreground-tertiary",
+                  index === 0 &&
+                    organization &&
+                    !project &&
+                    orgInSidebar &&
+                    "md:hidden",
+                )}
+              >
+                /
+              </BreadcrumbSeparator>
+              <BreadcrumbItem key={index}>
+                {isCurrentPage && <BreadcrumbPage>{name}</BreadcrumbPage>}
+                {!isCurrentPage && item.href && (
+                  <BreadcrumbLink asChild>{name}</BreadcrumbLink>
+                )}
+                {!isCurrentPage && !item.href && <span>{name}</span>}
+              </BreadcrumbItem>
+            </Fragment>
+          );
+        })}
       </BreadcrumbList>
     </Breadcrumb>
   );

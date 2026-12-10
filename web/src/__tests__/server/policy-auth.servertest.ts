@@ -4,10 +4,10 @@ import {
   hashSecretKey,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 
-import { Authenticator } from "@/src/features/apiKey/server";
-import { authorize } from "@/src/features/auth/policy/authorize";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
+import { Authenticator } from "@/src/features/apiKey/authenticator";
+import { authorize } from "@/src/features/rbac/authorize";
 
 describe("policy authenticate() composition", () => {
   let fixture: Awaited<ReturnType<typeof createOrgProjectAndApiKey>>;
@@ -15,14 +15,13 @@ describe("policy authenticate() composition", () => {
   const basicHeader = () =>
     createBasicAuthHeader(fixture.publicKey, fixture.secretKey);
 
-  const backfillFastHash = async () => {
-    await new ApiAuthService(prisma, null).verifyAuthHeaderAndReturnScope(
-      basicHeader(),
-    );
-  };
-
   const auth = (authorization: string) =>
     new Authenticator().authenticate({ headers: { authorization } });
+
+  /** backfillFastHash authenticates over Basic, which stores the fast hash Bearer lookups need. */
+  const backfillFastHash = async () => {
+    await auth(basicHeader());
+  };
 
   beforeEach(async () => {
     fixture = await createOrgProjectAndApiKey({ plan: "Hobby" });
@@ -34,9 +33,12 @@ describe("policy authenticate() composition", () => {
     if (!result.success) return;
     expect(result.context.principal.kind).toBe("apiKey");
     expect(
-      authorize(result.context, "traces:read", {
-        projectId: fixture.projectId,
-      }).success,
+      authorize(
+        result.context,
+        OrganizationId(fixture.orgId),
+        "traces:read",
+        ProjectId(fixture.projectId),
+      ).success,
     ).toBe(true);
   });
 
@@ -46,9 +48,12 @@ describe("policy authenticate() composition", () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(
-      authorize(result.context, "traces:read", {
-        projectId: fixture.projectId,
-      }).success,
+      authorize(
+        result.context,
+        OrganizationId(fixture.orgId),
+        "traces:read",
+        ProjectId(fixture.projectId),
+      ).success,
     ).toBe(true);
   });
 
@@ -57,14 +62,20 @@ describe("policy authenticate() composition", () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(
-      authorize(result.context, "scores:create", {
-        projectId: fixture.projectId,
-      }).success,
+      authorize(
+        result.context,
+        OrganizationId(fixture.orgId),
+        "scores:save",
+        ProjectId(fixture.projectId),
+      ).success,
     ).toBe(true);
     expect(
-      authorize(result.context, "traces:read", {
-        projectId: fixture.projectId,
-      }).success,
+      authorize(
+        result.context,
+        OrganizationId(fixture.orgId),
+        "traces:read",
+        ProjectId(fixture.projectId),
+      ).success,
     ).toBe(false);
   });
 
