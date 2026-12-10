@@ -25,7 +25,12 @@ import {
   arrayJoinElements,
   useFinal,
 } from "../../../server/query-ast/extensions";
-import { lowerEventsFieldCondition } from "../../../server/repositories/events-predicate";
+import {
+  lowerEventsFieldCondition,
+  lowerEventsPredicate,
+} from "../../../server/repositories/events-predicate";
+import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
+import type { AgentScope } from "../../../query-ast/agentScope";
 import type { EventsFieldLowering } from "../../../server/repositories/events-predicate-fields";
 import {
   eventsObservationsArrayDimension,
@@ -72,7 +77,8 @@ const observationsEb = expressionBuilder<ObservationsDb, "e">();
  * predicate lowering.
  *
  * Rows: the observations in the query window, one inner row per
- * observation. Rows flagged deleted are read, as the SQL-text builder does.
+ * observation, narrowed to `ctx.agentScope` when set. Rows flagged deleted
+ * are read, as the SQL-text builder does.
  *
  * Relations: those of the output; `scores` joins for the score measure.
  *
@@ -103,6 +109,7 @@ export const eventsObservationsAstView = defineAstView<
     astObservationsSource({
       window,
       filters,
+      agentScope: ctx.agentScope,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
       pairDimension: plan.pairDimension,
@@ -132,25 +139,33 @@ function lowerObservationsFilter(
 /**
  * The FROM, JOINs, ARRAY JOIN and WHERE of the v2 observations query:
  * `from events_truncated as e [inner join scores [final] on …] [array join …] where
- * <filters> and e.start_time between <from> and <to> [and scores.timestamp
- * between <from> and <to>]`.
+ * [<agent scope> and] <filters> and e.start_time between <from> and <to>
+ * [and scores.timestamp between <from> and <to>]`. The agent scope sits in
+ * the source, so both aggregation plans and the single-level query read it.
  */
 function astObservationsSource({
   window: { from, to },
   filters,
+  agentScope,
   joinsScores,
   skipScoresFinal,
   pairDimension,
 }: {
   window: TimeWindow;
   filters: ObservationsFilter[];
+  agentScope?: AgentScope;
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
 }): ViewSource<ObservationsDb, "e"> {
   const db = getClickhouseKysely();
-  // from events_truncated as e where <filters> and e.start_time between <from> and <to>
+  // from events_truncated as e where [<agent scope> and] <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
+  if (agentScope) {
+    events = events.where((eb) =>
+      lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
+    );
+  }
   const eventsEb = expressionBuilder(events);
   for (const { lowering, condition } of filters) {
     for (const conjunct of lowerEventsFieldCondition(

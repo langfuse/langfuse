@@ -25,7 +25,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
-  query as customQuery,
   validateQuery,
   viewVersions,
   type SharedQueryParts,
@@ -41,12 +40,11 @@ import {
   LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
 } from "@langfuse/shared";
+import { executeQueryInput } from "./executeQueryInput";
 import {
   hasProjectAccess,
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
-import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
-import { curatedDashboardWidgets } from "@langfuse/shared/dashboards";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -453,16 +451,7 @@ export const dashboardRouter = createTRPCRouter({
       return createHistogramData(data);
     }),
   executeQuery: protectedProjectProcedure
-    .input(
-      z.object({
-        projectId: z.string(),
-        query: customQuery,
-        // Required on purpose: a client must decide the read path explicitly.
-        // An implicit v1 default let unresolved-session clients silently fire
-        // legacy-table queries for v4 users.
-        version: viewVersions,
-      }),
-    )
+    .input(executeQueryInput)
     .query(async ({ input }) => {
       // Deployment-level guard, not a per-user one: v2 reads the events
       // views, which exist whenever the deployment writes them. Monitors
@@ -489,6 +478,7 @@ export const dashboardRouter = createTRPCRouter({
           input.query,
           input.version,
           input.version === "v2",
+          { agentScope: input.agentScope },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {
@@ -546,7 +536,6 @@ export const dashboardRouter = createTRPCRouter({
 
       return resolveCuratedDashboard(
         dashboard,
-        canAuthorDashboardBlocks(ctx.session, input.projectId),
         ctx.session.user.v4BetaEnabled === true,
       );
     }),
@@ -559,13 +548,11 @@ export const dashboardRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "dashboards:read",
       });
-      const enabled =
-        canAuthorDashboardBlocks(ctx.session, input.projectId) &&
-        hasProjectAccess({
-          session: ctx.session,
-          projectId: input.projectId,
-          scope: "dashboards:CUD",
-        });
+      const enabled = hasProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
       return { multiQuery: enabled, markdown: enabled };
     }),
 
@@ -642,33 +629,8 @@ export const dashboardRouter = createTRPCRouter({
         source &&
         (await resolveCuratedDashboard(
           source,
-          canAuthorDashboardBlocks(ctx.session, input.projectId),
           ctx.session.user.v4BetaEnabled === true,
         ));
-      if (
-        input.definition &&
-        !canAuthorDashboardBlocks(ctx.session, input.projectId)
-      ) {
-        const sourceWidgetIds = new Set(
-          viewedSource?.definition.widgets.flatMap((placement) =>
-            placement.type === "widget" ? [placement.widgetId] : [],
-          ),
-        );
-        const addsManagedWidget = input.definition.widgets.some(
-          (placement) =>
-            placement.type === "widget" &&
-            !sourceWidgetIds.has(placement.widgetId) &&
-            curatedDashboardWidgets.some(
-              (widget) => widget.id === placement.widgetId,
-            ),
-        );
-        if (addsManagedWidget)
-          throw new TRPCError({
-            code: "FORBIDDEN",
-            message:
-              "Enable the New dashboards feature preview to edit this widget.",
-          });
-      }
       return DashboardService.cloneDashboard({
         ...input,
         definition: input.definition ?? viewedSource?.definition,
@@ -712,7 +674,6 @@ export const dashboardRouter = createTRPCRouter({
         dashboard: dashboard
           ? await resolveCuratedDashboard(
               dashboard,
-              canAuthorDashboardBlocks(ctx.session, input.projectId),
               ctx.session.user.v4BetaEnabled === true,
             )
           : null,

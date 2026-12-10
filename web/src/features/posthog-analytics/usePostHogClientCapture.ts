@@ -9,6 +9,7 @@ import type {
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
+import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -330,6 +331,8 @@ const events = {
     "date_range_changed",
     "new_widget_form_open",
     "new_dashboard_form_open",
+    // Fired from the New dashboard dialog; `source` is blank | template | halo.
+    "new_dashboard_started",
     "delete_widget_form_open",
     "delete_dashboard_form_open",
     "delete_dashboard_button_click",
@@ -416,6 +419,7 @@ const events = {
     "tracing_agent_prompt_copy_clicked",
     "tracing_manual_docs_link_clicked",
     "signup_survey_submitted",
+    "tracing_agent_prompt_open_in_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
@@ -642,6 +646,7 @@ type TypedEventMap = AnnotationEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
   MembersEventMap &
+  OpenInAgentEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {

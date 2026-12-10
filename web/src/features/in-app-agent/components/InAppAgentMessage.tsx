@@ -13,7 +13,7 @@ import {
   ThumbsUp,
 } from "@langfuse/icons";
 import Link from "next/link";
-import { useRouter } from "next/router";
+import type { ExtraProps } from "react-markdown";
 import { Streamdown } from "streamdown";
 import { Button } from "@/src/components/ui/button";
 import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
@@ -21,11 +21,16 @@ import { getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { stripBasePath } from "@/src/utils/redirect";
 import { cn } from "@/src/utils/tailwind";
 import {
+  Children,
+  createContext,
   forwardRef,
+  isValidElement,
+  useContext,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import type {
@@ -61,12 +66,6 @@ import {
 
 export type InAppAgentMessageRole = "assistant" | "user";
 
-type InAppAgentRedirectActionContent = {
-  type: "redirectAction";
-  label: string;
-  href: string;
-};
-
 export type InAppAgentMessageContent =
   | { type: "loading"; label?: string }
   | { type: "reasoning"; text: string; isStreaming: boolean }
@@ -75,10 +74,8 @@ export type InAppAgentMessageContent =
       text: string;
       feedback?: InAppAgentMessageFeedback;
       isStreaming?: boolean;
-      redirectAction?: InAppAgentRedirectActionContent;
       sources?: InAppAgentMessageSource[];
     }
-  | InAppAgentRedirectActionContent
   | {
       type: "toolGroup";
       tools: InAppAgentToolCallContent[];
@@ -92,14 +89,14 @@ const parseAbsoluteUrl = (href: string): URL | null => {
   }
 };
 
-// Uses client-side navigation for links within the current project
-// and opens all other links in a new tab.
-function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
+// The in-app path of a link into the current project, otherwise null.
+function getCurrentProjectPath(
+  href: string | undefined,
+  currentProjectId: string | null | undefined,
+): string | null {
   const safeHref = getSafeLinkUrl(href);
-  const currentProjectId = useProjectIdFromURL();
-
-  if (!safeHref) {
-    return <span className="text-muted-foreground underline">{children}</span>;
+  if (!safeHref || !currentProjectId) {
+    return null;
   }
 
   try {
@@ -111,7 +108,6 @@ function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
     const [, projectSegment, linkProjectId] = pathname.split("/");
 
     if (
-      currentProjectId &&
       projectSegment === "project" &&
       decodeURIComponent(linkProjectId ?? "") === currentProjectId &&
       (!absoluteUrl ||
@@ -119,14 +115,33 @@ function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
           currentOrigin &&
           parsedUrl.origin === currentOrigin))
     ) {
-      return (
-        <Link href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}>
-          {children}
-        </Link>
-      );
+      return `${pathname}${parsedUrl.search}${parsedUrl.hash}`;
     }
   } catch {
-    // Fall through to opening sanitized but non-routable URLs in a new tab.
+    // Non-routable URLs are not in-app paths.
+  }
+
+  return null;
+}
+
+// Uses client-side navigation for links within the current project
+// and opens all other links in a new tab.
+function SmartLink({
+  children,
+  href,
+}: {
+  children?: ReactNode;
+  href?: string;
+} & ExtraProps) {
+  const safeHref = getSafeLinkUrl(href);
+  const currentProjectPath = getCurrentProjectPath(href, useProjectIdFromURL());
+
+  if (!safeHref) {
+    return <span className="text-muted-foreground underline">{children}</span>;
+  }
+
+  if (currentProjectPath) {
+    return <Link href={currentProjectPath}>{children}</Link>;
   }
 
   return (
@@ -134,6 +149,100 @@ function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
       {children}
     </a>
   );
+}
+
+// A line that starts a link but has not closed it yet, e.g. `[Open da` or `[Open](/proj`.
+const PENDING_LINK_LINE = /(^|\n)[ \t]*\[[^\]\n]*(\](\([^)\n]*)?)?$/;
+
+// List items and blockquotes wrap loose text in <p>; their links stay inline.
+const NestedBlockContext = createContext(false);
+
+// Each line of a top-level paragraph that holds only a link into the current
+// project is a call to action. Markdown keeps "text\n[link](url)" in one paragraph.
+function MarkdownParagraph({
+  children,
+}: {
+  children?: ReactNode;
+} & ExtraProps) {
+  const isNested = useContext(NestedBlockContext);
+  const currentProjectId = useProjectIdFromURL();
+  if (isNested) {
+    return <p>{children}</p>;
+  }
+
+  const lines: ReactNode[][] = [[]];
+  for (const part of Children.toArray(children)) {
+    if (typeof part !== "string") {
+      lines.at(-1)?.push(part);
+      continue;
+    }
+    part.split("\n").forEach((segment, index) => {
+      if (index > 0) {
+        lines.push([]);
+      }
+      lines.at(-1)?.push(segment);
+    });
+  }
+
+  const blocks = lines.map((line) => {
+    const parts = line.filter(
+      (part) => typeof part !== "string" || part.trim() !== "",
+    );
+    const [link] = parts;
+    if (
+      parts.length === 1 &&
+      isValidElement<ComponentProps<typeof SmartLink>>(link) &&
+      link.type === SmartLink
+    ) {
+      const path = getCurrentProjectPath(link.props.href, currentProjectId);
+      if (path) {
+        return { type: "cta" as const, path, label: link.props.children };
+      }
+    }
+    return { type: "text" as const, line };
+  });
+
+  if (blocks.every((block) => block.type === "text")) {
+    return <p>{children}</p>;
+  }
+
+  const rendered: ReactNode[] = [];
+  let textLines: ReactNode[][] = [];
+  const flushText = () => {
+    const hasText = textLines.some((line) =>
+      line.some((part) => typeof part !== "string" || part.trim() !== ""),
+    );
+    if (hasText) {
+      rendered.push(
+        <p key={rendered.length}>
+          {textLines.flatMap((line, index) =>
+            index === 0 ? line : ["\n", ...line],
+          )}
+        </p>,
+      );
+    }
+    textLines = [];
+  };
+  for (const block of blocks) {
+    if (block.type === "text") {
+      textLines.push(block.line);
+      continue;
+    }
+    flushText();
+    rendered.push(
+      <p key={rendered.length}>
+        <Button asChild size="sm" variant="outline">
+          <Link href={block.path} data-in-app-agent-cta>
+            {block.label}
+            <ArrowRight size="base" color="default" __rawClassName="ml-1" />
+          </Link>
+        </Button>
+      </p>,
+    );
+  }
+  flushText();
+
+  return rendered;
 }
 
 export type InAppAgentMessageProps = {
@@ -160,10 +269,6 @@ export function InAppAgentMessage({
   timestamp,
   onSubmitFeedback,
 }: InAppAgentMessageProps) {
-  if (content.type === "redirectAction") {
-    return <RedirectActionButton content={content} isCompact={isCompact} />;
-  }
-
   if (content.type === "toolGroup") {
     return <ToolCallGroup tools={content.tools} isCompact={isCompact} />;
   }
@@ -200,7 +305,7 @@ const MessageCard = forwardRef<
     role: InAppAgentMessageRole;
     content: Exclude<
       InAppAgentMessageContent,
-      { type: "toolGroup" | "redirectAction" | "reasoning" }
+      { type: "toolGroup" | "reasoning" }
     >;
     isCompact: boolean;
   }
@@ -224,17 +329,16 @@ const MessageCard = forwardRef<
       {content.type === "loading" ? (
         <ThinkingIndicator label={content.label} isCompact={isCompact} />
       ) : (
-        <>
-          <MessageText role={role} text={content.text} isCompact={isCompact} />
-          {content.redirectAction ? (
-            <div className={cn(isCompact ? "mt-3 mb-1" : "mt-2.5 mb-0.5")}>
-              <RedirectActionButton
-                content={content.redirectAction}
-                isCompact={isCompact}
-              />
-            </div>
-          ) : null}
-        </>
+        <MessageText
+          role={role}
+          // Hold back a half-streamed link line so its button appears once, complete.
+          text={
+            content.isStreaming
+              ? content.text.replace(PENDING_LINK_LINE, "")
+              : content.text
+          }
+          isCompact={isCompact}
+        />
       )}
     </div>
   );
@@ -324,12 +428,7 @@ function TextMessageWithActions({
       <MessageCard
         ref={messageCardRef}
         role="assistant"
-        content={
-          // The turn's redirect belongs to the answer. Leaving it on the block
-          // that happened to carry it would offer the same action twice once
-          // the activity drawer is open.
-          isFinalAnswer ? content : { ...content, redirectAction: undefined }
-        }
+        content={content}
         isCompact={isCompact}
       />
       {hasActions ? (
@@ -726,31 +825,6 @@ function FeedbackButton({
   );
 }
 
-function RedirectActionButton({
-  content,
-  isCompact,
-}: {
-  content: InAppAgentRedirectActionContent;
-  isCompact: boolean;
-}) {
-  const router = useRouter();
-
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className={cn("shrink-0", isCompact ? "h-6 px-2 text-xs" : "h-7")}
-      onClick={() => {
-        router.push(content.href).catch(() => undefined);
-      }}
-    >
-      {content.label}
-      <ArrowRight size="base" color="default" __rawClassName="ml-1" />
-    </Button>
-  );
-}
-
 function ToolCallGroup({
   tools,
   isCompact = false,
@@ -917,14 +991,21 @@ function MessageText({
           h5: ({ children }) => <h5>{children}</h5>,
           h6: ({ children }) => <h6>{children}</h6>,
 
-          p: ({ children }) => <p>{children}</p>,
-          a: ({ children, href }) => (
-            <SmartLink href={href}>{children}</SmartLink>
-          ),
+          p: MarkdownParagraph,
+          a: SmartLink,
           hr: ({ children }) => <hr>{children}</hr>,
           ul: ({ children }) => <ul>{children}</ul>,
           ol: ({ children }) => <ol>{children}</ol>,
-          li: ({ children }) => <li>{children}</li>,
+          li: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <li>{children}</li>
+            </NestedBlockContext.Provider>
+          ),
+          blockquote: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <blockquote>{children}</blockquote>
+            </NestedBlockContext.Provider>
+          ),
           b: ({ children }) => <b>{children}</b>,
           strong: ({ children }) => <strong>{children}</strong>,
           i: ({ children }) => <i>{children}</i>,

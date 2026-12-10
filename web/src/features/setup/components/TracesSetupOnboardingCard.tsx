@@ -11,9 +11,11 @@ import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKey
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
-import { type RouterOutput } from "@/src/utils/types";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { legacyApiKeyRoleForScope } from "@langfuse/shared/rbac";
+import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
+import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
+import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
+import { getSystemRoles } from "@langfuse/shared/rbac";
 import { Check, Copy, LockIcon, Sparkles } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
@@ -21,21 +23,26 @@ import { useState } from "react";
 import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
-const SKILLS_INSTALL_COMMAND =
-  "Install the Langfuse AI skill from github.com/langfuse/skills and use it to add tracing to this application with Langfuse following best practices.";
 const MANUAL_TRACING_DOCS_URL =
   "https://langfuse.com/docs/observability/get-started";
 const CREATE_API_KEYS_DESCRIPTION =
   "Your application needs API keys to send traces to Langfuse.";
 
 function CopyableSnippet({
+  projectId,
   value,
   onCopy,
 }: {
+  projectId: string;
   value: string;
   onCopy?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [isOpenedInTool, setIsOpenedInTool] = useState(false);
+  const { rememberedTool, openInTool } = useOpenInAgent(
+    projectId,
+    tracingSetupPrompt.id,
+  );
 
   const handleCopy = async () => {
     try {
@@ -57,23 +64,38 @@ function CopyableSnippet({
   };
 
   return (
-    <div className="bg-muted/50 flex items-center gap-4 rounded-2xl border p-5 shadow-xs">
-      <code className="min-w-0 flex-1 font-mono text-xs leading-6 break-words whitespace-pre-wrap sm:text-sm">
-        {value}
-      </code>
-      <Button
-        variant="outline"
-        size="sm"
-        className="shrink-0 gap-2"
-        onClick={() => handleCopy()}
-      >
-        {copied ? (
-          <Check size="base" color="default" />
-        ) : (
-          <Copy size="base" color="default" />
-        )}
-        {copied ? "Copied" : "Copy prompt"}
-      </Button>
+    <div className="flex flex-col gap-2">
+      <div className="bg-muted/50 flex items-center gap-4 rounded-2xl border p-5 shadow-xs">
+        <code className="min-w-0 flex-1 font-mono text-xs leading-6 break-words whitespace-pre-wrap sm:text-sm">
+          {value}
+        </code>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 gap-2"
+          onClick={() => handleCopy()}
+        >
+          {copied ? (
+            <Check size="base" color="default" />
+          ) : (
+            <Copy size="base" color="default" />
+          )}
+          {copied ? "Copied" : "Copy prompt"}
+        </Button>
+        <OpenInAgentButton
+          prompt={value}
+          rememberedTool={rememberedTool}
+          onOpenIn={(tool, href) => {
+            setIsOpenedInTool(true);
+            openInTool(tool, href);
+          }}
+        />
+      </div>
+      {isOpenedInTool ? (
+        <p className="text-muted-foreground text-xs">
+          Nothing happened? Copy the prompt instead.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -93,21 +115,28 @@ export function TracesSetupOnboardingCard({
   const roleSelectionEnabled =
     session?.environment?.apiKeyProjectRoleSelectionEnabled ?? false;
   const keyHint = onboardingApiKeyHint(roleSelectionEnabled);
-  const [apiKeys, setApiKeys] = useState<
-    RouterOutput["projectApiKeys"]["create"] | null
-  >(null);
+  // The secret only works with the project it was created in, so a key
+  // created before switching projects must not show under the new one.
+  const [createdKey, setCreatedKey] = useState<{
+    projectId: string;
+    secretKey: string;
+  } | null>(null);
+  const apiKeys = createdKey?.projectId === projectId ? createdKey : null;
   const utils = api.useUtils();
   const mutCreateApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       utils.projectApiKeys.invalidate();
-      setApiKeys(data);
+      setCreatedKey({
+        projectId: variables.projectId,
+        secretKey: data.secretKey,
+      });
     },
   });
 
   const createApiKey = async () => {
     const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
     capture("onboarding:tracing_api_key_create_clicked", {
-      role: input.role ?? legacyApiKeyRoleForScope("project"),
+      role: input.role ?? getSystemRoles({ owner: "project", legacy: true })[0],
     });
 
     try {
@@ -138,10 +167,10 @@ export function TracesSetupOnboardingCard({
             <ApiKeyDetailContent
               scope="project"
               secretKey={apiKeys.secretKey}
-              publicKey={apiKeys.publicKey}
+              projectId={projectId}
               baseUrl={baseUrl}
               className="mt-1"
-              showMcpSection={false}
+              showSetupTabs={false}
             />
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -182,7 +211,8 @@ export function TracesSetupOnboardingCard({
           content: (
             <>
               <CopyableSnippet
-                value={SKILLS_INSTALL_COMMAND}
+                projectId={projectId}
+                value={tracingSetupPrompt.build({})}
                 onCopy={() =>
                   capture("onboarding:tracing_agent_prompt_copy_clicked", {
                     projectId,

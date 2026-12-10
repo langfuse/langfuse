@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 // Search-bar row: the query composer at full width, with an AI sub-mode.
 // EventsTable owns the sticky stack around this row + the toolbar so the toolbar
 // cannot scroll under the composer. Time-range + refresh controls live in the
@@ -83,7 +82,6 @@ function EventsSearchBarRowContent({
   onQueryPresetPick,
   aiDataContext,
   aiScoreNames,
-  className,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
   spacing = "table",
@@ -135,10 +133,6 @@ function EventsSearchBarRowContent({
   /** Observed score names by column type, for the server's score-name
    *  validation of the generated filters (undefined sets are not enforced). */
   aiScoreNames?: ObservedScoreNames;
-  /** Overrides the wrapper spacing. The default (`px-2 pt-2 pb-1`) aligns the
-   *  bar with the desktop toolbar row; the mobile Filters sheet passes flush
-   *  padding so the bar lines up with the sheet's other sections. */
-  className?: string;
   /** The view-specific grammar and filter contract. */
   registry?: FieldRegistry;
   /** `large` on full-page lists; embedded toolbars keep the default. */
@@ -178,7 +172,7 @@ function EventsSearchBarRowContent({
         "min-w-0",
         spacing === "table" && "px-2 pt-2 pb-1",
         spacing === "page" && "px-3 pt-2 pb-1",
-        className,
+        spacing === "flush" && "p-0",
       )}
     >
       {aiOpen && aiAvailable && aiRegistryId && projectId ? (

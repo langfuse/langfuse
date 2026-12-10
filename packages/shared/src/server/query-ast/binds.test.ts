@@ -188,6 +188,44 @@ describe("typedValue", () => {
 });
 
 describe("typed params from the column registry", () => {
+  // Enums bind their value name as a String; Nullable(Float32) binds the inner type.
+  it.each([
+    [
+      "an enum compared to a name",
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select("s.trace_id")
+        .where("s.processing_state", "=", "complete"),
+      /s\.processing_state = \{p\d+:String\}/,
+    ],
+    [
+      "an enum IN a list of names",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.origin", "in", ["initial", "online"]),
+      /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
+    ],
+    [
+      "a Nullable(Float32) compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.distance", "<", 0.5),
+      /a\.distance < \{p\d+:Float32\}/,
+    ],
+    [
+      "a UInt64 compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.unit_hash", "<", 10),
+      /a\.unit_hash < \{p\d+:UInt64\}/,
+    ],
+  ])("binds %s with the registry type", (_, builder, expected) => {
+    expect(compile(builder).sql).toMatch(expected);
+  });
+
   it("binds an integer compared to a Float column as Float64, not Int64", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
@@ -208,6 +246,17 @@ describe("typed params from the column registry", () => {
         .where("value", "in", [1, 2]),
     );
     expect(sql).toMatch(/value in \(\{p\d+:Array\(Float64\)\}\)/);
+  });
+
+  it("binds a numeric IN list against a function result as Array(Float64) when any value is a decimal", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("events")
+        .select("span_id")
+        .where((eb) => eb(eb.fn("length", ["name"]), "in", [4, 4.5])),
+    );
+    expect(sql).toMatch(/length\(name\) in \(\{p\d+:Array\(Float64\)\}\)/);
+    expect(Object.values(params)).toContainEqual([4, 4.5]);
   });
 
   it("binds a number compared to total_cost as Decimal(18, 12)", () => {
@@ -641,10 +690,12 @@ describe("typed params from the column registry", () => {
         .where((eb) =>
           arrayExists(
             () => eb(sql_.ref("x.1"), "=", "a"),
-            eb.fn<[string, string][]>("arrayZip", [
-              "e.metadata_names",
-              "e.metadata_values",
-            ]),
+            [
+              eb.fn<[string, string][]>("arrayZip", [
+                "e.metadata_names",
+                "e.metadata_values",
+              ]),
+            ],
           ),
         ),
     );
@@ -664,10 +715,12 @@ describe("typed params from the column registry", () => {
             eb.fn<number>("if", [
               arrayExists(
                 () => eb(sql_.ref("x.1"), "=", "a"),
-                eb.fn<[string, string][]>("arrayZip", [
-                  "e.metadata_names",
-                  "e.metadata_values",
-                ]),
+                [
+                  eb.fn<[string, string][]>("arrayZip", [
+                    "e.metadata_names",
+                    "e.metadata_values",
+                  ]),
+                ],
               ),
               eb.lit(1),
               eb.lit(0),

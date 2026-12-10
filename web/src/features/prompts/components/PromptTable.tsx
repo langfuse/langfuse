@@ -10,7 +10,7 @@ import {
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createFolderKeyTableColumn } from "@/src/components/design-system/table/columns/createFolderKeyTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
@@ -353,33 +353,30 @@ export function PromptTable() {
         return value ?? undefined;
       },
     }),
-    {
+    createLinkTableColumn<PromptTableRow, number>({
       accessorKey: "numberOfObservations",
       header: "Number of Observations (7d)",
-      id: "numberOfObservations",
       size: 170,
       hideBelowMd: true,
-      cell: ({ getValue, row }) => {
-        if (row.original.type === "folder") return null;
+      getCell: (numberOfObservations, { row }) => {
+        if (row.original.type === "folder") return undefined;
+        if (!promptMetrics.isSuccess) {
+          return { type: "loading", skeleton: "half-width" };
+        }
 
-        const numberOfObservations = getValue<number | undefined>();
         const promptPath = row.original.fullPath;
         const filter = encodeURIComponent(
           `promptName;stringOptions;;any of;${promptPath}`,
         );
-        if (!promptMetrics.isSuccess) {
-          return <div className="bg-skeleton h-3 w-1/2 rounded-md" />;
-        }
-        const displayValue = numberOfObservations?.toLocaleString() ?? "";
-        return (
-          <TextLink
-            path={`/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`}
-            value={displayValue}
-            title={displayValue}
-          />
-        );
+        return {
+          type: "link",
+          props: {
+            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
+            value: numberOfObservations?.toLocaleString() ?? "",
+          },
+        };
       },
-    },
+    }),
     {
       accessorKey: "tags",
       header: "Tags",

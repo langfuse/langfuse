@@ -9,6 +9,11 @@ import {
   buildEventsObservationRowSelection,
   groupEventsObservationFilters,
 } from "./events-observation-row-selection";
+import { BatchExportFileFormat } from "../../../features/batchExport/types";
+import {
+  buildEventsBatchExportFormattedQuery,
+  EVENTS_BATCH_EXPORT_RELATION_NAMES,
+} from "./events-batch-export-format";
 import {
   buildEventsBlobExportStreamQuery,
   buildEventsStreamQuery,
@@ -41,6 +46,37 @@ const scoreFilter: FilterCondition = {
 };
 
 const normalizeSql = (query: string) => query.replace(/\s+/g, " ").trim();
+
+/** The alias after the parenthesized subquery opening at `open`: `(…) as r` → `r`. */
+const subqueryAlias = (query: string, open: number): string => {
+  let depth = 0;
+  for (let i = open; i < query.length; i++) {
+    if (query[i] === "(") depth++;
+    if (query[i] === ")" && --depth === 0) {
+      const alias = /^\s+as\s+(\w+)/i.exec(query.slice(i + 1))?.[1];
+      if (alias === undefined) throw new Error(`no alias after ${i}`);
+      return alias;
+    }
+  }
+  throw new Error(`unbalanced parenthesis at ${open}`);
+};
+
+/**
+ * The relation names of `query`, deduplicated: CTE names, FROM/JOIN table
+ * aliases (the table name when unaliased) and FROM subquery aliases.
+ */
+const relationNames = (query: string): string[] => {
+  const ctes = [...query.matchAll(/(?:\bwith|\),)\s+(\w+)\s+as\s+\(/gi)].map(
+    (match) => match[1],
+  );
+  const tables = [
+    ...query.matchAll(/\b(?:from|join)\s+(\w+)(?:\s+as\s+(\w+))?/gi),
+  ].map((match) => match[2] ?? match[1]);
+  const subqueries = [...query.matchAll(/\bfrom\s*\(/gi)].map((match) =>
+    subqueryAlias(query, match.index + match[0].length - 1),
+  );
+  return [...new Set([...ctes, ...tables, ...subqueries])];
+};
 
 const buildSelection = ({
   filter,
@@ -162,7 +198,6 @@ describe("buildEventsStreamQuery", () => {
   });
 
   it("ignores a positionInTrace filter, which only the observations list applies", () => {
-    // Each build draws a random parameter prefix; mask it to compare shapes.
     const build = (filter: FilterCondition[]) =>
       JSON.stringify(
         buildEventsStreamQuery({
@@ -173,7 +208,7 @@ describe("buildEventsStreamQuery", () => {
         })
           .queryBuilder.selectFieldSet("eval")
           .buildWithParams(),
-      ).replace(/pred[A-Za-z0-9]+_/g, "pred_");
+      );
 
     expect(
       build([
@@ -223,25 +258,42 @@ describe("buildEventsBlobExportStreamQuery", () => {
   });
 
   // Each relation that reads a tenant table carries its own project
-  // condition: `e`, and `scores` inside each score aggregate.
+  // condition: `__lf_e`, and `__lf_scores` inside each score aggregate.
   it("scopes events and the scores of both score aggregates to the project", () => {
     const { query, params } = build([nativeFilter, scoreFilter]);
     const scope = Object.entries(params).find(
       ([, value]) => value === projectId,
     )?.[0];
     const [, observationScores, traceScores, outer] =
-      /^with scores_agg as \((.*)\), trace_scores_agg as \((.*)\) (select .*)$/s.exec(
+      /^with __lf_scores_agg as \((.*)\), __lf_trace_scores_agg as \((.*)\) (select .*)$/s.exec(
         query,
       ) ?? [];
 
     expect(scope).toBeDefined();
     for (const body of [observationScores, traceScores]) {
       expect(body).toContain(
-        `from scores final where scores.project_id = {${scope}:String}`,
+        `from scores as __lf_scores final where __lf_scores.project_id = {${scope}:String}`,
       );
     }
-    expect(outer).toContain("from events_full as e left join ");
-    expect(outer).toContain(`where e.project_id = {${scope}:String} and `);
+    expect(outer).toContain("from events_full as __lf_e left join ");
+    expect(outer).toContain(`where __lf_e.project_id = {${scope}:String} and `);
+  });
+
+  // Score names become output aliases of the formatted export, which drops
+  // those in the relation list; a relation missing from it could be shadowed.
+  it("names exactly the listed relations in the formatted export", () => {
+    const { query, params } = build([nativeFilter, scoreFilter]);
+    const { query: formatted } = buildEventsBatchExportFormattedQuery({
+      query,
+      params,
+      scoreNames: [],
+      fileFormat: BatchExportFileFormat.JSONL,
+    });
+
+    expect(relationNames(formatted).sort()).toEqual(
+      [...EVENTS_BATCH_EXPORT_RELATION_NAMES].sort(),
+    );
+    expect(formatted).not.toMatch(/\be\./);
   });
 
   it("adds no row condition when nothing filters", () => {
@@ -251,7 +303,9 @@ describe("buildEventsBlobExportStreamQuery", () => {
       rowLimit: 7,
     });
 
-    expect(query).toMatch(/ where e\.project_id = \{\w+:String\} order by /);
+    expect(query).toMatch(
+      / where __lf_e\.project_id = \{\w+:String\} order by /,
+    );
   });
 
   it.each<[string, FilterCondition]>([

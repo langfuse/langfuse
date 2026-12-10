@@ -1,16 +1,18 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
+import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
 import {
   GatewayTargetsInput,
   type GatewayEveryoneOptionOverride,
@@ -23,12 +25,18 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
+  GATEWAY_REASONING_LEVEL_DEFAULT_CAP,
+  GATEWAY_REASONING_LEVEL_LABELS,
+  GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import { GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import {
+  GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
+  type GatewayReasoningLevel,
+} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 
 const formSchema = z.object({
@@ -56,6 +64,8 @@ const formSchema = z.object({
       GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
     ),
   onlyPricedModels: z.boolean(),
+  allowFastMode: z.boolean(),
+  maxReasoningLevel: z.enum(GATEWAY_REASONING_LEVELS).nullable(),
   targets: z
     .array(z.custom<AsyncAutocompleteOption>())
     .min(1, "Select who this policy applies to")
@@ -100,11 +110,40 @@ export function GatewayModelAccessPolicyFormDialog({
 
   const patterns = form.watch("allowedModels");
   const onlyPricedModels = form.watch("onlyPricedModels");
+  const allowFastMode = form.watch("allowFastMode");
+  const maxReasoningLevel = form.watch("maxReasoningLevel");
+
+  const handleAllowFastModeChange = (checked: boolean) => {
+    form.setValue("allowFastMode", checked, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
+  const handleLimitReasoningChange = (checked: boolean) => {
+    form.setValue(
+      "maxReasoningLevel",
+      checked ? GATEWAY_REASONING_LEVEL_DEFAULT_CAP : null,
+      { shouldDirty: true, shouldValidate: true },
+    );
+  };
+
+  const handleMaxReasoningLevelChange = (level: GatewayReasoningLevel) => {
+    form.setValue("maxReasoningLevel", level, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
 
   const hasNonBilledModels =
-    enabledModels?.models.some(
+    (enabledModels?.models.some(
       (model) => !providerReportsBilledCost(model.provider),
-    ) ?? false;
+    ) ??
+      false) ||
+    (enabledModels?.virtualModels?.some(
+      (vm) => (vm.nonBilledTargetModels?.length ?? 0) > 0,
+    ) ??
+      false);
   const pricingPending =
     onlyPricedModels && hasNonBilledModels && pricedModels === undefined;
   const matcher = compileGatewayModelAccessPolicies([
@@ -112,8 +151,8 @@ export function GatewayModelAccessPolicyFormDialog({
   ]);
   const allowedModelSlugs =
     enabledModels && !pricingPending
-      ? new Set(
-          enabledModels.models
+      ? new Set([
+          ...enabledModels.models
             .filter((model) => {
               const isPriced =
                 providerReportsBilledCost(model.provider) ||
@@ -124,7 +163,21 @@ export function GatewayModelAccessPolicyFormDialog({
               );
             })
             .map((model) => model.slug),
-        )
+          ...(enabledModels.virtualModels ?? [])
+            .filter((virtualModel) => {
+              const isPriced =
+                Boolean(virtualModel.hasBilledCostTarget) ||
+                (virtualModel.nonBilledTargetModels?.some((model) =>
+                  pricedModels?.has(model),
+                ) ??
+                  false);
+              return matcher.matches(
+                virtualModel.fullSlug,
+                onlyPricedModels ? { isPriced } : undefined,
+              );
+            })
+            .map((virtualModel) => virtualModel.fullSlug),
+        ])
       : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
@@ -203,6 +256,7 @@ export function GatewayModelAccessPolicyFormDialog({
             allowedModelSlugs !== undefined ? (
               <AllowedModelsPreview
                 models={enabledModels.models}
+                virtualModels={enabledModels.virtualModels}
                 allowedSlugs={allowedModelSlugs}
                 unknownCatalogConnectionNames={unknownCatalogConnectionNames}
                 subjectLabel="Assigned callers"
@@ -210,34 +264,31 @@ export function GatewayModelAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <FormField
+          <Controller
             control={form.control}
             name="onlyPricedModels"
-            label="Only allow models with a price"
-          >
-            {({
-              id,
-              inputDescribedById,
-              error,
-              name,
-              value,
-              onChange,
-              onBlur,
-              ref,
-            }) => (
-              <SwitchInput
-                id={id}
-                description="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
-                name={name}
-                checked={value}
-                onBlur={onBlur}
-                onCheckedChange={onChange}
-                ref={ref}
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(error)}
+            render={({ field, fieldState }) => (
+              <PolicyToggleRow
+                label="Only allow models with a price"
+                description="Require configured pricing to call a model."
+                tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
+                name={field.name}
+                checked={field.value}
+                onBlur={field.onBlur}
+                onCheckedChange={field.onChange}
+                ref={field.ref}
+                aria-invalid={Boolean(fieldState.error)}
               />
             )}
-          </FormField>
+          />
+
+          <RequestOptionsSection
+            allowFastMode={allowFastMode}
+            maxReasoningLevel={maxReasoningLevel}
+            onAllowFastModeChange={handleAllowFastModeChange}
+            onLimitReasoningChange={handleLimitReasoningChange}
+            onMaxReasoningLevelChange={handleMaxReasoningLevelChange}
+          />
 
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (
@@ -261,5 +312,89 @@ export function GatewayModelAccessPolicyFormDialog({
         </Form>
       </Dialog.Body>
     </Dialog>
+  );
+}
+
+function RequestOptionsSection({
+  allowFastMode,
+  maxReasoningLevel,
+  onAllowFastModeChange,
+  onLimitReasoningChange,
+  onMaxReasoningLevelChange,
+}: {
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
+  onAllowFastModeChange: (checked: boolean) => void;
+  onLimitReasoningChange: (checked: boolean) => void;
+  onMaxReasoningLevelChange: (level: GatewayReasoningLevel) => void;
+}) {
+  const panelId = useId();
+  const [isExpanded, setIsExpanded] = useState(
+    () => !allowFastMode || maxReasoningLevel !== null,
+  );
+  const hasReasoningCap = maxReasoningLevel !== null;
+
+  const handleReasoningLevelValueChange = (next: string) => {
+    const match = GATEWAY_REASONING_LEVELS.find((level) => level === next);
+    if (match) onMaxReasoningLevelChange(match);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h3>
+        <ExpandToggle
+          expanded={isExpanded}
+          onExpandedChange={setIsExpanded}
+          label="Request options"
+          expandedLabel="Request options"
+          variant="icon"
+          iconPosition="right"
+          size="sm"
+          emphasis="strong"
+          controls={isExpanded ? panelId : undefined}
+        />
+      </h3>
+
+      {isExpanded ? (
+        <div id={panelId} className="flex flex-col gap-3">
+          <PolicyToggleRow
+            label="Allow fast mode"
+            description="Lets eligible callers request provider fast modes."
+            checked={allowFastMode}
+            onCheckedChange={onAllowFastModeChange}
+          />
+
+          <PolicyToggleRow
+            label="Limit reasoning level"
+            description="Blocks requests above the selected reasoning level."
+            checked={hasReasoningCap}
+            onCheckedChange={onLimitReasoningChange}
+          >
+            {hasReasoningCap ? (
+              <Tabs
+                activationMode="manual"
+                value={maxReasoningLevel}
+                onValueChange={handleReasoningLevelValueChange}
+              >
+                <Tabs.List
+                  variant="inset"
+                  size="md"
+                  layout="full"
+                  aria-label="Maximum reasoning level"
+                >
+                  {GATEWAY_REASONING_LEVELS.map((level) => (
+                    <Tabs.Trigger
+                      key={level}
+                      value={level}
+                      label={GATEWAY_REASONING_LEVEL_LABELS[level]}
+                    />
+                  ))}
+                </Tabs.List>
+              </Tabs>
+            ) : null}
+          </PolicyToggleRow>
+        </div>
+      ) : null}
+    </div>
   );
 }

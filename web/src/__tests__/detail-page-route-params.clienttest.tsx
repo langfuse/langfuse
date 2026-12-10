@@ -15,11 +15,6 @@ vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
 }));
 
 vi.mock(
-  "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets",
-  () => ({ useCanAuthorDashboardWidgets: () => false }),
-);
-
-vi.mock(
   "@/src/features/sessions/ConnectedSessionDetailPage/ConnectedSessionDetailPage",
   () => ({
     ConnectedSessionDetailPage: ({ sessionId }: { sessionId: string }) => (
@@ -51,15 +46,13 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: sessionView.isV4, isResolved: true }),
 }));
 
-vi.mock("@/src/features/widgets/components/ConnectedWidgetForm", () => ({
-  ConnectedWidgetForm: ({ projectId }: { projectId: string }) => (
+vi.mock("@/src/features/widgets/components/SavedWidgetEditor", () => ({
+  SavedWidgetEditor: ({ projectId }: { projectId: string }) => (
     <div data-testid="widget-form">{projectId}</div>
   ),
 }));
 
-vi.mock("@/src/features/widgets/utils", () => ({
-  getDefaultView: () => "traces",
-}));
+vi.mock("@/src/features/widgets/utils", () => ({}));
 
 vi.mock("@/src/features/dashboard/components/SelectDashboardDialog", () => ({
   SelectDashboardDialog: () => null,

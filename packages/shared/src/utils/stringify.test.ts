@@ -57,3 +57,31 @@ describe("stringifyForCsv", () => {
     expect(parsed.key).toBe("value");
   });
 });
+
+describe("JSON text in exports", () => {
+  // `input` / `output` are exported as the raw JSON text from ClickHouse.
+  const viaJson = (stored: string) =>
+    JSON.parse(stringify({ input: stored })).input as string;
+  const viaCsv = (stored: string) => stringifyForCsv(stored);
+
+  it.each([
+    ["an ANSI color code", { log: "\u001b[31mError" }],
+    ["literal \\u001b text", { log: "\\u001b" }],
+  ])("keeps the JSON valid for %s", (_name, value) => {
+    const stored = JSON.stringify(value);
+    expect(JSON.parse(viaJson(stored))).toEqual(value);
+    expect(JSON.parse(viaCsv(stored))).toEqual(value);
+  });
+
+  it("keeps \\u0022 and \\u005c escapes", () => {
+    const stored = '{"q": "a\\u0022b\\u005cc"}';
+    expect(JSON.parse(viaJson(stored))).toEqual({ q: 'a"b\\c' });
+    expect(JSON.parse(viaCsv(stored))).toEqual({ q: 'a"b\\c' });
+  });
+
+  it("keeps escapes below 0x20 and decodes from 0x20 up", () => {
+    const stored = '{"q": "\\u001f\\u0020"}';
+    expect(viaCsv(stored)).toBe('{"q": "\\u001f "}');
+    expect(viaJson(stored)).toBe('{"q": "\\u001f "}');
+  });
+});

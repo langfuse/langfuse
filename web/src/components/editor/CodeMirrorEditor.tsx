@@ -436,7 +436,6 @@ export function CodeMirrorEditor({
   value,
   onChange,
   editable = true,
-  lineWrapping = true,
   lineNumbers = true,
   className,
   onBlur,
@@ -455,7 +454,6 @@ export function CodeMirrorEditor({
   editable?: boolean;
   onBlur?: () => void;
   lineNumbers?: boolean;
-  lineWrapping?: boolean;
   className?: string;
   mode: "json" | "text" | "prompt";
   minHeight?: number | string;
@@ -546,7 +544,7 @@ export function CodeMirrorEditor({
       // "Paste raw" escape hatch. Conservative — defers to normal paste otherwise.
       ...(editable && mode === "json" ? [createJsonMagicPasteExtension()] : []),
       ...(mode === "prompt" ? [promptSupport, promptLinter] : []),
-      ...(lineWrapping ? [EditorView.lineWrapping] : []),
+      EditorView.lineWrapping,
       ...(appearance === "flat" ? [flatTheme] : []),
       ...(additionalExtensions ?? []),
     ],
@@ -556,7 +554,6 @@ export function CodeMirrorEditor({
       minHeight,
       maxHeight,
       mode,
-      lineWrapping,
       appearance,
       additionalExtensions,
     ],

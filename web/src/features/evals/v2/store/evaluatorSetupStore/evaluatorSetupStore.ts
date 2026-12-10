@@ -4,6 +4,7 @@ import {
   experimentTargetEvalVariableColumns,
   isTraceTranscriptEvalType,
   TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
   type ModelConfig,
   type EvalTemplateSourceCodeLanguage,
@@ -26,6 +27,7 @@ import type {
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import type { ScoreOutputFormState } from "@/src/features/evals/v2/scoreOutputTypes";
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
+import type { EvaluatorSetupDraft } from "@/src/features/evals/v2/types/templateGallery";
 
 type EditableEvaluatorType = NormalizedEvaluatorDefinition["type"];
 import { toScoreOutputFormState } from "@/src/features/evals/v2/fns/scoreOutput/toScoreOutputFormState";
@@ -275,6 +277,11 @@ const targetChange = (
 ) => {
   const promptMessages = starterPromptForTarget(state, targetObject);
   const stateKeys = starterStateKeysForTarget(state, targetObject);
+  const initialTraceFields =
+    targetObject === TopicsTargetObject &&
+    state.initialDefinition?.type === state.type
+      ? buildInitialVariableFields(state.initialDefinition)
+      : {};
   return {
     targetObject,
     selectedObservation: null,
@@ -288,10 +295,15 @@ const targetChange = (
               ...state,
               promptMessages,
               stateKeys,
-            }).mappings.map(({ variable }) => [
-              variable,
-              TRACE_TRANSCRIPT_DEFAULT_FIELD,
-            ]),
+            }).mappings.map(({ variable }) => {
+              const initialField = initialTraceFields[variable];
+              return [
+                variable,
+                initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+                  ? initialField
+                  : TRACE_TRANSCRIPT_DEFAULT_FIELD,
+              ];
+            }),
           )
         : {},
   };
@@ -312,7 +324,8 @@ function starterForTarget(
         getDefaultCodeEvalSource(sourceCodeLanguage, TopicsTargetObject));
   return isUneditedStarter
     ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)
-    : (sourceCode ?? getDefaultCodeEvalSource(sourceCodeLanguage));
+    : (sourceCode ??
+        getDefaultCodeEvalSource(sourceCodeLanguage, targetObject));
 }
 
 export function createEvaluatorSetupStore({
@@ -322,11 +335,7 @@ export function createEvaluatorSetupStore({
   initialTargetObject,
   defaultModel = null,
 }: {
-  initialEvaluator: {
-    name: string;
-    description: string | null;
-    definition: NormalizedEvaluatorDefinition;
-  } | null;
+  initialEvaluator: EvaluatorSetupDraft | null;
   initialSampleFilter?: FilterState;
   initialType?: EditableEvaluatorType;
   initialTargetObject?: EvaluatorTargetObject;
@@ -370,6 +379,9 @@ export function createEvaluatorSetupStore({
     sourceCode: initialSourceCode,
     sourceCodeLanguage: initialSourceCodeLanguage,
     sourceCodeDrafts: {
+      ...(initialDefinition?.type === "CODE"
+        ? initialEvaluator?.sourceCodeDrafts
+        : undefined),
       [initialSourceCodeLanguage]: initialSourceCode,
     },
     scoreOutput: buildInitialScoreOutput(initialDefinition),

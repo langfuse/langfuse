@@ -1,4 +1,5 @@
-import { BillingDiscountCodeButton } from "@/src/ee/features/billing/components/BillingDiscountCodeButton";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { BillingDiscountCodeDialogController } from "@/src/ee/features/billing/components/BillingDiscountCodeDialogController";
 import { formatDiscount } from "@/src/ee/features/billing/utils/formatDiscount";
 import { api } from "@/src/utils/api";
 
@@ -27,10 +28,17 @@ export const BillingDiscountView = ({
           {discount.label}, {discount.text}
         </span>
       ))}
-      <BillingDiscountCodeButton
-        orgId={orgId}
-        label={discounts.length > 0 ? "Add another code" : "Add promotion code"}
-      />
+      <BillingDiscountCodeDialogController orgId={orgId}>
+        {({ openDialog, processing }) => (
+          <InlineButton
+            text={
+              discounts.length > 0 ? "Add another code" : "Add promotion code"
+            }
+            disabled={processing}
+            onClick={openDialog}
+          />
+        )}
+      </BillingDiscountCodeDialogController>
     </div>
   );
 };
