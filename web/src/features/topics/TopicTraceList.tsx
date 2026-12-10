@@ -91,6 +91,7 @@ export function TopicTraceList({
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
+  onClearFilters,
 }: TopicTraceListProps) {
   const { rows } = traces;
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
@@ -325,7 +326,21 @@ export function TopicTraceList({
               }}
               className="min-h-0 overscroll-contain"
               cellPadding="relaxed"
-              noResultsMessage={emptyMessage}
+              noResultsMessage={
+                onClearFilters ? (
+                  <div className="pointer-events-auto flex flex-col items-center gap-2">
+                    <span>{emptyMessage}</span>
+                    <Button
+                      text="Clear filters"
+                      variant="outline"
+                      size="sm"
+                      onClick={onClearFilters}
+                    />
+                  </div>
+                ) : (
+                  emptyMessage
+                )
+              }
               peekView={peekView}
               rowSelection={{}}
               rowHeight={rowHeight}
@@ -365,6 +380,8 @@ type TopicTraceListProps = {
   search?: Omit<ComponentProps<typeof TopicsTraceToolbar>, "divider">;
   /** Shown when the list is empty, e.g. for a search that matches nothing. */
   emptyMessage?: string;
+  /** Offers a one-click reset inside the empty state when active filters hide every row. */
+  onClearFilters?: () => void;
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
 };

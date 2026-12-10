@@ -527,6 +527,7 @@ function TopicsWorkspaceContent({
     ? {
         data: analysisResults.data,
         isLoading: analysisResults.isLoading,
+        isPlaceholderData: analysisResults.isPlaceholderData,
         error: analysisResults.error,
       }
     : results;
@@ -542,10 +543,25 @@ function TopicsWorkspaceContent({
     !maps.data || showsOtherMap
       ? undefined
       : (analysisId ?? selectedRule?.id ?? null);
+  const shownFacets = shownResults.data?.facets ?? [];
+  const analysisBusy = Boolean(
+    analysisId &&
+    analysisResults.data &&
+    busy(analysisResults.data.execution.status),
+  );
+  const facetsReady =
+    filterMapId !== undefined &&
+    shownResults.data !== undefined &&
+    !shownResults.isLoading &&
+    !shownResults.isPlaceholderData &&
+    !shownResults.error &&
+    !analysisBusy &&
+    shownFacets.length > 0;
   const traceFilters = useTopicTraceFilters(
     projectId,
-    shownResults.data?.facets ?? [],
+    shownFacets,
     filterMapId,
+    { facetsReady },
   );
   const { selectedFacetId } = traceFilters;
   const capture = useTopicsCapture();
@@ -580,7 +596,6 @@ function TopicsWorkspaceContent({
       ? `A project can have at most ${TOPICS_MAX_RULES} maps.`
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
-  const shownFacets = shownResults.data?.facets ?? [];
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
