@@ -11,6 +11,7 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSetup/components/ConnectedFirstTraceNextStep/ConnectedFirstTraceNextStep";
 import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
 import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
@@ -40,7 +41,7 @@ export default function TracesPage() {
     );
 
   const view = tracingPageView({ isPending, hasTracingConfigured });
-  const isFirstTraceReceived = useFirstTraceReceived(
+  const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
     projectId,
     view === "table",
   );
@@ -77,6 +78,9 @@ export default function TracesPage() {
             {isFirstTraceReceived ? <FirstTraceBadge /> : null}
           </>
         ),
+        actionButtonsRight: isNextStepOffered ? (
+          <ConnectedFirstTraceNextStep projectId={projectId} />
+        ) : undefined,
         help: {
           description: (
             <>
