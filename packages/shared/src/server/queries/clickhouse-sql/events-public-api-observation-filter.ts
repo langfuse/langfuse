@@ -240,3 +240,9 @@ export function compilePublicApiObservationsFilter({
   });
   return { events, requiresEventsFull, startTime };
 }
+
+export function validatePublicApiObservationsFilters(
+  input: Parameters<typeof compilePublicApiObservationsFilter>[0],
+): void {
+  compilePublicApiObservationsFilter(input);
+}

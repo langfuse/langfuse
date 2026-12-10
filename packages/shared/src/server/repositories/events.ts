@@ -1836,12 +1836,6 @@ type BuildObservationsQueryComponentsOptions = {
   clickhouseSettings?: ClickHouseSettings;
 };
 
-export function validatePublicApiObservationsFilters(
-  input: Parameters<typeof compilePublicApiObservationsFilter>[0],
-): void {
-  compilePublicApiObservationsFilter(input);
-}
-
 /**
  * The events query of the observations public API with its row filter
  * (`compilePublicApiObservationsFilter`) and no selects, ordering or

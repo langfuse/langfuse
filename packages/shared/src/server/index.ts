@@ -266,7 +266,7 @@ export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
 export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
 export { FTS_MATCH_OPERATOR } from "../interfaces/filters";
 export { hasFtsSearchToken } from "./utils/searchText";
-export { validatePublicApiObservationsFilters } from "./repositories/events";
+export { validatePublicApiObservationsFilters } from "./queries/clickhouse-sql/events-public-api-observation-filter";
 export { postgresSearchCondition } from "./queries/postgres-sql/search";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
