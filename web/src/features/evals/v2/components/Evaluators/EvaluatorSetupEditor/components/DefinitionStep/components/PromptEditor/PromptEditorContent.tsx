@@ -51,7 +51,7 @@ import {
   EMPTY_PROMPT_MESSAGE_ERROR,
   INVALID_SYSTEM_PROMPT_MESSAGE_ERROR,
 } from "@/src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import { cn } from "@/src/utils/tailwind";

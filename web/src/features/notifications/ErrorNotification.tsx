@@ -6,7 +6,7 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPanelProvider";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { AlertTriangle, Check, Copy, X } from "@langfuse/icons";
 import { useRef } from "react";
 

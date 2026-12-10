@@ -2,7 +2,7 @@
 
 import { Check, Copy } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef } from "react";
-import { type useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { type useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { InputControl } from "../internal/InputControl/InputControl.pure";
 
 /** A selectable, read-only value with a clipboard action. */

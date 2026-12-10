@@ -13,7 +13,7 @@ import { type ReactNode, useState } from "react";
 import { IconButton } from "../IconButton/IconButton";
 import { SyntaxHighlight } from "../SyntaxHighlight/SyntaxHighlight";
 import { Tooltip } from "../Tooltip/Tooltip";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 const bodyVariants = cva("relative flex min-w-0 max-w-full items-start", {
   variants: {

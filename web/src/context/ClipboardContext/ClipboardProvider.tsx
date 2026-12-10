@@ -1,10 +1,16 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import {
+  copyRichTextToClipboard,
+  copyTextToClipboard,
+} from "@/src/utils/clipboard";
 import { ClipboardContext } from "./useClipboard.pure";
 
-const clipboard = { copyText: copyTextToClipboard };
+const clipboard = {
+  copyText: copyTextToClipboard,
+  copyRichText: copyRichTextToClipboard,
+};
 
 export function ClipboardProvider({ children }: { children: ReactNode }) {
   return (

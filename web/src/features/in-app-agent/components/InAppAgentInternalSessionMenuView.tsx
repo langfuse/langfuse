@@ -15,7 +15,7 @@ import {
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
 import { env } from "@/src/env.mjs";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { type RouterOutputs } from "@/src/utils/api";
 
 type TelemetryProjectQuery = {

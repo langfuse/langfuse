@@ -18,7 +18,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 // eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
 import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { formatJson } from "@/src/utils/formatJson";
 import { normalizeCodeblockLanguage } from "@/src/utils/normalizeCodeblockLanguage";
 

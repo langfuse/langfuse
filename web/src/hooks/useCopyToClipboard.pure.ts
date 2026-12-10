@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  copyRichTextToClipboard,
-  copyTextToClipboard,
-} from "@/src/utils/clipboard";
+import { useClipboard } from "@/src/context/ClipboardContext/useClipboard.pure";
 
 type CopyStatus =
   | { kind: "idle" }
@@ -15,6 +12,7 @@ export function useCopyToClipboard({
 }: {
   successDuration?: number;
 } = {}) {
+  const { copyText, copyRichText } = useClipboard();
   const [copyStatus, setCopyStatus] = useState<CopyStatus>({ kind: "idle" });
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -50,10 +48,10 @@ export function useCopyToClipboard({
     }, successDuration);
   };
 
-  const copy = async (text: string) => runCopy(() => copyTextToClipboard(text));
+  const copy = async (text: string) => runCopy(() => copyText(text));
 
   const copyRich = async (content: { text: string; html: string }) =>
-    runCopy(() => copyRichTextToClipboard(content));
+    runCopy(() => copyRichText(content));
 
   return { copy, copyRich, copyStatus, isCopied: copyStatus.kind === "copied" };
 }

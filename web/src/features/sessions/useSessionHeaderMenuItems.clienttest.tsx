@@ -36,7 +36,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
 
-vi.mock("@/src/hooks/useCopyToClipboard", () => ({
+vi.mock("@/src/hooks/useCopyToClipboard.pure", () => ({
   useCopyToClipboard: () => ({ copy }),
 }));
 
