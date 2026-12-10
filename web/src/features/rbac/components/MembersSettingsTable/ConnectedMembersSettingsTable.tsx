@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import {
@@ -100,30 +100,29 @@ export function ConnectedMembersSettingsTable({
   const roles = (rolesParam ?? []).filter(isRole);
   const rolesKey = roles.toSorted().join(",");
 
+  const searchKey = searchQuery ?? "";
+
   const [storedPagination, setPaginationState] = useSessionStorage<{
     pageIndex: number;
     pageSize: number;
     rolesKey?: string;
+    searchKey?: string;
   }>(
     project
       ? `projectMembers_${project.id}_pagination`
       : `orgMembers_${orgId}_pagination`,
     { pageIndex: 0, pageSize: 10 },
   );
-  // The stored page belongs to the role filter it was paged under; any other
-  // filter (dropdown, URL, or history navigation) starts on the first page.
+  // The stored page belongs to the role and search filters it was paged under;
+  // any other filter (dropdown, URL, or history navigation) starts on the first page.
   const paginationState = {
     pageIndex:
-      (storedPagination.rolesKey ?? "") === rolesKey
+      (storedPagination.rolesKey ?? "") === rolesKey &&
+      (storedPagination.searchKey ?? "") === searchKey
         ? storedPagination.pageIndex
         : 0,
     pageSize: storedPagination.pageSize,
   };
-
-  useEffect(() => {
-    setPaginationState((previous) => ({ ...previous, pageIndex: 0 }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery]);
 
   const membersViaOrg = api.members.allFromOrg.useQuery(
     {
@@ -356,7 +355,8 @@ export function ConnectedMembersSettingsTable({
           pagination={{
             mode: "offset",
             totalCount: members.data?.totalCount ?? null,
-            onChange: (state) => setPaginationState({ ...state, rolesKey }),
+            onChange: (state) =>
+              setPaginationState({ ...state, rolesKey, searchKey }),
             state: paginationState,
           }}
         />
