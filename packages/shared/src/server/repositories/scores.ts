@@ -3236,8 +3236,7 @@ export const _handleGetScoresCountForPublicApi = async ({
       ${tracesFilter.length() > 0 ? `AND ${appliedTracesFilter.query}` : ""}
       ORDER BY
         s.timestamp desc, s.event_ts desc
-      LIMIT
-        1 BY s.id, s.project_id
+      ${shouldSkipScoresDedup(projectId) && !needsTraceJoin ? "" : "LIMIT 1 BY s.id, s.project_id"}
       `;
 
   const query = `
