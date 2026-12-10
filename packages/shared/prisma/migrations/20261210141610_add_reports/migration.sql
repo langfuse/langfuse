@@ -31,8 +31,18 @@ CREATE TABLE "report_revision_documents" (
     "properties" JSONB NOT NULL DEFAULT '{}',
     "blocks" JSONB NOT NULL,
 
-    CONSTRAINT "report_revision_documents_blocks_array" CHECK (jsonb_typeof("blocks") = 'array'),
     CONSTRAINT "report_revision_documents_pkey" PRIMARY KEY ("report_id","revision","document_id")
+);
+
+-- CreateTable
+CREATE TABLE "report_revision_live_blocks" (
+    "report_id" TEXT NOT NULL,
+    "revision" INTEGER NOT NULL,
+    "document_id" TEXT NOT NULL,
+    "block_id" TEXT NOT NULL,
+    "definition" TEXT NOT NULL,
+
+    CONSTRAINT "report_revision_live_blocks_pkey" PRIMARY KEY ("report_id","revision","document_id","block_id")
 );
 
 -- CreateIndex
@@ -55,3 +65,9 @@ ALTER TABLE "report_revisions" ADD CONSTRAINT "report_revisions_report_id_fkey" 
 
 -- AddForeignKey
 ALTER TABLE "report_revision_documents" ADD CONSTRAINT "report_revision_documents_report_id_revision_fkey" FOREIGN KEY ("report_id", "revision") REFERENCES "report_revisions"("report_id", "number") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "report_revision_live_blocks" ADD CONSTRAINT "report_live_blocks_document_fkey" FOREIGN KEY ("report_id", "revision", "document_id") REFERENCES "report_revision_documents"("report_id", "revision", "document_id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Keep the document block shape enforced in PostgreSQL.
+ALTER TABLE "report_revision_documents" ADD CONSTRAINT "report_revision_documents_blocks_array" CHECK (jsonb_typeof("blocks") = 'array');
