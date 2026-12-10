@@ -103,7 +103,11 @@ export const TestOpensMenu = meta.story({
     const trigger = canvas.getByRole("button", { name: "Open menu" });
 
     await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
+    await userEvent.click(trigger);
     const menu = await within(canvasElement.ownerDocument.body).findByRole(
       "menu",
     );
