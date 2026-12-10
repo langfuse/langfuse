@@ -1,4 +1,4 @@
-import { fn, spyOn } from "storybook/test";
+import { fn } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -56,10 +56,6 @@ const meta = preview.meta({
   component: InAppAgentDisabledDialogDemo,
   parameters: {
     layout: "fullscreen",
-  },
-  // The Storybook frame may not write to the clipboard.
-  beforeEach: () => {
-    spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   },
 });
 
