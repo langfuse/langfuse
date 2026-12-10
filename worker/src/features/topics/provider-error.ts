@@ -25,6 +25,7 @@ type TopicsProviderErrorReason =
   | "timeout"
   | "invalid_output"
   | "content_filter"
+  | "context_length_exceeded"
   | "invalid_input"
   | "provider_error";
 
@@ -112,10 +113,17 @@ export function topicProviderError(
       providerErrorDetails(error, status),
       blockReason,
     );
+  if (
+    reason === "invalid_input" &&
+    !blockReason &&
+    isContextLengthExceededError(error)
+  )
+    reason = "context_length_exceeded";
   const failed = `${subject} failed${status ? ` (HTTP ${status})` : ""}.`;
   // The message names the actual failure; a generic credentials hint misleads for output or rate-limit errors.
   const message = {
     authentication: `${failed} Check the connection's credentials and billing.`,
+    context_length_exceeded: `${subject} rejected the request because the input exceeded its context window. Choose a model with a larger context window.`,
     invalid_input: `${failed} The provider rejected the request; check that the model ID supports it.`,
     rate_limit: `${failed} The provider rate-limited the request. Try again later.`,
     timeout: `${failed} The request timed out. Try again later.`,
@@ -135,6 +143,87 @@ export function topicProviderError(
 const contentFilterErrorSchema = z.object({
   error: z.object({ code: z.literal("content_filter") }),
 });
+
+const CONTEXT_LENGTH_ERROR_CODES = new Set([
+  "context_length_exceeded",
+  "context_window_exceeded",
+  "prompt_too_long",
+  "input_too_long",
+]);
+
+const CONTEXT_LENGTH_ERROR_PATTERNS = [
+  /context[_\s-]?(?:length|window)[_\s-]?exceeded/i,
+  /maximum (?:context|prompt) length/i,
+  /exceeds? (?:the )?(?:model'?s )?(?:maximum )?context (?:length|window|limit)/i,
+  /\b(?:prompt|input) is too long\b/i,
+  /\btoo many input tokens\b/i,
+  /\b(?:prompt|input)\s+tokens?\s+limit\s+exceeded\b/i,
+  /\b(?:input|prompt|total)\s+(?:number of\s+)?tokens?(?:\s+count)?\b[^.\n]{0,40}\bexceeds?\b/i,
+  /\bexceeds? (?:the )?(?:model'?s )?maximum (?:number of )?input tokens?\b/i,
+];
+
+function toRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function hasContextLengthSignal(codes: string[], messages: string[]): boolean {
+  if (codes.some((code) => CONTEXT_LENGTH_ERROR_CODES.has(code.toLowerCase())))
+    return true;
+  return messages.some((text) =>
+    CONTEXT_LENGTH_ERROR_PATTERNS.some((pattern) => pattern.test(text)),
+  );
+}
+
+function collectDataSignals(
+  value: unknown,
+  codes: string[],
+  messages: string[],
+): void {
+  const data = toRecord(value);
+  if (!data) return;
+  const nestedError = toRecord(data.error);
+  for (const candidate of [data, nestedError]) {
+    if (!candidate) continue;
+    for (const key of ["code", "type"]) {
+      const field = candidate[key];
+      if (typeof field === "string") codes.push(field);
+    }
+    if (typeof candidate.message === "string") messages.push(candidate.message);
+  }
+}
+
+function isContextLengthExceededError(error: unknown): boolean {
+  const codes: string[] = [];
+  const messages: string[] = [];
+
+  const providerError = getLLMErrorInfo(error)?.providerError;
+  if (providerError) {
+    if (typeof providerError.message === "string")
+      messages.push(providerError.message);
+    if (typeof providerError.responseBody === "string")
+      messages.push(providerError.responseBody);
+    collectDataSignals(providerError.data, codes, messages);
+  }
+
+  let current = error;
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
+    const record = current as Record<string, unknown>;
+    if (typeof record.code === "string") codes.push(record.code);
+    if (typeof record.message === "string") messages.push(record.message);
+    if (typeof record.responseBody === "string")
+      messages.push(record.responseBody);
+    collectDataSignals(record.data, codes, messages);
+    current = record.cause ?? record.lastError;
+  }
+
+  return hasContextLengthSignal(codes, messages);
+}
 
 /** Provider error strings can echo request/response content; retain only status. */
 function providerErrorDetails(
