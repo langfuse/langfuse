@@ -58,6 +58,19 @@ const datasetStatusToStatus = {
   [DatasetStatus.ARCHIVED]: "archived",
 } satisfies Record<DatasetStatus, Status>;
 
+function getItemActionsDisabled(
+  isHistoricalVersion: boolean,
+  hasAccess: boolean,
+) {
+  if (isHistoricalVersion) {
+    return { reason: "Historical versions cannot be modified." };
+  }
+  if (!hasAccess) {
+    return { reason: "You do not have permission to modify this item." };
+  }
+  return undefined;
+}
+
 export function DatasetItemsTable({
   projectId,
   datasetId,
@@ -251,11 +264,10 @@ export function DatasetItemsTable({
       getMenuItems: (id, { row }) => {
         if (!id) return [];
         const status = row.original.status;
-        const disabled = selectedVersion
-          ? { reason: "Historical versions cannot be modified." }
-          : !hasAccess
-            ? { reason: "You do not have permission to modify this item." }
-            : undefined;
+        const disabled = getItemActionsDisabled(
+          Boolean(selectedVersion),
+          hasAccess,
+        );
         return [
           {
             type: "item",
