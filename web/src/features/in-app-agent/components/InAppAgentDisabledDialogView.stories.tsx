@@ -36,18 +36,19 @@ function InAppAgentDisabledDialogDemo(
 }
 
 // Copy request behaves as in the app: clipboard, "Copied" label, toast.
-function AskAdminDialogDemo({ canEmailAdmins }: { canEmailAdmins: boolean }) {
+function AskAdminDialogDemo() {
   const { copyRequest, isRequestCopied } = useCopyAdminRequest();
 
   return (
     <>
       <InAppAgentDisabledDialogDemo
         canEnable={false}
-        canEmailAdmins={canEmailAdmins}
         isRequestCopied={isRequestCopied}
         onCopyRequest={() => {
           copyRequest(SAMPLE_REQUEST);
         }}
+        isEmailRequestPending={false}
+        isEmailRequested={false}
         onEmailAdmins={() => undefined}
       />
       <Layer name="toast">
@@ -84,39 +85,41 @@ export const AskAdmin = meta.story({
   name: "Ask an admin",
   args: {
     canEnable: false,
-    canEmailAdmins: true,
     isRequestCopied: false,
     onCopyRequest: fn(),
+    isEmailRequestPending: false,
+    isEmailRequested: false,
     onEmailAdmins: fn(),
   },
-  render: () => <AskAdminDialogDemo canEmailAdmins />,
+  render: () => <AskAdminDialogDemo />,
 });
 
 export const RequestCopied = meta.story({
   args: {
     canEnable: false,
-    canEmailAdmins: true,
     isRequestCopied: true,
     onCopyRequest: fn(),
+    isEmailRequestPending: false,
+    isEmailRequested: false,
     onEmailAdmins: fn(),
   },
 });
 
-export const AdminsUnknown = meta.story({
+export const AdminsNotified = meta.story({
   args: {
     canEnable: false,
-    canEmailAdmins: false,
     isRequestCopied: false,
     onCopyRequest: fn(),
+    isEmailRequestPending: false,
+    isEmailRequested: true,
     onEmailAdmins: fn(),
   },
-  render: () => <AskAdminDialogDemo canEmailAdmins={false} />,
 });
 
 export const TestCopyRequestConfirms = meta.story({
   name: "(Test) Copy request confirms on the button and in a toast",
   args: AskAdmin.input.args,
-  render: () => <AskAdminDialogDemo canEmailAdmins />,
+  render: () => <AskAdminDialogDemo />,
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();

@@ -13,17 +13,18 @@ type InAppAgentDisabledDialogViewProps =
     }
   | {
       canEnable: false;
-      /** Whether the organization's admins are known to the viewer. */
-      canEmailAdmins: boolean;
       isRequestCopied: boolean;
       onCopyRequest: () => void;
+      isEmailRequestPending: boolean;
+      /** The organization's admins were emailed. */
+      isEmailRequested: boolean;
       onEmailAdmins: () => void;
     };
 
 /**
  * Dialog content; render it from a `DialogController`. Someone who can change
- * organization settings turns AI features on here; anyone else gets a request
- * to send to an administrator.
+ * organization settings turns AI features on here; anyone else copies a
+ * request for an administrator or emails the organization's admins.
  */
 export function InAppAgentDisabledDialogView(
   props: InAppAgentDisabledDialogViewProps,
@@ -52,19 +53,22 @@ export function InAppAgentDisabledDialogView(
   return (
     <Dialog
       title="Enable AI features"
-      closeLabel="Close"
       // Two buttons at most: the header still closes the dialog.
-      hideCloseButton={props.canEmailAdmins}
+      hideCloseButton
       actions={[
         {
           id: "copy-request",
           label: props.isRequestCopied ? "Copied" : "Copy request",
-          variant: props.canEmailAdmins ? "secondary" : "default",
+          variant: "secondary",
           onClick: props.onCopyRequest,
         },
-        ...(props.canEmailAdmins
-          ? [{ label: "Email admins", onClick: props.onEmailAdmins }]
-          : []),
+        {
+          id: "email-admins",
+          label: props.isEmailRequested ? "Admins notified" : "Email admins",
+          loading: props.isEmailRequestPending,
+          disabled: props.isEmailRequested,
+          onClick: props.onEmailAdmins,
+        },
       ]}
     >
       <Dialog.Body separators="top">

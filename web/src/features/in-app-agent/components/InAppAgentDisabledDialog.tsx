@@ -1,15 +1,13 @@
 import { useSession } from "next-auth/react";
 
 import { env } from "@/src/env.mjs";
+import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/components/useRequestFeatureFromAdmins";
 import { InAppAgentDisabledDialogView } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogView";
 import { type InAppAgentEntryPoint } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useCopyAdminRequest } from "@/src/features/in-app-agent/lib/useCopyAdminRequest";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { api } from "@/src/utils/api";
-
-const ADMIN_RECIPIENT_LIMIT = 10;
-const REQUEST_SUBJECT = "Enable AI features in Langfuse";
 
 function adminRequestMessage(organizationId: string) {
   const settingsUrl = `${window.location.origin}${env.NEXT_PUBLIC_BASE_PATH ?? ""}/organization/${organizationId}/settings`;
@@ -38,21 +36,12 @@ export function InAppAgentDisabledDialog({
     organizationId,
     scope: "organization:update",
   });
-  const canReadMembers = useHasOrganizationAccess({
-    organizationId,
-    scope: "organizationMembers:read",
-  });
   const enableAIFeatures = api.organizations.update.useMutation();
   const { copyRequest, isRequestCopied } = useCopyAdminRequest();
-  const admins = api.members.allFromOrg.useQuery(
-    {
-      orgId: organizationId ?? "",
-      roles: ["OWNER", "ADMIN"],
-      page: 0,
-      limit: ADMIN_RECIPIENT_LIMIT,
-    },
-    { enabled: !canEnable && canReadMembers && Boolean(organizationId) },
-  );
+  const adminRequest = useRequestFeatureFromAdmins({
+    organizationId,
+    feature: "halo",
+  });
 
   if (canEnable && organizationId) {
     const enable = async () => {
@@ -83,14 +72,9 @@ export function InAppAgentDisabledDialog({
     );
   }
 
-  const adminEmails = (admins.data?.memberships ?? []).flatMap((membership) =>
-    membership.user.email ? [membership.user.email] : [],
-  );
-
   return (
     <InAppAgentDisabledDialogView
       canEnable={false}
-      canEmailAdmins={Boolean(organizationId) && adminEmails.length > 0}
       isRequestCopied={isRequestCopied}
       onCopyRequest={() => {
         if (!organizationId) {
@@ -103,6 +87,8 @@ export function InAppAgentDisabledDialog({
         });
         copyRequest(adminRequestMessage(organizationId));
       }}
+      isEmailRequestPending={adminRequest.isPending}
+      isEmailRequested={adminRequest.isRequested}
       onEmailAdmins={() => {
         if (!organizationId) {
           return;
@@ -112,10 +98,7 @@ export function InAppAgentDisabledDialog({
           method: "email",
           entryPoint,
         });
-        window.open(
-          `mailto:${adminEmails.join(",")}?subject=${encodeURIComponent(REQUEST_SUBJECT)}&body=${encodeURIComponent(adminRequestMessage(organizationId))}`,
-          "_self",
-        );
+        adminRequest.request();
       }}
     />
   );
