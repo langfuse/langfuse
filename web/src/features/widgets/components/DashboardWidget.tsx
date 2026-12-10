@@ -1,45 +1,65 @@
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/src/utils/api";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
-  buildWidgetOrderBy,
-  getResultUnit,
-  isV2BreakdownChart,
-  requiresV2,
-  toQueryChartConfig,
+  resolveWidgetRenderVersion,
   validateQuery,
   type QueryType,
-  type ViewVersion,
   type metricAggregations,
   type views,
 } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type z } from "zod";
-import { Chart } from "@/src/features/widgets/chart-library/Chart";
+import {
+  type ChartProps,
+  type DataPoint,
+} from "@/src/features/widgets/chart-library/chart-props";
 import { type FilterState, type OrderByState } from "@langfuse/shared";
-import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
+import { buildWidgetQuery } from "@/src/features/widgets/fns/buildWidgetQuery";
+import {
+  getWidgetRowLimit,
+  toWidgetChartDataPoints,
+  toWidgetRenderChartConfig,
+} from "@/src/features/widgets/fns/widgetChartProps";
 import {
   PencilIcon,
   TrashIcon,
   CopyIcon,
-  GripVerticalIcon,
-} from "lucide-react";
+  CopyPlusIcon,
+  FileJsonIcon,
+  DownloadIcon,
+  TableIcon,
+} from "@langfuse/icons";
 import { useRouter } from "next/router";
-import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { DownloadButton } from "@/src/features/widgets/chart-library/DownloadButton";
 import {
-  formatMetricName,
+  buildTableFilterHref,
+  buildViewAsTableHint,
+} from "@/src/features/dashboard/lib/buildTableFilterHref";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { downloadChartDataCsv } from "@/src/features/widgets/chart-library/downloadChartDataCsv";
+import {
+  buildWidgetExport,
+  downloadWidgetJson,
+  type WidgetExportSource,
+} from "@/src/features/widgets/utils/import-export-utils";
+import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCaptureWidgetHighCardinalityError } from "@/src/features/widgets/hooks/useWidgetQueryErrorCapture";
+import {
+  mergeWidgetAndDashboardFilters,
   shouldUseWidgetSSE,
   sanitizePivotTableDefaultSort,
   getWidgetMetricPresentation,
+  getWidgetMissingBucketValue,
 } from "@/src/features/widgets/utils";
-import { ChartLoadingState } from "@/src/features/widgets/chart-library/ChartLoadingState";
-import {
-  getChartLoadingProgress,
-  getChartLoadingStateProps,
-} from "@/src/features/widgets/chart-library/chartLoadingStateUtils";
-import { useV4Beta } from "@/src/features/events/hooks/useV4Beta";
-import { useScheduledDashboardExecuteQuery } from "@/src/hooks/useDashboardQueryScheduler";
+import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { CopyWidgetDialog } from "@/src/features/widgets/components/CopyWidgetDialog";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { InvalidWidgetCard } from "./InvalidWidgetCard";
+import { SavedWidgetCard } from "./SavedWidgetCard";
+import { WidgetChartCard } from "./WidgetChartCard";
+import { getWidgetChartQueryState } from "../fns/getWidgetChartQueryState";
 
 export interface WidgetPlacement {
   id: string;
@@ -51,28 +71,101 @@ export interface WidgetPlacement {
   type: "widget";
 }
 
-export function DashboardWidget({
+export function DashboardWidget(
+  props: Parameters<typeof ClassicDashboardWidget>[0] & {
+    onContentHeightChange?: (
+      placementId: string,
+      height: number | null,
+    ) => void;
+    /** Tells the grid whether this card is a text card, which may be one row tall. */
+    onTextCardChange?: (placementId: string, isTextCard: boolean) => void;
+  },
+) {
+  const canEdit = useHasProjectAccess({
+    projectId: props.projectId,
+    scope: "dashboards:CUD",
+  });
+  const widget = api.dashboardWidgets.get.useQuery(
+    { projectId: props.projectId, widgetId: props.placement.widgetId },
+    { enabled: Boolean(props.projectId) },
+  );
+  if (widget.isPending)
+    return (
+      <WidgetChartCard
+        title="Loading widget"
+        content={{ type: "loading", progress: { type: "spinner" } }}
+      />
+    );
+  if (widget.data?.invalid)
+    return (
+      <InvalidWidgetCard
+        name={widget.data.name}
+        onRemove={
+          canEdit && !props.readOnly && props.dashboardOwner === "PROJECT"
+            ? () => props.onDeleteWidget(props.placement.id)
+            : undefined
+        }
+      />
+    );
+  if (widget.data?.definition)
+    return (
+      <SavedWidgetCard
+        {...props}
+        widget={{ ...widget.data, definition: widget.data.definition }}
+      />
+    );
+  return <ClassicDashboardWidget {...props} />;
+}
+
+function ClassicDashboardWidget({
   projectId,
   dashboardId,
+  chartSync,
+  readPath,
   placement,
   dateRange,
   filterState,
   onDeleteWidget,
   dashboardOwner,
   schedulerId,
+  onLockedEditAttempt,
+  readOnly,
+  showDuplicateButton = false,
+  onDuplicateWidget,
 }: {
   projectId: string;
   dashboardId: string;
+  chartSync: ChartProps["sync"];
+  /** Resolved by the page controller — the widget must not guess the version. */
+  readPath: ResolvedReadPath;
   placement: WidgetPlacement;
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
   onDeleteWidget: (tileId: string) => void;
   dashboardOwner: "LANGFUSE" | "PROJECT";
   schedulerId?: string;
+  /**
+   * Present on Langfuse-managed (read-only) dashboards: edit affordances stay
+   * visible and any edit attempt routes here (clone-first flow) instead of
+   * mutating.
+   */
+  onLockedEditAttempt?: () => void;
+  /** Pure viewing surface (e.g. Home): render no edit affordances. */
+  readOnly?: boolean;
+  /**
+   * Clones this widget (new widget row seeded from `widget`) next to this
+   * tile. Passed only on editable (non-locked) dashboards.
+   */
+  showDuplicateButton?: boolean;
+  onDuplicateWidget?: (
+    anchor: WidgetPlacement,
+    widget: WidgetExportSource,
+  ) => void;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
-  const { isBetaEnabled } = useV4Beta();
+  const capture = usePostHogClientCapture();
+  const isV4 = readPath === "v4";
   const widget = api.dashboardWidgets.get.useQuery(
     {
       widgetId: placement.widgetId,
@@ -80,26 +173,32 @@ export function DashboardWidget({
     },
     {
       enabled: Boolean(projectId),
+      select: (widget) => (widget.invalid ? null : widget),
     },
   );
-  const widgetRequiresV2 = requiresV2({
-    view: widget.data?.view ?? "traces",
-    dimensions: widget.data?.dimensions ?? [],
-    measures:
-      widget.data?.metrics.map((metric) => ({ measure: metric.measure })) ?? [],
-    filters: widget.data?.filters ?? [],
+  const metricsVersion = resolveWidgetRenderVersion({
+    shape: {
+      view: widget.data?.view ?? "traces",
+      dimensions: widget.data?.dimensions ?? [],
+      measures:
+        widget.data?.metrics.map((metric) => ({ measure: metric.measure })) ??
+        [],
+      filters: widget.data?.filters ?? [],
+    },
+    persistedMinVersion: widget.data?.minVersion,
+    newestReadableVersion: isV4 ? "v2" : "v1",
   });
-  // If widget requires v2 features (minVersion >= 2), must use v2.
-  // Otherwise follow the beta toggle.
-  const metricsVersion: ViewVersion =
-    widgetRequiresV2 || (widget.data?.minVersion ?? 1) >= 2
-      ? "v2"
-      : isBetaEnabled && (widget.data?.view ?? "traces") !== "traces"
-        ? "v2"
-        : "v1";
-  const hasCUDAccess =
-    useHasProjectAccess({ projectId, scope: "dashboards:CUD" }) &&
-    dashboardOwner !== "LANGFUSE";
+  const hasRbacCUDAccess = useHasProjectAccess({
+    projectId,
+    scope: "dashboards:CUD",
+  });
+  const hasCUDAccess = hasRbacCUDAccess && dashboardOwner !== "LANGFUSE";
+  // Langfuse-managed dashboard, but the user could edit a clone: show the
+  // same edit affordances and route attempts through the clone-first flow.
+  const isLockedEditable =
+    hasRbacCUDAccess &&
+    dashboardOwner === "LANGFUSE" &&
+    Boolean(onLockedEditAttempt);
 
   // Initialize sort state for pivot tables
   const defaultSort =
@@ -114,6 +213,7 @@ export function DashboardWidget({
     return defaultSort || null;
   });
   const [retryCount, setRetryCount] = useState(0);
+  const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
 
   // Apply defaultSort when it becomes available (after widget data loads)
   // but only if user hasn't interacted yet
@@ -132,61 +232,29 @@ export function DashboardWidget({
       ? dateRange.from
       : new Date(new Date().getTime() - 1000);
     const toTimestamp = dateRange ? dateRange.to : new Date();
+    const view = (widget.data?.view as z.infer<typeof views>) ?? "traces";
 
-    const isTimeSeries = isTimeSeriesChart(
-      widget.data?.chartType ?? "LINE_TIME_SERIES",
-    );
-    const hasDimension = (widget.data?.dimensions ?? []).length > 0;
-    const chartType = widget.data?.chartConfig.type ?? "LINE_TIME_SERIES";
-    const needsTopN = isV2BreakdownChart({
-      version: metricsVersion,
-      hasDimension,
-      isTimeSeries,
-      chartType,
-    });
-
-    const firstMetric = widget.data?.metrics[0];
-    const orderBy = buildWidgetOrderBy({
-      chartType,
+    return buildWidgetQuery({
+      widget: {
+        view,
+        chartType: widget.data?.chartType ?? "LINE_TIME_SERIES",
+        chartConfig: widget.data?.chartConfig ?? { type: "LINE_TIME_SERIES" },
+        metrics: widget.data?.metrics ?? [],
+        dimensions: widget.data?.dimensions ?? [],
+      },
+      // A widget's own environment filter overrides the dashboard's global
+      // environment selector; other dashboard-global filters still merge in
+      // (see mergeWidgetAndDashboardFilters).
+      filters: mergeWidgetAndDashboardFilters({
+        view,
+        widgetFilters: widget.data?.filters ?? [],
+        dashboardFilters: filterState,
+      }),
+      fromTimestamp,
+      toTimestamp,
       sortState,
-      needsTopN,
-      firstMetric: firstMetric
-        ? { aggregation: firstMetric.agg, measure: firstMetric.measure }
-        : undefined,
+      version: metricsVersion,
     });
-
-    // Only query-engine fields — rendering fields (defaultSort, show_value_labels)
-    // stay on widget.data.chartConfig for the Chart component
-    const chartConfig = widget.data?.chartConfig
-      ? toQueryChartConfig(widget.data.chartConfig, {
-          defaultRowLimit: needsTopN ? 100 : undefined,
-        })
-      : { type: chartType };
-
-    return {
-      view: (widget.data?.view as z.infer<typeof views>) ?? "traces",
-      dimensions: widget.data?.dimensions ?? [],
-      metrics:
-        widget.data?.metrics.map((metric) => ({
-          measure: metric.measure,
-          aggregation: metric.agg as z.infer<typeof metricAggregations>,
-        })) ?? [],
-      filters: [
-        ...mapLegacyUiTableFilterToView(
-          (widget.data?.view as z.infer<typeof views>) ?? "traces",
-          widget.data?.filters ?? [],
-        ),
-        ...mapLegacyUiTableFilterToView(
-          (widget.data?.view as z.infer<typeof views>) ?? "traces",
-          filterState,
-        ),
-      ],
-      timeDimension: isTimeSeries ? { granularity: "auto" as const } : null,
-      fromTimestamp: fromTimestamp.toISOString(),
-      toTimestamp: toTimestamp.toISOString(),
-      orderBy,
-      chartConfig,
-    };
   }, [widget.data, filterState, dateRange, sortState, metricsVersion]);
 
   const queryValidation = useMemo(
@@ -196,6 +264,12 @@ export function DashboardWidget({
         : ({ valid: true } as const),
     [widgetQuery, metricsVersion, widget.data],
   );
+  useCaptureWidgetHighCardinalityError({
+    validation: queryValidation,
+    surface: "dashboard_tile",
+    chartType: widget.data?.chartType,
+    isV4: metricsVersion === "v2",
+  });
   const queryResult = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -210,11 +284,11 @@ export function DashboardWidget({
       },
       queryId: `${schedulerId ?? `dashboard-widget:${placement.id}`}:execute`,
       meta: {
-        silentHttpCodes: [422],
+        silentHttpCodes: [412, 422],
       },
       refreshKey: retryCount,
       useSSE: shouldUseWidgetSSE({
-        isV4Enabled: isBetaEnabled,
+        isV4Enabled: isV4,
         version: metricsVersion,
       }),
       enabled:
@@ -222,81 +296,34 @@ export function DashboardWidget({
     },
   );
 
-  const chartLoadingState = getChartLoadingStateProps({
-    isPending: queryResult.isPending,
-    isError: queryResult.isError,
-    errorMessage: queryResult.error,
-  });
   const usesBackendProgress = shouldUseWidgetSSE({
-    isV4Enabled: isBetaEnabled,
+    isV4Enabled: isV4,
     version: metricsVersion,
   });
-  const loadingStateLayout =
-    placement.y_size <= 2
-      ? "tight"
-      : placement.x_size <= 4
-        ? "compact"
-        : "default";
-  const loadingProgress = getChartLoadingProgress({
-    isPending: queryResult.isPending,
-    progress: queryResult.progress,
-    useBackendProgress: usesBackendProgress,
+  const loadingStateLayout = (() => {
+    if (placement.y_size <= 2) {
+      return "tight";
+    }
+    if (placement.x_size <= 4) {
+      return "compact";
+    }
+    return "default";
+  })();
+  const { chartLoadingState, loadingProgress } = getWidgetChartQueryState({
+    ...queryResult,
+    usesBackendProgress,
   });
   const handleRetry = useCallback(() => {
     setRetryCount((current) => current + 1);
   }, []);
 
-  const transformedData = useMemo(() => {
-    if (!widget.data || !queryResult.data) {
-      return [];
-    }
-    return queryResult.data.map((item: any) => {
-      if (widget.data.chartType === "PIVOT_TABLE") {
-        // For pivot tables, preserve all raw data fields without any transformation
-        // The PivotTable component will extract the appropriate metric fields
-        // using the metric field names passed via chartConfig
-        return {
-          dimension:
-            widget.data.dimensions.length > 0
-              ? (widget.data.dimensions[0]?.field ?? "dimension")
-              : "dimension", // Fallback for compatibility
-          metric: 0, // Placeholder - not used for pivot tables
-          time_dimension: item["time_dimension"],
-          // Include all original query fields for pivot table processing
-          ...item,
-        };
-      }
-
-      // Regular chart processing for non-pivot tables
-      const metric = widget.data.metrics.slice().shift() ?? {
-        measure: "count",
-        agg: "count",
-      };
-      const metricField = `${metric.agg}_${metric.measure}`;
-      const metricValue = item[metricField];
-
-      const dimensionField =
-        widget.data.dimensions.slice().shift()?.field ?? "none";
-      return {
-        dimension:
-          item[dimensionField] !== undefined
-            ? (() => {
-                const val = item[dimensionField];
-                if (typeof val === "string") return val;
-                if (val === null || val === undefined || val === "")
-                  return "n/a";
-                if (Array.isArray(val)) return val.join(", ");
-                // Objects / numbers / booleans are stringified to avoid React key issues
-                return String(val);
-              })()
-            : formatMetricName(metricField),
-        metric: Array.isArray(metricValue)
-          ? metricValue
-          : Number(metricValue || 0),
-        time_dimension: item["time_dimension"],
-      };
-    });
-  }, [queryResult.data, widget.data]);
+  const transformedData = useMemo<DataPoint[]>(
+    () =>
+      widget.data && queryResult.data
+        ? toWidgetChartDataPoints(widget.data, queryResult.data)
+        : [],
+    [queryResult.data, widget.data],
+  );
 
   const chartPresentation = useMemo(() => {
     if (!widget.data) {
@@ -319,6 +346,79 @@ export function DashboardWidget({
     });
   }, [metricsVersion, widget.data]);
 
+  // Memoize the Chart's config/chartConfig objects so the scheduler's page
+  // re-renders don't hand Chart fresh literals every tick (transformedData is
+  // already memoized) — letting Chart's React.memo bail. (LFE-10549)
+  const chartConfigForRender = useMemo(
+    () =>
+      widget.data
+        ? toWidgetRenderChartConfig(widget.data, {
+            version: metricsVersion,
+            defaultSort,
+          })
+        : undefined,
+    [widget.data, metricsVersion, defaultSort],
+  );
+
+  const chartMetricConfig = useMemo(
+    () =>
+      chartPresentation
+        ? { metric: { label: chartPresentation.label } }
+        : undefined,
+    [chartPresentation],
+  );
+
+  // "View as table" navigation: the widget's own filters (config + dashboard
+  // global) translated to the traces/observations table's applicable filters,
+  // plus the widget's time range. Filters the table can't express are dropped
+  // (surfaced as a hint), never errored. The widget-filter merge mirrors the
+  // query build above via mergeWidgetAndDashboardFilters, so the environment
+  // override applies here too: a widget with its own environment filter must
+  // deep-link to a table scoped to ITS environment, not one carrying both the
+  // widget's and the dashboard selector's contradictory environment filters
+  // (which the table treats as applicable → empty table). (LFE-14333)
+  // buildTableFilterHref maps to view space again internally; that re-map is
+  // idempotent for the already-canonical columns this helper returns
+  // (isCanonicalViewFilterColumn short-circuits them), so no filter is
+  // double-mapped or dropped.
+  const tableView = useMemo(() => {
+    const view = widget.data?.view;
+    // No data table lists billing ledger rows.
+    if (!view || view === "billable-units") return undefined;
+    const mergedFilters = mergeWidgetAndDashboardFilters({
+      view: view as z.infer<typeof views>,
+      widgetFilters: widget.data?.filters ?? [],
+      dashboardFilters: filterState,
+    });
+    return buildTableFilterHref(
+      projectId,
+      view as z.infer<typeof views>,
+      mergedFilters,
+      dateRange,
+      readPath,
+    );
+  }, [projectId, widget.data, filterState, dateRange, readPath]);
+
+  const handleViewAsTable = () => {
+    if (!tableView) return;
+    capture("dashboard:widget_view_as_table", {
+      widget_id: placement.widgetId,
+      dashboard_id: dashboardId,
+      view: widget.data?.view,
+      filters_not_applicable: tableView.notApplicable.size,
+      filters_dropped_for_length: tableView.droppedForLength,
+    });
+    router.push(tableView.href);
+  };
+
+  // Hint combines both reasons a widget filter can be missing from the table:
+  // dimensions the table can't express AND applicable filters dropped to keep
+  // the ?filter= URL within budget. A length-drop must never be silent.
+  const viewAsTableHint = useMemo(
+    () => (tableView ? buildViewAsTableHint(tableView) : null),
+    [tableView],
+  );
+
   const handleEdit = () => {
     router.push(
       `/project/${projectId}/widgets/${placement.widgetId}?dashboardId=${dashboardId}`,
@@ -327,6 +427,11 @@ export function DashboardWidget({
 
   const copyMutation = api.dashboardWidgets.copyToProject.useMutation({
     onSuccess: (data) => {
+      capture("dashboard:widget_copied_to_project", {
+        source_widget_id: placement.widgetId,
+        new_widget_id: data.widgetId,
+        dashboard_id: dashboardId,
+      });
       utils.dashboard.getDashboard.invalidate().then(() => {
         router.push(
           `/project/${projectId}/widgets/${data.widgetId}?dashboardId=${dashboardId}`,
@@ -334,7 +439,11 @@ export function DashboardWidget({
       });
     },
     onError: (e) => {
-      showErrorToast("Failed to clone widget", e.message);
+      showErrorToast(
+        "Failed to clone widget",
+        e.message,
+        classifyTrpcToastError(e, "widget.clone"),
+      );
     },
   });
   const handleCopy = () => {
@@ -347,173 +456,264 @@ export function DashboardWidget({
   };
 
   const handleDelete = () => {
+    if (isLockedEditable) {
+      // The clone-first dialog is the confirmation on locked dashboards.
+      onDeleteWidget(placement.id);
+      return;
+    }
     if (onDeleteWidget && confirm("Please confirm deletion")) {
       onDeleteWidget(placement.id);
     }
   };
 
   if (widget.isPending) {
+    // Built-in widgets have a subtitle even before their definition is available.
     return (
-      <div
-        className={`bg-background flex items-center justify-center rounded-lg border p-4`}
-      >
-        <div className="text-muted-foreground">Loading...</div>
-      </div>
+      <WidgetChartCard
+        title="Loading widget"
+        description={dashboardOwner === "LANGFUSE" ? "\u00a0" : undefined}
+        content={{ type: "loading", progress: { type: "spinner" } }}
+      />
     );
   }
 
   if (!widget.data) {
     return (
-      <div
-        className={`bg-background flex items-center justify-center rounded-lg border p-4`}
-      >
-        <div className="text-muted-foreground">Widget not found</div>
-      </div>
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={{
+          type: "error",
+          message: widget.error?.message ?? "Widget not found",
+        }}
+      />
     );
   }
 
+  const widgetData = widget.data;
+
+  // Portable configuration of this widget, used by the copy / download /
+  // duplicate menu actions.
+  const widgetExportSource: WidgetExportSource = {
+    name: widgetData.name,
+    description: widgetData.description,
+    view: widgetData.view,
+    dimensions: widgetData.dimensions,
+    metrics: widgetData.metrics.map((metric) => ({
+      measure: metric.measure,
+      agg: metric.agg as z.infer<typeof metricAggregations>,
+    })),
+    filters: widgetData.filters,
+    chartType: widgetData.chartType,
+    chartConfig: widgetData.chartConfig,
+    minVersion: widgetData.minVersion,
+    definition: widgetData.definition ?? undefined,
+  };
+
+  const duplicate =
+    !readOnly && hasCUDAccess && onDuplicateWidget
+      ? () => onDuplicateWidget(placement, widgetExportSource)
+      : undefined;
+
+  const handleCopyToClipboard = async () => {
+    try {
+      await copyTextToClipboard(
+        JSON.stringify(buildWidgetExport(widgetExportSource), null, 2),
+      );
+      capture("dashboard:widget_copied_to_clipboard", {
+        surface: "grid_menu",
+        kind: "widget",
+        widget_id: placement.widgetId,
+        dashboard_id: dashboardId,
+      });
+      showSuccessToast({
+        operation: "widget.copy",
+        title: "Widget copied",
+        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
+      });
+    } catch {
+      showErrorToast("Copy failed", "Could not write to the clipboard.", {
+        operation: "widget.copy",
+        errorOrigin: "frontend",
+        errorCategory: "permission",
+      });
+    }
+  };
+
+  const handleDownloadJson = () => {
+    downloadWidgetJson(widgetExportSource);
+    capture("dashboard:widget_json_downloaded", {
+      surface: "grid_menu",
+      widget_id: placement.widgetId,
+      dashboard_id: dashboardId,
+    });
+  };
+
   return (
-    <div
-      className={`bg-background group flex h-full w-full flex-col overflow-hidden rounded-lg border p-4`}
-    >
-      <div className="flex items-center justify-between">
-        <span className="truncate font-medium" title={widget.data.name}>
-          {widget.data.name}{" "}
-          {dashboardOwner === "PROJECT" && widget.data.owner === "LANGFUSE"
-            ? " ( 🪢 )"
-            : null}
-        </span>
-        <div className="flex space-x-2">
-          {hasCUDAccess && (
-            <>
-              <GripVerticalIcon
-                size={16}
-                className="drag-handle text-muted-foreground hover:text-foreground hidden cursor-grab active:cursor-grabbing lg:group-hover:block"
-              />
-              {widget.data.owner === "PROJECT" ? (
-                <button
-                  onClick={handleEdit}
-                  className="text-muted-foreground hover:text-foreground hidden group-hover:block"
-                  aria-label="Edit widget"
-                >
-                  <PencilIcon size={16} />
-                </button>
-              ) : widget.data.owner === "LANGFUSE" ? (
-                <button
-                  onClick={handleCopy}
-                  className="text-muted-foreground hover:text-foreground hidden group-hover:block"
-                  aria-label="Copy widget"
-                >
-                  <CopyIcon size={16} />
-                </button>
-              ) : null}
-              <button
-                onClick={handleDelete}
-                className="text-muted-foreground hover:text-destructive hidden group-hover:block"
-                aria-label="Delete widget"
-              >
-                <TrashIcon size={16} />
-              </button>
-            </>
-          )}
-          {/* Download button is available once chart data has loaded */}
-          {!queryResult.isPending ? (
-            <DownloadButton
-              data={transformedData}
-              fileName={widget.data.name}
-              className="hidden group-hover:block"
-            />
-          ) : null}
-        </div>
-      </div>
-      <div
-        className="text-muted-foreground mb-4 truncate text-sm"
-        title={widget.data.description}
-      >
-        {widget.data.description}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
-        {!queryValidation.valid ? (
-          <div className="relative min-h-0 flex-1">
-            <ChartLoadingState
-              isLoading={true}
-              showSpinner={false}
-              showHintImmediately={true}
-              hintText={queryValidation.reason}
-              layout={loadingStateLayout}
-              className="bg-background/80 absolute inset-0 z-20 backdrop-blur-xs"
-            />
-          </div>
-        ) : (
-          <div className="relative min-h-0 flex-1">
-            <Chart
-              chartType={widget.data.chartType}
-              data={transformedData}
-              config={
-                chartPresentation
-                  ? {
-                      metric: {
-                        label: chartPresentation.label,
-                      },
-                    }
-                  : undefined
-              }
-              rowLimit={
-                widget.data.chartConfig.type === "LINE_TIME_SERIES" ||
-                widget.data.chartConfig.type === "BAR_TIME_SERIES" ||
-                widget.data.chartConfig.type === "AREA_TIME_SERIES"
-                  ? 100
-                  : (widget.data.chartConfig.row_limit ?? 100)
-              }
-              chartConfig={{
-                ...widget.data.chartConfig,
-                // For PIVOT_TABLE, enhance chartConfig with dimensions and metric field names
-                ...(widget.data.chartType === "PIVOT_TABLE" && {
-                  dimensions: widget.data.dimensions.map((dim) => dim.field),
-                  metrics: widget.data.metrics.map(
-                    (metric) => `${metric.agg}_${metric.measure}`,
-                  ),
-                  units: widget.data.metrics.map((metric) =>
-                    getResultUnit(
-                      widget.data.view,
-                      metric.measure,
-                      metric.agg,
-                      metricsVersion,
-                    ),
-                  ),
-                  defaultSort,
-                }),
-                ...(widget.data.chartType !== "PIVOT_TABLE" && {
-                  unit: getResultUnit(
-                    widget.data.view,
-                    widget.data.metrics[0]?.measure ?? "",
-                    widget.data.metrics[0]?.agg,
-                    metricsVersion,
-                  ),
-                }),
-              }}
-              sortState={
-                widget.data.chartType === "PIVOT_TABLE" ? sortState : undefined
-              }
-              onSortChange={
-                widget.data.chartType === "PIVOT_TABLE" ? updateSort : undefined
-              }
-              isLoading={queryResult.isPending}
-              metricFormatter={chartPresentation?.metricFormatter}
-            />
-            <ChartLoadingState
-              isLoading={chartLoadingState.isLoading}
-              showSpinner={chartLoadingState.showSpinner}
-              showHintImmediately={chartLoadingState.showHintImmediately}
-              hintText={chartLoadingState.hintText}
-              onRetry={queryResult.isError ? handleRetry : undefined}
-              progress={loadingProgress}
-              layout={loadingStateLayout}
-              className="bg-background/80 absolute inset-0 z-20 backdrop-blur-xs"
-            />
-          </div>
+    <>
+      {isCopyDialogOpen && (
+        <CopyWidgetDialog
+          open={isCopyDialogOpen}
+          onOpenChange={setIsCopyDialogOpen}
+          widgetName={widgetData.name}
+          onConfirm={handleCopy}
+          isPending={copyMutation.isPending}
+        />
+      )}
+      <WidgetChartCard
+        chartType={widgetData.chartType}
+        title={widgetData.name}
+        description={widgetData.description}
+        content={(() => {
+          if (!queryValidation.valid)
+            return {
+              type: "error",
+              message: queryValidation.reason,
+              layout: loadingStateLayout,
+            };
+          if (queryResult.isError)
+            return {
+              type: "error",
+              layout: loadingStateLayout,
+              message: chartLoadingState.hintText ?? "Query failed",
+              onRetry: handleRetry,
+            };
+          if (queryResult.isPending)
+            return {
+              type: "loading",
+              layout: loadingStateLayout,
+              progress: loadingProgress,
+              hintText: chartLoadingState.hintText,
+            };
+          return undefined;
+        })()}
+        actions={{
+          draggable: !readOnly && (hasCUDAccess || isLockedEditable),
+          buttons:
+            !readOnly && (hasCUDAccess || isLockedEditable)
+              ? [
+                  {
+                    id: "edit",
+                    label: "Edit widget",
+                    icon: PencilIcon,
+                    onClick: () => {
+                      if (isLockedEditable) {
+                        onLockedEditAttempt?.();
+                        return;
+                      }
+                      if (widgetData.owner === "PROJECT") {
+                        handleEdit();
+                        return;
+                      }
+                      capture("dashboard:widget_copy_first_open", {
+                        widget_id: placement.widgetId,
+                        dashboard_id: dashboardId,
+                      });
+                      setIsCopyDialogOpen(true);
+                    },
+                  },
+                  ...(showDuplicateButton && duplicate
+                    ? [
+                        {
+                          id: "duplicate",
+                          label: "Duplicate widget",
+                          icon: CopyPlusIcon,
+                          onClick: duplicate,
+                        },
+                      ]
+                    : []),
+                ]
+              : [],
+          menu: [
+            ...(tableView
+              ? [
+                  {
+                    type: "item" as const,
+                    id: "view-as-table",
+                    title: viewAsTableHint
+                      ? `View as table (${viewAsTableHint.count} filter${viewAsTableHint.count === 1 ? "" : "s"} not shown in the table)`
+                      : "View as table",
+                    tooltip: viewAsTableHint?.title,
+                    icon: TableIcon,
+                    onClick: handleViewAsTable,
+                  },
+                  {
+                    id: "table-separator",
+                    type: "separator" as const,
+                  },
+                ]
+              : []),
+            {
+              type: "item",
+              id: "copy",
+              title: "Copy widget",
+              icon: CopyIcon,
+              onClick: handleCopyToClipboard,
+            },
+            ...(!showDuplicateButton && duplicate
+              ? [
+                  {
+                    type: "item" as const,
+                    id: "clone",
+                    title: "Clone",
+                    icon: CopyPlusIcon,
+                    onClick: duplicate,
+                  },
+                ]
+              : []),
+            { id: "download-separator", type: "separator" },
+            {
+              type: "item",
+              id: "download-json",
+              title: "Download as JSON",
+              icon: FileJsonIcon,
+              onClick: handleDownloadJson,
+            },
+            {
+              type: "item",
+              id: "download-csv",
+              title: "Download data as CSV",
+              icon: DownloadIcon,
+              disabled: queryResult.isPending
+                ? { reason: "Chart data is still loading" }
+                : undefined,
+              onClick: () =>
+                downloadChartDataCsv(transformedData, widgetData.name),
+            },
+            ...(!readOnly && (hasCUDAccess || isLockedEditable)
+              ? [
+                  {
+                    id: "delete-separator",
+                    type: "separator" as const,
+                  },
+                  {
+                    type: "item" as const,
+                    id: "delete",
+                    title: "Delete",
+                    icon: TrashIcon,
+                    variant: "destructive" as const,
+                    onClick: handleDelete,
+                  },
+                ]
+              : []),
+          ],
+        }}
+        data={transformedData}
+        syncId={dashboardId}
+        sync={chartSync}
+        config={chartMetricConfig}
+        rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
+        chartConfig={chartConfigForRender}
+        sortState={
+          widgetData.chartType === "PIVOT_TABLE" ? sortState : undefined
+        }
+        onSortChange={
+          widgetData.chartType === "PIVOT_TABLE" ? updateSort : undefined
+        }
+        metricFormatter={chartPresentation?.metricFormatter}
+        missingValue={getWidgetMissingBucketValue(
+          widgetData.metrics[0]?.agg ?? "count",
         )}
-      </div>
-    </div>
+      />
+    </>
   );
 }

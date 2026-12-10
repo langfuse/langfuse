@@ -8,23 +8,28 @@
  */
 
 import {
+  type BatchExportFileFormat,
   FilterCondition,
+  normalizeEventsTraceName,
   type ScoreDataTypeType,
-  TimeFilter,
   TracingSearchType,
-  eventsTableCols,
 } from "@langfuse/shared";
 import {
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs the ClickHouse-formatted export file query
+  queryClickhouseExecRaw,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
-  FilterList,
-  createFilterFromFilterState,
-  eventsTableUiColumnDefinitions,
-  clickhouseSearchCondition,
-  EventsQueryBuilder,
-  eventsScoresAggregation,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- wraps the legacy events export read so ClickHouse writes the file
+  buildEventsBatchExportFormattedQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsBlobExportStreamQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsStreamQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -35,42 +40,33 @@ import { fetchCommentsForExport } from "./fetchCommentsForExport";
 import { BatchExportEventsRow } from "./types";
 
 const BATCH_SIZE = 1000; // Fetch comments in batches for efficiency
-const EVENT_SEARCH_COLUMNS = [
-  "span_id",
-  "name",
-  "trace_name",
-  "user_id",
-  "session_id",
-  "trace_id",
-] as const;
 
-export const eventSearchCondition = (opts: {
-  query?: string;
-  searchType?: TracingSearchType[];
-}) =>
-  clickhouseSearchCondition({
-    query: opts.query,
-    searchType: opts.searchType,
-    tablePrefix: "e",
-    searchColumns: EVENT_SEARCH_COLUMNS,
-    useEventsTablePath: true,
-  });
-
-/**
- * Creates a stream of events from ClickHouse for batch export.
- * Includes comments fetched in batches and flattened scores.
- *
- * @param props - Query parameters including projectId, filters, and limits
- * @returns A Node.js Readable stream of event records
- */
-export const getEventsStream = async (props: {
+type EventsExportStreamProps = {
   projectId: string;
   cutoffCreatedAt: Date;
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
   rowLimit?: number;
-}): Promise<Readable> => {
+};
+
+const EVENTS_EXPORT_CLICKHOUSE_CONFIGS = {
+  request_timeout: 180_000, // 3 minutes
+  clickhouse_settings: {
+    join_algorithm: "partial_merge" as const,
+    // No join reordering or side swap: the events stay the streamed side of the
+    // score joins instead of the build side, where all are sorted and held in memory.
+    query_plan_join_swap_table: "false" as const,
+    query_plan_optimize_join_order_limit: 1,
+    // Increase HTTP timeouts to prevent Code 209 errors during slow blob storage uploads
+    // See: https://github.com/ClickHouse/ClickHouse/issues/64731
+    http_send_timeout: 300,
+    http_receive_timeout: 300,
+  },
+};
+
+/** The events export read and the distinct score names it projects. */
+const buildEventsExportRead = async (props: EventsExportStreamProps) => {
   const {
     projectId,
     cutoffCreatedAt,
@@ -80,97 +76,82 @@ export const getEventsStream = async (props: {
     rowLimit = env.BATCH_EXPORT_ROW_LIMIT,
   } = props;
 
-  const clickhouseConfigs = {
-    request_timeout: 180_000, // 3 minutes
-    clickhouse_settings: {
-      join_algorithm: "partial_merge" as const,
-      // Increase HTTP timeouts to prevent Code 209 errors during slow blob storage uploads
-      // See: https://github.com/ClickHouse/ClickHouse/issues/64731
-      http_send_timeout: 300,
-      http_receive_timeout: 300,
-    },
-  };
-
-  // Filter out score and comment filters since they require special handling
-  const eventOnlyFilters = (filter ?? []).filter((f) => {
-    const columnDef = eventsTableUiColumnDefinitions.find(
-      (col) => col.uiTableName === f.column || col.uiTableId === f.column,
-    );
-    // Keep the filter if it's not a scores or comments filter
-    return (
-      columnDef?.clickhouseTableName !== "scores" &&
-      columnDef?.clickhouseTableName !== "comments"
-    );
+  const { query, params, startTimeFrom } = buildEventsBlobExportStreamQuery({
+    projectId,
+    cutoffCreatedAt,
+    filter,
+    searchQuery,
+    searchType,
+    rowLimit,
   });
 
-  // Get distinct score names for empty columns
+  // Same service as the values read below: a missing name is silently dropped.
   const distinctScoreNames = await getDistinctScoreNames({
     projectId,
     cutoffCreatedAt,
-    filter: eventOnlyFilters,
-    isTimestampFilter: (
-      filterItem: FilterCondition,
-    ): filterItem is TimeFilter =>
-      filterItem.column === "Start Time" && filterItem.type === "datetime",
-    clickhouseConfigs,
+    startTimeFrom,
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
+    preferredClickhouseService: "EventsReadOnly",
   });
+
+  return { query, params, distinctScoreNames };
+};
+
+/**
+ * The events export file as bytes, written by ClickHouse: the columns of
+ * {@link getEventsStream} without `comments`.
+ */
+export const getEventsExportFileStream = async (
+  props: EventsExportStreamProps & {
+    fileFormat: BatchExportFileFormat;
+  },
+): Promise<Readable> => {
+  const { query, params, distinctScoreNames } =
+    await buildEventsExportRead(props);
+
+  const formatted = buildEventsBatchExportFormattedQuery({
+    query,
+    params,
+    scoreNames: distinctScoreNames,
+    fileFormat: props.fileFormat,
+  });
+
+  const { stream } = await queryClickhouseExecRaw({
+    query: formatted.query,
+    params: formatted.params,
+    format: formatted.format,
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
+    clickhouseSettings: formatted.clickhouseSettings,
+    // One bound parameter per score name: too many for a URL.
+    useMultipartParamsAuto: true,
+    tags: { projectId: props.projectId },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return stream;
+};
+
+/**
+ * Creates a stream of events from ClickHouse for batch export.
+ * Includes comments fetched in batches and flattened scores.
+ *
+ * @param props - Query parameters including projectId, filters, and limits
+ * @returns A Node.js Readable stream of event records
+ */
+export const getEventsStream = async (
+  props: EventsExportStreamProps,
+): Promise<Readable> => {
+  const { projectId } = props;
+  const {
+    query,
+    params: queryParams,
+    distinctScoreNames,
+  } = await buildEventsExportRead(props);
 
   const emptyScoreColumns = distinctScoreNames.reduce(
     (acc, name) => ({ ...acc, [name]: null }),
     {} as Record<string, null>,
   );
-
-  // Build filters for events (project_id is handled by the query builder)
-  const eventsFilter = new FilterList(
-    createFilterFromFilterState(
-      [
-        ...eventOnlyFilters,
-        {
-          column: "startTime",
-          operator: "<" as const,
-          value: cutoffCreatedAt,
-          type: "datetime" as const,
-        },
-      ],
-      eventsTableUiColumnDefinitions,
-      eventsTableCols,
-    ),
-  );
-
-  const appliedEventsFilter = eventsFilter.apply();
-
-  const search = eventSearchCondition({
-    query: searchQuery,
-    searchType,
-  });
-
-  // Build the query using EventsQueryBuilder
-  const eventsQuery = new EventsQueryBuilder({ projectId })
-    .selectFieldSet("export")
-    .selectIO(false) // Full I/O, no truncation
-    .selectMetadataExpanded() // Full metadata values from events_full
-    .selectRaw(
-      "s.scores_avg as scores_avg",
-      "s.score_categories as score_categories",
-      "s.score_categories_tuples as score_categories_tuples",
-    )
-    .withCTE(
-      "scores_agg",
-      eventsScoresAggregation({ projectId, includeTupleEncoding: true }),
-    )
-    .leftJoin(
-      "scores_agg s",
-      "ON s.trace_id = e.trace_id AND s.observation_id = e.span_id",
-    )
-    .when(search.requiresEventsFull, (b) => b.forceFullTable())
-    .where(appliedEventsFilter)
-    .where(search)
-    .whereRaw("e.is_deleted = 0")
-    .orderByDefault()
-    .limitBy("e.span_id", "e.project_id")
-    .limit(rowLimit);
-
-  const { query, params: queryParams } = eventsQuery.buildWithParams();
 
   type EventRow = {
     id: string;
@@ -215,18 +196,27 @@ export const getEventsStream = async (props: {
       | undefined;
     score_categories: string[] | undefined;
     score_categories_tuples: [string, string | null, string][] | undefined;
+    // Trace-level scores (observation_id NULL) live in their own aggregate;
+    // exported rows merge them with the observation-level ones so the export
+    // matches the UI's unified Scores column (LFE-10596).
+    trace_scores_avg:
+      | {
+          name: string;
+          value: number;
+          dataType: ScoreDataTypeType;
+          stringValue: string;
+        }[]
+      | undefined;
+    trace_score_categories_tuples:
+      | [string, string | null, string][]
+      | undefined;
   };
 
   const asyncGenerator = queryClickhouseStream<EventRow>({
     query,
     params: queryParams,
-    clickhouseConfigs,
-    tags: {
-      feature: "batch-export",
-      type: "event",
-      kind: "export",
-      projectId,
-    },
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
+    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -235,8 +225,13 @@ export const getEventsStream = async (props: {
     bufferedRow: EventRow,
     commentsByEvent: Map<string, any[]>,
   ) => {
-    // Process numeric/boolean scores (tuples from ClickHouse)
-    const numericScores = (bufferedRow.scores_avg ?? []).map((score: any) => ({
+    // Process numeric/boolean scores (tuples from ClickHouse), merging the
+    // observation-level and trace-level aggregates so the export matches the
+    // UI's unified Scores column (LFE-10596).
+    const numericScores = [
+      ...(bufferedRow.scores_avg ?? []),
+      ...(bufferedRow.trace_scores_avg ?? []),
+    ].map((score: any) => ({
       name: score[0],
       value: score[1],
       dataType: score[2],
@@ -244,14 +239,15 @@ export const getEventsStream = async (props: {
     }));
 
     // Process categorical scores (tuples from ClickHouse)
-    const categoricalScores = (bufferedRow.score_categories_tuples ?? []).map(
-      (cat: [string, string | null, string]) => ({
-        name: cat[0],
-        value: null,
-        dataType: cat[2],
-        stringValue: cat[1],
-      }),
-    );
+    const categoricalScores = [
+      ...(bufferedRow.score_categories_tuples ?? []),
+      ...(bufferedRow.trace_score_categories_tuples ?? []),
+    ].map((cat: [string, string | null, string]) => ({
+      name: cat[0],
+      value: null,
+      dataType: cat[2],
+      stringValue: cat[1],
+    }));
 
     const outputScores: Record<string, string[] | number[]> =
       prepareScoresForOutput([...numericScores, ...categoricalScores]);
@@ -262,7 +258,7 @@ export const getEventsStream = async (props: {
     const eventRow: BatchExportEventsRow = {
       id: bufferedRow.id,
       traceId: bufferedRow.trace_id,
-      traceName: bufferedRow.trace_name,
+      traceName: normalizeEventsTraceName(bufferedRow.trace_name),
       type: bufferedRow.type,
       name: bufferedRow.name ?? "",
       startTime: bufferedRow.start_time,
@@ -382,53 +378,19 @@ export const getEventsStreamForDataset = async (props: {
     rowLimit = env.BATCH_EXPORT_ROW_LIMIT,
   } = props;
 
-  const eventOnlyFilters = (filter ?? []).filter((f) => {
-    const columnDef = eventsTableUiColumnDefinitions.find(
-      (col) => col.uiTableName === f.column || col.uiTableId === f.column,
-    );
-
-    return (
-      columnDef?.clickhouseTableName !== "scores" &&
-      columnDef?.clickhouseTableName !== "comments"
-    );
-  });
-
-  const eventsFilter = new FilterList(
-    createFilterFromFilterState(
-      [
-        ...eventOnlyFilters,
-        {
-          column: "startTime",
-          operator: "<" as const,
-          value: cutoffCreatedAt,
-          type: "datetime" as const,
-        },
-      ],
-      eventsTableUiColumnDefinitions,
-      eventsTableCols,
-    ),
-  );
-
-  const appliedEventsFilter = eventsFilter.apply();
-
-  const search = eventSearchCondition({
-    query: searchQuery,
+  const { queryBuilder } = buildEventsStreamQuery({
+    projectId,
+    cutoffCreatedAt,
+    filter,
+    searchQuery,
     searchType,
+    rowLimit,
   });
-
-  const eventsQuery = new EventsQueryBuilder({ projectId })
+  const { query, params: queryParams } = queryBuilder
     .selectFieldSet("core")
     .selectIO(false)
     .selectFieldSet("metadata")
-    .when(search.requiresEventsFull, (b) => b.forceFullTable())
-    .where(appliedEventsFilter)
-    .where(search)
-    .whereRaw("e.is_deleted = 0")
-    .orderByDefault()
-    .limitBy("e.span_id", "e.project_id")
-    .limit(rowLimit);
-
-  const { query, params: queryParams } = eventsQuery.buildWithParams();
+    .buildWithParams();
 
   type DatasetEventRow = {
     id: string;
@@ -448,12 +410,7 @@ export const getEventsStreamForDataset = async (props: {
         http_receive_timeout: 300,
       },
     },
-    tags: {
-      feature: "batch-add-to-dataset",
-      type: "event",
-      kind: "dataset",
-      projectId,
-    },
+    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -494,51 +451,17 @@ export const getEventsStreamForAnnotationQueue = async (props: {
     rowLimit = env.BATCH_EXPORT_ROW_LIMIT,
   } = props;
 
-  const eventOnlyFilters = (filter ?? []).filter((f) => {
-    const columnDef = eventsTableUiColumnDefinitions.find(
-      (col) => col.uiTableName === f.column || col.uiTableId === f.column,
-    );
-
-    return (
-      columnDef?.clickhouseTableName !== "scores" &&
-      columnDef?.clickhouseTableName !== "comments"
-    );
-  });
-
-  const eventsFilter = new FilterList(
-    createFilterFromFilterState(
-      [
-        ...eventOnlyFilters,
-        {
-          column: "startTime",
-          operator: "<" as const,
-          value: cutoffCreatedAt,
-          type: "datetime" as const,
-        },
-      ],
-      eventsTableUiColumnDefinitions,
-      eventsTableCols,
-    ),
-  );
-
-  const appliedEventsFilter = eventsFilter.apply();
-
-  const search = eventSearchCondition({
-    query: searchQuery,
+  const { queryBuilder } = buildEventsStreamQuery({
+    projectId,
+    cutoffCreatedAt,
+    filter,
+    searchQuery,
     searchType,
+    rowLimit,
   });
-
-  const eventsQuery = new EventsQueryBuilder({ projectId })
+  const { query, params: queryParams } = queryBuilder
     .selectFieldSet("core")
-    .when(search.requiresEventsFull, (b) => b.forceFullTable())
-    .where(appliedEventsFilter)
-    .where(search)
-    .whereRaw("e.is_deleted = 0")
-    .orderByDefault()
-    .limitBy("e.span_id", "e.project_id")
-    .limit(rowLimit);
-
-  const { query, params: queryParams } = eventsQuery.buildWithParams();
+    .buildWithParams();
 
   type AnnotationQueueEventRow = {
     id: string;
@@ -555,12 +478,7 @@ export const getEventsStreamForAnnotationQueue = async (props: {
         http_receive_timeout: 300,
       },
     },
-    tags: {
-      feature: "batch-add-to-annotation-queue",
-      type: "event",
-      kind: "annotation",
-      projectId,
-    },
+    tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
 

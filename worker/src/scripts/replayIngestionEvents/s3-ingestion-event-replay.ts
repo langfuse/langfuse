@@ -20,9 +20,9 @@ import {
   parseEventKey,
   QueueJobs,
   QueueName,
-  rawEventBucketPrefix,
   SecondaryIngestionQueue,
   TQueueJobTypes,
+  UNKNOWN_INGESTION_SDK_VALUE,
 } from "@langfuse/shared/src/server";
 
 const INPUT_FILE = "events.csv";
@@ -50,7 +50,6 @@ interface JsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "all";
     };
   };
   data: {
@@ -58,6 +57,9 @@ interface JsonOutputItem {
     fileKey: string;
     type: string;
     bucketPrefix: string;
+    ingestionApiKey: string;
+    ingestionSdkName: string;
+    ingestionSdkVersion: string;
   };
 }
 
@@ -66,12 +68,14 @@ interface OTelJsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "project";
     };
   };
   data: {
     fileKey: string;
+    publicKey?: string;
   };
+  sdkName: string;
+  sdkVersion: string;
 }
 
 async function filterCsvFile(
@@ -333,9 +337,10 @@ async function convertCsvToJsonl(
         return;
       }
 
-      // Handle two S3 key path formats:
+      // Handle three S3 key path formats:
       // 1. projectId/entityType/eventBodyId/eventId.json (original)
-      // 2. otel/projectId/yyyy/mm/dd/hh/mm/eventId.json (OTEL-style)
+      // 2. evals/score/hash/projectId/scoreId/eventId.json (eval scores)
+      // 3. otel/projectId/yyyy/mm/dd/hh/mm/eventId.json (OTEL-style)
       const parsed = parseEventKey(keyValue);
 
       if (parsed?.kind === "otel") {
@@ -344,29 +349,22 @@ async function convertCsvToJsonl(
             validKey: true,
             scope: {
               projectId: parsed.projectId,
-              accessLevel: "project",
             },
           },
           data: {
             fileKey: keyValue,
+            publicKey: "",
           },
+          sdkName: UNKNOWN_INGESTION_SDK_VALUE,
+          sdkVersion: UNKNOWN_INGESTION_SDK_VALUE,
         };
 
         // Write each OTEL JSON object as a single line (JSONL format)
         otelOutputStream.write(JSON.stringify(otelJsonObject) + "\n");
         writtenOtelObjects++;
       } else if (parsed?.kind === "standard") {
-        const { projectId, entityType, eventBodyId, eventId } = parsed;
-
-        // The parsed eventBodyId is the literal segment in S3, whatever
-        // form the original producer wrote (sanitized + hashed, or raw).
-        // rawEventBucketPrefix passes it through verbatim so replay finds
-        // the file at the same key it was originally written to.
-        const bucketPrefix = rawEventBucketPrefix({
-          projectId,
-          entityType,
-          rawEntityIdSegment: eventBodyId,
-        });
+        const { projectId, entityType, eventBodyId, eventId, bucketPrefix } =
+          parsed;
 
         const jsonObject: JsonOutputItem = {
           useS3EventStore: true,
@@ -374,7 +372,6 @@ async function convertCsvToJsonl(
             validKey: true,
             scope: {
               projectId,
-              accessLevel: "all",
             },
           },
           data: {
@@ -382,6 +379,9 @@ async function convertCsvToJsonl(
             fileKey: eventId,
             type: `${entityType}-create`,
             bucketPrefix,
+            ingestionApiKey: "",
+            ingestionSdkName: UNKNOWN_INGESTION_SDK_VALUE,
+            ingestionSdkVersion: UNKNOWN_INGESTION_SDK_VALUE,
           },
         };
 

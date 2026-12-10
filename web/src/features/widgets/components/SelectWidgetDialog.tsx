@@ -1,27 +1,37 @@
-import React, { useState } from "react";
-import { useRouter } from "next/router";
+import React, {
+  type ComponentProps,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
+import { DashboardBlocksContext } from "@/src/features/dashboard-blocks/dashboard-block-context";
 import { api } from "@/src/utils/api";
+import { type WidgetDefinition } from "@langfuse/shared/dashboards";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogBody,
-} from "@/src/components/ui/dialog";
-import { Button } from "@/src/components/ui/button";
-import { PlusIcon } from "lucide-react";
-import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-} from "@/src/components/ui/table";
-import startCase from "lodash/startCase";
-import { getChartTypeDisplayName } from "@/src/features/widgets/chart-library/utils";
-import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
+  isSuggestedWidgetView,
+  type ViewVersion,
+} from "@langfuse/shared/query";
+import { getHomePresetMetadata } from "@/src/features/dashboard/components/home-preset-registry";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
+import { chartOptions } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
+
+const MARKDOWN_OPTION = {
+  id: "markdown",
+  name: "Markdown",
+  illustration: "MARKDOWN",
+};
+
+function widgetIllustration(widget: WidgetItem) {
+  const definition = widget.definition;
+  if (definition?.kind === "markdown") return "MARKDOWN";
+  if (definition?.kind !== "multiQuery") return widget.chartType;
+  const config = definition.config;
+  return config.display.chartType;
+}
 
 export type WidgetItem = {
   id: string;
@@ -29,6 +39,8 @@ export type WidgetItem = {
   description: string;
   view: string;
   chartType: string;
+  definition?: WidgetDefinition | null;
+  invalid?: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -48,10 +60,21 @@ export function SelectWidgetDialog({
   onSelectWidget,
   dashboardId,
 }: SelectWidgetDialogProps) {
-  const router = useRouter();
-  const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
+  const authoring = useContext(DashboardBlocksContext);
+  const capture = usePostHogClientCapture();
+  const { isAvailable, openAssistant, submit } = useInAppAiAgent();
 
-  // Fetch widgets
+  const openCapturedRef = useRef(false);
+  useEffect(() => {
+    if (open && !openCapturedRef.current) {
+      capture("dashboard:add_widget_dialog_open", {
+        dashboard_id: dashboardId,
+      });
+    }
+    openCapturedRef.current = open;
+  }, [open, dashboardId, capture]);
+
+  // Fetch widgets (project-owned and Langfuse-maintained)
   const widgets = api.dashboardWidgets.all.useQuery(
     {
       projectId,
@@ -65,101 +88,138 @@ export function SelectWidgetDialog({
     },
   );
 
-  const handleNavigateToNewWidget = () => {
-    router.push(`/project/${projectId}/widgets/new?dashboardId=${dashboardId}`);
+  // Suggestions obey the same view allowlist the widget editor uses for new
+  // definitions, so v4 users are never offered a v3 trace-based widget.
+  // Legacy trace widgets stay listed and editable under /widgets.
+  const { isV4, isResolved } = useReadPath();
+  const suggestedVersion: ViewVersion = isV4 ? "v2" : "v1";
+  const allProjectWidgets = (widgets.data?.widgets ?? []).map((widget) => ({
+    ...widget,
+    definition: widget.invalid ? undefined : widget.definition,
+  }));
+  const projectWidgets = allProjectWidgets.filter(
+    (widget) =>
+      widget.invalid ||
+      widget.definition != null ||
+      isSuggestedWidgetView(widget.view, suggestedVersion),
+  );
+  const selectWidget = (widget: WidgetItem) => {
+    capture("dashboard:widget_added", {
+      kind: "project_widget",
+      widget_id: widget.id,
+      chart_type: widget.chartType,
+      view: widget.view,
+      dashboard_id: dashboardId,
+    });
+    onSelectWidget(widget);
+    onOpenChange(false);
   };
 
-  const handleAddWidget = () => {
-    if (selectedWidgetId) {
-      const selectedWidget = widgets.data?.widgets.find(
-        (widget) => widget.id === selectedWidgetId,
-      );
-      if (selectedWidget) {
-        onSelectWidget(selectedWidget as WidgetItem);
-        onOpenChange(false);
-      }
-    }
-  };
-
+  // An unresolved session reads as v3: wait rather than list v3 templates.
+  const ready = !widgets.isPending && isResolved;
+  const availability: ComponentProps<typeof AddWidgetDialog>["availability"] =
+    (() => {
+      if (authoring?.capabilities.multiQuery) return undefined;
+      if (authoring?.capabilitiesPending) return { type: "loading" };
+      return {
+        type: "unavailable",
+        message:
+          authoring?.capabilitiesError ??
+          "You do not have permission to add widgets to this dashboard.",
+        onRetry: authoring?.capabilitiesError
+          ? authoring.retryCapabilities
+          : undefined,
+      };
+    })();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[800px]">
-        <DialogHeader>
-          <DialogTitle>Select widget to add</DialogTitle>
-        </DialogHeader>
-
-        <DialogBody>
-          <div className="max-h-[400px] overflow-y-auto">
-            {widgets.isPending ? (
-              <div className="py-8 text-center">Loading widgets...</div>
-            ) : widgets.isError ? (
-              <div className="text-destructive py-8 text-center">
-                Error: {widgets.error.message}
-              </div>
-            ) : widgets.data?.widgets.length === 0 ? (
-              <div className="text-muted-foreground py-8 text-center">
-                No widgets found. Create a new widget to get started.
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>View Type</TableHead>
-                    <TableHead>Chart Type</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {widgets.data?.widgets.map((widget) => (
-                    <TableRow
-                      key={widget.id}
-                      onClick={() => setSelectedWidgetId(widget.id)}
-                      className={`hover:bg-muted cursor-pointer ${
-                        selectedWidgetId === widget.id ? "bg-muted" : ""
-                      }`}
-                    >
-                      <TableCell density="comfortable" className="font-medium">
-                        {widget.name}
-                      </TableCell>
-                      <TableCell
-                        density="comfortable"
-                        className="truncate"
-                        title={widget.description}
-                      >
-                        {widget.description}
-                      </TableCell>
-                      <TableCell density="comfortable">
-                        {startCase(widget.view.toLowerCase())}
-                      </TableCell>
-                      <TableCell density="comfortable">
-                        {getChartTypeDisplayName(
-                          widget.chartType as DashboardWidgetChartType,
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-        </DialogBody>
-
-        <DialogFooter className="mt-4 flex justify-between">
-          <Button onClick={handleNavigateToNewWidget} variant="outline">
-            <PlusIcon className="mr-2 h-4 w-4" />
-            Create New Widget
-          </Button>
-          <div className="flex gap-2">
-            <Button onClick={() => onOpenChange(false)} variant="outline">
-              Cancel
-            </Button>
-            <Button onClick={handleAddWidget} disabled={!selectedWidgetId}>
-              Add Selected Widget
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <AddWidgetDialog
+      open={open}
+      availability={availability}
+      onOpenChange={onOpenChange}
+      halo={isAvailable ? { openAssistant, submit } : undefined}
+      chartTypes={[
+        ...chartOptions
+          // The editor offers bars over time as a switch on the bar chart.
+          .filter((option) => option.value !== "BAR_TIME_SERIES")
+          .map((option) => ({
+            id: option.value,
+            name: option.label,
+            illustration: option.value,
+          })),
+        ...(authoring?.capabilities.markdown ? [MARKDOWN_OPTION] : []),
+      ]}
+      onSelectChartType={(id) => {
+        if (id === MARKDOWN_OPTION.id) {
+          capture("dashboard:new_widget_form_open", {
+            source: "add_widget_dialog",
+            widgetKind: "markdown",
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring?.openEditor({ kind: "markdown" });
+          return;
+        }
+        const chartType = chartOptions.find(
+          (option) => option.value === id,
+        )?.value;
+        if (!chartType) return;
+        capture("dashboard:new_widget_form_open", {
+          source: "add_widget_dialog",
+          widgetKind: "chart",
+          chartType,
+          dashboard_id: dashboardId,
+        });
+        onOpenChange(false);
+        authoring?.openEditor({ kind: "multiQuery", chartType });
+      }}
+      templates={
+        ready
+          ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+              const meta = getHomePresetMetadata(presetId, suggestedVersion);
+              return { id: presetId, ...meta };
+            })
+          : undefined
+      }
+      widgets={
+        ready && !widgets.isError
+          ? projectWidgets.map((widget) => ({
+              id: widget.id,
+              name: widget.name,
+              description:
+                widget.definition?.kind === "markdown"
+                  ? ""
+                  : widget.description,
+              illustration: widgetIllustration(widget as WidgetItem),
+              disabled: widget.invalid,
+            }))
+          : undefined
+      }
+      error={widgets.error?.message}
+      onSelectTemplate={(id) => {
+        const presetId = HOME_DASHBOARD_PRESET_IDS.find(
+          (preset) => preset === id,
+        );
+        if (!presetId) return;
+        capture("dashboard:widget_added", {
+          kind: "home_preset",
+          preset_id: presetId,
+          dashboard_id: dashboardId,
+        });
+        onOpenChange(false);
+        authoring?.openEditor({
+          kind: "multiQuery",
+          preset: {
+            source: { placementId: "", presetId },
+            selection: {},
+            template: true,
+          },
+        });
+      }}
+      onSelectWidget={(id) => {
+        const widget = projectWidgets.find((item) => item.id === id);
+        if (widget) selectWidget(widget as WidgetItem);
+      }}
+      onOpenList={(tab) => capture("dashboard:add_widget_tab_switch", { tab })}
+    />
   );
 }

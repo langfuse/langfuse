@@ -1,10 +1,17 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 import { prisma } from "@langfuse/shared/src/db";
-import { logger, redis } from "@langfuse/shared/src/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
+import {
+  invalidateAllCachedApiKeys,
+  invalidateCachedApiKeys,
+  logger,
+  redis,
+} from "@langfuse/shared/src/server";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
-
 /* 
 This API route is used by Langfuse Cloud to delete API keys for a project.
 We will work on admin APIs in the future. See the discussion here: https://github.com/orgs/langfuse/discussions/3243
@@ -20,10 +27,18 @@ const InvalidateApiKeySchema = z.object({
   projectIds: z.array(z.string()),
 });
 
+const InvalidateAllApiKeysSchema = z.object({
+  action: z.literal("invalidate-all"),
+});
+
 const ApiKeyAction = z.discriminatedUnion("action", [
   DeleteApiKeySchema,
   InvalidateApiKeySchema,
+  InvalidateAllApiKeysSchema,
 ]);
+
+/** deleteProjectApiKeysTimeoutMs bounds the transaction that deletes and audits every key of the requested projects */
+const deleteProjectApiKeysTimeoutMs = 30_000;
 
 export default async function handler(
   req: NextApiRequest,
@@ -56,29 +71,11 @@ export default async function handler(
         `trying to remove API keys for projects ${body.data.projectIds.join(", ")}`,
       );
 
-      // delete the API keys in the database first
-      const apiKeysToBeDeleted = await prisma.apiKey.findMany({
-        where: {
-          projectId: {
-            in: body.data.projectIds,
-          },
-          scope: "PROJECT",
-        },
-      });
-
-      await prisma.apiKey.deleteMany({
-        where: {
-          projectId: {
-            in: body.data.projectIds,
-          },
-          scope: "PROJECT",
-        },
-      });
-
-      // then delete from the cache
-      await new ApiAuthService(prisma, redis).invalidateCachedApiKeys(
-        apiKeysToBeDeleted,
-        `projects ${body.data.projectIds.join(", ")}`,
+      const { projectIds } = body.data;
+      await withTransaction(
+        withPrisma(adminContext()),
+        (txCtx) => deleteApiKeys(txCtx, { projectIds }),
+        { timeout: deleteProjectApiKeysTimeoutMs },
       );
 
       logger.info(
@@ -98,15 +95,20 @@ export default async function handler(
       });
 
       // then delete from the cache
-      await new ApiAuthService(prisma, redis).invalidateCachedApiKeys(
-        apiKeysToBeInvalidated,
-        `projects ${body.data.projectIds.join(", ")}`,
-      );
+      await invalidateCachedApiKeys(apiKeysToBeInvalidated);
 
       logger.info(
         `Invalidated API keys for projects ${body.data.projectIds.join(", ")}`,
       );
       return res.status(200).json({ message: "API keys invalidated" });
+    } else if (body.data.action === "invalidate-all") {
+      const invalidatedCount = await invalidateAllCachedApiKeys(redis);
+
+      logger.info(`Invalidated all cached API keys (${invalidatedCount})`);
+      return res.status(200).json({
+        message: "All cached API keys invalidated",
+        invalidatedCount,
+      });
     }
 
     // return not implemented error

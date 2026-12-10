@@ -11,7 +11,7 @@ import {
   InternalServerError,
   LISTABLE_SCORE_TYPES,
   type ScoreSourceType,
-  type PostScoresBodyV1,
+  type PostScoreBodyV1,
   scoresTableCols,
   type ScoreDataTypeType,
 } from "@langfuse/shared";
@@ -22,13 +22,20 @@ import {
   QueueJobs,
   ScoreDeleteQueue,
   type AuthHeaderValidVerificationResultIngestion,
-  StringFilter,
-  StringOptionsFilter,
-  type FilterList,
-  deriveFilters,
-  convertApiProvidedFilterToClickhouseFilter,
+  type IngestionAttribution,
   scoresTableUiColumnDefinitions,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringOptionsFilter,
+  type FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  convertApiProvidedFilterToClickhouseFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import type { z } from "zod";
 
 const secureScoreFilterOptions = [
@@ -216,6 +223,22 @@ function determineTraceJoinRequirement(
   return { includeTrace, needsTraceJoin };
 }
 
+function toScoreCreateEvent(body: unknown) {
+  const isRecord =
+    typeof body === "object" && body !== null && !Array.isArray(body);
+
+  const { timestamp, ...scoreBody } = isRecord
+    ? (body as Record<string, unknown>)
+    : {};
+
+  return {
+    id: randomUUID(),
+    type: eventTypes.SCORE_CREATE,
+    timestamp: timestamp ?? new Date().toISOString(),
+    body: isRecord ? scoreBody : body,
+  };
+}
+
 export class ScoresApiService {
   constructor(private readonly apiVersion: "v1" | "v2") {}
 
@@ -224,11 +247,13 @@ export class ScoresApiService {
     auth,
     auditScope,
     scoreId = body.id ?? randomUUID(),
+    attribution,
   }: {
-    body: z.infer<typeof PostScoresBodyV1>;
+    body: z.infer<typeof PostScoreBodyV1>;
     auth: AuthHeaderValidVerificationResultIngestion;
     auditScope?: { projectId: string; orgId: string; apiKeyId: string };
     scoreId?: string;
+    attribution: IngestionAttribution;
   }) {
     const existingScore = auditScope
       ? await _handleGetScoreById({
@@ -243,15 +268,9 @@ export class ScoresApiService {
       : undefined;
 
     const result = await processEventBatch(
-      [
-        {
-          id: randomUUID(),
-          type: eventTypes.SCORE_CREATE,
-          timestamp: new Date().toISOString(),
-          body: { ...body, id: scoreId },
-        },
-      ],
+      [toScoreCreateEvent({ ...body, id: scoreId })],
       auth,
+      { attribution },
     );
 
     if (
@@ -274,6 +293,24 @@ export class ScoresApiService {
     }
 
     return { id: scoreId, result };
+  }
+
+  async createScores({
+    bodies,
+    auth,
+    attribution,
+  }: {
+    bodies: unknown[];
+    auth: AuthHeaderValidVerificationResultIngestion;
+    attribution: IngestionAttribution;
+  }) {
+    const result = await processEventBatch(
+      bodies.map((body) => toScoreCreateEvent(body)),
+      auth,
+      { attribution },
+    );
+
+    return { result };
   }
 
   async deleteScore({

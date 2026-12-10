@@ -1,3 +1,5 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
+/* eslint-disable @repo/no-style-props */
 import CodeMirror, {
   EditorView,
   type ReactCodeMirrorRef,
@@ -8,18 +10,23 @@ import CodeMirror, {
 } from "@uiw/react-codemirror";
 import {
   EditorState,
+  type Extension,
   RangeSetBuilder,
   StateEffect,
   StateField,
+  Prec,
 } from "@codemirror/state";
-import { SearchQuery, search, setSearchQuery } from "@codemirror/search";
+import { SearchQuery, setSearchQuery } from "@codemirror/search";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { linter, type Diagnostic } from "@codemirror/lint";
 import { useTheme } from "next-themes";
 import { cn } from "@/src/utils/tailwind";
-import { useState, useCallback, type RefObject } from "react";
-import { LanguageSupport, StreamLanguage } from "@codemirror/language";
-import type { StringStream } from "@codemirror/language";
+import { useCallback, useMemo, useRef, type RefObject } from "react";
+import {
+  LanguageSupport,
+  StreamLanguage,
+  type StringStream,
+} from "@codemirror/language";
 import {
   isValidVariableName,
   MULTILINE_VARIABLE_REGEX,
@@ -30,6 +37,10 @@ import {
 } from "@langfuse/shared";
 import { lightTheme } from "@/src/components/editor/light-theme";
 import { darkTheme } from "@/src/components/editor/dark-theme";
+import { autoScrollOnSelectionDrag } from "@/src/components/editor/autoScrollOnSelectionDrag";
+import { createJsonMagicPasteExtension } from "@/src/components/editor/jsonMagicPaste";
+import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
+import { codeMirrorSearchPanel } from "@/src/constants/codeMirrorSearchPanel";
 
 // Custom language mode for prompts that highlights mustache variables and prompt dependency tags
 const promptLanguage = StreamLanguage.define({
@@ -63,6 +74,7 @@ const promptLanguage = StreamLanguage.define({
   },
 });
 
+/** @internal */
 export const getPromptVariableDiagnostics = (content: string): Diagnostic[] => {
   const diagnostics: Diagnostic[] = [];
 
@@ -139,6 +151,17 @@ const promptLinter = linter((view) =>
   getPromptVariableDiagnostics(view.state.doc.toString()),
 );
 
+// Skip diagnostics on an empty JSON document so a blank field is not flagged
+// as invalid. Keep the extension mounted so typing the first character does
+// not reconfigure the editor.
+const jsonParseDiagnostics = jsonParseLinter();
+const jsonLinter = linter((view) => {
+  if (view.state.doc.length === 0) {
+    return [];
+  }
+  return jsonParseDiagnostics(view);
+});
+
 // Create a language support instance that combines the language and its configuration
 const promptSupport = new LanguageSupport(promptLanguage);
 
@@ -161,7 +184,7 @@ const bidiSupport = [
       build(view: EditorView) {
         const builder = new RangeSetBuilder<Decoration>();
         for (const { from, to } of view.visibleRanges) {
-          for (let pos = from; pos <= to; ) {
+          for (let pos = from; pos <= to;) {
             const line = view.state.doc.lineAt(pos);
             builder.add(line.from, line.from, dirAutoDecoration);
             pos = line.to + 1;
@@ -310,6 +333,44 @@ const searchHighlightingSupport = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// Static theme extensions hoisted to module scope so they keep a stable
+// identity across renders. react-codemirror reconfigures the editor whenever
+// the `extensions` array (by reference) changes, so churning these per render
+// would force a full reconfigure on every keystroke.
+const focusOutlineTheme = EditorView.theme({
+  "&.cm-focused": {
+    outline: "none",
+  },
+});
+
+const searchMatchTheme = EditorView.theme({
+  ".cm-searchMatch.cm-searchMatch": {
+    backgroundColor: "hsl(var(--find-match-background))",
+  },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "hsl(var(--find-match-selected-background))",
+    color: "hsl(var(--find-match-selected-foreground))",
+  },
+});
+
+const gutterHiddenTheme = EditorView.theme({
+  ".cm-gutters": { display: "none" },
+});
+
+// Flat editors sit in a host box: no fill of their own, on any layer.
+const flatTheme = Prec.highest(
+  EditorView.theme({
+    "&": { backgroundColor: "transparent" },
+    ".cm-gutters": { backgroundColor: "transparent" },
+    ".cm-scroller": { backgroundColor: "transparent" },
+    ".cm-content": { backgroundColor: "transparent" },
+  }),
+);
+
+const gutterBorderTheme = EditorView.theme({
+  ".cm-gutters": { borderRight: "1px solid" },
+});
+
 export function applyCodeMirrorSearchQuery(
   editorRef: RefObject<ReactCodeMirrorRef | null> | undefined,
   searchValue: string,
@@ -375,7 +436,6 @@ export function CodeMirrorEditor({
   value,
   onChange,
   editable = true,
-  lineWrapping = true,
   lineNumbers = true,
   className,
   onBlur,
@@ -386,13 +446,14 @@ export function CodeMirrorEditor({
   editorRef,
   enableSearchKeymap = true,
   onEditorMount,
+  extensions: additionalExtensions,
+  appearance = "bordered",
 }: {
   value: string;
   onChange?: (value: string) => void;
   editable?: boolean;
   onBlur?: () => void;
   lineNumbers?: boolean;
-  lineWrapping?: boolean;
   className?: string;
   mode: "json" | "text" | "prompt";
   minHeight?: number | string;
@@ -401,13 +462,16 @@ export function CodeMirrorEditor({
   editorRef?: RefObject<ReactCodeMirrorRef | null>;
   enableSearchKeymap?: boolean;
   onEditorMount?: () => void;
+  // Caller-provided CodeMirror extensions appended after the built-ins, e.g. a
+  // media drop/paste handler. Memoize at the call site to avoid reconfiguring.
+  extensions?: Extension[];
+  /** `flat`: no border or fill of its own, for editors inside a host box. */
+  appearance?: "bordered" | "flat";
 }) {
   const { resolvedTheme } = useTheme();
   const codeMirrorTheme = resolvedTheme === "dark" ? darkTheme : lightTheme;
-  // used to disable linter when field is empty
-  const [linterEnabled, setLinterEnabled] = useState<boolean>(
-    !!value && value !== "",
-  );
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const handleEditorRef = useCallback(
     (instance: ReactCodeMirrorRef | null) => {
@@ -422,99 +486,110 @@ export function CodeMirrorEditor({
     [editorRef, onEditorMount],
   );
 
+  // Memoize so the array keeps a stable identity across renders that don't
+  // change the inputs below. react-codemirror reconfigures the whole editor
+  // whenever `extensions` changes by reference, so an inline array would force
+  // a full reconfigure on every parent re-render (e.g. every keystroke).
+  const extensions = useMemo(
+    () => [
+      tolerateUnstableViewportPosAtCoords,
+      // Block document changes (including paste) when not editable; the
+      // `editable` DOM facet alone does not always prevent paste (see CM6
+      // EditorState.readOnly vs EditorView.editable).
+      ...(!editable ? [EditorState.readOnly.of(true)] : []),
+      // Restore native-textarea-like auto-scroll when a selection drag reaches
+      // the editor's top/bottom edge (CodeMirror doesn't do this on its own).
+      // Editable-only: read-only editors (JSON viewers, version panels) already
+      // auto-scroll natively, and we don't want their window-level mousemove/
+      // mouseup capture listeners registering on every drag.
+      ...(editable ? [autoScrollOnSelectionDrag()] : []),
+      searchHighlightingSupport,
+      codeMirrorSearchPanel,
+      // RTL/bidi support - must be early for proper line decoration
+      ...bidiSupport,
+      // Remove outline if field is focussed
+      focusOutlineTheme,
+      // Update search match highlight styles
+      searchMatchTheme,
+      // Hide gutter when lineNumbers is false
+      // Fix missing gutter border
+      ...(!lineNumbers ? [gutterHiddenTheme] : [gutterBorderTheme]),
+      // Extend gutter to full height when minHeight > content height
+      // This also enlarges the text area to minHeight
+      ...(!!minHeight
+        ? [
+            EditorView.theme({
+              ".cm-gutter,.cm-content": {
+                minHeight:
+                  typeof minHeight === "number" ? `${minHeight}px` : minHeight,
+              },
+              ".cm-scroller": { overflow: "auto" },
+            }),
+          ]
+        : []),
+      // Add max height support for very long bodies of text
+      ...(!!maxHeight
+        ? [
+            EditorView.theme({
+              ".cm-scroller": {
+                maxHeight:
+                  typeof maxHeight === "number" ? `${maxHeight}px` : maxHeight,
+              },
+            }),
+          ]
+        : []),
+      ...(mode === "json" ? [json(), jsonLinter] : []),
+      // Magic paste: when editing JSON, escape pasted text inside a string (or
+      // wrap a blob pasted into a blank field) so the JSON stays valid, with a
+      // "Paste raw" escape hatch. Conservative — defers to normal paste otherwise.
+      ...(editable && mode === "json" ? [createJsonMagicPasteExtension()] : []),
+      ...(mode === "prompt" ? [promptSupport, promptLinter] : []),
+      EditorView.lineWrapping,
+      ...(appearance === "flat" ? [flatTheme] : []),
+      ...(additionalExtensions ?? []),
+    ],
+    [
+      editable,
+      lineNumbers,
+      minHeight,
+      maxHeight,
+      mode,
+      appearance,
+      additionalExtensions,
+    ],
+  );
+
+  // `basicSetup` is also a reconfigure trigger; keep its identity stable.
+  const basicSetup = useMemo(
+    () => ({
+      foldGutter: lineNumbers,
+      highlightActiveLine: false,
+      lineNumbers: lineNumbers,
+      searchKeymap: enableSearchKeymap,
+    }),
+    [lineNumbers, enableSearchKeymap],
+  );
+
+  // Stable identity so the reconfigure effect (which lists `onChange` in its
+  // deps) doesn't fire on every render. Route the parent handler through a ref
+  // so form render-prop onChange identities cannot rebuild the editor config.
+  const handleChange = useCallback((c: string) => {
+    onChangeRef.current?.(c);
+  }, []);
+
   return (
     <CodeMirror
       value={value}
       theme={codeMirrorTheme}
       ref={editorRef || onEditorMount ? handleEditorRef : undefined}
-      basicSetup={{
-        foldGutter: lineNumbers,
-        highlightActiveLine: false,
-        lineNumbers: lineNumbers,
-        searchKeymap: enableSearchKeymap,
-      }}
+      basicSetup={basicSetup}
       lang={mode === "json" ? "json" : undefined}
-      extensions={[
-        // Block document changes (including paste) when not editable; the
-        // `editable` DOM facet alone does not always prevent paste (see CM6
-        // EditorState.readOnly vs EditorView.editable).
-        ...(!editable ? [EditorState.readOnly.of(true)] : []),
-        searchHighlightingSupport,
-        search(),
-        // RTL/bidi support - must be early for proper line decoration
-        ...bidiSupport,
-        // Remove outline if field is focussed
-        EditorView.theme({
-          "&.cm-focused": {
-            outline: "none",
-          },
-        }),
-        // Update search match highlight styles
-        EditorView.theme({
-          ".cm-searchMatch.cm-searchMatch": {
-            backgroundColor: "hsl(var(--find-match-background))",
-          },
-          ".cm-searchMatch.cm-searchMatch-selected": {
-            backgroundColor: "hsl(var(--find-match-selected-background))",
-            color: "hsl(var(--find-match-selected-foreground))",
-          },
-        }),
-        // Hide gutter when lineNumbers is false
-        // Fix missing gutter border
-        ...(!lineNumbers
-          ? [
-              EditorView.theme({
-                ".cm-gutters": { display: "none" },
-              }),
-            ]
-          : [
-              EditorView.theme({
-                ".cm-gutters": { borderRight: "1px solid" },
-              }),
-            ]),
-        // Extend gutter to full height when minHeight > content height
-        // This also enlarges the text area to minHeight
-        ...(!!minHeight
-          ? [
-              EditorView.theme({
-                ".cm-gutter,.cm-content": {
-                  minHeight:
-                    typeof minHeight === "number"
-                      ? `${minHeight}px`
-                      : minHeight,
-                },
-                ".cm-scroller": { overflow: "auto" },
-              }),
-            ]
-          : []),
-        // Add max height support for very long bodies of text
-        ...(!!maxHeight
-          ? [
-              EditorView.theme({
-                ".cm-scroller": {
-                  maxHeight:
-                    typeof maxHeight === "number"
-                      ? `${maxHeight}px`
-                      : maxHeight,
-                },
-              }),
-            ]
-          : []),
-        ...(mode === "json" ? [json()] : []),
-        ...(mode === "json" && linterEnabled
-          ? [linter(jsonParseLinter())]
-          : []),
-        ...(mode === "prompt" ? [promptSupport, promptLinter] : []),
-        ...(lineWrapping ? [EditorView.lineWrapping] : []),
-      ]}
-      defaultValue={value}
-      onChange={(c) => {
-        if (onChange) onChange(c);
-        setLinterEnabled(c !== "");
-      }}
+      extensions={extensions}
+      onChange={handleChange}
       onBlur={onBlur}
       className={cn(
-        "overflow-hidden overflow-y-auto rounded-md border text-xs",
+        "ph-no-capture overflow-hidden overflow-y-auto rounded-md text-xs",
+        appearance === "flat" ? "border-0 bg-transparent" : "border",
         className,
       )}
       editable={editable}

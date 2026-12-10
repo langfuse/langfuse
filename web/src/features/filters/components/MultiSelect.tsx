@@ -1,0 +1,321 @@
+/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+import * as React from "react";
+import { Check, Plus } from "@langfuse/icons";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+
+import { cn } from "@/src/utils/tailwind";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
+import {
+  InputCommand,
+  InputCommandGroup,
+  InputCommandInput,
+  InputCommandItem,
+  InputCommandList,
+  InputCommandSeparator,
+} from "@/src/components/ui/input-command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
+import { Separator } from "@/src/components/ui/separator";
+import { type FilterOption } from "@langfuse/shared";
+import { useState, useMemo, useCallback } from "react";
+import { PropertyHoverCard } from "@/src/features/widgets/components/WidgetPropertySelectItem";
+
+/** Rows span the menu edge to edge, so their hover meets the separators. */
+const groupClassName = "p-0";
+const itemClassName = "rounded-none px-3";
+
+export function MultiSelect({
+  title,
+  label,
+  values,
+  onValueChange,
+  options,
+  className,
+  disabled,
+  isCustomSelectEnabled = false,
+  labelTruncateCutOff = 2,
+}: {
+  title?: string;
+  label?: string;
+  values: string[];
+  onValueChange: (values: string[]) => void;
+  options: FilterOption[] | readonly FilterOption[];
+  className?: string;
+  disabled?: boolean;
+  /** isCustomSelectEnabled offers the typed search text as a custom value. */
+  isCustomSelectEnabled?: boolean;
+  labelTruncateCutOff?: number;
+}) {
+  const [search, setSearch] = useState("");
+  const selectedValues = useMemo(() => new Set(values), [values]);
+
+  // Merge options with selected values that might not be in options
+  // This ensures selected values are always visible and removable
+  const mergedOptions = useMemo(() => {
+    const optionSet = new Set(options.map((o) => o.value));
+    const missingSelectedOptions: FilterOption[] = Array.from(selectedValues)
+      .filter((v) => !optionSet.has(v) && v.length > 0)
+      .map((v) => ({ value: v }));
+    return [...options, ...missingSelectedOptions];
+  }, [options, selectedValues]);
+
+  const selectableOptions = useMemo(
+    () => mergedOptions.filter((option) => option.value.length > 0),
+    [mergedOptions],
+  );
+
+  const trimmedSearch = search.trim();
+  const query = trimmedSearch.toLowerCase();
+
+  const filteredOptions = useMemo(() => {
+    if (!query) return selectableOptions;
+    return selectableOptions.filter(
+      (option) =>
+        option.value.toLowerCase().includes(query) ||
+        (option.displayValue ?? "").toLowerCase().includes(query),
+    );
+  }, [selectableOptions, query]);
+
+  // Offer the typed text as a custom value unless it matches an option value
+  // (case-sensitively) or an existing display label.
+  const showCustomValue =
+    isCustomSelectEnabled &&
+    trimmedSearch.length > 0 &&
+    !selectableOptions.some(
+      (option) =>
+        option.value === trimmedSearch ||
+        (option.displayValue !== undefined &&
+          option.displayValue.toLowerCase() === query),
+    );
+
+  const showSelectAll = !query && selectableOptions.length > 0;
+
+  const allSelectedState = useMemo(() => {
+    if (selectableOptions.length === 0) return false;
+    return selectableOptions.every((option) =>
+      selectedValues.has(option.value),
+    );
+  }, [selectableOptions, selectedValues]);
+
+  const handleOpenChange = (open: boolean) => {
+    if (!open) setSearch("");
+  };
+
+  const handleSelectAll = useCallback(() => {
+    const newSelectedValues = new Set(selectedValues);
+    if (allSelectedState) {
+      // Deselect all selectable options
+      selectableOptions.forEach((option) =>
+        newSelectedValues.delete(option.value),
+      );
+    } else {
+      // Select all selectable options
+      selectableOptions.forEach((option) =>
+        newSelectedValues.add(option.value),
+      );
+    }
+    const filterValues = Array.from(newSelectedValues);
+    onValueChange(filterValues.length > 0 ? filterValues : []);
+  }, [allSelectedState, selectableOptions, selectedValues, onValueChange]);
+
+  const handleAddCustomValue = useCallback(() => {
+    if (trimmedSearch.length === 0) return;
+    const nextSelectedValues = new Set(selectedValues);
+    nextSelectedValues.add(trimmedSearch);
+    onValueChange(Array.from(nextSelectedValues));
+    setSearch("");
+  }, [trimmedSearch, selectedValues, onValueChange]);
+
+  const selectedBadges =
+    selectedValues.size > labelTruncateCutOff ? (
+      <Tag text={`${selectedValues.size} selected`} />
+    ) : (
+      mergedOptions
+        .filter(({ value }) => selectedValues.has(value))
+        .map((option) => {
+          const displayValue =
+            option.displayValue ??
+            (option.value === "" ? "(empty)" : option.value);
+          return (
+            <span
+              key={option.value}
+              className={cn("flex min-w-0", option.value === "" && "italic")}
+            >
+              <Tag text={displayValue} />
+            </span>
+          );
+        })
+    );
+
+  return (
+    <Popover onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            selectTriggerButtonClassName,
+            // min-w-0 + overflow-hidden: the trigger must never grow past its
+            // container — wide selected values truncate instead.
+            "min-w-0 gap-x-2 overflow-hidden",
+            className,
+          )}
+          disabled={disabled}
+        >
+          {label ?? "Select"}
+          <DropdownIndicator />
+          {selectedValues.size > 0 && (
+            <>
+              <Separator orientation="vertical" className="mr-auto h-4" />
+              <span className="flex lg:hidden">
+                <Tag text={String(selectedValues.size)} />
+              </span>
+              <div className="hidden min-w-0 space-x-1 overflow-hidden lg:flex">
+                {selectedBadges}
+              </div>
+            </>
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="ph-no-capture w-[200px] p-0" align="center">
+        <InputCommand shouldFilter={false}>
+          <InputCommandInput
+            placeholder={title}
+            variant="bottom"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <InputCommandList>
+            {filteredOptions.length === 0 && !showCustomValue && (
+              <div className="text-muted-foreground py-6 text-center text-sm">
+                {isCustomSelectEnabled
+                  ? "Enter custom value"
+                  : "No results found."}
+              </div>
+            )}
+            <InputCommandGroup className={groupClassName}>
+              {showSelectAll && (
+                <>
+                  <InputCommandItem
+                    key="select-all"
+                    value="__select-all__"
+                    className={itemClassName}
+                    onSelect={handleSelectAll}
+                  >
+                    <div
+                      className={cn(
+                        "border-control-border mr-2 flex h-4 w-4 items-center justify-center rounded-sm border",
+                        allSelectedState
+                          ? "bg-control-fill border-control-fill text-primary-foreground"
+                          : "opacity-50 [&_svg]:invisible",
+                      )}
+                    >
+                      <Check size="base" />
+                    </div>
+                    <div className="font-bold">
+                      {allSelectedState ? "Deselect All" : "Select All"}
+                    </div>
+                  </InputCommandItem>
+                  <InputCommandSeparator className="mx-0" />
+                </>
+              )}
+              {filteredOptions.map((option) => {
+                const isSelected = selectedValues.has(option.value);
+                const displayValue = option.displayValue ?? option.value;
+
+                const commandItem = (
+                  <InputCommandItem
+                    key={option.value}
+                    value={option.value}
+                    className={itemClassName}
+                    onSelect={() => {
+                      const nextSelectedValues = new Set(selectedValues);
+                      if (isSelected) {
+                        nextSelectedValues.delete(option.value);
+                      } else {
+                        nextSelectedValues.add(option.value);
+                      }
+                      const filterValues = Array.from(nextSelectedValues);
+                      onValueChange(
+                        filterValues.length > 0 ? filterValues : [],
+                      );
+                    }}
+                  >
+                    <div
+                      className={cn(
+                        "border-control-border mr-2 flex h-4 w-4 items-center justify-center rounded-sm border",
+                        isSelected
+                          ? "bg-control-fill border-control-fill text-primary-foreground"
+                          : "opacity-50 [&_svg]:invisible",
+                      )}
+                    >
+                      <Check size="base" />
+                    </div>
+                    <div
+                      className="overflow-x-hidden text-ellipsis whitespace-nowrap"
+                      title={displayValue}
+                    >
+                      {displayValue}
+                    </div>
+                    {option.count !== undefined ? (
+                      <span className="ml-auto flex h-4 w-4 items-center justify-center pl-1 font-mono text-xs">
+                        {option.count}
+                      </span>
+                    ) : null}
+                  </InputCommandItem>
+                );
+
+                return option.description ? (
+                  <PropertyHoverCard
+                    key={option.value}
+                    label={displayValue}
+                    description={option.description}
+                  >
+                    {commandItem}
+                  </PropertyHoverCard>
+                ) : (
+                  commandItem
+                );
+              })}
+            </InputCommandGroup>
+            {showCustomValue && (
+              <InputCommandGroup className={groupClassName}>
+                {filteredOptions.length > 0 && (
+                  <InputCommandSeparator className="mx-0" />
+                )}
+                <InputCommandItem
+                  key="__custom__"
+                  value={trimmedSearch}
+                  className={itemClassName}
+                  onSelect={handleAddCustomValue}
+                >
+                  <Plus size="base" __rawClassName="mr-2 opacity-50" />
+                  <div className="overflow-x-hidden text-ellipsis whitespace-nowrap">
+                    Use &ldquo;{trimmedSearch}&rdquo;
+                  </div>
+                </InputCommandItem>
+              </InputCommandGroup>
+            )}
+            {selectedValues.size > 0 && (
+              <>
+                <InputCommandSeparator className="mx-0" />
+                <InputCommandGroup className={groupClassName}>
+                  <InputCommandItem
+                    value="__clear__"
+                    onSelect={() => onValueChange([])}
+                    className={cn(itemClassName, "justify-center text-center")}
+                  >
+                    Clear filters
+                  </InputCommandItem>
+                </InputCommandGroup>
+              </>
+            )}
+          </InputCommandList>
+        </InputCommand>
+      </PopoverContent>
+    </Popover>
+  );
+}

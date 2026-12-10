@@ -9,44 +9,23 @@ import {
   createTracesCh,
 } from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("traces trpc", () => {
   const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: "seed-org-id",
-          name: "Test Organization",
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          projects: [
-            {
-              id: projectId,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              name: "Test Project",
-            },
-          ],
-        },
-      ],
-      featureFlags: {
-        excludeClickhouseRead: false,
-        templateFlag: true,
+  const session: Session = createSession({
+    organizations: [
+      {
+        id: "seed-org-id",
+        role: "OWNER",
+        aiTelemetryEnabled: true,
+        projects: [{ id: projectId, role: "ADMIN" }],
       },
-      admin: true,
-    },
-    environment: {} as any,
-  };
+    ],
+  });
 
-  const ctx = createInnerTRPCContext({ session });
+  const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
 
   describe("sessions.byIdWithScores", () => {
@@ -225,8 +204,6 @@ describe("traces trpc", () => {
       // When
       const sessions = await caller.sessions.countAll({
         projectId,
-        limit: 50,
-        page: 0,
         filter: null,
         orderBy: null,
       });

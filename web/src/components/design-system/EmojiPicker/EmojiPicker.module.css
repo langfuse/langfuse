@@ -1,0 +1,33 @@
+/*
+  The vendored picker styles its chrome with the zinc palette. Those colors are
+  disabled here, so the utilities never apply and the browser's default input
+  and text colors show through. These rules cover the nodes the library does
+  not expose a className or render prop for.
+*/
+.surface :global(button[data-emoji]) {
+  --emoji-hover-color: hsl(var(--accent)) !important;
+}
+
+/*
+  An empty search renders this header outside `renderHeader`, inside a flex
+  column with `items-start`, so the bar shrinks to its text. Stretch it, and
+  keep 0.5rem of panel color under it — the same inset as the emoji grid.
+*/
+.surface :global(div:has(> [data-testid="emoji-picker-list-header"])) {
+  align-self: stretch;
+  width: 100%;
+  background-color: hsl(var(--popover)) !important;
+  backdrop-filter: none !important;
+  padding-bottom: 0.5rem;
+}
+
+.surface :global([data-testid="emoji-picker-list-header"]) {
+  width: 100%;
+  background-color: hsl(var(--muted));
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+.surface :global(.text-zinc-400),
+.surface :global(.text-zinc-500) {
+  color: hsl(var(--muted-foreground)) !important;
+}

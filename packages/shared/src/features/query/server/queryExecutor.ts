@@ -1,18 +1,25 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   type ClickhouseQueryOpts,
 } from "../../../server/repositories/clickhouse";
-import { measureAndReturn } from "../../../server/clickhouse/measureAndReturn";
 import { type PreferredClickhouseService } from "../../../server/clickhouse/client";
 import { QueryBuilder } from "./queryBuilder";
 import { type QueryType, type ViewVersion } from "../types";
 import { env } from "../../../env";
+import type { AgentScope } from "../../../query-ast/agentScope";
+import {
+  queryWindowFromRange,
+  type QueryWindow,
+} from "../../../server/clickhouse/queryWindow";
+
+const MAX_QUERY_RESULT_BYTES = 10 * 1024 * 1024;
 
 export type PreparedQuery = {
   compiledQuery: string;
   parameters: Record<string, unknown>;
   preferredClickhouseService: PreferredClickhouseService | undefined;
-  tags: Record<string, string>;
+  tags: { projectId: string; queryWindow: QueryWindow };
   clickhouseSettings: Record<string, string>;
   usesTraceTable: boolean;
   fromTimestamp: string;
@@ -20,6 +27,7 @@ export type PreparedQuery = {
 
 export async function prepareExecuteQuery(opts: {
   projectId: string;
+  agentScope?: AgentScope;
   query: QueryType;
   version?: ViewVersion;
   enableSingleLevelOptimization?: boolean;
@@ -41,6 +49,7 @@ export async function prepareExecuteQuery(opts: {
     projectId,
     enableSingleLevelOptimization ||
       env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION === "true",
+    opts.agentScope,
   );
 
   // v2 score views are score-based, but can add events_core joins for
@@ -54,14 +63,14 @@ export async function prepareExecuteQuery(opts: {
     : undefined;
 
   const tags = {
-    feature: "custom-queries",
-    type: query.view,
-    kind: "analytic",
     projectId,
+    queryWindow: queryWindowFromRange(query.fromTimestamp, query.toTimestamp),
   };
 
   const clickhouseSettings: Record<string, string> = {
     date_time_output_format: "iso",
+    max_result_bytes: String(MAX_QUERY_RESULT_BYTES),
+    result_overflow_mode: "throw",
     ...(env.CLICKHOUSE_USE_QUERY_CONDITION_CACHE === "true"
       ? { use_query_condition_cache: "true" }
       : {}),
@@ -87,6 +96,8 @@ export function toClickhouseQueryOpts(
   return {
     query: prepared.compiledQuery,
     params: prepared.parameters,
+    // Large filter values (e.g. long IN lists) would overflow the URL.
+    useMultipartParamsAuto: true,
     clickhouseSettings: prepared.clickhouseSettings,
     tags: prepared.tags,
     preferredClickhouseService: prepared.preferredClickhouseService,
@@ -97,40 +108,33 @@ export async function executeQuery(
   projectId: string,
   query: QueryType,
   version: ViewVersion = "v1",
-  enableSingleLevelOptimization: boolean = false,
+  enableSingleLevelOptimization = false,
+  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings"> & {
+    agentScope?: AgentScope;
+  },
 ): Promise<Array<Record<string, unknown>>> {
   const prepared = await prepareExecuteQuery({
     projectId,
     query,
     version,
     enableSingleLevelOptimization,
+    agentScope: options?.agentScope,
   });
 
   const chOpts = toClickhouseQueryOpts(prepared);
+  chOpts.clickhouseSettings = {
+    ...chOpts.clickhouseSettings,
+    ...options?.clickhouseSettings,
+  };
 
   if (!prepared.usesTraceTable) {
     return queryClickhouse<Record<string, unknown>>(chOpts);
   }
 
-  return measureAndReturn({
-    operationName: "executeQuery",
-    projectId,
-    input: {
-      query: prepared.compiledQuery,
-      params: prepared.parameters,
-      fromTimestamp: prepared.fromTimestamp,
-      tags: {
-        ...prepared.tags,
-        operation_name: "executeQuery",
-      },
-    },
-    fn: async (input) => {
-      return queryClickhouse<Record<string, unknown>>({
-        ...chOpts,
-        query: input.query,
-        params: input.params,
-        tags: input.tags,
-      });
-    },
+  return queryClickhouse<Record<string, unknown>>({
+    ...chOpts,
+    query: prepared.compiledQuery,
+    params: prepared.parameters,
+    tags: prepared.tags,
   });
 }

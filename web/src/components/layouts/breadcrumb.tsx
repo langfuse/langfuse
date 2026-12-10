@@ -1,55 +1,42 @@
+/* eslint-disable @repo/component-file-structure */
 import {
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
+  BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/src/components/ui/breadcrumb";
 import { Fragment } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
-import { ChevronDownIcon, PlusIcon, Settings, Slash } from "lucide-react";
-import Spinner from "@/src/components/design-system/Spinner/Spinner";
-import { Button } from "@/src/components/ui/button";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { env } from "@/src/env.mjs";
-import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { useRouter } from "next/router";
+import { isCloudPlan, planLabels } from "@langfuse/shared";
+import {
+  useOrgProjectSwitchPaths,
+  useQueryProjectOrOrganization,
+} from "@/src/features/projects/hooks";
 import { useSession } from "next-auth/react";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import {
-  createOrganizationRoute,
-  createProjectRoute,
-} from "@/src/features/setup/setupRoutes";
-import { isCloudPlan, planLabels } from "@langfuse/shared";
 import Link from "next/link";
-import { Badge } from "@/src/components/ui/badge";
-
-const LoadingMenuItem = () => (
-  <DropdownMenuItem>
-    <span className="mr-1.5 inline-flex">
-      <Spinner size="sm" />
-    </span>
-    Loading...
-  </DropdownMenuItem>
-);
+import { cn } from "@/src/utils/tailwind";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
+import { OrganizationDropdownMenu } from "@/src/components/OrganizationDropdownMenu/OrganizationDropdownMenu";
+import { ProjectDropdownMenu } from "@/src/components/ProjectDropdownMenu/ProjectDropdownMenu";
 
 const BreadcrumbComponent = ({
   items,
-  className,
 }: {
   items?: { name: string; href?: string }[];
-  className?: string;
 }) => {
-  const router = useRouter();
   const session = useSession();
   const { organization, project } = useQueryProjectOrOrganization();
+  const { getProjectPath, getOrgPath } = useOrgProjectSwitchPaths();
 
   const organizations = session.data?.user?.organizations;
+  // The expanded desktop sidebar shows the org switcher, so the breadcrumb
+  // drops it there.
+  const orgInSidebar = useAppNavigation()?.isSidebarExpanded ?? false;
 
   const canCreateOrganizations = session.data?.user?.canCreateOrganizations;
   const canCreateProjects = useHasOrganizationAccess({
@@ -57,245 +44,121 @@ const BreadcrumbComponent = ({
     scope: "projects:create",
   });
 
-  /**
-   * Truncate the path before the first dynamic segment that is not allowlisted.
-   * e.g. /project/[projectId]/traces/[traceId] -> /project/[projectId]/traces
-   */
-  const truncatePathBeforeDynamicSegments = (path: string) => {
-    const allowlistedIds = ["[projectId]", "[organizationId]", "[page]"];
-    const segments = router.route.split("/");
-    const idSegments = segments.filter(
-      (segment) => segment.startsWith("[") && segment.endsWith("]"),
-    );
-    const stopSegment = idSegments.filter((id) => !allowlistedIds.includes(id));
-    if (stopSegment.length === 0) return path;
-    const stopIndex = segments.indexOf(stopSegment[0]);
-    const truncatedPath = path.split("/").slice(0, stopIndex).join("/");
-    return truncatedPath;
-  };
-
-  const getProjectPath = (projectId: string) =>
-    router.query.projectId
-      ? truncatePathBeforeDynamicSegments(router.asPath).replace(
-          router.query.projectId as string,
-          projectId,
-        )
-      : `/project/${projectId}`;
-
-  const getOrgPath = (orgId: string) =>
-    router.query.organizationId
-      ? truncatePathBeforeDynamicSegments(router.asPath).replace(
-          router.query.organizationId as string,
-          orgId,
-        )
-      : `/organization/${orgId}`;
-
   return (
-    <Breadcrumb className={className}>
+    <Breadcrumb>
       <BreadcrumbList>
         {organization && (
-          <DropdownMenu>
-            <DropdownMenuTrigger className="text-primary flex items-center gap-1 text-sm">
-              {organization?.name ?? "Organization"}
-              {isCloudPlan(organization?.plan) &&
-                organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID && (
-                  <Badge
-                    className="ml-1 px-1 py-0 text-xs font-normal"
-                    variant="secondary"
-                  >
-                    {planLabels[organization.plan]}
-                  </Badge>
+          <OrganizationDropdownMenu
+            {...(organizations
+              ? { state: "loaded", organizations }
+              : { state: "loading" })}
+            canCreateOrganizations={!!canCreateOrganizations}
+            getOrgPath={getOrgPath}
+            currentOrganizationId={organization.id}
+          >
+            {({ getTriggerProps }) => (
+              <button
+                type="button"
+                className={cn(
+                  "text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 text-sm leading-none",
+                  orgInSidebar && "md:hidden",
                 )}
-              <ChevronDownIcon className="h-4 w-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem className="font-semibold" asChild>
-                <Link href="/" className="cursor-pointer">
-                  Organizations
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <div className="max-h-36 overflow-y-auto">
-                {organizations ? (
-                  organizations
-                    .sort((a, b) => {
-                      // sort demo org to the bottom
-                      const isDemoA = env.NEXT_PUBLIC_DEMO_ORG_ID === a.id;
-                      const isDemoB = env.NEXT_PUBLIC_DEMO_ORG_ID === b.id;
-                      if (isDemoA) return 1;
-                      if (isDemoB) return -1;
-                      return 0;
-                    })
-                    .map((dropdownOrg) => (
-                      <Fragment key={dropdownOrg.id}>
-                        {env.NEXT_PUBLIC_DEMO_ORG_ID === dropdownOrg.id && (
-                          <DropdownMenuSeparator />
-                        )}
-                        <DropdownMenuItem asChild>
-                          <Link
-                            href={getOrgPath(dropdownOrg.id)}
-                            className="flex cursor-pointer justify-between"
-                          >
-                            <span
-                              className="max-w-36 overflow-hidden text-ellipsis whitespace-nowrap"
-                              title={dropdownOrg.name}
-                            >
-                              {dropdownOrg.name}
-                            </span>
-                            <Button
-                              asChild
-                              variant="ghost"
-                              size="xs"
-                              className="hover:bg-background -my-1 ml-4"
-                            >
-                              <div
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  router.push(
-                                    `/organization/${dropdownOrg.id}/settings`,
-                                  );
-                                }}
-                              >
-                                <Settings size={12} />
-                              </div>
-                            </Button>
-                          </Link>
-                        </DropdownMenuItem>
-                      </Fragment>
-                    ))
-                ) : (
-                  <LoadingMenuItem />
-                )}
-              </div>
-
-              {canCreateOrganizations && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="h-8 w-full text-sm font-normal"
-                      asChild
-                    >
-                      <Link href={createOrganizationRoute}>
-                        <PlusIcon
-                          className="mr-1.5 h-4 w-4"
-                          aria-hidden="true"
-                        />
-                        New Organization
-                      </Link>
-                    </Button>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                {...getTriggerProps()}
+              >
+                <span className="ph-no-capture font-bold">
+                  {organization?.name ?? "Organization"}
+                </span>
+                {isCloudPlan(organization.plan) &&
+                  organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID && (
+                    <Badge
+                      color="filled"
+                      size="sm"
+                      text={planLabels[organization.plan].toUpperCase()}
+                    />
+                  )}
+                <DropdownIndicator
+                  direction="up-down"
+                  size="sm"
+                  color="muted"
+                />
+              </button>
+            )}
+          </OrganizationDropdownMenu>
         )}
         {organization && project && (
           <>
-            <BreadcrumbSeparator>
-              <Slash />
+            <BreadcrumbSeparator
+              className={cn(
+                "text-foreground-tertiary",
+                orgInSidebar && "md:hidden",
+              )}
+            >
+              /
             </BreadcrumbSeparator>
-            <DropdownMenu>
-              <DropdownMenuTrigger className="text-primary flex items-center gap-1">
-                {project?.name ?? "Project"}
-                <ChevronDownIcon className="h-4 w-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem asChild className="font-semibold">
-                  <Link
-                    href={`/organization/${organization.id}`}
-                    className="cursor-pointer"
-                  >
-                    Projects
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <div className="max-h-36 overflow-y-auto">
-                  {organizations ? (
-                    organizations
-                      .find((org) => org.id === organization.id)
-                      ?.projects.map((dropdownProject) => (
-                        <DropdownMenuItem key={dropdownProject.id} asChild>
-                          <Link
-                            href={getProjectPath(dropdownProject.id)}
-                            className="flex cursor-pointer justify-between"
-                          >
-                            <span
-                              className="max-w-36 overflow-hidden text-ellipsis whitespace-nowrap"
-                              title={dropdownProject.name}
-                            >
-                              {dropdownProject.name}
-                            </span>
-                            <Button
-                              asChild
-                              variant="ghost"
-                              size="xs"
-                              className="hover:bg-background -my-1 ml-4"
-                            >
-                              <div
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  router.push(
-                                    `/project/${dropdownProject.id}/settings`,
-                                  );
-                                }}
-                              >
-                                <Settings size={12} />
-                              </div>
-                            </Button>
-                          </Link>
-                        </DropdownMenuItem>
-                      ))
-                  ) : (
-                    <LoadingMenuItem />
-                  )}
-                </div>
-
-                {canCreateProjects && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem asChild>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="h-8 w-full text-sm font-normal"
-                        asChild
-                      >
-                        <Link href={createProjectRoute(organization.id)}>
-                          <PlusIcon
-                            className="mr-1.5 h-4 w-4"
-                            aria-hidden="true"
-                          />
-                          New Project
-                        </Link>
-                      </Button>
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ProjectDropdownMenu
+              organizationId={organization.id}
+              {...(organizations
+                ? {
+                    state: "loaded",
+                    projects:
+                      organizations.find((org) => org.id === organization.id)
+                        ?.projects ?? [],
+                  }
+                : { state: "loading" })}
+              canCreateProjects={!!canCreateProjects}
+              getProjectPath={getProjectPath}
+              currentProjectId={project.id}
+            >
+              {({ getTriggerProps }) => (
+                <button
+                  type="button"
+                  className="text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 leading-none"
+                  {...getTriggerProps()}
+                >
+                  <span className="ph-no-capture font-bold">
+                    {project.name}
+                  </span>
+                  <DropdownIndicator
+                    direction="up-down"
+                    size="sm"
+                    color="muted"
+                  />
+                </button>
+              )}
+            </ProjectDropdownMenu>
           </>
         )}
-        {items?.map((item, index) => (
-          <Fragment key={index}>
-            <BreadcrumbSeparator>
-              <Slash />
-            </BreadcrumbSeparator>
-            <BreadcrumbItem key={index}>
-              {item.href ? (
-                <BreadcrumbLink asChild>
-                  <Link href={item.href}>{item.name}</Link>
-                </BreadcrumbLink>
-              ) : (
-                <span>{item.name}</span>
-              )}
-            </BreadcrumbItem>
-          </Fragment>
-        ))}
+        {items?.map((item, index) => {
+          const isCurrentPage = index === items.length - 1;
+          const name = item.href ? (
+            <Link href={item.href}>{item.name}</Link>
+          ) : (
+            item.name
+          );
+          return (
+            <Fragment key={index}>
+              <BreadcrumbSeparator
+                className={cn(
+                  "text-foreground-tertiary",
+                  index === 0 &&
+                    organization &&
+                    !project &&
+                    orgInSidebar &&
+                    "md:hidden",
+                )}
+              >
+                /
+              </BreadcrumbSeparator>
+              <BreadcrumbItem key={index}>
+                {isCurrentPage && <BreadcrumbPage>{name}</BreadcrumbPage>}
+                {!isCurrentPage && item.href && (
+                  <BreadcrumbLink asChild>{name}</BreadcrumbLink>
+                )}
+                {!isCurrentPage && !item.href && <span>{name}</span>}
+              </BreadcrumbItem>
+            </Fragment>
+          );
+        })}
       </BreadcrumbList>
     </Breadcrumb>
   );

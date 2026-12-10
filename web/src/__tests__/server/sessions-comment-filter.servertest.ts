@@ -8,6 +8,7 @@ import {
   createTracesCh,
 } from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("Sessions Comment Filtering", () => {
   let projectId: string;
@@ -17,40 +18,18 @@ describe("Sessions Comment Filtering", () => {
     const setup = await createOrgProjectAndApiKey();
     projectId = setup.projectId;
 
-    const session: Session = {
-      expires: "1",
-      user: {
-        id: "user-1",
-        canCreateOrganizations: true,
-        name: "Demo User",
-        organizations: [
-          {
-            id: setup.orgId,
-            name: "Test Organization",
-            role: "OWNER",
-            plan: "cloud:hobby",
-            cloudConfig: undefined,
-            projects: [
-              {
-                id: projectId,
-                role: "ADMIN",
-                retentionDays: 30,
-                deletedAt: null,
-                name: "Test Project",
-              },
-            ],
-          },
-        ],
-        featureFlags: {
-          excludeClickhouseRead: false,
-          templateFlag: true,
+    const session: Session = createSession({
+      organizations: [
+        {
+          id: setup.orgId,
+          role: "OWNER",
+          aiTelemetryEnabled: true,
+          projects: [{ id: projectId, role: "ADMIN" }],
         },
-        admin: true,
-      },
-      environment: {} as any,
-    };
+      ],
+    });
 
-    const ctx = createInnerTRPCContext({ session });
+    const ctx = createInnerTRPCContext({ session, headers: {} });
     caller = appRouter.createCaller({ ...ctx, prisma });
   });
 
@@ -325,8 +304,6 @@ describe("Sessions Comment Filtering", () => {
           },
         ],
         orderBy: null as any,
-        page: 0,
-        limit: 10,
       });
 
       expect(typeof countResult.totalCount).toBe("number");

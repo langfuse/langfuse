@@ -3,8 +3,12 @@ process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
   "true";
 process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
 
+import crypto from "crypto";
+
+import { LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  createOrgProjectAndApiKey,
   createDatasetItem,
   upsertDatasetItem,
   deleteDatasetItem,
@@ -549,6 +553,94 @@ describe("Dataset Items Repository - Versioning Tests", () => {
 
       expect(item).toBeNull();
     });
+
+    it("should return the newest open row when several rows have valid_to IS NULL", async () => {
+      const datasetId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+
+      const olderValidFrom = new Date("2020-01-01T00:00:00.000Z");
+      const newerValidFrom = new Date("2024-06-01T00:00:00.000Z");
+
+      // Two open rows for one id. Upsert only closes the newest, so an older
+      // open row can remain. The by-id read must still return the newest.
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "stale" },
+          validFrom: olderValidFrom,
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "current" },
+          validFrom: newerValidFrom,
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+
+      const item = await getDatasetItemById({
+        projectId,
+        datasetItemId: itemId,
+      });
+
+      expect(item?.input).toEqual({ version: "current" });
+      expect(item?.validFrom).toEqual(newerValidFrom);
+    });
+
+    it("should return null after delete when an older open row remains", async () => {
+      const datasetId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "stale" },
+          validFrom: new Date("2020-01-01T00:00:00.000Z"),
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "current" },
+          validFrom: new Date("2024-06-01T00:00:00.000Z"),
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+
+      await deleteDatasetItem({
+        projectId,
+        datasetItemId: itemId,
+        datasetId,
+      });
+
+      const item = await getDatasetItemById({
+        projectId,
+        datasetItemId: itemId,
+      });
+
+      expect(item).toBeNull();
+    });
   });
 
   describe("getDatasetItems() with version parameter", () => {
@@ -962,6 +1054,43 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       // ExpectedOutput should be preserved
       expect(updated.expectedOutput).toEqual({ result: "output1" });
     });
+
+    it("should throw a conflict when item id exists in another dataset of the project", async () => {
+      const datasetAId = v4();
+      const datasetBId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetAId, name: v4(), projectId },
+      });
+      await prisma.dataset.create({
+        data: { id: datasetBId, name: v4(), projectId },
+      });
+
+      await upsertDatasetItem({
+        projectId,
+        datasetId: datasetAId,
+        datasetItemId: itemId,
+        input: { key: "value" },
+        normalizeOpts: {},
+        validateOpts: {},
+      });
+
+      const upsertIntoOtherDataset = upsertDatasetItem({
+        projectId,
+        datasetId: datasetBId,
+        datasetItemId: itemId,
+        input: { key: "other" },
+        normalizeOpts: {},
+        validateOpts: {},
+      });
+
+      await expect(upsertIntoOtherDataset).rejects.toThrow(
+        LangfuseConflictError,
+      );
+      await expect(upsertIntoOtherDataset).rejects.toThrow(
+        `Dataset item id ${itemId} already exists in another dataset (id ${datasetAId}) in this project; item ids are unique per project across datasets. Use a different id or target dataset ${datasetAId}.`,
+      );
+    });
   });
 
   describe("deleteDatasetItem()", () => {
@@ -1112,6 +1241,46 @@ describe("Dataset Items Repository - Versioning Tests", () => {
   });
 
   describe("createManyDatasetItems()", () => {
+    it("keeps valid rows when a batch item has a NUL in a metadata key", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const dataset = await prisma.dataset.create({
+        data: { name: v4(), projectId },
+      });
+      const validId = v4();
+
+      const result = await createManyDatasetItems({
+        projectId,
+        items: [
+          {
+            datasetId: dataset.id,
+            input: { question: "ping" },
+            metadata: { entries: [{ "bad\u0000key": true }] },
+          },
+          { datasetId: dataset.id, id: validId, input: { question: "pong" } },
+        ],
+        normalizeOpts: { sanitizeControlChars: true },
+        allowPartialSuccess: true,
+      });
+
+      expect(result).toMatchObject({
+        success: true,
+        successCount: 1,
+        failedCount: 1,
+        validationErrors: [
+          {
+            itemIndex: 0,
+            field: "metadata",
+            errors: [{ message: expect.stringContaining("NUL") }],
+          },
+        ],
+      });
+      const items = await prisma.datasetItem.findMany({
+        where: { datasetId: dataset.id, projectId },
+        select: { id: true },
+      });
+      expect(items).toEqual([{ id: validId }]);
+    });
+
     it("should create multiple items with same version timestamp", async () => {
       const datasetId = v4();
       await prisma.dataset.create({
@@ -1176,6 +1345,27 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       // Should have 2 version timestamps (one per batch)
       const versions = await listDatasetVersions({ projectId, datasetId });
       expect(versions.length).toBe(2);
+    });
+
+    it("should name the missing dataset ids when a dataset does not exist", async () => {
+      const datasetId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+      // agents commonly pass a dataset *name* where an id is expected
+      const nameShapedDatasetId = "my-dataset-name";
+
+      const createItems = createManyDatasetItems({
+        projectId,
+        items: [
+          { datasetId, input: { item: 1 } },
+          { datasetId: nameShapedDatasetId, input: { item: 2 } },
+        ],
+      });
+
+      await expect(createItems).rejects.toThrow(
+        `Dataset(s) not found for project ${projectId}: ${nameShapedDatasetId}. \`datasetId\` must be a dataset id, not a dataset name; if you have a name, list datasets to resolve it to an id first.`,
+      );
     });
   });
 
@@ -1735,6 +1925,123 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       expect(searchResults[0].expectedOutput).toEqual({
         result: "unique_output_search_keyword",
       });
+    });
+  });
+
+  describe("media associations", () => {
+    const createMediaRow = async () => {
+      const sha256Hash = crypto
+        .createHash("sha256")
+        .update(v4())
+        .digest("base64");
+      const mediaId = sha256Hash
+        .replaceAll("+", "-")
+        .replaceAll("/", "_")
+        .slice(0, 22);
+
+      await prisma.media.create({
+        data: {
+          id: mediaId,
+          projectId,
+          sha256Hash,
+          bucketPath: `media/${mediaId}.png`,
+          bucketName: "test-bucket",
+          contentType: "image/png",
+          contentLength: 1234,
+          uploadHttpStatus: 200,
+        },
+      });
+
+      return {
+        mediaId,
+        referenceString: `@@@langfuseMedia:type=image/png|id=${mediaId}|source=base64@@@`,
+      };
+    };
+
+    it("keeps media rows of old versions and writes fresh rows per new version", async () => {
+      const datasetId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+      const oldMedia = await createMediaRow();
+      const newMedia = await createMediaRow();
+
+      const created = await upsertDatasetItem({
+        projectId,
+        datasetId,
+        input: { image: oldMedia.referenceString },
+        validateOpts: {},
+      });
+
+      await delay(10);
+
+      const updated = await upsertDatasetItem({
+        projectId,
+        datasetId,
+        datasetItemId: created.id,
+        input: { image: newMedia.referenceString },
+        validateOpts: {},
+      });
+      expect(updated.validFrom.getTime()).toBeGreaterThan(
+        created.validFrom.getTime(),
+      );
+
+      const rows = await prisma.datasetItemMedia.findMany({
+        where: { projectId, datasetItemId: created.id },
+        orderBy: { datasetItemValidFrom: "asc" },
+      });
+      expect(rows).toMatchObject([
+        {
+          datasetItemValidFrom: created.validFrom,
+          mediaId: oldMedia.mediaId,
+          field: "input",
+          jsonPath: "$['image']",
+        },
+        {
+          datasetItemValidFrom: updated.validFrom,
+          mediaId: newMedia.mediaId,
+          field: "input",
+          jsonPath: "$['image']",
+        },
+      ]);
+    });
+
+    it("keeps media rows on delete so historical versions still resolve", async () => {
+      const datasetId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+      const media = await createMediaRow();
+
+      const created = await upsertDatasetItem({
+        projectId,
+        datasetId,
+        input: { image: media.referenceString },
+        validateOpts: {},
+      });
+
+      await deleteDatasetItem({
+        projectId,
+        datasetItemId: created.id,
+        datasetId,
+      });
+
+      // Versioning preserves history: the deleted version's media link stays so
+      // the historical view still resolves it.
+      await expect(
+        prisma.datasetItemMedia.findMany({
+          where: {
+            projectId,
+            datasetItemId: created.id,
+            datasetItemValidFrom: created.validFrom,
+          },
+        }),
+      ).resolves.toHaveLength(1);
+      await expect(
+        prisma.media.findUnique({
+          where: { projectId_id: { projectId, id: media.mediaId } },
+        }),
+      ).resolves.not.toBeNull();
     });
   });
 });

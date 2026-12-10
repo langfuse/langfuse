@@ -1,10 +1,15 @@
+// @vitest-environment node
+
 import type { ASTNode } from "@/src/features/search-bar/lib/ast";
 import { parse, serialize, termAt } from "@/src/features/search-bar/lib/langQ";
 import {
   removeToken,
   tidyQueryText,
 } from "@/src/features/search-bar/lib/edits";
-import { validateQuery } from "@/src/features/search-bar/lib/validate";
+import {
+  MAX_QUERY_LENGTH,
+  validateQuery,
+} from "@/src/features/search-bar/lib/validate";
 
 /** Structural copy without spans, for deep-equal comparisons. */
 function strip(node: ASTNode | null): unknown {
@@ -29,14 +34,104 @@ function strip(node: ASTNode | null): unknown {
 }
 
 describe("langQ parser", () => {
+  it("bounds diagnostic work for a large number of separate terms", () => {
+    const input = "bad:1 ".repeat(10000).trim();
+    const result = validateQuery(input);
+    expect(result.ast).toBeNull();
+    expect(result.valid).toBe(false);
+    expect(result.diagnostics).toEqual([
+      {
+        from: 0,
+        to: input.length,
+        severity: "error",
+        message: "Query has too many terms (max 1024)",
+      },
+    ]);
+  });
+
+  it("rejects excessive expression nesting without overflowing the stack", () => {
+    for (const input of [
+      `${"(".repeat(300)}level:ERROR${")".repeat(300)}`,
+      `${"NOT ".repeat(300)}level:ERROR`,
+      `${"NOT (".repeat(300)}level:ERROR${")".repeat(300)}`,
+    ]) {
+      const result = validateQuery(input);
+      expect(result.valid).toBe(false);
+      expect(result.ast).toBeNull();
+      expect(result.diagnostics).toEqual([
+        expect.objectContaining({
+          severity: "error",
+          message: "Query nesting is too deep (max 128 levels)",
+        }),
+      ]);
+    }
+  });
+
   it("resolves aliases to canonical field ids", () => {
-    const r = parse("env:prod");
+    const r = parse("env:prod apiKey:pk-lf-test");
     expect(r.valid).toBe(true);
     expect(strip(r.ast)).toEqual({
-      kind: "filter",
-      key: "environment",
-      op: "=",
-      values: ["prod"],
+      kind: "and",
+      children: [
+        {
+          kind: "filter",
+          key: "environment",
+          op: "=",
+          values: ["prod"],
+        },
+        {
+          kind: "filter",
+          key: "ingestionApiKey",
+          op: "=",
+          values: ["pk-lf-test"],
+        },
+      ],
+    });
+  });
+
+  it("resolves ingestion attribution aliases to canonical field ids", () => {
+    const r = parse("sdk_name:python sdkVersion:4.7.1 source:otel");
+    expect(r.valid).toBe(true);
+    expect(strip(r.ast)).toEqual({
+      kind: "and",
+      children: [
+        {
+          kind: "filter",
+          key: "ingestionSdkName",
+          op: "=",
+          values: ["python"],
+        },
+        {
+          kind: "filter",
+          key: "ingestionSdkVersion",
+          op: "=",
+          values: ["4.7.1"],
+        },
+        {
+          kind: "filter",
+          key: "ingestionSource",
+          op: "=",
+          values: ["otel"],
+        },
+      ],
+    });
+    // Snake-case and canonical spellings resolve to the same fields.
+    const alt = parse(
+      "sdkName:js ingestion_sdk_version:3.2.1 ingestionSource:api",
+    );
+    expect(alt.valid).toBe(true);
+    expect(strip(alt.ast)).toEqual({
+      kind: "and",
+      children: [
+        { kind: "filter", key: "ingestionSdkName", op: "=", values: ["js"] },
+        {
+          kind: "filter",
+          key: "ingestionSdkVersion",
+          op: "=",
+          values: ["3.2.1"],
+        },
+        { kind: "filter", key: "ingestionSource", op: "=", values: ["api"] },
+      ],
     });
   });
 
@@ -81,7 +176,7 @@ describe("langQ parser", () => {
     expect(strip(parse("metadata.Region:eu").ast)).toEqual({
       kind: "filter",
       key: "metadata.Region",
-      op: "=",
+      op: "exact",
       values: ["eu"],
     });
   });
@@ -158,8 +253,16 @@ describe("langQ parser", () => {
     expect(parse('input:*""').valid).toBe(true);
   });
 
-  it("rejects a key with quotes or spaces", () => {
-    expect(parse('metadata."foo":bar').valid).toBe(false);
+  it("accepts a quoted dot-path key (score/metadata names with spaces)", () => {
+    // Quoting the segment after a dot prefix is how a score/metadata name with
+    // spaces or grammar chars is addressed; it parses and round-trips.
+    expect(parse('metadata."foo":bar').valid).toBe(true);
+    expect(parse('scores."Rouge Score":>=1').valid).toBe(true);
+    expect(parse('traceScores."Hallucination Check":faithful').valid).toBe(
+      true,
+    );
+    // A quoted UNKNOWN plain field is still rejected (resolves to nothing).
+    expect(parse('"level":ERROR').valid).toBe(false);
   });
 
   it("emits a single diagnostic for a bare AND, not a doubled one", () => {
@@ -256,6 +359,12 @@ describe("langQ serializer", () => {
       const second = parse(canonical);
       expect(strip(second.ast)).toEqual(strip(first.ast));
     }
+  });
+
+  it("drops quotes on a metadata equality value that does not read as a number", () => {
+    expect(serialize(parse('metadata.attempt:"eu"').ast)).toBe(
+      "metadata.attempt:=eu",
+    );
   });
 
   it("escaped quotes and backslashes round-trip", () => {
@@ -395,7 +504,8 @@ describe("validateQuery", () => {
       "-latency:2", // negated numeric equality
       "-input:prefix*", // negated starts-with
       "-tags:(a AND b)", // negated all-of
-      "metadata.region:>5", // metadata comparison
+      "-metadata.region:>5", // negated metadata comparison
+      "metadata.region:>eu", // metadata comparison with a non-number
       "-metadata.region:eu", // negated metadata equality
       "latency:(1 OR 2)", // numeric any-of
       "has:(endTime OR userId)", // positive multi-has
@@ -436,8 +546,15 @@ describe("validateQuery", () => {
   });
 
   it("caps query length", () => {
-    const long = `name:${"a".repeat(2100)}`;
-    expect(validateQuery(long).valid).toBe(false);
+    const boundary = `name:${"a".repeat(MAX_QUERY_LENGTH - "name:".length)}`;
+    expect(validateQuery(boundary).valid).toBe(true);
+    const oversized = validateQuery(`${boundary}a`);
+    expect(oversized.valid).toBe(false);
+    expect(
+      oversized.diagnostics.some((diagnostic) =>
+        diagnostic.message.startsWith("Query is too long"),
+      ),
+    ).toBe(true);
   });
 
   it("flags a bare comma in a group with a single diagnostic, not a doubled one", () => {

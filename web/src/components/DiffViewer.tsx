@@ -21,7 +21,6 @@ type DiffViewerProps = {
   newLabel?: string;
   oldSubLabel?: string;
   newSubLabel?: string;
-  className?: string;
 };
 
 const DIFF_COLORS = {
@@ -89,6 +88,51 @@ const calculateSegmentDiff = (oldString: string, newString: string) => {
   return { leftWords, rightWords };
 };
 
+const DiffRow: React.FC<{
+  leftLine: DiffSegment;
+  rightLine: DiffSegment;
+}> = ({ leftLine, rightLine }) => {
+  const typeClasses = {
+    unchanged: "",
+    removed: DIFF_COLORS.removed.line,
+    added: DIFF_COLORS.added.line,
+    empty: DIFF_COLORS.empty,
+  };
+
+  const renderContent = (line: DiffSegment) =>
+    line.parts
+      ? line.parts.map((part, idx) => (
+          <span
+            key={idx}
+            className={part.type ? DIFF_COLORS[part.type].text : undefined}
+          >
+            {part.value}
+          </span>
+        ))
+      : line.text || "\u00A0";
+
+  return (
+    <div className="grid grid-cols-2">
+      <div
+        className={cn(
+          "border-r px-4 py-1 font-mono text-xs wrap-break-word whitespace-pre-wrap",
+          typeClasses[leftLine.type],
+        )}
+      >
+        {renderContent(leftLine)}
+      </div>
+      <div
+        className={cn(
+          "px-4 py-1 font-mono text-xs wrap-break-word whitespace-pre-wrap",
+          typeClasses[rightLine.type],
+        )}
+      >
+        {renderContent(rightLine)}
+      </div>
+    </div>
+  );
+};
+
 const DiffViewer: React.FC<DiffViewerProps> = ({
   oldString,
   newString,
@@ -96,7 +140,6 @@ const DiffViewer: React.FC<DiffViewerProps> = ({
   newLabel = "New Version",
   oldSubLabel,
   newSubLabel,
-  className,
 }) => {
   const [diffLines, setDiffLines] = useState<{
     left: DiffSegment[];
@@ -146,61 +189,16 @@ const DiffViewer: React.FC<DiffViewerProps> = ({
     setDiffLines({ left, right });
   }, [oldString, newString]);
 
-  const DiffRow: React.FC<{
-    leftLine: DiffSegment;
-    rightLine: DiffSegment;
-  }> = ({ leftLine, rightLine }) => {
-    const typeClasses = {
-      unchanged: "",
-      removed: DIFF_COLORS.removed.line,
-      added: DIFF_COLORS.added.line,
-      empty: DIFF_COLORS.empty,
-    };
-
-    const renderContent = (line: DiffSegment) =>
-      line.parts
-        ? line.parts.map((part, idx) => (
-            <span
-              key={idx}
-              className={part.type ? DIFF_COLORS[part.type].text : undefined}
-            >
-              {part.value}
-            </span>
-          ))
-        : line.text || "\u00A0";
-
-    return (
-      <div className="grid grid-cols-2">
-        <div
-          className={cn(
-            "border-r px-4 py-1 font-mono text-xs wrap-break-word whitespace-pre-wrap",
-            typeClasses[leftLine.type],
-          )}
-        >
-          {renderContent(leftLine)}
-        </div>
-        <div
-          className={cn(
-            "px-4 py-1 font-mono text-xs wrap-break-word whitespace-pre-wrap",
-            typeClasses[rightLine.type],
-          )}
-        >
-          {renderContent(rightLine)}
-        </div>
-      </div>
-    );
-  };
-
   if (oldString === newString) {
     return <div className="text-muted-foreground text-sm">No changes</div>;
   }
 
   return (
-    <div className={cn("w-full", className)}>
+    <div className="ph-no-capture w-full">
       <Card>
         <CardContent className="p-0">
           <div className="grid grid-cols-2">
-            <div className="bg-muted flex flex-row gap-1 border-r border-b px-4 py-2 text-xs font-semibold">
+            <div className="bg-muted flex flex-row gap-1 border-r border-b px-4 py-2 text-xs font-bold">
               {oldLabel}
               {oldSubLabel && (
                 <div
@@ -211,7 +209,7 @@ const DiffViewer: React.FC<DiffViewerProps> = ({
                 </div>
               )}
             </div>
-            <div className="bg-muted flex flex-row gap-1 border-b px-4 py-2 text-xs font-semibold">
+            <div className="bg-muted flex flex-row gap-1 border-b px-4 py-2 text-xs font-bold">
               {newLabel}
               {newSubLabel && (
                 <div

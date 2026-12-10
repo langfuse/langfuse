@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from "react";
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "@langfuse/icons";
 import * as z from "zod";
 
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   Dialog,
   DialogBody,
@@ -13,7 +15,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/src/components/ui/dialog";
 import {
   Form,
@@ -29,7 +30,7 @@ import { Textarea } from "@/src/components/ui/textarea";
 import { LLMToolNameSchema } from "@/src/features/llm-tools/validation";
 import { api } from "@/src/utils/api";
 
-import { CodeMirrorEditor } from "@/src/components/editor";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { JSONSchemaFormSchema, type LlmTool } from "@langfuse/shared";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 
@@ -42,7 +43,6 @@ const formSchema = z.object({
 type FormValues = z.infer<typeof formSchema>;
 
 type CreateOrEditLLMToolDialog = {
-  children: React.ReactNode;
   projectId: string;
   onSave: (llmTool: LlmTool) => void;
   onDelete?: (llmTool: LlmTool) => void;
@@ -52,19 +52,23 @@ type CreateOrEditLLMToolDialog = {
     description: string;
     parameters: string;
   };
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
 export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
   props,
 ) => {
-  const { children, projectId, onSave, existingLlmTool } = props;
+  const { projectId, onSave, existingLlmTool, open, onOpenChange } = props;
+  const canManageTools = useHasProjectAccess({
+    projectId,
+    scope: "llmTools:CUD",
+  });
 
   const utils = api.useUtils();
   const createLlmTool = api.llmTools.create.useMutation();
   const updateLlmTool = api.llmTools.update.useMutation();
   const deleteLlmTool = api.llmTools.delete.useMutation();
-
-  const [open, setOpen] = useState(false);
 
   const form = useForm({
     resolver: zodResolver(formSchema),
@@ -96,6 +100,8 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
   }, [existingLlmTool, form, props.defaultValues]);
 
   async function onSubmit(values: FormValues) {
+    if (!canManageTools) return;
+
     let result;
     if (existingLlmTool) {
       result = await updateLlmTool.mutateAsync({
@@ -117,11 +123,11 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
     await utils.llmTools.getAll.invalidate({ projectId });
 
     onSave(result);
-    setOpen(false);
+    onOpenChange(false);
   }
 
   async function handleDelete() {
-    if (!existingLlmTool) return;
+    if (!canManageTools || !existingLlmTool) return;
 
     await deleteLlmTool.mutateAsync({
       id: existingLlmTool.id,
@@ -131,7 +137,7 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
     props.onDelete?.(existingLlmTool);
 
     await utils.llmTools.getAll.invalidate({ projectId });
-    setOpen(false);
+    onOpenChange(false);
   }
 
   const prettifyJson = () => {
@@ -144,16 +150,18 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
       showErrorToast(
         "Failed to prettify JSON",
         "Please verify your input is valid JSON",
+        {
+          operation: "playground_tool.prettify",
+          errorOrigin: "frontend",
+          errorCategory: "user_input",
+        },
         "WARNING",
       );
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild onClick={(e) => e.stopPropagation()}>
-        {children}
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex flex-col sm:min-w-128 md:min-w-160"
         onClick={(e) => e.stopPropagation()}
@@ -229,7 +237,7 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
                           className="flex items-center"
                         >
                           See JSON Schema examples here
-                          <ArrowUpRight className="h-3 w-3" />
+                          <ArrowUpRight size="sm" />
                         </a>
                       </FormDescription>
                       <FormControl>
@@ -262,17 +270,23 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
               </div>
             </DialogBody>
 
-            <DialogFooter className="bg-background sticky bottom-0 mt-4 flex flex-col gap-2 border-t pt-4">
+            <DialogFooter className="bg-modal sticky bottom-0 mt-4 flex flex-col gap-2 border-t pt-4">
               <div className="flex w-full flex-col gap-2">
                 <p className="text-muted-foreground text-xs">
                   Note: Changes to tools are reflected to all members of this
                   project.
                 </p>
+                {!canManageTools && (
+                  <p className="text-muted-foreground text-xs">
+                    You don&apos;t have permission to manage project tools.
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   {existingLlmTool && (
                     <Button
                       type="button"
                       variant="destructive"
+                      disabled={!canManageTools}
                       onClick={handleDelete}
                       className="mr-auto"
                     >
@@ -282,11 +296,13 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setOpen(false)}
+                    onClick={() => onOpenChange(false)}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit">Save</Button>
+                  <Button type="submit" disabled={!canManageTools}>
+                    Save
+                  </Button>
                 </div>
               </div>
             </DialogFooter>

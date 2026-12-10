@@ -1,10 +1,16 @@
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { prisma } from "@langfuse/shared/src/db";
-import { logger, redis } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+  type AccessResult,
+} from "@/src/features/public-api/server/enforceAuth";
+import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 export default async function handler(
   req: NextApiRequest,
@@ -19,26 +25,16 @@ export default async function handler(
     return res.status(405).json({ message: "Method not allowed" });
   }
 
-  // CHECK AUTH
-  const authCheck = await new ApiAuthService(
-    prisma,
-    redis,
-  ).verifyAuthHeaderAndReturnScope(req.headers.authorization);
-  if (!authCheck.validKey) {
-    return res.status(401).json({
-      message: authCheck.error,
-    });
-  }
-  // END CHECK AUTH
-
   if (req.method === "GET") {
-    if (
-      authCheck.scope.accessLevel !== "project" ||
-      !authCheck.scope.projectId
-    ) {
-      return res.status(403).json({
-        message: "Invalid API key. Are you using an organization key?",
+    const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
+    if (!auth.success) return writeProjectError(res, auth.error);
+    if (auth.scope.projectId) {
+      const access = checkAccess({
+        ctx: auth.ctx,
+        action: "project:read",
+        projectId: auth.scope.projectId,
       });
+      if (!access.success) return writeProjectError(res, access.error);
     }
 
     try {
@@ -58,7 +54,7 @@ export default async function handler(
           },
         },
         where: {
-          id: authCheck.scope.projectId,
+          id: { in: getProjectIds(auth) },
           deletedAt: null,
         },
       });
@@ -84,15 +80,12 @@ export default async function handler(
   }
 
   if (req.method === "POST") {
-    // Check if using an organization API key
-    if (
-      authCheck.scope.accessLevel !== "organization" ||
-      !authCheck.scope.orgId
-    ) {
-      return res.status(403).json({
-        message:
-          "Invalid API key. Organization-scoped API key required for this operation.",
-      });
+    const authCheck = await enforceAuth({
+      req,
+      action: "projects:create",
+    });
+    if (!authCheck.success) {
+      return writeProjectError(res, authCheck.error);
     }
 
     if (
@@ -108,4 +101,15 @@ export default async function handler(
 
     return handleCreateProject(req, res, authCheck.scope);
   }
+}
+
+/** getProjectIds is the request's project, or every project of the key's organizations it may read. */
+function getProjectIds({ ctx, scope }: AccessResult): string[] {
+  if (scope.projectId) return [scope.projectId];
+  if (!("organizations" in ctx.principal)) return [];
+  return ctx.principal.organizations
+    .flatMap((org) => org.projectIds)
+    .filter((projectId) =>
+      hasAccess({ ctx, action: "project:read", projectId }),
+    );
 }

@@ -1,147 +1,118 @@
-import { Switch } from "@/src/components/ui/switch";
+/* eslint-disable @repo/component-file-structure */
+import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Label } from "@/src/components/ui/label";
-import { SidebarMenuButton } from "@/src/components/ui/sidebar";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import { useV4Beta } from "@/src/features/events/hooks/useV4Beta";
+import { SidebarNavItem } from "@/src/components/nav/SidebarNavItem";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useV4PreviewToggle } from "@/src/features/events/hooks/useV4PreviewToggle";
 import { V4IntroDialog } from "@/src/features/events/components/V4IntroDialog";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { ZapIcon } from "lucide-react";
+import { ZapIcon } from "@langfuse/icons";
+import { useId } from "react";
 import { useRouter } from "next/router";
+
 import {
-  singleRunToExperimentsUrl,
-  toExperimentsResultsUrl,
-} from "@/src/features/experiments/utils/experimentUrlTranslation";
+  V4_PREVIEW_LABEL,
+  V4_PREVIEW_DESCRIPTION,
+} from "@/src/features/events/lib/v4PreviewLabel";
 
-const PREVIEW_FAST_DESCRIPTION =
-  "Get a more performant Langfuse experience. Upgrade SDKs to the latest major for real-time data. This is a personal setting.";
-const PREVIEW_FAST_DESCRIPTION_ID = "preview-fast-toggle-description";
-
-function asSingleValue(value: string | string[] | undefined) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function asArrayValue(value: string | string[] | undefined) {
-  if (!value) return [];
-  return Array.isArray(value) ? value : [value];
-}
-
-export function V4SidebarToggle() {
-  const router = useRouter();
+export function V4SidebarToggle({ isCollapsed }: { isCollapsed: boolean }) {
+  const toggleId = useId();
+  const descriptionId = useId();
+  const { canToggleV4 } = useReadPath();
+  // A locked toggle is only shown in the sidebar for one-way recovery.
+  const label = canToggleV4 ? V4_PREVIEW_LABEL : "Enable V4";
+  const description = canToggleV4
+    ? V4_PREVIEW_DESCRIPTION
+    : "Your account is using the legacy experience due to a configuration issue. Enable V4 to return to the default experience. This is a personal setting across all your projects.";
   const {
-    isBetaEnabled,
-    canToggleV4,
-    setBetaEnabled,
-    enableWithIntro,
+    isChecked,
+    isLoading,
+    handleToggle,
     showIntroDialog,
     confirmIntroDialog,
     dismissIntroDialog,
-    isLoading,
-  } = useV4Beta();
-  const capture = usePostHogClientCapture();
+  } = useV4PreviewToggle("sidebar");
 
-  if (!canToggleV4) {
-    return null;
-  }
-
-  const redirectAfterToggle = (enabled: boolean) => {
-    const projectId = asSingleValue(router.query.projectId);
-    if (!projectId) return;
-
-    if (
-      !enabled &&
-      router.pathname.startsWith("/project/[projectId]/experiments")
-    ) {
-      router.push(`/project/${projectId}/datasets`);
-      return;
-    }
-
-    if (!enabled) return;
-
-    if (
-      router.pathname ===
-      "/project/[projectId]/datasets/[datasetId]/runs/[runId]"
-    ) {
-      const runId = asSingleValue(router.query.runId);
-      if (runId) {
-        router.push(singleRunToExperimentsUrl(projectId, runId));
-      }
-      return;
-    }
-
-    if (
-      router.pathname === "/project/[projectId]/datasets/[datasetId]/compare" ||
-      router.pathname ===
-        "/project/[projectId]/datasets/[datasetId]/compare/charts"
-    ) {
-      const runIds = asArrayValue(router.query.runs);
-      if (runIds.length > 0) {
-        router.push(toExperimentsResultsUrl(projectId, runIds));
-      }
-    }
-  };
-
-  const handleToggle = (enabled: boolean) => {
-    if (enabled) {
-      enableWithIntro({
-        onSuccess: () => {
-          capture("sidebar:v4_beta_toggled", { enabled: true });
-          redirectAfterToggle(true);
-        },
-      });
-    } else {
-      setBetaEnabled(false, {
-        onSuccess: () => {
-          capture("sidebar:v4_beta_toggled", { enabled: false });
-          redirectAfterToggle(false);
-        },
-      });
-    }
+  const handleSidebarToggle = (enabled: boolean) => {
+    if (canToggleV4 || enabled) handleToggle(enabled);
   };
 
   return (
     <>
-      <SidebarMenuButton
-        asChild
-        className="justify-between gap-1.5 group-data-[collapsible=icon]:justify-center"
-      >
-        <div>
-          <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
-            <ZapIcon className="h-4 w-4 shrink-0" />
-            <Label
-              htmlFor="v4-beta-toggle"
-              className="block min-w-0 flex-1 cursor-pointer truncate text-sm font-normal"
-            >
-              Fast (Preview)
-            </Label>
-          </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex shrink-0">
-                <Switch
-                  id="v4-beta-toggle"
-                  size="sm"
-                  checked={isBetaEnabled}
-                  onCheckedChange={handleToggle}
-                  disabled={isLoading}
-                  className="shrink-0"
-                  aria-label="Toggle Preview (fast)"
-                  aria-describedby={PREVIEW_FAST_DESCRIPTION_ID}
-                />
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="max-w-xs text-xs">
-              {PREVIEW_FAST_DESCRIPTION}
-            </TooltipContent>
-          </Tooltip>
-          <span id={PREVIEW_FAST_DESCRIPTION_ID} className="sr-only">
-            {PREVIEW_FAST_DESCRIPTION}
-          </span>
-        </div>
-      </SidebarMenuButton>
+      <SidebarNavItem.Button
+        id={toggleId}
+        isCollapsed={isCollapsed}
+        leading={<ZapIcon size="base" />}
+        label={label}
+        description={description}
+        trailing={<span className="text-xs">{isChecked ? "On" : "Off"}</span>}
+        aria-label={`${label}: ${isChecked ? "On" : "Off"}`}
+        aria-describedby={descriptionId}
+        aria-pressed={isChecked}
+        disabled={isLoading}
+        onClick={() => handleSidebarToggle(!isChecked)}
+      />
+      <span id={descriptionId} className="sr-only">
+        {description}
+      </span>
+      <V4IntroDialog
+        open={showIntroDialog}
+        onConfirm={confirmIntroDialog}
+        onDismiss={dismissIntroDialog}
+      />
+    </>
+  );
+}
+
+// Panel-row variant of the toggle, rendered inside the v4-migration panel's
+// "Want to review first?" section. Toggling in either direction jumps to the
+// project's traces page (the panel stays open across the navigation) so users
+// see the switched experience immediately.
+export function V4PreviewToggleRow({ projectId }: { projectId?: string }) {
+  const router = useRouter();
+  // Panel and modal can render this row at the same time, so ids must be
+  // instance-scoped for the label/description associations to hold.
+  const toggleId = useId();
+  const descriptionId = useId();
+  const {
+    isChecked,
+    isLoading,
+    handleToggle,
+    showIntroDialog,
+    confirmIntroDialog,
+    dismissIntroDialog,
+  } = useV4PreviewToggle("migration_panel");
+
+  const handlePanelToggle = (enabled: boolean) => {
+    handleToggle(
+      enabled,
+      projectId ? () => router.push(`/project/${projectId}/traces`) : undefined,
+    );
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground shrink-0 text-sm">V3</span>
+        <Switch
+          id={toggleId}
+          size="sm"
+          checked={isChecked}
+          onCheckedChange={handlePanelToggle}
+          disabled={isLoading}
+          aria-label={`Toggle ${V4_PREVIEW_LABEL}`}
+          aria-describedby={descriptionId}
+        />
+        <Label
+          htmlFor={toggleId}
+          className="text-muted-foreground block min-w-0 cursor-pointer truncate text-sm font-normal"
+          title="V4"
+        >
+          V4
+        </Label>
+        <span id={descriptionId} className="sr-only">
+          {V4_PREVIEW_DESCRIPTION}
+        </span>
+      </div>
       <V4IntroDialog
         open={showIntroDialog}
         onConfirm={confirmIntroDialog}

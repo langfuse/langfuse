@@ -1,4 +1,6 @@
 import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
+import { EVALUATOR_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
+import { withFieldOptions } from "@/src/features/search-bar/lib/fields";
 
 describe("searchBarStore (draft-only)", () => {
   it("validates the draft on setDraft", () => {
@@ -136,6 +138,34 @@ describe("searchBarStore (draft-only)", () => {
     expect(store.getState().draft).toBe("statusMessage:foo");
   });
 
+  it("resetTo re-seeds when only the quotes of a metadata equality differ (text vs number)", () => {
+    const store = createSearchBarStore();
+    store.getState().actions.setDraft("metadata.attempt:=2");
+    store.getState().actions.resetTo('metadata.attempt:="2"');
+    expect(store.getState().draft).toBe('metadata.attempt:="2"');
+    // Quotes around a value that is no number change nothing: keep the draft.
+    store.getState().actions.setDraft('metadata.region:="eu"');
+    store.getState().actions.resetTo("metadata.region:=eu");
+    expect(store.getState().draft).toBe('metadata.region:="eu"');
+  });
+
+  it("resetTo keeps a typed numeric metadata equality whose number is canonicalized", () => {
+    for (const [typed, derived] of [
+      ["metadata.attempt:2.0", "metadata.attempt:=2"],
+      ["metadata.attempt:=2.50", "metadata.attempt:=2.5"],
+    ] as const) {
+      const s = createSearchBarStore();
+      s.getState().actions.setDraft(typed);
+      s.getState().actions.resetTo(derived);
+      expect(s.getState().draft, typed).toBe(typed);
+    }
+    // Quoted text equality stays verbatim, so `"2.0"` vs `"2"` re-seeds.
+    const text = createSearchBarStore();
+    text.getState().actions.setDraft('metadata.attempt:="2.0"');
+    text.getState().actions.resetTo('metadata.attempt:="2"');
+    expect(text.getState().draft).toBe('metadata.attempt:="2"');
+  });
+
   it("resetTo Number-normalizes a numeric score value (not categorical)", () => {
     // accuracy is numeric → `scores.accuracy:2.0` lowers + re-derives to `:2`;
     // keep the typed `.0`, mirroring `latency:2.0`.
@@ -160,6 +190,51 @@ describe("searchBarStore (draft-only)", () => {
     store.getState().actions.setDraft("refund level:ERROR");
     store.getState().actions.resetTo("level:ERROR refund");
     expect(store.getState().draft).toBe("level:ERROR refund");
+  });
+
+  it("preview overlays without touching the draft and clears on end", () => {
+    // The preview lane is display-only state: while a preset row is hovered
+    // the bar shows previewText, but the draft — including in-progress typing
+    // that was never committed — must survive untouched.
+    const store = createSearchBarStore();
+    store.getState().actions.setDraft("level:ERROR name:foo");
+    store.getState().actions.setPreview("latency:>10 ");
+    expect(store.getState().previewText).toBe("latency:>10 ");
+    expect(store.getState().draft).toBe("level:ERROR name:foo");
+    store.getState().actions.clearPreview();
+    expect(store.getState().previewText).toBeNull();
+    expect(store.getState().draft).toBe("level:ERROR name:foo");
+  });
+
+  it("clearPreview is a no-op when no preview is active (no churn re-render)", () => {
+    // Row leave/blur and the popover's close handler can all end the same
+    // preview; the extra calls must not notify subscribers.
+    const store = createSearchBarStore();
+    let notified = 0;
+    const unsub = store.subscribe(() => notified++);
+    store.getState().actions.clearPreview();
+    expect(notified).toBe(0);
+    store.getState().actions.setPreview("level:ERROR ");
+    store.getState().actions.setPreview("level:ERROR ");
+    expect(notified).toBe(1);
+    unsub();
+  });
+
+  it("a draft write ends the preview (edit always wins over overlay)", () => {
+    const store = createSearchBarStore();
+    store.getState().actions.setPreview("latency:>10 ");
+    store.getState().actions.setDraft("env:prod");
+    expect(store.getState().previewText).toBeNull();
+
+    store.getState().actions.setPreview("latency:>10 ");
+    store.getState().actions.resetTo("level:ERROR");
+    expect(store.getState().previewText).toBeNull();
+
+    const chip = createSearchBarStore();
+    chip.getState().actions.setDraft("level:ERROR env:dev");
+    chip.getState().actions.setPreview("latency:>10 ");
+    chip.getState().actions.removeChipSpan(0, 11);
+    expect(chip.getState().previewText).toBeNull();
   });
 
   it("revealInvalid marks the current draft; setDraft clears it", () => {
@@ -195,6 +270,24 @@ describe("searchBarStore (draft-only)", () => {
     st = { ...st, numericScoreNames: new Set<string>(["accuracy"]) };
     store.getState().actions.revalidate();
     expect(store.getState().draftValid).toBe(false);
+  });
+
+  it("revalidates drafts against the latest dynamic registry", () => {
+    let registry = withFieldOptions(
+      EVALUATOR_FIELD_REGISTRY,
+      "datasetName",
+      [],
+    );
+    const store = createSearchBarStore(undefined, () => registry);
+    store.getState().actions.setDraft('datasetName:"Filter QA Dataset"');
+    expect(store.getState().draftValid).toBe(false);
+
+    registry = withFieldOptions(EVALUATOR_FIELD_REGISTRY, "datasetName", [
+      { value: "dataset-id", displayValue: "Filter QA Dataset" },
+    ]);
+    store.getState().actions.revalidate();
+
+    expect(store.getState().draftValid).toBe(true);
   });
 
   it("revalidate reveals the red state when a valid draft flips invalid", () => {

@@ -1,0 +1,144 @@
+/**
+ * Date and time functions and intervals.
+ */
+import { ValueNode, type Expression } from "kysely";
+import { QueryCompileError } from "../errors";
+import {
+  type OperationNodeSource,
+  type ChExpression,
+  binaryOperation,
+  functionCall,
+} from "./builders";
+import { literal } from "./values";
+
+type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
+
+/** ClickHouse `dateDiff(unit, start, end)`, NULL when either date is NULL. */
+export function dateDiff<S, E>(
+  unit: DateDiffUnit,
+  start: Expression<S>,
+  end: Expression<E>,
+): ChExpression<number | Extract<S | E, null>> {
+  // ClickHouse requires the unit to be a constant, so it is inlined rather
+  // than bound. `DateDiffUnit` keeps it to known keywords.
+  return functionCall("dateDiff", [literal(unit), start, end]);
+}
+
+/**
+ * ClickHouse `formatDateTime(value, format)`. Pass the format as
+ * `literal(...)`: ClickHouse requires a constant.
+ */
+export function formatDateTime(
+  value: Expression<Date>,
+  format: Expression<string>,
+): ChExpression<string> {
+  return functionCall("formatDateTime", [value, format]);
+}
+
+function dateArg(value: Expression<Date> | Date): OperationNodeSource {
+  return value instanceof Date ? ValueNode.create(value) : value;
+}
+
+/** ClickHouse `toDate(value)`; a JS `Date` is bound. */
+export function toDate(value: Expression<Date> | Date): ChExpression<Date> {
+  return functionCall("toDate", [dateArg(value)]);
+}
+
+/** ClickHouse `toStartOfMinute(value)`; a JS `Date` is bound. */
+export function toStartOfMinute(
+  value: Expression<Date> | Date,
+): ChExpression<Date> {
+  return functionCall("toStartOfMinute", [dateArg(value)]);
+}
+
+/** ClickHouse `toStartOfHour(value)`; a JS `Date` is bound. */
+export function toStartOfHour(
+  value: Expression<Date> | Date,
+): ChExpression<Date> {
+  return functionCall("toStartOfHour", [dateArg(value)]);
+}
+
+/** ClickHouse `toMonday(value)`, the Monday of its week; a JS `Date` is bound. */
+export function toMonday(value: Expression<Date> | Date): ChExpression<Date> {
+  return functionCall("toMonday", [dateArg(value)]);
+}
+
+/** ClickHouse `toStartOfMonth(value)`; a JS `Date` is bound. */
+export function toStartOfMonth(
+  value: Expression<Date> | Date,
+): ChExpression<Date> {
+  return functionCall("toStartOfMonth", [dateArg(value)]);
+}
+
+/**
+ * ClickHouse `toUnixTimestamp64Milli(value)`: milliseconds since the epoch.
+ * `value` must be a `DateTime64` column; ClickHouse rejects `DateTime` and
+ * `Date`, which the registry also types as `Date`. The `Int64` result arrives
+ * as a JS `number`.
+ */
+export function toUnixTimestamp64Milli(
+  value: Expression<Date>,
+): ChExpression<number> {
+  return functionCall("toUnixTimestamp64Milli", [value]);
+}
+
+/** Units of {@link interval}, by the ClickHouse function that builds one. */
+const INTERVAL_FUNCTIONS = {
+  minute: "toIntervalMinute",
+  hour: "toIntervalHour",
+  day: "toIntervalDay",
+  week: "toIntervalWeek",
+  month: "toIntervalMonth",
+} as const;
+
+/** A unit {@link interval} takes: `minute`, `hour`, `day`, `week` or `month`. */
+export type IntervalUnit = keyof typeof INTERVAL_FUNCTIONS;
+
+/** A ClickHouse `Interval` value, as {@link interval} builds it. */
+export type IntervalValue = {
+  readonly interval: IntervalUnit;
+};
+
+/**
+ * `count` `unit`s: `interval(5, "minute")` → `toIntervalMinute(5)`, which
+ * ClickHouse reads as `INTERVAL 5 MINUTE`. `count` is inlined and must be a
+ * positive integer.
+ */
+export function interval(
+  count: number,
+  unit: IntervalUnit,
+): ChExpression<IntervalValue> {
+  if (!Number.isInteger(count) || count < 1) {
+    throw new QueryCompileError(
+      `interval count must be a positive integer, got ${count}.`,
+    );
+  }
+  return functionCall(INTERVAL_FUNCTIONS[unit], [
+    ValueNode.createImmediate(count),
+  ]);
+}
+
+/**
+ * `value - step`: the time `step` earlier, as ClickHouse computes it
+ * (`{p:DateTime64(3)} - toIntervalHour(1)`); a JS `Date` is bound. Chain
+ * calls for several steps.
+ */
+export function minusInterval(
+  value: Expression<Date> | Date,
+  step: Expression<IntervalValue>,
+): ChExpression<Date> {
+  return binaryOperation(dateArg(value), "-", step);
+}
+
+/**
+ * ClickHouse `toStartOfInterval(value, step)`, the start of the `step`-long
+ * bucket `value` falls in. A JS `Date` binds as `DateTime64(3)`, not as the
+ * type of the column it is bucketed beside; to bind another type, pass
+ * `typedValue(...)`.
+ */
+export function toStartOfInterval(
+  value: Expression<Date> | Date,
+  step: Expression<IntervalValue>,
+): ChExpression<Date> {
+  return functionCall("toStartOfInterval", [dateArg(value), step]);
+}

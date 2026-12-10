@@ -1,5 +1,7 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   getClickhouseEntityType,
   getCurrentSpan,
@@ -8,6 +10,7 @@ import {
   IngestionEventType,
   isS3SlowDownError,
   logger,
+  markProjectIngestFailure,
   markProjectS3Slowdown,
   QueueName,
   rawEventBucketPrefix,
@@ -17,7 +20,9 @@ import {
   redis,
   SecondaryIngestionQueue,
   TQueueJobTypes,
-  traceException,
+  type IngestionAttribution,
+  UNKNOWN_INGESTION_SDK_VALUE,
+  toClickhouseDateTime,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 
@@ -26,6 +31,16 @@ import { IngestionService } from "../services/IngestionService";
 import { ClickhouseWriter, TableName } from "../services/ClickhouseWriter";
 import { chunk } from "lodash";
 import { randomUUID } from "crypto";
+import {
+  exceedsNonSlowDownAttemptBudget,
+  logRetryableJobFailure,
+} from "./jobFailureLog";
+
+/**
+ * Attempts for secondary-queue failures other than S3 SlowDown. The queue's
+ * larger default budget only exists to outlast throttling.
+ */
+const SECONDARY_QUEUE_NON_SLOWDOWN_ATTEMPTS = 5;
 
 export const ingestionQueueProcessorBuilder = (
   enableRedirectToSecondaryQueue: boolean,
@@ -97,12 +112,12 @@ export const ingestionQueueProcessorBuilder = (
             `Skipping ingestion event ${job.data.payload.data.fileKey} for project ${job.data.payload.authCheck.scope.projectId}`,
           );
           return;
-        } else {
-          recordIncrement("langfuse.ingestion.recently_processed_cache", 1, {
-            type: job.data.payload.data.type,
-            skipped: "false",
-          });
         }
+
+        recordIncrement("langfuse.ingestion.recently_processed_cache", 1, {
+          type: job.data.payload.data.type,
+          skipped: "false",
+        });
       }
 
       // Check if project should be redirected to secondary queue
@@ -179,6 +194,12 @@ export const ingestionQueueProcessorBuilder = (
         events.push(...(Array.isArray(parsedFile) ? parsedFile : [parsedFile]));
       } else {
         eventFiles = await s3Client.listFiles(s3Prefix);
+        // Listings are ordered by key (client-supplied event ids), not by
+        // upload time. Sort so arrival order is upload order; score merges
+        // rely on that for same-timestamp re-sends.
+        eventFiles.sort(
+          (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+        );
 
         // Process files in batches
         // If a user has 5k events, this will likely take 100 seconds.
@@ -222,11 +243,8 @@ export const ingestionQueueProcessorBuilder = (
         totalS3DownloadSizeBytes,
       );
 
-      const firstS3WriteTime =
-        eventFiles
-          .map((fileRef) => fileRef.createdAt)
-          .sort()
-          .shift() ?? new Date();
+      // eventFiles is sorted by createdAt above.
+      const firstS3WriteTime = eventFiles[0]?.createdAt ?? new Date();
 
       if (events.length === 0) {
         logger.warn(
@@ -269,6 +287,14 @@ export const ingestionQueueProcessorBuilder = (
       const forwardToEventsTable =
         job.data.payload.data.forwardToEventsTable ??
         v4WritesToEventsTable(env);
+      const attribution: IngestionAttribution = {
+        ingestionApiKey: job.data.payload.data.ingestionApiKey ?? "",
+        ingestionSdkName:
+          job.data.payload.data.ingestionSdkName || UNKNOWN_INGESTION_SDK_VALUE,
+        ingestionSdkVersion:
+          job.data.payload.data.ingestionSdkVersion ||
+          UNKNOWN_INGESTION_SDK_VALUE,
+      };
 
       // Recover the canonical entity id from the downloaded event body, not
       // from the queue payload. On replay, `payload.data.eventBodyId` is the
@@ -295,9 +321,9 @@ export const ingestionQueueProcessorBuilder = (
           event_id: job.data.payload.data.fileKey,
           bucket_name: env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
           bucket_path: `${bucketPrefix}${fileName}`,
-          created_at: new Date().getTime(),
-          updated_at: new Date().getTime(),
-          event_ts: new Date().getTime(),
+          created_at: toClickhouseDateTime(),
+          updated_at: toClickhouseDateTime(),
+          event_ts: toClickhouseDateTime(),
           is_deleted: 0,
         });
       }
@@ -307,14 +333,15 @@ export const ingestionQueueProcessorBuilder = (
         prisma,
         clickhouseWriter,
         clickhouseClient(),
-      ).mergeAndWrite(
-        getClickhouseEntityType(events[0].type),
-        job.data.payload.authCheck.scope.projectId,
-        canonicalEntityId,
-        firstS3WriteTime,
+      ).mergeAndWrite({
+        eventType: getClickhouseEntityType(events[0].type),
+        projectId: job.data.payload.authCheck.scope.projectId,
+        entityId: canonicalEntityId,
+        createdAtTimestamp: firstS3WriteTime,
         events,
         forwardToEventsTable,
-      );
+        attribution,
+      });
     } catch (e) {
       // Check if this is a SlowDown error and mark the project for secondary queue
       if (isS3SlowDownError(e)) {
@@ -324,13 +351,43 @@ export const ingestionQueueProcessorBuilder = (
           { projectId, error: e },
         );
         await markProjectS3Slowdown(projectId);
+        markProjectIngestFailure(projectId, {
+          source: "ingestion_queue",
+          reason: "s3_slowdown",
+        });
+      } else {
+        markProjectIngestFailure(job.data.payload.authCheck.scope.projectId, {
+          source: "ingestion_queue",
+          reason: "processing_error",
+        });
       }
 
-      logger.error(
-        `Failed job ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,
-        e,
-      );
-      traceException(e);
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt ingestion event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message },
+        );
+        throw new UnrecoverableError(e.message);
+      }
+
+      logRetryableJobFailure({
+        message: `Failed job ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,
+        error: e,
+        job,
+      });
+      if (
+        !enableRedirectToSecondaryQueue &&
+        exceedsNonSlowDownAttemptBudget(
+          job,
+          e,
+          SECONDARY_QUEUE_NON_SLOWDOWN_ATTEMPTS,
+        )
+      ) {
+        throw new UnrecoverableError(
+          e instanceof Error ? e.message : String(e),
+        );
+      }
       throw e;
     }
   };

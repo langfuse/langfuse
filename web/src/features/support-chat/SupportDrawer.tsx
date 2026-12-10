@@ -1,7 +1,7 @@
 import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { X, Slash } from "lucide-react";
+import { X } from "@langfuse/icons";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -12,30 +12,29 @@ import {
 } from "@/src/components/ui/breadcrumb";
 import { IntroSection } from "@/src/features/support-chat/IntroSection";
 import { SuccessSection } from "@/src/features/support-chat/SuccessSection";
-import { SupportFormSection } from "@/src/features/support-chat/SupportFormSection";
+import { ConnectedSupportFormSection } from "@/src/features/support-chat/ConnectedSupportFormSection";
 import { cn } from "@/src/utils/tailwind";
 
-export const SupportDrawer = ({
+function SupportDrawerContent({
   showCloseButton = true,
-  className,
+  layout = "default",
 }: {
   showCloseButton?: boolean;
-  className?: string;
-}) => {
-  const { open, setOpen } = useSupportDrawer();
+  layout?: "default" | "mobileDrawer";
+}) {
+  const { setOpen, initialMode } = useSupportDrawer();
   const [currentMode, setCurrentMode] = useState<"intro" | "form" | "success">(
-    "intro",
+    initialMode,
   );
   const close = () => setOpen(false);
 
-  if (!open) return null;
-
   return (
     <div
-      className={cn([
+      className={cn(
         "bg-background flex h-full w-full min-w-0 flex-col",
-        className,
-      ])}
+        layout === "mobileDrawer" &&
+          "min-h-0 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
+      )}
     >
       <div className="bg-background">
         <div className="flex min-h-11 w-full items-center justify-between gap-1 px-4 py-1">
@@ -58,8 +57,8 @@ export const SupportDrawer = ({
                       </button>
                     </BreadcrumbLink>
                   </BreadcrumbItem>
-                  <BreadcrumbSeparator>
-                    <Slash />
+                  <BreadcrumbSeparator className="text-foreground-tertiary">
+                    /
                   </BreadcrumbSeparator>
                   <BreadcrumbItem>
                     <BreadcrumbPage>Email Engineer</BreadcrumbPage>
@@ -75,7 +74,7 @@ export const SupportDrawer = ({
               onClick={close}
               aria-label="Close"
             >
-              <X className="h-4 w-4" />
+              <X size="base" color="default" />
             </Button>
           )}
         </div>
@@ -88,7 +87,7 @@ export const SupportDrawer = ({
                 <IntroSection onStartForm={() => setCurrentMode("form")} />
               )}
               {currentMode === "form" && (
-                <SupportFormSection
+                <ConnectedSupportFormSection
                   onSuccess={() => setCurrentMode("success")}
                   onCancel={() => setCurrentMode("intro")}
                 />
@@ -102,4 +101,15 @@ export const SupportDrawer = ({
       </div>
     </div>
   );
-};
+}
+
+export function SupportDrawer(props: {
+  showCloseButton?: boolean;
+  layout?: "default" | "mobileDrawer";
+}) {
+  const { openEpoch } = useSupportDrawer();
+
+  // Keyed by openEpoch so re-opening (openWithMode while already open)
+  // remounts the content and re-seeds mode/topic from the provider.
+  return <SupportDrawerContent key={openEpoch} {...props} />;
+}

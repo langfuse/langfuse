@@ -1,13 +1,7 @@
-import { InfoIcon } from "lucide-react";
+import { InfoIcon } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
 import { usdFormatter } from "@/src/utils/numbers";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
 type EstimatedCostRowProps = {
   projectId: string;
@@ -36,7 +30,7 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
         <span className="text-muted-foreground shrink-0">
           Est. LLM API Key Cost:
         </span>
-        <Skeleton className="h-4 w-16" />
+        <div className="bg-skeleton h-4 w-16 rounded-md" />
       </div>
     );
   }
@@ -67,15 +61,12 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
       <span className="text-muted-foreground shrink-0">
         Est. LLM API Key Cost:
       </span>
-      <span className="flex items-center gap-1 font-medium">
+      <span className="flex items-center gap-1 font-bold">
         {formatCostEstimate(totalEstimate)}
         {isPartial ? "*" : ""}
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <InfoIcon className="text-muted-foreground h-3 w-3" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs space-y-2 p-3">
+        <CustomTooltip
+          content={
+            <div className="space-y-2">
               <p className="text-xs">
                 Expected cost on your linked API key (not Langfuse). Estimated
                 from average evaluator execution cost over the last 7 days.
@@ -88,7 +79,9 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
                       key={id}
                       className="flex justify-between gap-4 text-xs"
                     >
-                      <span className="truncate">{name}</span>
+                      <span className="truncate" title={name}>
+                        {name}
+                      </span>
                       <span className="shrink-0 tabular-nums">
                         {entry
                           ? formatCostEstimate(entry.avgCost * observationCount)
@@ -103,9 +96,13 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
                   *Partial estimate. Some evaluators have no execution history.
                 </p>
               ) : null}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+            </div>
+          }
+        >
+          {({ getTriggerProps }) => (
+            <InfoIcon {...getTriggerProps()} size="sm" color="muted" />
+          )}
+        </CustomTooltip>
       </span>
     </div>
   );

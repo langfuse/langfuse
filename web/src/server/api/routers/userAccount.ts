@@ -4,11 +4,33 @@ import {
   authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
-import { StringNoHTML } from "@langfuse/shared";
-import { Role, Prisma } from "@langfuse/shared/src/db";
-import type { PrismaClient } from "@langfuse/shared/src/db";
+import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
+import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
+import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
+import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
+import {
+  isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
+  personalFeaturePreviewFlags,
+  INTERNAL_FEATURE_FLAG,
+} from "@/src/features/feature-flags/available-flags";
+import { setUserFeaturePreview } from "@/src/features/feature-flags/server/organizationFeatureFlags";
+import {
+  hasInternalAccess,
+  isInternalViewEnabled,
+} from "@/src/features/feature-flags/utils";
+import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
+
+// Deleting a user fires a foreign-key action on every table that references
+// users, and many of those columns are unindexed, so the delete scans those
+// tables. On a cold cache that exceeds Prisma's 5s interactive default.
+const DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS = 30_000;
 
 const updateDisplayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -72,6 +94,30 @@ async function checkUserCanBeDeleted(
 }
 
 export const userAccountRouter = createTRPCRouter({
+  setViewMode: authenticatedProcedure
+    .input(z.object({ mode: z.enum(["INTERNAL", "EXTERNAL"]) }))
+    .mutation(async ({ input, ctx }) => {
+      if (
+        input.mode === "INTERNAL" &&
+        !hasInternalAccess({
+          email: ctx.session.user.email,
+          isExperimentalFeaturesEnabled:
+            env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
+        })
+      ) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Internal view is only available to eligible users.",
+        });
+      }
+      await setUserFeaturePreview({
+        prisma: ctx.prisma,
+        userId: ctx.session.user.id,
+        flag: INTERNAL_FEATURE_FLAG,
+        enabled: input.mode === "INTERNAL",
+      });
+      return { success: true };
+    }),
   checkCanDelete: authenticatedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
     return checkUserCanBeDeleted(userId, ctx.prisma);
@@ -95,52 +141,60 @@ export const userAccountRouter = createTRPCRouter({
       };
     }),
 
+  signOutAllSessions: authenticatedProcedure.mutation(async ({ ctx }) => {
+    await advanceSessionsExpiredAtForUser(ctx.session.user.id, ctx.prisma);
+
+    return { success: true };
+  }),
+
   setFeaturePreviewEnabled: authenticatedProcedure
     .input(
       z.object({
         // Allowlist of user-toggleable Feature Preview flags (the Feature
         // Preview modal). Keep in sync with the modal's preview registry.
-        flag: z.enum(["inAppAgent", "searchBar"]),
+        flag: z.enum(personalFeaturePreviewFlags),
         enabled: z.boolean(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session.user.id;
 
-      if (input.enabled && !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
+      if (
+        isInternalFeaturePreviewFlag(input.flag) &&
+        !isInternalViewEnabled(ctx.session) &&
+        !ctx.session.user.featureFlags[input.flag]
+      ) {
+        throw new ForbiddenError(
+          "This feature preview requires Internal view or an existing feature grant.",
+        );
+      }
+
+      const canEnableFeaturePreviews =
+        Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
+
+      if (
+        input.enabled &&
+        !isInternalFeaturePreviewFlag(input.flag) &&
+        !canEnableFeaturePreviews
+      ) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
-          message:
-            "Feature previews are not available in self-hosted deployments.",
+          message: `Feature previews require ${V4_PREVIEW_LABEL} on self-hosted deployments.`,
         });
       }
 
-      // Serializable transaction: the read-modify-write of the featureFlags
-      // array is not atomic on its own, so two parallel toggles of DIFFERENT
-      // flags from one tab (the modal only disables the in-flight row) would
-      // last-write-wins and silently drop one. Mirrors the `delete` mutation.
-      await ctx.prisma.$transaction(
-        async (tx) => {
-          const currentUser = await tx.user.findUnique({
-            where: { id: userId },
-            select: { featureFlags: true },
-          });
-          if (!currentUser) {
-            throw new TRPCError({
-              code: "NOT_FOUND",
-              message: "User not found",
-            });
-          }
-          const nextFeatureFlags = input.enabled
-            ? Array.from(new Set([...currentUser.featureFlags, input.flag]))
-            : currentUser.featureFlags.filter((flag) => flag !== input.flag);
-          await tx.user.update({
-            where: { id: userId },
-            data: { featureFlags: { set: nextFeatureFlags } },
-          });
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
+      // The helper serializes and retries the read-modify-write so parallel
+      // toggles of different flags cannot silently drop one another.
+      await setUserFeaturePreview({
+        prisma: ctx.prisma,
+        userId,
+        flag: input.flag,
+        enabled: input.enabled,
+      });
 
       return {
         success: true,
@@ -154,8 +208,9 @@ export const userAccountRouter = createTRPCRouter({
 
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
-    await ctx.prisma.$transaction(
-      async (tx) => {
+    const { sfdcRemovals } = await withTransaction(
+      withPrisma(ctx.session, ctx.prisma),
+      async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
 
@@ -167,14 +222,48 @@ export const userAccountRouter = createTRPCRouter({
           });
         }
 
+        // Capture org memberships before the cascade delete wipes them; they
+        // are synced to SFDC only after the transaction commits. NONE roles
+        // hold no SFDC org-member bridge, so there is nothing to remove.
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { email: true },
+        });
+        const memberships = await tx.organizationMembership.findMany({
+          where: { userId, role: { not: Role.NONE } },
+          select: { orgId: true },
+        });
+
+        await deleteApiKeys(txCtx, { userId });
+
         // Delete the user (cascade will handle related records)
+        await tx.sessionView.deleteMany({
+          where: { createdBy: userId, ownership: "PRIVATE" },
+        });
         await tx.user.delete({
           where: { id: userId },
         });
+
+        return {
+          sfdcRemovals: memberships.map(({ orgId }) => ({
+            orgId,
+            email: user?.email,
+          })),
+        };
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS,
       },
+    );
+
+    // SFDC: remove every org-member bridge the cascade just deleted. After
+    // commit so a rolled-back delete never desyncs SFDC; removeUser never
+    // throws, so per-org failures cannot fail the mutation.
+    await Promise.all(
+      sfdcRemovals.map(({ orgId, email }) =>
+        getSfdcService()?.removeUser({ orgId, userId, email }),
+      ),
     );
 
     return {
@@ -278,7 +367,8 @@ export const userAccountRouter = createTRPCRouter({
           : [],
       });
 
-      if (!userCanToggleV4) {
+      // Rollout-locked users may recover a missing opt-in, but cannot opt out.
+      if (!userCanToggleV4 && !input.enabled) {
         return {
           success: true,
           v4BetaEnabled: userRolloutState.v4BetaEnabled,
@@ -294,7 +384,7 @@ export const userAccountRouter = createTRPCRouter({
       return {
         success: true,
         v4BetaEnabled: input.enabled,
-        canToggleV4: true,
+        canToggleV4: userCanToggleV4,
       };
     }),
 });

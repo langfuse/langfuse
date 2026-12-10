@@ -2,13 +2,7 @@
 
 set -euo pipefail
 
-if ! command -v corepack >/dev/null 2>&1; then
-  echo "corepack is required. Use an environment with Node.js 24 support."
-  exit 1
-fi
-
-corepack enable
-corepack prepare pnpm@11.4.0 --activate
+source scripts/agents/enable-pnpm.sh
 
 pnpm install --frozen-lockfile
 

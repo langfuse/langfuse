@@ -1,27 +1,22 @@
+import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
-import * as z from "zod/v4";
 import {
   isProgressRow,
   isRow,
   isException,
   ClickHouseResourceError,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
+  logger,
 } from "@langfuse/shared/src/server";
-import { RESOURCE_LIMIT_ERROR_MESSAGE } from "@langfuse/shared";
-import { logger } from "@langfuse/shared/src/server";
 
 import { getServerAuthSession } from "@/src/server/auth";
-import { sendAdminAccessWebhook } from "@/src/server/adminAccessWebhook";
-import { prisma } from "@langfuse/shared/src/db";
 import {
   prepareExecuteQuery,
   toClickhouseQueryOpts,
 } from "@langfuse/shared/query/server";
-import {
-  query as customQuery,
-  validateQuery,
-  viewVersions,
-} from "@langfuse/shared/query";
+import { validateQuery } from "@langfuse/shared/query";
+import { executeQueryInput } from "@/src/features/dashboard/server/executeQueryInput";
 export type SSEEvent =
   | { type: "progress"; progress: object }
   | { type: "row"; row: Record<string, unknown> }
@@ -41,11 +36,29 @@ function formatSSEEvent(event: SSEEvent): string {
   }
 }
 
-const inputSchema = z.object({
-  projectId: z.string(),
-  query: customQuery,
-  version: viewVersions.optional().default("v1"),
-});
+async function writeSSEEvent(
+  res: NextApiResponse,
+  event: SSEEvent,
+  clientClosed: AbortSignal,
+): Promise<boolean> {
+  if (clientClosed.aborted) {
+    return false;
+  }
+
+  if (res.write(formatSSEEvent(event))) {
+    return true;
+  }
+
+  try {
+    await once(res, "drain", { signal: clientClosed });
+    return !clientClosed.aborted;
+  } catch (error) {
+    if (clientClosed.aborted) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 export default async function handler(
   req: NextApiRequest,
@@ -63,13 +76,13 @@ export default async function handler(
     return;
   }
 
-  const parsed = inputSchema.safeParse(req.body);
+  const parsed = executeQueryInput.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: "Invalid input", errors: parsed.error });
     return;
   }
 
-  const { projectId, query, version } = parsed.data;
+  const { projectId, query, version, agentScope } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -79,30 +92,8 @@ export default async function handler(
     .find((project) => project.id === projectId);
 
   if (!sessionProject) {
-    if (session.user.admin === true) {
-      const dbProject = await prisma.project.findFirst({
-        select: { orgId: true },
-        where: { id: projectId, deletedAt: null },
-      });
-      if (!dbProject) {
-        res.status(404).json({ message: "Project not found" });
-        return;
-      }
-      await sendAdminAccessWebhook({
-        email: session.user.email,
-        projectId,
-        orgId: dbProject.orgId,
-      });
-    } else {
-      res.status(403).json({ message: "Not a member of this project" });
-      return;
-    }
-  } else if (session.user.admin === true) {
-    await sendAdminAccessWebhook({
-      email: session.user.email,
-      projectId,
-      orgId: sessionProject.organization.id,
-    });
+    res.status(403).json({ message: "Not a member of this project" });
+    return;
   }
 
   if (session.user.v4BetaEnabled !== true) {
@@ -127,14 +118,24 @@ export default async function handler(
   });
   res.flushHeaders();
 
-  let aborted = false;
-  req.on("close", () => {
-    aborted = true;
-  });
+  // A closed client should also stop the ClickHouse query, not just this
+  // response: aborting the signal tears down the CH request (and counts the
+  // query as client_closed), and cancel_http_readonly_queries_on_client_close
+  // makes ClickHouse kill the query on that close instead of running the
+  // abandoned aggregation to completion. max_execution_time still bounds the
+  // stragglers either way.
+  const clientClosed = new AbortController();
+  // `res`, not `req`: the request stream can end once the POST body is
+  // consumed, while the response lives for the whole stream — its close
+  // fires on a client disconnect mid-stream (and only after res.end() on
+  // the happy path, where the loop has already finished).
+  const onClientClosed = () => clientClosed.abort();
+  res.on("close", onClientClosed);
 
   try {
     const prepared = await prepareExecuteQuery({
       projectId,
+      agentScope,
       query,
       version,
       enableSingleLevelOptimization: version === "v2",
@@ -143,50 +144,85 @@ export default async function handler(
 
     for await (const event of queryClickhouseWithProgress<
       Record<string, unknown>
-    >(chOpts)) {
-      if (aborted) break;
-
+    >({
+      ...chOpts,
+      abortSignal: clientClosed.signal,
+      tags: {
+        ...chOpts.tags,
+        surface: "internalapi",
+        route: "POST /api/dashboard/execute-query-stream",
+      },
+      clickhouseSettings: {
+        ...chOpts.clickhouseSettings,
+        cancel_http_readonly_queries_on_client_close: 1,
+      },
+    })) {
       if (isProgressRow(event)) {
-        res.write(
-          formatSSEEvent({ type: "progress", progress: event.progress }),
-        );
+        if (
+          !(await writeSSEEvent(
+            res,
+            { type: "progress", progress: event.progress },
+            clientClosed.signal,
+          ))
+        ) {
+          break;
+        }
       } else if (isRow<Record<string, unknown>>(event)) {
-        res.write(formatSSEEvent({ type: "row", row: event.row }));
+        if (
+          !(await writeSSEEvent(
+            res,
+            { type: "row", row: event.row },
+            clientClosed.signal,
+          ))
+        ) {
+          break;
+        }
       } else if (isException(event)) {
-        const isResource =
-          ClickHouseResourceError.wrapIfResourceError(
-            new Error(event.exception),
-          ) instanceof ClickHouseResourceError;
+        const exception = ClickHouseResourceError.wrapIfResourceError(
+          new Error(event.exception),
+        );
         logger.error(
           `[execute-query-stream] ClickHouse exception: ${event.exception}`,
           { projectId },
         );
-        const userMessage = isResource
-          ? RESOURCE_LIMIT_ERROR_MESSAGE
-          : event.exception;
-        res.write(formatSSEEvent({ type: "error", message: userMessage }));
+        const userMessage =
+          exception instanceof ClickHouseResourceError
+            ? exception.adviceMessage
+            : event.exception;
+        await writeSSEEvent(
+          res,
+          { type: "error", message: userMessage },
+          clientClosed.signal,
+        );
         return;
       }
     }
 
-    if (!aborted) {
-      res.write(formatSSEEvent({ type: "done" }));
+    if (!clientClosed.signal.aborted) {
+      await writeSSEEvent(res, { type: "done" }, clientClosed.signal);
     }
   } catch (error) {
-    if (!aborted) {
+    if (!clientClosed.signal.aborted) {
       logger.error("[execute-query-stream] Query failed", {
         error: error instanceof Error ? error.message : String(error),
         projectId,
       });
-      const message =
-        error instanceof ClickHouseResourceError
-          ? RESOURCE_LIMIT_ERROR_MESSAGE
-          : error instanceof Error
-            ? error.message
-            : "Internal server error";
-      res.write(formatSSEEvent({ type: "error", message }));
+      const message = (() => {
+        if (error instanceof ClickHouseResourceError) {
+          return error.adviceMessage;
+        }
+        if (error instanceof Error) {
+          return error.message;
+        }
+        return "Internal server error";
+      })();
+      await writeSSEEvent(res, { type: "error", message }, clientClosed.signal);
     }
   } finally {
-    res.end();
+    try {
+      res.end();
+    } finally {
+      res.removeListener("close", onClientClosed);
+    }
   }
 }
