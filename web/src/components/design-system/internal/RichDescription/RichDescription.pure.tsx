@@ -1,6 +1,6 @@
 import { SquareArrowOutUpRight } from "@langfuse/icons";
 
-import { assertUnreachable } from "@/src/utils/types";
+import { assertUnreachable } from "@/src/fns/assertUnreachable.pure";
 
 export type RichDescription =
   | string

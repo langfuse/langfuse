@@ -1,7 +1,7 @@
 import {
   RichDescription as RichDescriptionContent,
   type RichDescription,
-} from "@/src/components/design-system/internal/RichDescription/RichDescription";
+} from "@/src/components/design-system/internal/RichDescription/RichDescription.pure";
 
 export function FormFieldDescription({
   description,

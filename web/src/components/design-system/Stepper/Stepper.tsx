@@ -6,7 +6,7 @@ import { Check, ChevronDown } from "@langfuse/icons";
 import {
   RichDescription as RichDescriptionContent,
   type RichDescription,
-} from "@/src/components/design-system/internal/RichDescription/RichDescription";
+} from "@/src/components/design-system/internal/RichDescription/RichDescription.pure";
 
 export type { RichDescription };
 
