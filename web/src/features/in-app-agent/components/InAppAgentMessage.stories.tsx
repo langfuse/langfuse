@@ -118,6 +118,7 @@ export const AssistantTextWithLongFeedbackComment = meta.story({
 // including lines after a single line break.
 export const AssistantTextWithCallToActionLinks = meta.story({
   name: "(Test) Call To Action Links",
+  globals: { theme: "dark" },
   parameters: {
     nextjs: { router: { query: { projectId: "project-1" } } },
   },
@@ -148,7 +149,7 @@ export const AssistantTextWithCallToActionLinks = meta.story({
       ].join("\n"),
     },
   },
-  play: async ({ canvas, canvasElement }) => {
+  play: async ({ canvas }) => {
     const links = canvas.getAllByRole("link");
     await expect(links).toHaveLength(9);
     const ctaLinks = links.filter((link) =>
@@ -161,19 +162,12 @@ export const AssistantTextWithCallToActionLinks = meta.story({
     const bodyParagraph = canvas.getByText("The dashboard is ready.");
     await expect(bodyParagraph).toBeVisible();
 
-    const root = canvasElement.ownerDocument.documentElement;
-    const wasDark = root.classList.contains("dark");
-    root.classList.add("dark");
-    try {
-      const bodyColor = getComputedStyle(bodyParagraph).color;
-      await expect(getComputedStyle(ctaLinks[0]).color).toBe(bodyColor);
-      await expect(
-        getComputedStyle(canvas.getByRole("link", { name: "members settings" }))
-          .color,
-      ).not.toBe(bodyColor);
-    } finally {
-      root.classList.toggle("dark", wasDark);
-    }
+    const bodyColor = getComputedStyle(bodyParagraph).color;
+    await expect(getComputedStyle(ctaLinks[0]).color).toBe(bodyColor);
+    await expect(
+      getComputedStyle(canvas.getByRole("link", { name: "members settings" }))
+        .color,
+    ).not.toBe(bodyColor);
   },
 });
 
