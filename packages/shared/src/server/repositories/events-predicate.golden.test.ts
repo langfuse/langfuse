@@ -902,6 +902,16 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       expect(ids([unset])).toEqual(ids([]));
     }
     expect(
+      ids([
+        {
+          type: "boolean",
+          column: "requireAgentRun",
+          operator: "<>",
+          value: false,
+        },
+      ]),
+    ).toEqual(ids([runFilter(true)]));
+    expect(
       compileEventsRowConditions({
         projectId: PROJECT_ID,
         filter: [runFilter(true)],
