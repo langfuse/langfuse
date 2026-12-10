@@ -1,11 +1,10 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-style-props */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import React, { useMemo, useRef } from "react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { useRouter } from "next/router";
-import { type IconComponent, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -878,15 +877,7 @@ function FormHeading({ isEdit, name }: { isEdit: boolean; name: string }) {
 }
 
 /** Header pins a section title to the top of the scrolling CardContent. */
-const Header = ({
-  title,
-  step,
-  icon: Icon,
-}: {
-  title: string;
-  step?: number;
-  icon?: IconComponent;
-}) => (
+const Header = ({ title, step }: { title: string; step?: number }) => (
   <div className="sticky top-0 z-10">
     <h3 className="bg-background flex items-center gap-2 pt-2 text-lg font-bold">
       {step != null ? (
@@ -894,7 +885,6 @@ const Header = ({
           {step}
         </span>
       ) : null}
-      {Icon ? <Icon size="lg" aria-hidden="true" /> : null}
       {title}
     </h3>
     {/* Fades content out as it slides under the pinned title. */}
@@ -909,17 +899,13 @@ const Header = ({
 const Section = ({
   title,
   step,
-  icon,
   hasNextStep = false,
   children,
-  className,
 }: {
   title: string;
   step?: number;
-  icon?: IconComponent;
   hasNextStep?: boolean;
   children: React.ReactNode;
-  className?: string;
 }) => (
   <div className="relative">
     {hasNextStep && (
@@ -928,8 +914,8 @@ const Section = ({
         className="bg-border absolute top-9 bottom-0 left-3 w-px -translate-x-1/2"
       />
     )}
-    <Header title={title} step={step} icon={icon} />
-    <div className={cn("space-y-4 pr-2 pb-4 pl-8", className)}>{children}</div>
+    <Header title={title} step={step} />
+    <div className="space-y-4 pr-2 pb-4 pl-8">{children}</div>
   </div>
 );
 

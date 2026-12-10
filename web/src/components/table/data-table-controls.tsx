@@ -1,5 +1,5 @@
 /* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/no-margin-on-root-elements */
 import {
   type default as React,
   useContext,
@@ -600,7 +600,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -624,7 +623,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -648,7 +646,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -1279,7 +1276,6 @@ interface KeyValueFacetProps extends BaseFacetProps {
   displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface NumericKeyValueFacetProps extends BaseFacetProps {
@@ -1287,7 +1283,6 @@ interface NumericKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: NumericKeyValueFilterEntry[];
   onChange: (filters: NumericKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface BooleanKeyValueFacetProps extends BaseFacetProps {
@@ -1295,7 +1290,6 @@ interface BooleanKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: BooleanKeyValueFilterEntry[];
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface StringKeyValueFacetProps extends BaseFacetProps {
@@ -1311,12 +1305,12 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
 const FilterAccordionItemPrimitive = AccordionPrimitive.Item;
 
 const FilterAccordionContent = ({
-  className,
   children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) => (
-  <AccordionPrimitive.Content className="overflow-hidden text-sm" {...props}>
-    <div className={cn("pt-1 pb-2", className)}>{children}</div>
+}: {
+  children: React.ReactNode;
+}) => (
+  <AccordionPrimitive.Content className="overflow-hidden text-sm">
+    <div className="pt-1 pb-2">{children}</div>
   </AccordionPrimitive.Content>
 );
 
@@ -1415,7 +1409,7 @@ function FilterAccordionItem({
           </FacetHeader>
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
-      <FilterAccordionContent className="pb-2">
+      <FilterAccordionContent>
         <fieldset
           disabled={isDisabled}
           className={cn(
@@ -1866,7 +1860,6 @@ function KeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: KeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1893,7 +1886,7 @@ function KeyValueFacet({
           displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1916,7 +1909,6 @@ function NumericKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: NumericKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1941,7 +1933,7 @@ function NumericKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1964,7 +1956,6 @@ function BooleanKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: BooleanKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1989,7 +1980,7 @@ function BooleanKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>

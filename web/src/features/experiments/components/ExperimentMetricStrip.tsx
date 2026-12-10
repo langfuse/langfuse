@@ -236,7 +236,6 @@ export function ExperimentMetricStrip({
             dimensions={[...widgetConfig.dimensions]}
             view={widgetConfig.view}
             schedulerId={`experiments-chart-${slot.id}`}
-            layoutHint="tight"
             entityDimensionLabelMap={entityDimensionLabelMap}
             emptyState={EMPTY_PLOT}
             legendPosition="none"

@@ -67,13 +67,7 @@ type RowData = {
   totalCost: string;
 };
 
-export function UsersTable({
-  isV4,
-  showControlsInPageHeader = false,
-}: {
-  isV4: boolean;
-  showControlsInPageHeader?: boolean;
-}) {
+export function UsersTable({ isV4 }: { isV4: boolean }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
 
@@ -569,17 +563,15 @@ export function UsersTable({
   return (
     <DataTableControlsProvider tableName={usersFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader && (
-          <TableHeaderControls
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-          />
-        )}
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+        />
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
@@ -606,8 +598,6 @@ export function UsersTable({
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
