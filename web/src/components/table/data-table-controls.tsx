@@ -598,10 +598,9 @@ export function DataTableControls({
           displayByKeyValue={filter.displayByKeyValue}
           value={filter.value}
           onChange={filter.onChange}
-          isActive={filter.isActive}
-          onReset={filter.onReset}
-          keyPlaceholder="Name"
-          isDisabled={facetDisabled}
+            isActive={filter.isActive}
+            onReset={filter.onReset}
+            isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
       );
@@ -1279,7 +1278,6 @@ interface KeyValueFacetProps extends BaseFacetProps {
   displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface NumericKeyValueFacetProps extends BaseFacetProps {
@@ -1866,7 +1864,6 @@ function KeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: KeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1893,7 +1890,7 @@ function KeyValueFacet({
           displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
