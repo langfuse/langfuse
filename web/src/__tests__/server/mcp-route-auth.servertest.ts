@@ -2,6 +2,11 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 
 import { randomUUID } from "crypto";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/server";
 import { env } from "@/src/env.mjs";
 import {
   createApiKey,
@@ -22,8 +27,13 @@ import { handleListProjects } from "@/src/features/mcp/server/projects/tools/lis
 import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
+import { createPromptInDb } from "./mcp-helpers";
 
 type KeyPair = { publicKey: string; secretKey: string };
+type McpToolResponse = {
+  result?: { content: { type: string; text: string }[]; isError?: boolean };
+  error?: { code: number; message: string };
+};
 
 // The authenticator reads the admin key when imported.
 const { adminApiKey } = vi.hoisted(() => {
@@ -48,6 +58,14 @@ const baseHeaders = {
   accept: "application/json, text/event-stream",
 };
 
+const modernProtocolVersion = "2026-07-28";
+
+const projectNotFoundMessage =
+  "Project not found or this API key has no access to it.";
+
+const permissionDeniedMessage = (action: string) =>
+  `Access denied. The "${action}" permission is required to access this resource.`;
+
 /** callMcp invokes the MCP route with a POST initialize, returning the status code. */
 async function callMcp(authorization: Record<string, string>): Promise<number> {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
@@ -57,6 +75,63 @@ async function callMcp(authorization: Record<string, string>): Promise<number> {
   });
   await mcpHandler(req, res);
   return res._getStatusCode();
+}
+
+/** callMcpTool invokes tools/call on the real MCP route with a secret key. */
+async function callMcpTool(
+  key: KeyPair,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+    method: "POST",
+    body: {
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: {
+        name,
+        arguments: args,
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
+          [CLIENT_CAPABILITIES_META_KEY]: {},
+        },
+      },
+      id: 1,
+    },
+    headers: {
+      ...baseHeaders,
+      "mcp-protocol-version": modernProtocolVersion,
+      "mcp-method": "tools/call",
+      "mcp-name": name,
+      authorization: `Bearer ${key.secretKey}`,
+    },
+  });
+  await mcpHandler(req, res);
+  return {
+    status: res._getStatusCode(),
+    body: JSON.parse(res._getData()) as McpToolResponse,
+  };
+}
+
+/** parseToolJson parses the JSON text returned by a successful MCP tool call. */
+function parseToolJson<T>(body: McpToolResponse): T {
+  expect(body.error).toBeUndefined();
+  expect(body.result?.isError).not.toBe(true);
+  const text = body.result?.content[0]?.text;
+  expect(text).toBeDefined();
+  return JSON.parse(text!) as T;
+}
+
+/** expectToolDenied asserts both the HTTP status and JSON-RPC error of a denied tool call. */
+function expectToolDenied(
+  response: { status: number; body: McpToolResponse },
+  message: string,
+) {
+  expect(response.status).toBe(200);
+  expect(response.body.error).toEqual({
+    code: ProtocolErrorCode.InvalidRequest,
+    message,
+  });
 }
 
 /** createKey creates an api key with a role, bound to a project or to the organization. */
@@ -207,5 +282,181 @@ describe("MCP route auth", () => {
       projects: { id: string }[];
     };
     expect(result.projects.map((p) => p.id)).not.toContain(deleted.id);
+  });
+
+  describe("limited-role organization keys", () => {
+    const limitedRoles = ["VIEWER", "APPLICATION", "SCORES_INGEST"] as const;
+    type LimitedRole = (typeof limitedRoles)[number];
+
+    let foreignProjectId = "";
+    let firstPromptName = "";
+    let secondPromptName = "";
+    let foreignPromptName = "";
+    let keysByRole: Record<LimitedRole, KeyPair>;
+
+    beforeAll(async () => {
+      const foreign = await createOrgProjectAndApiKey();
+      foreignProjectId = foreign.projectId;
+
+      firstPromptName = `org-role-first-${randomUUID()}`;
+      secondPromptName = `org-role-second-${randomUUID()}`;
+      foreignPromptName = `org-role-foreign-${randomUUID()}`;
+
+      await Promise.all([
+        createPromptInDb({
+          name: firstPromptName,
+          prompt: "first project prompt",
+          projectId,
+        }),
+        createPromptInDb({
+          name: secondPromptName,
+          prompt: "second project prompt",
+          projectId: secondProjectId,
+        }),
+        createPromptInDb({
+          name: foreignPromptName,
+          prompt: "foreign org prompt",
+          projectId: foreignProjectId,
+        }),
+      ]);
+
+      keysByRole = {
+        VIEWER: await createKey({ orgId, role: "VIEWER" }),
+        APPLICATION: await createKey({ orgId, role: "APPLICATION" }),
+        SCORES_INGEST: await createKey({ orgId, role: "SCORES_INGEST" }),
+      };
+    });
+
+    it.each(["VIEWER", "APPLICATION"] as const)(
+      "%s organization key reads prompts in each authorized project without cross-project leakage",
+      async (role) => {
+        const key = keysByRole[role];
+
+        const first = await callMcpTool(key, "listPrompts", { projectId });
+        expect(first.status).toBe(200);
+        const firstNames = parseToolJson<{ data: { name: string }[] }>(
+          first.body,
+        ).data.map((p) => p.name);
+        expect(firstNames).toContain(firstPromptName);
+        expect(firstNames).not.toContain(secondPromptName);
+        expect(firstNames).not.toContain(foreignPromptName);
+
+        const second = await callMcpTool(key, "listPrompts", {
+          projectId: secondProjectId,
+        });
+        expect(second.status).toBe(200);
+        const secondNames = parseToolJson<{ data: { name: string }[] }>(
+          second.body,
+        ).data.map((p) => p.name);
+        expect(secondNames).toContain(secondPromptName);
+        expect(secondNames).not.toContain(firstPromptName);
+        expect(secondNames).not.toContain(foreignPromptName);
+      },
+    );
+
+    it("enforces role-derived read scope boundaries across authorized projects", async () => {
+      // VIEWER holds datasets:read across both projects; APPLICATION does not.
+      for (const targetProjectId of [projectId, secondProjectId]) {
+        const viewerDatasets = await callMcpTool(
+          keysByRole.VIEWER,
+          "listDatasets",
+          { projectId: targetProjectId },
+        );
+        expect(viewerDatasets.status).toBe(200);
+        expect(
+          parseToolJson<{ data: unknown[] }>(viewerDatasets.body).data,
+        ).toEqual(expect.any(Array));
+
+        const appDatasets = await callMcpTool(
+          keysByRole.APPLICATION,
+          "listDatasets",
+          { projectId: targetProjectId },
+        );
+        expectToolDenied(appDatasets, permissionDeniedMessage("datasets:read"));
+
+        // SCORES_INGEST holds only scores:save, so prompts:read is denied in every project.
+        const scoresPrompts = await callMcpTool(
+          keysByRole.SCORES_INGEST,
+          "listPrompts",
+          { projectId: targetProjectId },
+        );
+        expectToolDenied(
+          scoresPrompts,
+          permissionDeniedMessage("prompts:read"),
+        );
+      }
+
+      // SCORES_INGEST also lacks project:read, so listProjects returns no projects.
+      const projects = await callMcpTool(
+        keysByRole.SCORES_INGEST,
+        "listProjects",
+        {},
+      );
+      expect(projects.status).toBe(200);
+      expect(parseToolJson<{ projects: unknown[] }>(projects.body)).toEqual({
+        projects: [],
+      });
+    });
+
+    it.each(limitedRoles)(
+      "%s organization key is denied mutating tools across authorized projects",
+      async (role) => {
+        const key = keysByRole[role];
+        const deniedInFirst = `denied-${role.toLowerCase()}-first-${randomUUID()}`;
+        const deniedInSecond = `denied-${role.toLowerCase()}-second-${randomUUID()}`;
+
+        const mutateFirst = await callMcpTool(key, "createTextPrompt", {
+          projectId,
+          name: deniedInFirst,
+          prompt: "blocked",
+        });
+        expectToolDenied(mutateFirst, permissionDeniedMessage("prompts:CUD"));
+
+        const mutateSecond = await callMcpTool(key, "createTextPrompt", {
+          projectId: secondProjectId,
+          name: deniedInSecond,
+          prompt: "blocked",
+        });
+        expectToolDenied(mutateSecond, permissionDeniedMessage("prompts:CUD"));
+
+        const created = await prisma.prompt.findMany({
+          where: {
+            projectId: { in: [projectId, secondProjectId] },
+            name: { in: [deniedInFirst, deniedInSecond] },
+          },
+          select: { id: true },
+        });
+        expect(created).toEqual([]);
+      },
+    );
+
+    it.each(limitedRoles)(
+      "%s organization key is denied read and mutating tools on a project outside its organization",
+      async (role) => {
+        const key = keysByRole[role];
+        const deniedForeignPrompt = `denied-${role.toLowerCase()}-foreign-${randomUUID()}`;
+
+        const foreignRead = await callMcpTool(key, "listPrompts", {
+          projectId: foreignProjectId,
+        });
+        expectToolDenied(foreignRead, projectNotFoundMessage);
+        expect(JSON.stringify(foreignRead.body)).not.toContain(
+          foreignPromptName,
+        );
+
+        const foreignWrite = await callMcpTool(key, "createTextPrompt", {
+          projectId: foreignProjectId,
+          name: deniedForeignPrompt,
+          prompt: "blocked",
+        });
+        expectToolDenied(foreignWrite, projectNotFoundMessage);
+
+        const created = await prisma.prompt.findFirst({
+          where: { projectId: foreignProjectId, name: deniedForeignPrompt },
+          select: { id: true },
+        });
+        expect(created).toBeNull();
+      },
+    );
   });
 });
