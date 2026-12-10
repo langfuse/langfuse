@@ -17,7 +17,7 @@ import { ValueChart } from "../ValueChart/ValueChart";
 import { assertUnreachable } from "@/src/utils/types";
 import { Button } from "../../Button/Button";
 import { Spinner } from "../../Spinner/Spinner";
-import { CartesianChart } from "../internal/CartesianChart";
+import { CartesianChart } from "../internal/CartesianChart.pure";
 
 const statusDescriptionVariants = cva("text-muted-foreground", {
   variants: {

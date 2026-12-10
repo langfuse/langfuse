@@ -7,10 +7,10 @@ import { area, line } from "d3-shape";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
-import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
+import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
-import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 
