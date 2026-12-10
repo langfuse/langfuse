@@ -1678,17 +1678,17 @@ describe("Topics creation while off", () => {
 
 describe("Topics tRPC ClickHouse attribution", () => {
   it("propagates trpc surface and route tags into active OTel context", async () => {
-    const als = new AsyncLocalStorage<Context>();
+    const storage = new AsyncLocalStorage<Context>();
     const contextManager: ContextManager = {
-      active: () => als.getStore() ?? ROOT_CONTEXT,
+      active: () => storage.getStore() ?? ROOT_CONTEXT,
       with: (ctx, fn, thisArg, ...args) =>
-        als.run(ctx, () => fn.apply(thisArg, args)),
+        storage.run(ctx, () => fn.apply(thisArg, args)),
       bind: (_ctx, target) => target,
       enable() {
         return this;
       },
       disable() {
-        als.disable();
+        storage.disable();
         return this;
       },
     };
