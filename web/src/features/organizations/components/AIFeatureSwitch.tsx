@@ -21,6 +21,7 @@ import { Card } from "@/src/components/ui/card";
 import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import { AIFeatureSettingRow } from "@/src/features/organizations/components/AIFeatureSettingRow";
+import { AIFeaturesDataUseDescription } from "@/src/features/organizations/components/AIFeaturesDataUseDescription";
 
 export default function AIFeatureSwitch() {
   const { data: session, update: updateSession } = useSession();
@@ -120,27 +121,7 @@ export default function AIFeatureSwitch() {
       <Card className="mb-4 p-3">
         <AIFeatureSettingRow
           title="Enable AI powered features for your organization"
-          description={
-            isLangfuseCloud ? (
-              <>
-                This setting applies to all users and projects. Any data{" "}
-                <i>can</i> be sent to AWS Bedrock within the Langfuse data
-                region. Your data will not be used to train models. Applicable
-                HIPAA, SOC2, GDPR, and ISO 27001 compliance remains intact.{" "}
-                <a
-                  href="https://langfuse.com/security/ai-features"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary inline-flex items-center gap-1 hover:underline"
-                >
-                  More details in the docs here.
-                  <SquareArrowOutUpRight size="sm" />
-                </a>
-              </>
-            ) : (
-              "This setting applies to all users and projects. When enabled, Halo can send relevant project data to the model provider configured by your instance administrator."
-            )
-          }
+          description={<AIFeaturesDataUseDescription />}
           checked={isAIFeatureSwitchEnabled}
           onCheckedChange={handleSwitchChange}
           disabled={!hasAccess}

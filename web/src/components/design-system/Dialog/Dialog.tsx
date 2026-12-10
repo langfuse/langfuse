@@ -346,13 +346,14 @@ function DialogBody({
   separators = "none",
 }: {
   children: React.ReactNode;
-  /** Separates the scrolling body from the header and footer with borders. */
-  separators?: "none" | "both";
+  /** Borders between the scrolling body and the header ("top"), or the header and footer ("both"). */
+  separators?: "none" | "top" | "both";
 }) {
   return (
     <div
       className={clsx(
         "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm leading-relaxed",
+        separators === "top" && "border-t",
         separators === "both" && "border-y",
       )}
     >
