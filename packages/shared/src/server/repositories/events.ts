@@ -1,5 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
-import type { AgentScope } from "../../query-ast/agentScope";
+import type { Condition } from "./events-predicate";
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { isTopicFilter } from "../../topics";
@@ -357,7 +357,7 @@ type ObservationToolCounts = {
 export type EventsToolData = "full" | "counts" | "none";
 
 type EventsObservationQuery = ObservationTableQuery & {
-  agentScope?: AgentScope;
+  extraConditions?: readonly Condition[];
 };
 
 type EventsObservationListQuery = EventsObservationQuery & {
@@ -1055,7 +1055,7 @@ async function getObservationsFromEventsTableInternal<T>(
   const { queryBuilder, filterGroups, rowConditions } =
     buildEventsObservationRowSelection({
       projectId,
-      agentScope: opts.agentScope,
+      extraConditions: opts.extraConditions,
       filter: baseFilter,
       searchQuery: opts.searchQuery,
       searchType: opts.searchType,
@@ -2835,7 +2835,7 @@ const queryEventsFilterOptionRows = async (
 
 const queryEventsFilterOptionsForColumns = async (params: {
   projectId: string;
-  agentScope?: AgentScope;
+  extraConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -2844,7 +2844,7 @@ const queryEventsFilterOptionsForColumns = async (params: {
 }) => {
   const queryWithParams = buildEventsFilterOptionsForColumnsQuery({
     projectId: params.projectId,
-    agentScope: params.agentScope,
+    extraConditions: params.extraConditions,
     filter: params.filter,
     columns: params.columns,
     limit: params.limit,
@@ -2893,7 +2893,7 @@ const queryEventsFilterOptionColumn = async (params: {
 
 export const getEventsFilterOptionsForColumns = async (params: {
   projectId: string;
-  agentScope?: AgentScope;
+  extraConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   topN?: number;

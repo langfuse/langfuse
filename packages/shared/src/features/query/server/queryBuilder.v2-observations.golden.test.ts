@@ -32,7 +32,8 @@ import {
 } from "vitest";
 
 import { env } from "../../../env";
-import type { AgentScope } from "../../../query-ast/agentScope";
+import type { Condition } from "../../../server/repositories/events-predicate";
+import { agentScopeConditions } from "../../../server/repositories/events-agent-scope";
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,
@@ -82,10 +83,10 @@ const BASE: QueryType = {
 async function golden(
   overrides: Partial<QueryType>,
   singleLevel = true,
-  agentScope?: AgentScope,
+  extraConditions?: readonly Condition[],
 ) {
   await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel, {
-    agentScope,
+    extraConditions,
   });
   return normalizeCapturedQueries(capturedQueries);
 }
@@ -475,7 +476,7 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
             ],
           },
           true,
-          { name: "研".repeat(200) },
+          agentScopeConditions({ name: "研".repeat(200) }),
         ),
       ).toMatchSnapshot();
     });

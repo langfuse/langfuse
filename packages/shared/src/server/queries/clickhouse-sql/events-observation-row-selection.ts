@@ -1,6 +1,4 @@
 import { eventsTableCols } from "../../../eventsTable";
-import type { AgentScope } from "../../../query-ast/agentScope";
-import { agentScopePredicate } from "../../repositories/events-agent-scope";
 import type { OrderByState } from "../../../interfaces/orderBy";
 import { type TracingSearchType } from "../../../interfaces/search";
 import {
@@ -13,6 +11,7 @@ import {
   compileEventsPredicate,
   compileEventsSearch,
   type CompiledEventsCondition,
+  type Condition,
 } from "../../repositories/events-predicate";
 import {
   eventsTableUiColumnDefinitions,
@@ -75,7 +74,8 @@ export const eventSearchCondition = (opts: {
 
 export type EventsObservationRowSelectionInput = {
   projectId: string;
-  agentScope?: AgentScope;
+  /** Row conditions over `e`, ANDed after the events filters. */
+  extraConditions?: readonly Condition[];
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -199,8 +199,8 @@ export const rowConditionClause = (
 });
 
 /**
- * {@link EventsRowConditions} for the events filters, the optional agent
- * scope (ANDed with the filters) and the search. Both read
+ * {@link EventsRowConditions} for the events filters, the extra row
+ * conditions (ANDed after the filters) and the search. Both read
  * soft-deleted rows like the rest of the host query; the streams filter
  * `is_deleted` themselves. Throws `QueryCompileError` for a
  * `positionInTrace` leaf the caller did not strip
@@ -208,13 +208,13 @@ export const rowConditionClause = (
  */
 export const compileEventsRowConditions = ({
   projectId,
-  agentScope,
+  extraConditions = [],
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
-  agentScope?: AgentScope;
+  extraConditions?: readonly Condition[];
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -224,10 +224,9 @@ export const compileEventsRowConditions = ({
     searchQuery,
     searchType,
   });
-  if (agentScope) predicate.children.push(agentScopePredicate(agentScope));
   const events =
-    predicate.children.length > 0
-      ? compileEventsPredicate(predicate, projectId)
+    predicate.children.length > 0 || extraConditions.length > 0
+      ? compileEventsPredicate(predicate, projectId, extraConditions)
       : undefined;
   const compiledSearch = search
     ? compileEventsSearch(search, projectId)
@@ -302,18 +301,20 @@ const compileScoreRowConditions = ({
 
 /**
  * The events query that selects the observation rows matching `filter`, the
- * agent scope, the search and `orderBy`: it sorts the filters into groups,
- * compiles the events filters, the agent scope and the search through the
- * events predicate, and adds the
- * observation and trace score CTEs and joins only when a score filter or a
- * score sort needs them. Throws
- * `InvalidRequestError` for a search without a search type, and
+ * extra row conditions, the search and `orderBy`. It:
+ * - sorts the filters into groups;
+ * - compiles the events filters, the extra conditions and the search
+ *   through the events predicate;
+ * - adds the observation and trace score CTEs and joins only when a score
+ *   filter or a score sort needs them.
+ *
+ * Throws `InvalidRequestError` for a search without a search type, and
  * `QueryCompileError` for an unresolved comment filter or a leftover
  * `positionInTrace` filter.
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
-  agentScope,
+  extraConditions,
   filter,
   searchQuery,
   searchType,
@@ -329,7 +330,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
-    agentScope,
+    extraConditions,
     filter: filterGroups.events,
     searchQuery,
     searchType,

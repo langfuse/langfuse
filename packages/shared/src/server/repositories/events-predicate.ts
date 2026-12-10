@@ -147,17 +147,23 @@ const eventsConditionQuery = () =>
 
 /**
  * `predicate` as SQL over events read as `e` in `projectId`, for the raw-SQL
- * builders: the project condition the tenancy pass injects, then the
- * `FilterList` text for a conjunction of conditions, or `true` for an empty
- * one. Never empty, so callers splice `AND ${sql}`.
- * `requiresEventsFull` is the routing pass's verdict.
- * Placeholders are named `evpred_<n>`.
+ * builders. The SQL, in order:
+ * - the project condition the tenancy pass injects;
+ * - the `FilterList` text of the predicate's conjuncts;
+ * - `extraConditions`, built over `e` by the caller.
+ *
+ * With neither, `true`: never empty, so callers splice `AND ${sql}`. Placeholders are named
+ * `evpred_<n>`; `requiresEventsFull` is the routing pass's verdict.
  */
 export function compileEventsPredicate(
   predicate: Predicate,
   projectId: string,
+  extraConditions: readonly Condition[] = [],
 ): CompiledEventsCondition {
-  const parts = lowerNode(eventsExpressionBuilder(), predicate);
+  const parts = [
+    ...lowerNode(eventsExpressionBuilder(), predicate),
+    ...extraConditions,
+  ];
   // One `where` per conjunct chains them with AND and no enclosing
   // parentheses, like `FilterList`. An empty conjunction still needs a WHERE
   // for `compileClickhouseCondition` to add the project scoping to.

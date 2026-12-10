@@ -81,6 +81,7 @@ import {
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
+import { agentScopeConditions } from "./events-agent-scope";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
@@ -1723,7 +1724,7 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: NATIVE_FILTER,
-        agentScope: { name: "Researcher" },
+        extraConditions: agentScopeConditions({ name: "Researcher" }),
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
