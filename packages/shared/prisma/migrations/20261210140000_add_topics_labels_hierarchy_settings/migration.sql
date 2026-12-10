@@ -1,6 +1,6 @@
 -- AlterTable
-ALTER TABLE "topic_configs" ADD COLUMN     "clustering_model_params" JSONB,
-ADD COLUMN     "summary_model_params" JSONB;
+ALTER TABLE "topic_configs" ADD COLUMN IF NOT EXISTS "clustering_model_params" JSONB,
+ADD COLUMN IF NOT EXISTS "summary_model_params" JSONB;
 
 -- CreateTable
 CREATE TABLE "facet_evaluator_output_configs" (
