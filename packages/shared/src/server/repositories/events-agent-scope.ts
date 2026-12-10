@@ -9,7 +9,7 @@ import {
   literal,
   typedValue,
 } from "../query-ast/extensions";
-import type { EventsExpressionBuilder } from "./events-selects";
+import { scopedToEvents } from "./events-selects";
 
 /**
  * Metadata keys that carry an observation's agent name.
@@ -52,7 +52,7 @@ export const agentRunMarkerPredicate: PredicateOr = {
 };
 
 /** A uniquely named execution with a producer-specific boundary marker. */
-export function agentRunCondition(eb: EventsExpressionBuilder) {
+export const agentRunCondition = scopedToEvents((eb) => {
   const value = (key: string) =>
     firstMetadataValue(
       eb.ref("e.metadata_names"),
@@ -98,4 +98,4 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
       ]),
     ]),
   ]);
-}
+});
