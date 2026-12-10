@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import {
   prepareExternalRelay,
   prepareHostedApp,
-  scriptPolicy,
 } from "@/src/features/apps/server/package";
 import { APP_EXAMPLE_HTML } from "@/src/features/apps/authoring";
+
+const scriptPolicy = (script: string) =>
+  `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
 
 function scripts(html: string): string[] {
   const found: string[] = [];

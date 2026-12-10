@@ -1,6 +1,6 @@
 const MAX_AUTH_REDIRECT_DEPTH = 4;
 
-export function stripAppQueryParams(value: string): string {
+function stripAppQueryParams(value: string): string {
   return stripUrl(value, 0);
 }
 

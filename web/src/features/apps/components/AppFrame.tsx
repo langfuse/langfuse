@@ -103,7 +103,6 @@ function AppFrameSession({ initialMount }: { initialMount: AppMount }) {
       if (
         !active ||
         event.source !== element.contentWindow ||
-        (mount.source.mode === "external" && event.origin !== hostOrigin) ||
         !isAppMessage(event.data)
       )
         return;
@@ -275,6 +274,11 @@ function AppFrameSession({ initialMount }: { initialMount: AppMount }) {
       }
     };
     const onMessage = (event: MessageEvent) => {
+      const expectedOrigin =
+        mount.source.mode === "hosted" ? "null" : hostOrigin;
+      if (event.origin !== expectedOrigin) {
+        return;
+      }
       receive(event).catch(() => {
         if (active)
           setStatus("App communication failed. Reload this page to try again.");

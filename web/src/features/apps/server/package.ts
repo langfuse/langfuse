@@ -34,7 +34,7 @@ function invalid(reason: string): never {
   throw new Error(`Unsupported app bundle: ${reason}`);
 }
 
-export function scriptPolicy(script: string): string {
+function scriptPolicy(script: string): string {
   return `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
 }
 

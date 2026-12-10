@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { APP_EXAMPLE_HTML } from "@/src/features/apps/authoring";
 import {
   addAppVersion,
   callApp,
@@ -29,8 +30,7 @@ const session = (role: "ADMIN" | "VIEWER", id: string) =>
   });
 const admin = session("ADMIN", "apps-test-admin");
 const viewer = session("VIEWER", "apps-test-viewer");
-const html =
-  '<!doctype html><html><body><p>Hello</p><script>document.body.dataset.ready = "yes";</script></body></html>';
+const html = APP_EXAMPLE_HTML;
 
 beforeAll(async () => {
   await prisma.organization.create({ data: { id: orgId, name: "Apps test" } });
@@ -98,7 +98,10 @@ describe("Apps persistence boundaries", () => {
     const next = await addAppVersion(admin, {
       projectId,
       appId: app.appId,
-      source: { mode: "hosted", html: html.replace("Hello", "Updated") },
+      source: {
+        mode: "hosted",
+        html: html.replace("Project explorer", "Updated"),
+      },
     });
     expect(next.version).toBe(2);
     expect(

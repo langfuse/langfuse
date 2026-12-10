@@ -1,7 +1,6 @@
 import {
   isAppsTelemetryLocation,
   scrubAppQueryTelemetry,
-  stripAppQueryParams,
 } from "./appQueryTelemetry";
 
 describe("app query telemetry privacy", () => {
@@ -11,7 +10,7 @@ describe("app query telemetry privacy", () => {
     const callback = `/auth/sign-in?callbackUrl=${encodeURIComponent(app)}&reason=expired`;
     const redirect = `/auth/sign-in?targetPath=${encodeURIComponent(callback)}&tab=signin`;
     const clean = new URL(
-      stripAppQueryParams(redirect),
+      scrubAppQueryTelemetry(redirect),
       "https://cloud.example",
     );
     expect(clean.searchParams.get("tab")).toBe("signin");
@@ -20,7 +19,7 @@ describe("app query telemetry privacy", () => {
     expect(cleanCallback.searchParams.get("callbackUrl")).toBe(
       "/project/p/apps/a/view?placementId=x&tab=summary",
     );
-    expect(stripAppQueryParams(redirect)).not.toContain(sentinel);
+    expect(scrubAppQueryTelemetry(redirect)).not.toContain(sentinel);
     expect(isAppsTelemetryLocation(redirect)).toBe(true);
     expect(
       isAppsTelemetryLocation(
@@ -28,12 +27,12 @@ describe("app query telemetry privacy", () => {
       ),
     ).toBe(true);
     const ordinary = `/auth/sign-in?targetPath=${encodeURIComponent("/project/p/traces?tab=logs")}&tab=signin`;
-    expect(stripAppQueryParams(ordinary)).toBe(ordinary);
+    expect(scrubAppQueryTelemetry(ordinary)).toBe(ordinary);
     expect(isAppsTelemetryLocation(ordinary)).toBe(false);
     let deep = app;
     for (let depth = 0; depth < 8; depth++)
       deep = `/auth/sign-in?targetPath=${encodeURIComponent(deep)}&tab=signin`;
-    expect(stripAppQueryParams(deep)).not.toContain(sentinel);
+    expect(scrubAppQueryTelemetry(deep)).not.toContain(sentinel);
     expect(isAppsTelemetryLocation(deep)).toBe(true);
   });
   it("removes app-controlled keys and values from telemetry without changing unrelated URL state", () => {
@@ -41,9 +40,9 @@ describe("app query telemetry privacy", () => {
     const url = `https://cloud.example/project/p/apps/a/view?placementId=x&app_${sentinel}=hidden&%61pp_selection=${sentinel}&tab=scores#details`;
     const expected =
       "https://cloud.example/project/p/apps/a/view?placementId=x&tab=scores#details";
-    expect(stripAppQueryParams(url)).toBe(expected);
+    expect(scrubAppQueryTelemetry(url)).toBe(expected);
     expect(
-      stripAppQueryParams("/traces?application=visible&tab=logs#app_help"),
+      scrubAppQueryTelemetry("/traces?application=visible&tab=logs#app_help"),
     ).toBe("/traces?application=visible&tab=logs#app_help");
     const event = {
       properties: {

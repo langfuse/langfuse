@@ -29,23 +29,29 @@ function matchesTarget(placement: AppPlacement, target: PlacementTarget) {
   return false;
 }
 
-export function AppPlacements({
-  projectId,
-  target,
-  resource,
-}: {
+type AppPlacementsProps = {
   projectId: string;
   target: PlacementTarget;
   resource: AppResource | null;
-}) {
+};
+
+export function AppPlacements(props: AppPlacementsProps) {
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
+  return internalFeaturesEnabled ? <EnabledAppPlacements {...props} /> : [];
+}
+
+function EnabledAppPlacements({
+  projectId,
+  target,
+  resource,
+}: AppPlacementsProps) {
   const access = api.apps.enabled.useQuery(
     { projectId },
-    { enabled: internalFeaturesEnabled && !!projectId, staleTime: 60_000 },
+    { enabled: !!projectId, staleTime: 60_000 },
   );
   const apps = api.apps.list.useQuery(
     { projectId },
-    { enabled: internalFeaturesEnabled && access.data === true },
+    { enabled: access.data === true },
   );
   const placements =
     apps.data?.flatMap((app) =>
@@ -56,7 +62,7 @@ export function AppPlacements({
         .map((placement) => ({ appName: app.name, placement })),
     ) ?? [];
 
-  if (!internalFeaturesEnabled || !access.data) return [];
+  if (!access.data) return [];
   return placements.map(({ appName, placement }) => (
     <section
       key={placement.id}
