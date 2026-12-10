@@ -1,0 +1,14 @@
+# Copied to a task's environment/docker-compose.yaml only when the target is
+# the local stack. Harbor merges it on top of its base compose; `main` is the
+# agent container, which joins the stack's network to reach langfuse-web.
+# Remote targets get no override, so the agent reaches them over the internet.
+services:
+  main:
+    networks:
+      - default
+      - stack
+
+networks:
+  stack:
+    external: true
+    name: {{STACK_NETWORK}}

@@ -135,6 +135,7 @@ export async function bench(opts: {
     },
     questions: opts.questions,
     mcpUrl: `${(target.internalHost ?? target.host).replace(/\/$/, "")}/api/public/mcp`,
+    stackNetwork: target.internalHost ? STACK_NETWORK : undefined,
     log,
   });
   await buildImages(log);
@@ -153,7 +154,6 @@ export async function bench(opts: {
   const telemetryProject = await telemetryApi?.project();
   const token = basicAuth(project.keys).slice("Basic ".length);
   const env: Record<string, string> = {
-    MCP_BENCH_STACK_NETWORK: STACK_NETWORK,
     LANGFUSE_MCP_TOKEN: token,
   };
   if (opts.telemetry) {

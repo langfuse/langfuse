@@ -20,6 +20,7 @@ export interface ExpectedAnswer {
 }
 
 const TEMPLATE = join(paths.harbor, "task");
+const STACK_NETWORK_COMPOSE = join(paths.harbor, "stack-network.compose.yaml");
 
 const tomlString = (s: string) => JSON.stringify(s);
 
@@ -44,6 +45,8 @@ export function buildTasks<TData>(opts: {
   window: { from: string; to: string };
   /** MCP endpoint as the agent container reaches it. */
   mcpUrl: string;
+  /** Docker network of the local stack; the agent joins it when set. */
+  stackNetwork?: string;
   /** Only these question ids (default: every question of the tier). */
   questions: string[];
   log: (msg: string) => void;
@@ -65,10 +68,21 @@ export function buildTasks<TData>(opts: {
   const dir = join(paths.build, "tasks", `${experiment.id}-${tier}`);
   rmSync(dir, { recursive: true, force: true });
   const taskToml = readFileSync(join(TEMPLATE, "task.toml"), "utf8");
+  const stackCompose =
+    opts.stackNetwork &&
+    fill(readFileSync(STACK_NETWORK_COMPOSE, "utf8"), {
+      STACK_NETWORK: opts.stackNetwork,
+    });
 
   for (const question of questions as Question<TData>[]) {
     const task = join(dir, question.id);
     cpSync(TEMPLATE, task, { recursive: true });
+    if (stackCompose) {
+      writeFileSync(
+        join(task, "environment", "docker-compose.yaml"),
+        stackCompose,
+      );
+    }
     writeFileSync(
       join(task, "instruction.md"),
       buildPrompt(question, data, {

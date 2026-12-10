@@ -57,8 +57,9 @@ if `ANTHROPIC_API_KEY` is also set).
    builds `mcp-bench/runtime:local` (the verifier) and `mcp-bench/harbor:local` (Harbor
    and the Langfuse plugin, pinned in `docker/harbor.Dockerfile`).
 2. It uses the tier's seeded project (see below), seeding it first if it is missing.
-3. In each trial, the agent container joins the stack's network, and its only MCP server is
-   langfuse-web's MCP endpoint with the seeded project's keys. Nothing blocks tools that write, and
+3. In each trial, the agent's only MCP server is the target's MCP endpoint with the seeded
+   project's keys. Against the local stack, the agent container joins the stack's network
+   (`harbor/stack-network.compose.yaml`); a remote target is reached over the internet. Nothing blocks tools that write, and
    every trial reads the same project: if a run changes its data, `seed` replaces it.
 4. The agent answers with one fenced JSON block. A separate verifier container reads the final
    message from the agent's logs and grades it against `tests/expected.json`. `reward.json` holds
@@ -91,7 +92,8 @@ API, which creates the organization API key that creates every other project. Ke
 ### Other targets
 
 `seed` and `bench` take `--target <name>`, which reads `.mcp-bench/targets/<name>.env` for another
-Langfuse instance with an organization API key (format in `src/target.ts`). Flags after a second
+Langfuse instance, such as Langfuse Cloud, with an organization API key (format in
+`src/target.ts`). It needs no local stack: leave `LANGFUSE_INTERNAL_HOST` unset. Flags after a second
 `--` go to `harbor run` unchanged, e.g. `bench -- --job codex -- --max-retries 1`.
 
 ### Adding an experiment
