@@ -148,15 +148,32 @@ export const AssistantTextWithCallToActionLinks = meta.story({
       ].join("\n"),
     },
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const links = canvas.getAllByRole("link");
     await expect(links).toHaveLength(9);
-    await expect(
-      links
-        .filter((link) => link.hasAttribute("data-in-app-agent-cta"))
-        .map((link) => link.textContent),
-    ).toEqual(["Open dashboard", "Open tracing"]);
-    await expect(canvas.getByText("The dashboard is ready.")).toBeVisible();
+    const ctaLinks = links.filter((link) =>
+      link.hasAttribute("data-in-app-agent-cta"),
+    );
+    await expect(ctaLinks.map((link) => link.textContent)).toEqual([
+      "Open dashboard",
+      "Open tracing",
+    ]);
+    const bodyParagraph = canvas.getByText("The dashboard is ready.");
+    await expect(bodyParagraph).toBeVisible();
+
+    const root = canvasElement.ownerDocument.documentElement;
+    const wasDark = root.classList.contains("dark");
+    root.classList.add("dark");
+    try {
+      const bodyColor = getComputedStyle(bodyParagraph).color;
+      await expect(getComputedStyle(ctaLinks[0]).color).toBe(bodyColor);
+      await expect(
+        getComputedStyle(canvas.getByRole("link", { name: "members settings" }))
+          .color,
+      ).not.toBe(bodyColor);
+    } finally {
+      root.classList.toggle("dark", wasDark);
+    }
   },
 });
 

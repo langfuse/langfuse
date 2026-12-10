@@ -21,7 +21,7 @@
 }
 
 .Streamdown [data-in-app-agent-cta] {
-  @apply h-7 no-underline;
+  @apply text-foreground hover:text-accent-foreground h-7 font-normal no-underline;
 }
 
 .Streamdown.compact [data-in-app-agent-cta] {
