@@ -2842,20 +2842,23 @@ model ReportRevision {
 }
 
 model ReportRevisionDocument {
-  reportId        String                      @map("report_id")
-  revision          Int
-  snapshot          ReportRevision            @relation(fields: [reportId, revision], references: [reportId, number], onDelete: Cascade)
-  documentId        String                      @map("document_id")
-  title             String
-  properties        Json                        @default("{}")
-  jsonl             String
-  liveBlocksIndexed Boolean                     @default(false) @map("live_blocks_indexed")
-  liveBlocks        ReportRevisionLiveBlock[]
+  reportId   String         @map("report_id")
+  revision   Int
+  snapshot   ReportRevision @relation(fields: [reportId, revision], references: [reportId, number], onDelete: Cascade)
+  documentId String         @map("document_id")
+  title      String
+  properties Json           @default("{}")
+  blocks     Json           @db.JsonB
+  /// Indexed copy of the live block definitions in `blocks`, which is the source of truth.
+  liveBlocks ReportRevisionLiveBlock[]
 
   @@id([reportId, revision, documentId])
   @@map("report_revision_documents")
 }
 
+/// Lets live chart and table requests fetch a single block by ID without loading
+/// the full document or walking nested blocks. The document's `blocks` array is
+/// the source of truth; these lookup rows are written in the same transaction.
 model ReportRevisionLiveBlock {
   reportId String                   @map("report_id")
   revision   Int

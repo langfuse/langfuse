@@ -29,8 +29,9 @@ CREATE TABLE "report_revision_documents" (
     "document_id" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "properties" JSONB NOT NULL DEFAULT '{}',
-    "jsonl" TEXT NOT NULL,
+    "blocks" JSONB NOT NULL,
 
+    CONSTRAINT "report_revision_documents_blocks_array" CHECK (jsonb_typeof("blocks") = 'array'),
     CONSTRAINT "report_revision_documents_pkey" PRIMARY KEY ("report_id","revision","document_id")
 );
 

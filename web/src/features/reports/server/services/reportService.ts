@@ -29,26 +29,37 @@ export function visibleDocuments(layout: Draft["layout"]) {
   return layout.kind === "default" ? [MAIN_REPORT_DOCUMENT] : layout.documents;
 }
 
-async function validateDocument(jsonl: string, projectId: string) {
-  if (jsonl.includes("\0")) {
+async function validateDocument(
+  content: string | Prisma.JsonArray,
+  projectId: string,
+) {
+  const isJsonl = typeof content === "string";
+  if (isJsonl && content.includes("\0")) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "Document cannot contain NUL.",
     });
   }
-  if (Buffer.byteLength(jsonl) > MAX_REPORT_DOCUMENT_BYTES) {
+  if (isJsonl && Buffer.byteLength(content) > MAX_REPORT_DOCUMENT_BYTES) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "Document is too large.",
     });
   }
   const ids = new Set<string>();
+  const blocks: z.output<typeof storedReportBlockSchema>[] = [];
   const liveBlocks: { blockId: string; definition: string }[] = [];
   function visit(value: unknown, depth: number): void {
     if (depth > MAX_REPORT_NESTING)
       throw new Error("Document is nested too deeply.");
+    if (typeof value === "string" && /[\0\uD800-\uDFFF]/u.test(value))
+      throw new Error("Document contains an unsupported Unicode character.");
     if (typeof value !== "object" || value === null) return;
-    for (const child of Object.values(value)) visit(child, depth + 1);
+    for (const [key, child] of Object.entries(value)) {
+      if (/[\0\uD800-\uDFFF]/u.test(key))
+        throw new Error("Document contains an unsupported Unicode character.");
+      visit(child, depth + 1);
+    }
   }
   const chartQueries: ReturnType<typeof planReportChart>["queries"] = [];
   function checkIds(block: z.output<typeof storedReportBlockSchema>): void {
@@ -74,17 +85,24 @@ async function validateDocument(jsonl: string, projectId: string) {
       liveBlocks.push({ blockId: block.id, definition: JSON.stringify(block) });
     }
   }
-  for (const [index, line] of jsonl.split("\n").entries()) {
+  const entries = isJsonl ? content.split("\n") : content;
+  for (const [index, entry] of entries.entries()) {
     try {
-      const decoded = decodeReportBlockLine(line);
-      if (decoded.kind === "empty") continue;
-      if (decoded.kind === "invalid") throw decoded.error;
-      visit(decoded.value, 0);
-      checkIds(storedReportBlockSchema.parse(decoded.value));
+      let value: unknown = entry;
+      if (isJsonl) {
+        const decoded = decodeReportBlockLine(String(entry));
+        if (decoded.kind === "empty") continue;
+        if (decoded.kind === "invalid") throw decoded.error;
+        value = decoded.value;
+      }
+      visit(value, 0);
+      const block = storedReportBlockSchema.parse(value);
+      checkIds(block);
+      blocks.push(block);
     } catch (cause) {
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message: `Invalid block on line ${index + 1}: ${cause instanceof Error ? cause.message : "invalid JSONL"}`,
+        message: `Invalid block ${isJsonl ? "on line " : "at position "}${index + 1}: ${cause instanceof Error ? cause.message : "invalid block data"}`,
         cause,
       });
     }
@@ -107,7 +125,7 @@ async function validateDocument(jsonl: string, projectId: string) {
       });
     }
   }
-  return liveBlocks;
+  return { blocks, liveBlocks };
 }
 
 const documents = {
@@ -118,7 +136,7 @@ const documents = {
     documentId: true,
     title: true,
     properties: true,
-    jsonl: true,
+    blocks: true,
   },
 } as const;
 
@@ -156,8 +174,10 @@ async function validatePublication(
       message: "All documents must be reachable before publication.",
     });
   }
-  for (const { jsonl } of revision.documents) {
-    await validateDocument(jsonl, projectId);
+  for (const { blocks } of revision.documents) {
+    if (!Array.isArray(blocks))
+      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+    await validateDocument(blocks, projectId);
   }
 }
 
@@ -247,12 +267,12 @@ async function validateDraft(draft: Draft, projectId: string) {
     });
   }
   const documents = [];
-  for (const document of draft.documents) {
-    const liveBlocks = await validateDocument(document.jsonl, projectId);
+  for (const { jsonl, ...document } of draft.documents) {
+    const { blocks, liveBlocks } = await validateDocument(jsonl, projectId);
     validateDocumentProperties(document.properties);
     documents.push({
       ...document,
-      liveBlocksIndexed: true,
+      blocks,
       liveBlocks: { createMany: { data: liveBlocks } },
     });
   }

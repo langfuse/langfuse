@@ -5,6 +5,7 @@ import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { auditedQuery } from "@/src/features/audit-logs/server/auditedQuery";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
@@ -114,11 +115,19 @@ export const reportRouter = createTRPCRouter({
       documentIds: visibleDocuments(reportLayoutSchema.parse(layout)),
     }));
   }),
-  draft: read
-    .input(ref)
-    .query(({ ctx, input }) =>
-      readLatestDraft({ ...input, ownerId: ctx.session.user.id }),
-    ),
+  draft: read.input(ref).query(async ({ ctx, input }) => {
+    const { documents, ...draft } = await readLatestDraft({
+      ...input,
+      ownerId: ctx.session.user.id,
+    });
+    return {
+      ...draft,
+      documents: documents.map(({ blocks, ...document }) => ({
+        ...document,
+        jsonl: encodeReportBlocks(blocks),
+      })),
+    };
+  }),
   validate: read
     .input(ref)
     .mutation(({ ctx, input }) =>

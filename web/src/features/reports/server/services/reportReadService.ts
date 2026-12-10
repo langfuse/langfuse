@@ -1,11 +1,7 @@
 import { type prisma } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
-import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
-import {
-  reportLayoutSchema,
-  storedReportBlockSchema,
-  type ReportBlock,
-} from "../../schema";
+import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { reportLayoutSchema, storedReportBlockSchema } from "../../schema";
 import { visibleDocuments } from "./reportService";
 
 type ReportViewRef = {
@@ -39,7 +35,6 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
               documentId: true,
               title: true,
               properties: true,
-              liveBlocksIndexed: true,
             },
           },
         },
@@ -93,7 +88,7 @@ async function readDocument(
       documentId: true,
       title: true,
       properties: true,
-      jsonl: true,
+      blocks: true,
     },
   });
   if (!document) throw new TRPCError({ code: "NOT_FOUND" });
@@ -113,7 +108,12 @@ export async function readReport(db: typeof prisma, input: ReportViewRef) {
         input,
       )
     : undefined;
-  return { ...report, document };
+  if (!document) return { ...report, document };
+  const { blocks, ...metadata } = document;
+  return {
+    ...report,
+    document: { ...metadata, jsonl: encodeReportBlocks(blocks) },
+  };
 }
 
 export async function readReportBlock(
@@ -132,43 +132,20 @@ export async function readReportBlock(
     revision: report.number,
     documentId: report.selected.documentId,
   };
-  if (report.selected.liveBlocksIndexed) {
-    const entry = await db.reportRevisionLiveBlock.findUnique({
-      where: {
-        reportId_revision_documentId_blockId: {
-          ...key,
-          blockId: input.blockId,
-        },
-        document: {
-          snapshot: {
-            report: { projectId: input.projectId, ownerId: input.ownerId },
-          },
+  const entry = await db.reportRevisionLiveBlock.findUnique({
+    where: {
+      reportId_revision_documentId_blockId: {
+        ...key,
+        blockId: input.blockId,
+      },
+      document: {
+        snapshot: {
+          report: { projectId: input.projectId, ownerId: input.ownerId },
         },
       },
-      select: { definition: true },
-    });
-    if (!entry) throw new TRPCError({ code: "NOT_FOUND" });
-    return storedReportBlockSchema.parse(JSON.parse(entry.definition));
-  }
-
-  // Revisions saved before the index was introduced only have JSONL.
-  const document = await readDocument(db, key, input);
-  for (const line of document.jsonl.split("\n")) {
-    const decoded = decodeReportBlockLine(line);
-    if (decoded.kind !== "decoded") continue;
-    const block = storedReportBlockSchema.safeParse(decoded.value).data;
-    if (!block) continue;
-    const match = findBlock(block, input.blockId);
-    if (match) return match;
-  }
-  throw new TRPCError({ code: "NOT_FOUND" });
-}
-
-function findBlock(block: ReportBlock, id: string): ReportBlock | undefined {
-  if (block.id === id) return block;
-  if (block.schema !== "row@1") return undefined;
-  for (const child of block.props.children) {
-    const match = findBlock(child, id);
-    if (match) return match;
-  }
+    },
+    select: { definition: true },
+  });
+  if (!entry) throw new TRPCError({ code: "NOT_FOUND" });
+  return storedReportBlockSchema.parse(JSON.parse(entry.definition));
 }

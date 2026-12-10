@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { decodeReportBlockLine } from "@/src/features/reports/fns/decodeReportBlockLine";
+import { encodeReportBlocks } from "@/src/features/reports/fns/encodeReportBlocks";
 import {
   inboxPropertyDisplay,
   MAX_REPORT_BLOCKS,
@@ -121,8 +122,16 @@ export const [patchReportDraftTool, handlePatchReportDraft] =
         }
         const documents = new Map(
           current?.documents.map(
-            ({ documentId, title, properties, jsonl }) =>
-              [documentId, { documentId, title, properties, jsonl }] as const,
+            ({ documentId, title, properties, blocks }) =>
+              [
+                documentId,
+                {
+                  documentId,
+                  title,
+                  properties,
+                  jsonl: encodeReportBlocks(blocks),
+                },
+              ] as const,
           ),
         );
         const blockIdentity = z.object({ id: reportDocumentId });

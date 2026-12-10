@@ -1,6 +1,3 @@
-ALTER TABLE "report_revision_documents"
-    ADD COLUMN "live_blocks_indexed" BOOLEAN NOT NULL DEFAULT false;
-
 CREATE TABLE "report_revision_live_blocks" (
     "report_id" TEXT NOT NULL,
     "revision" INTEGER NOT NULL,

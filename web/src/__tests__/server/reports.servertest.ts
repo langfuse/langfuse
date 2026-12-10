@@ -209,30 +209,32 @@ it("rejects unsupported live table filters when validating an existing draft", a
   await prisma.reportRevisionDocument.updateMany({
     where: { reportId, revision: 1 },
     data: {
-      jsonl: JSON.stringify({
-        id: "table",
-        schema: "table@1",
-        props: {
-          source: {
-            kind: "query",
-            query: {
-              schema: "observations@1",
-              lookbackHours: 24,
-              limit: 10,
-              filters: [
-                {
-                  type: "positionInTrace",
-                  column: "positionInTrace",
-                  operator: "=",
-                  key: "nthFromStart",
-                  value: 1,
-                },
-              ],
+      blocks: [
+        {
+          id: "table",
+          schema: "table@1",
+          props: {
+            source: {
+              kind: "query",
+              query: {
+                schema: "observations@1",
+                lookbackHours: 24,
+                limit: 10,
+                filters: [
+                  {
+                    type: "positionInTrace",
+                    column: "positionInTrace",
+                    operator: "=",
+                    key: "nthFromStart",
+                    value: 1,
+                  },
+                ],
+              },
             },
+            columns: [{ field: "name", label: "Name" }],
           },
-          columns: [{ field: "name", label: "Name" }],
         },
-      }),
+      ],
     },
   });
   await expect(caller.validate({ projectId, reportId })).rejects.toMatchObject({
@@ -250,33 +252,35 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
   await prisma.reportRevisionDocument.updateMany({
     where: { reportId, revision },
     data: {
-      jsonl: JSON.stringify({
-        id: "chart",
-        schema: "chart@1",
-        props: {
-          config: {
-            title: "Invalid chart",
-            description: "",
-            display: { chartType: "VERTICAL_BAR" },
-            queries: [
-              {
-                id: "a",
-                label: "Observations",
-                view: "observations",
-                dimensions: [{ field: "unknownDimension" }],
-                filters: [],
-                metrics: [
-                  { id: "count", measure: "count", aggregation: "count" },
-                ],
-              },
-            ],
-          },
-          timeRange: {
-            fromTimestamp: "2026-12-01T00:00:00Z",
-            toTimestamp: "2026-12-02T00:00:00Z",
+      blocks: [
+        {
+          id: "chart",
+          schema: "chart@1",
+          props: {
+            config: {
+              title: "Invalid chart",
+              description: "",
+              display: { chartType: "VERTICAL_BAR" },
+              queries: [
+                {
+                  id: "a",
+                  label: "Observations",
+                  view: "observations",
+                  dimensions: [{ field: "unknownDimension" }],
+                  filters: [],
+                  metrics: [
+                    { id: "count", measure: "count", aggregation: "count" },
+                  ],
+                },
+              ],
+            },
+            timeRange: {
+              fromTimestamp: "2026-12-01T00:00:00Z",
+              toTimestamp: "2026-12-02T00:00:00Z",
+            },
           },
         },
-      }),
+      ],
     },
   });
   const error = await caller
@@ -488,19 +492,19 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
   await expect(handlePatchReportDraft(secondPatch, context)).rejects.toThrow(
     "The report has changed.",
   );
-  await expect(caller.draft({ projectId, reportId })).resolves.toMatchObject({
+  const storedDraft = await caller.draft({ projectId, reportId });
+  expect(storedDraft).toMatchObject({
     layout: { kind: "inbox", documents: ["main"], propertyDisplay: display },
     publishedAt: null,
-    documents: [
-      { documentId: "hidden", jsonl: "" },
-      {
-        documentId: "main",
-        jsonl: [firstBlock, secondBlock]
-          .map((block) => JSON.stringify(block))
-          .join("\n"),
-      },
-    ],
+    documents: [{ documentId: "hidden", jsonl: "" }, { documentId: "main" }],
   });
+  const main = storedDraft.documents.find(
+    ({ documentId }) => documentId === "main",
+  );
+  expect(main?.jsonl.split("\n").map((line) => JSON.parse(line))).toEqual([
+    firstBlock,
+    secondBlock,
+  ]);
 });
 
 it("classifies deeply nested document properties as invalid input", async () => {
