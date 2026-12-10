@@ -34,7 +34,6 @@ function shouldEmit(params: StateMachineParams): boolean {
   const { prev, next } = params;
   if (isPaused(prev.severity)) return false;
   if (isUnknown(prev.severity)) return isUnhealthy(next.severity);
-  if (isSilencedRecovery(params)) return false;
   if (hasNotifiedAlready(params)) return shouldRenotify(params);
   if (isNoDataTransition(params)) return shouldNotifyOnNoDataTransition(params);
   return isChangingSeverity(params);
@@ -53,11 +52,6 @@ function isUnknown(severity: MonitorSeverity): boolean {
 /** isUnhealthy reports whether a severity is WARNING or ALERT. */
 function isUnhealthy(severity: MonitorSeverity): boolean {
   return severity === "WARNING" || severity === "ALERT";
-}
-
-/** isSilencedRecovery matches a transition into OK on a monitor that does not notify on recovery. */
-function isSilencedRecovery({ prev, next }: StateMachineParams): boolean {
-  return isOk(next.severity) && !prev.notifyOnRecovery;
 }
 
 /** isNoDataTransition matches a transition into, out of, or within NO_DATA. */
