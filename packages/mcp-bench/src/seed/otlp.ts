@@ -24,6 +24,8 @@ export interface ScoreSpec {
   name: string;
   value: number;
   comment?: string;
+  /** Langfuse environment; should match the trace's `langfuse.environment`. */
+  environment?: string;
   timestampMs: number;
 }
 

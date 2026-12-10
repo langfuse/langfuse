@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { loadExperiment } from "../experiment/registry.ts";
 import type { Tier } from "../experiment/types.ts";
 import { listMcpTools, toolsHash } from "../mcp.ts";
-import { paths } from "../paths.ts";
+import { PACKAGE_ROOT, paths } from "../paths.ts";
 import { reportJob } from "../report.ts";
 import { PublicApi } from "../seed/public-api.ts";
 import { ensureSeeded } from "../seed/seed.ts";
@@ -75,7 +75,17 @@ function jobTracesUrl(
 
 /** A job config by path, or by name in harbor/jobs/ (`codex` or `codex.yaml`). */
 function jobConfigPath(job: string): string {
-  if (existsSync(job)) return resolve(job);
+  if (existsSync(job)) {
+    // Harbor runs in a container that mounts only this package.
+    const path = resolve(job);
+    const rel = relative(PACKAGE_ROOT, path);
+    if (rel.startsWith("..") || isAbsolute(rel)) {
+      throw new Error(
+        `Job config ${path} is outside ${PACKAGE_ROOT}; move it into the package, e.g. harbor/jobs/.`,
+      );
+    }
+    return path;
+  }
   const file = join(
     paths.harbor,
     "jobs",
@@ -185,8 +195,6 @@ export async function bench(opts: {
       paths.jobs,
       "--job-name",
       jobName,
-      "--agent-env",
-      `LANGFUSE_MCP_TOKEN=${token}`,
       "--yes",
       ...(opts.samples ? ["--n-samples", String(opts.samples)] : []),
       ...(opts.concurrency ? ["--n-concurrent", String(opts.concurrency)] : []),
@@ -201,7 +209,7 @@ export async function bench(opts: {
       ...(opts.dryRun ? ["--dry-run"] : []),
       ...opts.harborArgs,
     ];
-    log(`harbor ${args.join(" ").replace(token, "<placeholder token>")}`);
+    log(`harbor ${args.join(" ")}`);
     const started = Date.now();
     const code = await harbor({
       args,

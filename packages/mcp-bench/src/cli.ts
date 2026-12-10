@@ -212,10 +212,12 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-// `pnpm run <script> -- <flags>` passes its `--` through, right after the
-// command; a later `--` is bench's separator for `harbor run` flags.
+// `pnpm run <script> -- <flags>` passes its `--` through, after any arguments
+// the script itself sets, so the first `--` is pnpm's. A second `--` is
+// bench's separator for `harbor run` flags.
 const args = process.argv.slice(2);
-if (args[1] === "--") args.splice(1, 1);
+const pnpmSeparator = args.indexOf("--");
+if (pnpmSeparator !== -1) args.splice(pnpmSeparator, 1);
 main(args).then(
   (code) => process.exit(code),
   (err) => {

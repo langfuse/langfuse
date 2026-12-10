@@ -4,6 +4,9 @@ import { fetchWithRetry } from "../http.ts";
 import type { ScoreSpec } from "./otlp.ts";
 
 /** Thin client for the public REST endpoints the benchmark needs. */
+/** Note on the keys mcp-bench creates, so it can find and prune them. */
+export const BENCH_KEY_NOTE = "mcp-bench";
+
 export class PublicApi {
   constructor(
     private readonly baseUrl: string,
@@ -90,7 +93,38 @@ export class PublicApi {
       "POST",
       `/api/public/projects/${encodeURIComponent(projectId)}/apiKeys`,
       z.unknown(),
-      { note: "mcp-bench", ...keys },
+      { note: BENCH_KEY_NOTE, ...keys },
+    );
+  }
+
+  /** API keys of a project (needs an organization API key). */
+  async projectApiKeys(
+    projectId: string,
+  ): Promise<{ id: string; note: string | null; createdAt: string }[]> {
+    const res = await this.request(
+      "GET",
+      `/api/public/projects/${encodeURIComponent(projectId)}/apiKeys`,
+      z.object({
+        apiKeys: z.array(
+          z.object({
+            id: z.string(),
+            note: z.string().nullish(),
+            createdAt: z.string(),
+          }),
+        ),
+      }),
+    );
+    return res.apiKeys.map((k) => ({ ...k, note: k.note ?? null }));
+  }
+
+  async deleteProjectApiKey(
+    projectId: string,
+    apiKeyId: string,
+  ): Promise<void> {
+    await this.request(
+      "DELETE",
+      `/api/public/projects/${encodeURIComponent(projectId)}/apiKeys/${encodeURIComponent(apiKeyId)}`,
+      z.unknown(),
     );
   }
 
@@ -120,6 +154,7 @@ export class PublicApi {
       value: s.value,
       dataType: "NUMERIC",
       ...(s.comment ? { comment: s.comment } : {}),
+      ...(s.environment ? { environment: s.environment } : {}),
       timestamp: new Date(s.timestampMs).toISOString(),
     }));
     await this.request("POST", "/api/public/scores", z.unknown(), body);

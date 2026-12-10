@@ -8,7 +8,7 @@ import {
   type Target,
 } from "../target.ts";
 import { sendSpans, type SeedCounts, type SeedPayload } from "./otlp.ts";
-import { metricValue, PublicApi } from "./public-api.ts";
+import { BENCH_KEY_NOTE, metricValue, PublicApi } from "./public-api.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Margin around the seed window so clock rounding never drops a row. */
@@ -27,10 +27,19 @@ export interface SeededProject {
 }
 
 /** A project in the target's organization, with a new API key on it. */
+/** Keys from earlier runs older than this are revoked; newer ones may be in use. */
+const STALE_KEY_MS = 24 * 60 * 60_000;
+
 async function withNewKey(
   org: PublicApi,
   project: { id: string; name: string },
 ): Promise<SeededProject> {
+  const stale = (await org.projectApiKeys(project.id)).filter(
+    (k) =>
+      k.note === BENCH_KEY_NOTE &&
+      Date.now() - Date.parse(k.createdAt) > STALE_KEY_MS,
+  );
+  for (const k of stale) await org.deleteProjectApiKey(project.id, k.id);
   const keys = newProjectKeys();
   await org.createProjectApiKey(project.id, keys);
   return { ...project, keys };

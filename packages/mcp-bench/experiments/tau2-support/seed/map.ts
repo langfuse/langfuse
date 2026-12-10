@@ -192,6 +192,7 @@ function mapConversation(
       traceId,
       name,
       value,
+      environment: ENVIRONMENT,
       timestampMs: endMs,
     });
   };

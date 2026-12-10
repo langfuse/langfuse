@@ -32,6 +32,16 @@ export default q({
       conversations: convs.length,
     })),
   }),
-  grade: (e, a) =>
-    setMatch(e.rows, a.rows, (r) => `${r.agentModel}|${r.domain}`),
+  grade: (e, a) => {
+    const key = (r: { agentModel: string; domain: string }) =>
+      `${r.agentModel}|${r.domain}`;
+    const counts = (rows: z.infer<typeof Row>[]) =>
+      rows.map((r) => ({ ...r, meanReward: undefined }));
+    const means = (rows: z.infer<typeof Row>[]) =>
+      rows.map((r) => ({ ...r, conversations: undefined }));
+    // Counts must be exact; only the means get the default tolerance.
+    const countResult = setMatch(counts(e.rows), counts(a.rows), key, 0);
+    if (!countResult.correct) return countResult;
+    return setMatch(means(e.rows), means(a.rows), key);
+  },
 });

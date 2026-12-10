@@ -4,28 +4,42 @@ export type ParsedAnswer<T> =
   | { ok: true; value: T }
   | { ok: false; reason: string };
 
-/** Extract the last fenced JSON block (or a bare JSON reply) and validate it. */
+function tryJson(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Extract the answer: the last fenced block (any info string) that holds
+ * valid JSON, or a bare JSON reply. Then validate it against the schema.
+ */
 export function parseAnswer<T>(
   text: string,
   schema: z.ZodType<T>,
 ): ParsedAnswer<T> {
-  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map(
-    (m) => m[1]!.trim(),
+  const blocks = [...text.matchAll(/```[^\n`]*\n([\s\S]*?)```/g)].map((m) =>
+    m[1]!.trim(),
   );
-  const candidate = blocks.at(-1) ?? text.trim();
-  if (!candidate) return { ok: false, reason: "empty reply" };
-  let json: unknown;
-  try {
-    json = JSON.parse(candidate);
-  } catch {
+  if (!blocks.length && !text.trim())
+    return { ok: false, reason: "empty reply" };
+  const json = blocks.length
+    ? blocks
+        .map(tryJson)
+        .reverse()
+        .find((r) => r.ok)
+    : tryJson(text.trim());
+  if (!json?.ok) {
     return {
       ok: false,
       reason: blocks.length
-        ? "fenced block is not valid JSON"
+        ? "no fenced block is valid JSON"
         : "no fenced JSON block",
     };
   }
-  const parsed = schema.safeParse(json);
+  const parsed = schema.safeParse(json.value);
   if (!parsed.success) {
     return {
       ok: false,

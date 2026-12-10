@@ -48,9 +48,27 @@ const LOCAL = {
   },
 } as const;
 
+/** Shell vars the docker CLI itself needs; others could fill the compose. */
+const DOCKER_CLI_ENV = [
+  "PATH",
+  "HOME",
+  "USER",
+  "TMPDIR",
+  "DOCKER_HOST",
+  "DOCKER_CONTEXT",
+  "DOCKER_CONFIG",
+  "DOCKER_CERT_PATH",
+  "DOCKER_TLS_VERIFY",
+];
+
 function stackEnv(port: number, imageTag?: string): NodeJS.ProcessEnv {
+  const cli = Object.fromEntries(
+    DOCKER_CLI_ENV.flatMap((name) =>
+      process.env[name] ? [[name, process.env[name]]] : [],
+    ),
+  );
   return {
-    ...process.env,
+    ...cli,
     MCP_BENCH_REPO_ROOT: REPO_ROOT,
     MCP_BENCH_WEB_PORT: String(port),
     ...(imageTag ? { LANGFUSE_IMAGE_TAG: imageTag } : {}),
@@ -85,6 +103,8 @@ function compose(
     "compose",
     "--project-name",
     COMPOSE_PROJECT,
+    "--env-file",
+    join(paths.docker, "stack.env"),
     ...files.flatMap((f) => ["-f", f]),
     ...args,
   ];
