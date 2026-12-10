@@ -60,7 +60,7 @@ const columns: LangfuseColumnDef<ReadOnlyVirtualModelRow>[] = [
     renderCell: (_slug, { row }) => (
       <div className="ph-no-capture flex min-w-0 items-center gap-2">
         <span
-          className="truncate font-mono text-xs font-bold"
+          className="truncate font-mono text-xs"
           title={row.original.fullSlug}
         >
           {row.original.fullSlug}
