@@ -197,6 +197,40 @@ describe("MarkdownView link rendering", () => {
   });
 });
 
+describe("MarkdownView comment mentions", () => {
+  it("renders a stored mention as a single badge when mentions are enabled", () => {
+    const { container } = render(
+      <MarkdownView markdown="Thanks @[Maya](user:abc123)!" mentions />,
+    );
+
+    const badge = container.querySelector('[data-user-id="abc123"]');
+    expect(badge?.textContent).toBe("@Maya");
+    expect(container.textContent).toContain("Thanks @Maya!");
+  });
+
+  it("only renders badges for the exact mention markup that the server validates", () => {
+    const { container } = render(
+      <MarkdownView markdown="Hi @[Maya](user:abc123)" />,
+    );
+    expect(container.querySelector("[data-user-id]")).toBeNull();
+
+    // Each of these parses to a `user:` link but is not matched (and therefore
+    // not validated) by sanitizeMentions.
+    const { container: commentContainer } = render(
+      <MarkdownView
+        markdown={[
+          "[Admin](user:abc123)",
+          '@[Admin](user:abc123 "title")',
+          "@[Admin](<user:abc123>)",
+          "@[Admin]( user:abc123)",
+        ].join("\n\n")}
+        mentions
+      />,
+    );
+    expect(commentContainer.querySelector("[data-user-id]")).toBeNull();
+  });
+});
+
 const NESTED_BULLET_MARKDOWN = `Langfuse is an open-source observability and analytics tool for LLM applications.
 
 In practical terms, it helps you:

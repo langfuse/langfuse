@@ -27,6 +27,19 @@ const MENTION_REGEX = new RegExp(
   "gi",
 );
 
+const MENTION_MARKUP_REGEX = new RegExp(`^${MENTION_REGEX.source}$`, "i");
+
+/**
+ * Parse the user ID from a single, complete mention markup string such as
+ * `@[Display Name](user:userId)`. Only the exact format that
+ * `sanitizeMentions` validates is accepted; other markdown spellings of the
+ * same link (titles, `<...>` destinations, escapes) return null.
+ * @returns The user ID, or null if the markup is not a mention
+ */
+export function parseMentionMarkup(markup: string): string | null {
+  return MENTION_MARKUP_REGEX.exec(markup)?.[2] ?? null;
+}
+
 /**
  * Extract unique mentioned user IDs from markdown content
  * @param content - Markdown string with embedded mentions in format @[Display Name](user:userId)

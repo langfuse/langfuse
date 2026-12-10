@@ -36,7 +36,7 @@ import { ResizableImage } from "@/src/components/ui/ResizableImage";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { type MarkdownViewState } from "./MarkdownViewController";
-import { MENTION_USER_PREFIX } from "@/src/features/comments/lib/mentionParser";
+import { parseMentionMarkup } from "@/src/features/comments/lib/mentionParser";
 import { getSafeImageUrl, getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { env } from "@/src/env.mjs";
 import {
@@ -251,8 +251,89 @@ function MarkdownCode({
   );
 }
 
+type MarkdownAstLinkNode = MarkdownAstNode & {
+  data?: { hProperties?: Record<string, unknown> };
+  position?: { start: { offset?: number }; end: { offset?: number } };
+};
+
+/** The source of `@` + link, or null if the link has no source position. */
+const getMentionSource = (
+  link: MarkdownAstLinkNode,
+  source: string,
+): string | null => {
+  const start = link.position?.start.offset;
+  const end = link.position?.end.offset;
+  if (start === undefined || end === undefined || start < 1) return null;
+  return source.slice(start - 1, end);
+};
+
+/**
+ * Turns `@[Name](user:id)` into a single mention: the `@` is folded into
+ * the link, which is tagged with `dataMentionUserId` for the `a` renderer.
+ * A link counts only if its source is exactly the markup that
+ * `sanitizeMentions` validates on the server. The `user:` href itself is
+ * still removed by `urlTransform`, so untagged `user:` links never render
+ * as mentions.
+ */
+const transformMentionNodes = (node: MarkdownAstNode, source: string): void => {
+  if (!Array.isArray(node.children)) return;
+  if (node.type === "link" || node.type === "linkReference") return;
+
+  const children: MarkdownAstNode[] = [];
+  for (const child of node.children) {
+    const previous = children[children.length - 1];
+    const mentionSource =
+      child.type === "link" ? getMentionSource(child, source) : null;
+    const userId = mentionSource ? parseMentionMarkup(mentionSource) : null;
+
+    if (userId && previous?.type === "text" && previous.value?.endsWith("@")) {
+      previous.value = previous.value.slice(0, -1);
+      if (previous.value === "") children.pop();
+
+      const link = child as MarkdownAstLinkNode;
+      link.data = {
+        ...link.data,
+        hProperties: { ...link.data?.hProperties, dataMentionUserId: userId },
+      };
+      children.push(link);
+      continue;
+    }
+
+    transformMentionNodes(child, source);
+    children.push(child);
+  }
+  node.children = children;
+};
+
+const remarkMentions =
+  () => (tree: MarkdownAstNode, file: { value?: unknown }) => {
+    if (typeof file.value !== "string") return;
+    transformMentionNodes(tree, file.value);
+  };
+
 const remarkPluginsDefault = [remarkGfm];
 const remarkPluginsWithPromptRefs = [remarkGfm, remarkPromptReferences];
+const remarkPluginsWithMentions = [remarkGfm, remarkMentions];
+const remarkPluginsWithPromptRefsAndMentions = [
+  remarkGfm,
+  remarkPromptReferences,
+  remarkMentions,
+];
+
+const getRemarkPlugins = ({
+  promptReferences,
+  mentions,
+}: {
+  promptReferences: boolean;
+  mentions: boolean;
+}) => {
+  if (promptReferences) {
+    return mentions
+      ? remarkPluginsWithPromptRefsAndMentions
+      : remarkPluginsWithPromptRefs;
+  }
+  return mentions ? remarkPluginsWithMentions : remarkPluginsDefault;
+};
 const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
   url,
   key,
@@ -273,7 +354,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
     }
     return <p className="mb-2 whitespace-pre-wrap last:mb-0">{children}</p>;
   },
-  a({ children, href }) {
+  a({ children, href, node }) {
     const promptReference = parsePromptReferenceMarkdownHref(href);
     if (promptReference) {
       return (
@@ -284,11 +365,15 @@ const markdownComponents: NonNullable<Options["components"]> = {
       );
     }
 
-    // Handle mention links
-    if (href?.startsWith(MENTION_USER_PREFIX)) {
-      const userId = href.replace(MENTION_USER_PREFIX, "");
-      const displayName = String(children);
-      return <MentionBadge userId={userId} displayName={displayName} />;
+    // Set only by the remarkMentions plugin, which is enabled for comments.
+    const mentionUserId = node?.properties?.dataMentionUserId;
+    if (typeof mentionUserId === "string") {
+      return (
+        <MentionBadge
+          userId={mentionUserId}
+          displayName={getNodeTextContent(children)}
+        />
+      );
     }
 
     // Handle regular links. These are user-content URLs opened in a
@@ -409,9 +494,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
 function MarkdownRenderer({
   markdown,
   className,
+  mentions = false,
 }: {
   markdown: string;
   className?: string;
+  mentions?: boolean;
 }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
@@ -452,11 +539,10 @@ function MarkdownRenderer({
         )}
       >
         <MemoizedReactMarkdown
-          remarkPlugins={
-            promptReferenceProjectId
-              ? remarkPluginsWithPromptRefs
-              : remarkPluginsDefault
-          }
+          remarkPlugins={getRemarkPlugins({
+            promptReferences: !!promptReferenceProjectId,
+            mentions,
+          })}
           components={markdownComponents}
           urlTransform={markdownUrlTransform}
         >
@@ -478,7 +564,17 @@ function MarkdownRenderer({
     );
   }
 }
-export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
+export function MarkdownViewContent({
+  state,
+  mentions = false,
+}: {
+  state: MarkdownViewState;
+  /**
+   * Render `@[Name](user:id)` comment mentions as badges. Enable only for
+   * comment content, whose mentions are validated server-side.
+   */
+  mentions?: boolean;
+}) {
   const {
     markdown,
     audio,
@@ -500,7 +596,7 @@ export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
             />
           ))
         ) : (
-          <MarkdownRenderer markdown={markdown} />
+          <MarkdownRenderer markdown={markdown} mentions={mentions} />
         )
       ) : (
         // content parts (multi-modal)
