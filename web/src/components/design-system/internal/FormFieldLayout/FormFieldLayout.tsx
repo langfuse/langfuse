@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactElement } from "react";
 
 import { type CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
-import { FormFieldDescription } from "./components/FormFieldDescription/FormFieldDescription";
+import { FormFieldDescription } from "./components/FormFieldDescription/FormFieldDescription.pure";
 
 export function FormFieldLayout(
   props: {
