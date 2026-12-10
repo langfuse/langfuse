@@ -7,9 +7,9 @@ import {
 } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { createCopyableIdTableColumn } from "@/src/components/design-system/table/columns/createCopyableIdTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import {
   GatewayModelAccessFilter,
   type GatewayModelAccessFilterValue,
@@ -17,6 +17,7 @@ import {
 import { ModelAccessIndicator } from "@/src/features/ai-gateway/components/ModelAccessIndicator/ModelAccessIndicator";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import {
   type ApiFormat,
   getGatewayModelApiFormats,
@@ -35,25 +36,17 @@ type ReadOnlyModelRow = {
 };
 
 const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
-  createTableColumn<ReadOnlyModelRow, string>({
+  createCopyableIdTableColumn<ReadOnlyModelRow>({
     accessorFn: (row) => row.id,
     id: "name",
     header: "Model",
     size: 360,
     minSize: 180,
     enableSorting: true,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (_id, { row }) => (
-      <div className="ph-no-capture flex min-w-0 items-center gap-2">
-        <span className="truncate" title={row.original.id}>
-          {row.original.id}
-        </span>
-        <CopyModelIdButton
-          connectionName={row.original.connectionName}
-          modelId={row.original.id}
-        />
-      </div>
-    ),
+    sensitive: true,
+    copyLabel: "Copy model ID",
+    getCopyValue: (id, { row }) =>
+      formatGatewayModelSlug(row.original.connectionName, id),
   }),
   createGatewayRoutesTableColumn<ReadOnlyModelRow>({ size: 220 }),
   createTableColumn<ReadOnlyModelRow, boolean>({
