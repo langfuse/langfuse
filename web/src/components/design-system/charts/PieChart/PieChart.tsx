@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { scaleOrdinal } from "d3-scale";
 import { arc, pie, type PieArcDatum } from "d3-shape";
 
-import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { useElementSize } from "@/src/hooks/useElementSize";
 import {
