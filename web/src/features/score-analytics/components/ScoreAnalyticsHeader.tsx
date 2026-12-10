@@ -59,13 +59,12 @@ export function ScoreAnalyticsHeader({
   return (
     <div className="border-border flex flex-col gap-1 border-b p-2 lg:flex-row lg:items-center lg:gap-4">
       {/* Left: Score Selectors */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 [--score-select-width:200px]">
         <ScoreCombobox
           value={urlState.score1}
           onChange={setScore1}
           options={scoreOptions}
           placeholder="First score"
-          className="h-8 w-[200px]"
         />
         <ScoreCombobox
           value={urlState.score2}
@@ -74,7 +73,6 @@ export function ScoreAnalyticsHeader({
           placeholder="Second score"
           filterByDataType={compatibleScore2DataTypes}
           disabled={!urlState.score1}
-          className="h-8 w-[200px]"
         />
         <HoverCard
           content={
