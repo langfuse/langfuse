@@ -1,9 +1,8 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { reportDocumentId } from "@/src/features/reports/schema";
 import { validateReport } from "@/src/features/reports/server/services/reportService";
 import { defineHaloOnlyTool } from "../../../core/define-halo-only-tool";
-import { UserInputError } from "../../../core/errors";
+import { withReportToolErrors } from "../withReportToolErrors";
 
 const schema = z.strictObject({ reportId: reportDocumentId });
 
@@ -15,17 +14,8 @@ export const [validateReportTool, handleValidateReport] = defineHaloOnlyTool({
   baseSchema: schema,
   inputSchema: schema,
   annotations: { readOnlyHint: true },
-  handler: async (input, { projectId, userId }) => {
-    try {
-      return await validateReport({ ...input, projectId, ownerId: userId });
-    } catch (error) {
-      if (
-        error instanceof TRPCError &&
-        ["BAD_REQUEST", "CONFLICT", "NOT_FOUND"].includes(error.code)
-      ) {
-        throw new UserInputError(error.message);
-      }
-      throw error;
-    }
-  },
+  handler: (input, { projectId, userId }) =>
+    withReportToolErrors(() =>
+      validateReport({ ...input, projectId, ownerId: userId }),
+    ),
 });
