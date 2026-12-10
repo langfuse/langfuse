@@ -153,11 +153,11 @@ const CONTEXT_LENGTH_ERROR_CODES = new Set([
 
 const CONTEXT_LENGTH_ERROR_PATTERNS = [
   /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded(?:error)?\b/i,
-  /\b(?:model|endpoint)'?s maximum (?:context|prompt) length is \d+/i,
-  /\bmaximum context length is \d+ tokens\b/i,
+  /\b(?:model|endpoint)'?s maximum (?:context|prompt) length (?:is|of) \d+/i,
+  /\bmaximum context length (?:is|of) \d+ tokens\b/i,
   /\btoo large for model with \d+ maximum context length\b/i,
-  /\b(?:input|prompt|messages?|request) exceeds? (?:the )?(?:model'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
-  /\binput length and max_tokens exceed context limit\b/i,
+  /\bexceeds? (?:the )?(?:(?:model|endpoint)'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
+  /\binput length and [`'"]?max_tokens[`'"]? exceed context limit\b/i,
   /\bprompt is too long:\s*\d+\s+tokens\b/i,
   /\binput is too long for requested model\b/i,
   /\b(?:prompt|input)\s+tokens?\s+limit\s+exceeded\b/i,

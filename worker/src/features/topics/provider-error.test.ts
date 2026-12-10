@@ -105,6 +105,36 @@ describe("topicProviderError", () => {
       ),
     ],
     [
+      "Anthropic backticked max_tokens context limit",
+      Object.assign(
+        new Error(
+          "input length and `max_tokens` exceed context limit: 198000 + 4096 > 200000",
+        ),
+        {
+          [Symbol.for("vercel.ai.error")]: true,
+          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
+          name: "AI_APICallError",
+          statusCode: 400,
+          isRetryable: false,
+        },
+      ),
+    ],
+    [
+      "OpenAI-compatible gateway maximum context length of N",
+      Object.assign(
+        new Error(
+          "Request token count (210000) exceeds the model's maximum context length of 200000.",
+        ),
+        {
+          [Symbol.for("vercel.ai.error")]: true,
+          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
+          name: "AI_APICallError",
+          statusCode: 400,
+          isRetryable: false,
+        },
+      ),
+    ],
+    [
       "OpenRouter maximum context length",
       Object.assign(new Error("Bad Request"), {
         [Symbol.for("vercel.ai.error")]: true,
