@@ -243,6 +243,13 @@ export function buildSeedPayload(
       scores: scores.length,
       observationsByType,
     },
-    window: { fromMs: minStart + shiftMs, toMs: maxEnd + shiftMs },
+    // From the spans themselves, so tool calls spaced after their message stay inside.
+    window: {
+      fromMs: spans.reduce(
+        (m, s) => Math.min(m, s.startMs),
+        minStart + shiftMs,
+      ),
+      toMs: spans.reduce((m, s) => Math.max(m, s.endMs), maxEnd + shiftMs),
+    },
   };
 }
