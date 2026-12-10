@@ -28,7 +28,10 @@ import {
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { eventsObservationsView } from "../dataModel";
-import { isAgentFilterColumn } from "../../../server/repositories/events-agent-scope";
+import {
+  type AgentFilterColumn,
+  isAgentFilterColumn,
+} from "../../../query-ast/agentScope";
 import { compileClickhouseQuery } from "../../../server/query-ast/compile";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
@@ -313,7 +316,7 @@ function filterDimensionName(
 export type FilterColumn =
   | { kind: "time" }
   | { kind: "metadata" }
-  | { kind: "agent"; name: "agentName" | "isAgentRun" }
+  | { kind: "agent"; name: AgentFilterColumn }
   | { kind: "dimension"; name: string };
 
 /**

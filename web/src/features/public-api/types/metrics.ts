@@ -2,6 +2,7 @@ import {
   isoDateTime,
   deprecationResponseZod,
   InvalidRequestError,
+  isAgentFilterColumn,
   paginationMetaResponseZod,
   publicApiPaginationZod,
   singleFilterList,
@@ -30,10 +31,7 @@ const PUBLIC_QUERY_FILTER_ERROR =
   "Agent filters are only supported on internal observation queries.";
 
 export const publicQueryFilters = singleFilterList.refine(
-  (filters) =>
-    filters.every(
-      ({ column }) => column !== "agentName" && column !== "isAgentRun",
-    ),
+  (filters) => !filters.some(({ column }) => isAgentFilterColumn(column)),
   { message: PUBLIC_QUERY_FILTER_ERROR },
 );
 
@@ -41,7 +39,7 @@ export const publicQueryFilters = singleFilterList.refine(
 export function assertPublicQueryFilters(
   filters: z.input<typeof singleFilterList>,
 ): void {
-  if (!publicQueryFilters.safeParse(filters).success)
+  if (filters.some(({ column }) => isAgentFilterColumn(column)))
     throw new InvalidRequestError(PUBLIC_QUERY_FILTER_ERROR);
 }
 

@@ -33,12 +33,6 @@ export const agentScopePredicate = ({ name }: AgentScope): PredicateOr => ({
   })),
 });
 
-/** Internal row filters; neither field is a grouping dimension or a stored column. */
-export const isAgentFilterColumn = (
-  column: string,
-): column is "agentName" | "isAgentRun" =>
-  column === "agentName" || column === "isAgentRun";
-
 /** Necessary marker equality, lowered canonically to retain metadata index prefilters. */
 export const agentRunMarkerPredicate = (): PredicateOr => ({
   kind: "or",

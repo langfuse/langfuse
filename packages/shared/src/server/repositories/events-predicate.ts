@@ -79,8 +79,8 @@ import {
   agentRunCondition,
   agentRunMarkerPredicate,
   agentScopePredicate,
-  isAgentFilterColumn,
 } from "./events-agent-scope";
+import { isAgentFilterColumn } from "../../query-ast/agentScope";
 
 /** A boolean expression for a WHERE clause. */
 export type Condition = Expression<SqlBool>;
