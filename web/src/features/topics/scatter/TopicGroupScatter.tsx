@@ -69,6 +69,21 @@ export function TopicGroupScatter({
         : groups.filter((group) => visibleIds.has(group.id)),
     };
   }, [query.data, groups, visibleKey, showUnassigned, open]);
+  // Zoomed out, a cluster's matches are its topics' matches.
+  const groupMatchCounts = useMemo(
+    () =>
+      matchCounts &&
+      new Map(
+        groups.map((group) => [
+          group.id,
+          group.topics.reduce(
+            (sum, topic) => sum + (matchCounts.get(topic.id) ?? 0),
+            0,
+          ),
+        ]),
+      ),
+    [matchCounts, groups],
+  );
   const railRow = railItems({
     groups,
     total,
@@ -86,7 +101,7 @@ export function TopicGroupScatter({
           topics={topics}
           selectedTopic={null}
           pickedTopic={open ? pickedTopic : null}
-          matchCounts={open ? matchCounts : undefined}
+          matchCounts={open ? matchCounts : groupMatchCounts}
           onSelectTopic={(id) =>
             !open && id && groups.some((group) => group.id === id)
               ? controls.openGroup(id)
