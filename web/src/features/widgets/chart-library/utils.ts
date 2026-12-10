@@ -2,28 +2,60 @@ import {
   type DataPoint,
   type FormatMetricOptions,
   type FormattedMetric,
+  type MetricUnit,
 } from "./chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
 
+export function parseMetricUnit(
+  unit: string | undefined,
+): MetricUnit | undefined {
+  // Per-count costs and durations share the numerator's display format.
+  switch (unit) {
+    case "USD":
+    case "USD/integer":
+      return "USD";
+    case "milliseconds":
+    case "milliseconds/integer":
+      return "milliseconds";
+    case "tokens":
+    case "traces":
+      return unit;
+    default:
+      return undefined;
+  }
+}
+
 export const toFullMetricString = (metric: FormattedMetric): string =>
   `${metric.negative ? "-" : ""}${metric.prefix ?? ""}${metric.main}${metric.suffix ?? ""}`;
+
+/** One recharts row: the time bucket plus a value per series present in it. */
+export type TimeSeriesGroupedRow = {
+  time_dimension: string;
+} & {
+  [dimension: string]: number | null | string;
+};
 
 /**
  * Groups data by dimension to prepare it for time series breakdowns
  * @param data
  */
-export const groupDataByTimeDimension = (data: DataPoint[]) => {
+export const groupDataByTimeDimension = (
+  data: DataPoint[],
+): TimeSeriesGroupedRow[] => {
   // First, group by time_dimension
   const timeGroups = data.reduce(
-    (acc: Record<string, Record<string, number>>, item: DataPoint) => {
+    (acc: Record<string, Record<string, number | null>>, item: DataPoint) => {
       const time = item.time_dimension || "Unknown";
       if (!acc[time]) {
         acc[time] = {};
       }
 
-      const dimension = item.dimension || "Unknown";
-      acc[time][dimension] = item.metric as number;
+      // A dimension-less point is a bucket marker (e.g. a gap-filled empty
+      // bucket): it keeps the bucket on the axis without adding a series.
+      if (item.dimension) {
+        acc[time][item.dimension] = item.metric as number | null;
+      }
 
       return acc;
     },
@@ -47,6 +79,47 @@ export const getUniqueDimensions = (data: DataPoint[]) => {
   return Array.from(uniqueDimensions);
 };
 
+/**
+ * Computes a per-dimension summary value (the sum of a series' numeric metric
+ * values) for use in chart legends. Intended for additive metrics only (event
+ * counts, token totals, cost); callers gate this behind `legendSummary="sum"`.
+ *
+ * The null/0 handling is deliberate and is the crux of LFE-10498: a `0` is a
+ * REAL value, so a series whose data points sum to `0` keeps its `0` summary.
+ * A series with no real data point (no finite numeric metric anywhere) is
+ * reported as `null` so the legend can omit a misleading number rather than
+ * inventing a `0`. Non-finite values (NaN/Infinity) and the histogram tuple
+ * shape are ignored.
+ *
+ * @returns a Map keyed by dimension; value is the numeric summary or `null`
+ *   when the series has no data.
+ */
+export const getDimensionSummaries = (
+  data: DataPoint[],
+): Map<string, number | null> => {
+  const summaries = new Map<string, number | null>();
+
+  for (const item of data) {
+    if (!item.dimension) continue;
+
+    const existing = summaries.has(item.dimension)
+      ? summaries.get(item.dimension)!
+      : null;
+
+    const metric = item.metric;
+    const hasValue = typeof metric === "number" && Number.isFinite(metric);
+
+    if (hasValue) {
+      summaries.set(item.dimension, (existing ?? 0) + metric);
+    } else if (!summaries.has(item.dimension)) {
+      // Track the dimension so it still appears, but without a value yet.
+      summaries.set(item.dimension, null);
+    }
+  }
+
+  return summaries;
+};
+
 export const isTimeSeriesChart = (
   chartType: DashboardWidgetChartType,
 ): boolean => {
@@ -67,43 +140,19 @@ export const isTimeSeriesChart = (
   }
 };
 
-// Used for a combination of YAxis styling workarounds as discussed in https://github.com/recharts/recharts/issues/2027#issuecomment-769674096.
-export const formatAxisLabel = (label: string): string =>
-  label.length > 13 ? label.slice(0, 13).concat("…") : label;
-
 /**
- * Maps chart types to their human-readable display names.
+ * Picks a recharts numeric x-axis `interval` (= ticks skipped between two shown
+ * ticks) that yields UNIFORM gaps targeting ~`maxTicks` labels. We use this
+ * instead of `interval="preserveStartEnd"` + `minTickGap`, whose width-dependent
+ * collision dropping skips ticks unevenly (e.g. 6/9, 6/11, 6/13 vanish while
+ * 6/1–6/8 stay), making tick density vary by chart width. (LFE-10549)
  */
-export function getChartTypeDisplayName(
-  chartType: DashboardWidgetChartType,
-): string {
-  switch (chartType) {
-    case "LINE_TIME_SERIES":
-      return "Line Chart (Time Series)";
-    case "AREA_TIME_SERIES":
-      return "Area Chart (Time Series)";
-    case "BAR_TIME_SERIES":
-      return "Bar Chart (Time Series)";
-    case "HORIZONTAL_BAR":
-      return "Horizontal Bar Chart (Total Value)";
-    case "VERTICAL_BAR":
-      return "Vertical Bar Chart (Total Value)";
-    case "PIE":
-      return "Pie Chart (Total Value)";
-    case "NUMBER":
-      return "Big Number (Total Value)";
-    case "HISTOGRAM":
-      return "Histogram (Total Value)";
-    case "PIVOT_TABLE":
-      return "Pivot Table (Total Value)";
-    default:
-      return "Unknown Chart Type";
-  }
-}
+export const getEvenTickInterval = (pointCount: number, maxTicks = 8): number =>
+  pointCount <= maxTicks ? 0 : Math.ceil(pointCount / maxTicks) - 1;
 
 export function valueFormatter(
   value: number | string,
-  unit?: string,
+  unit?: FormatMetricOptions["unit"],
   compact?: boolean,
 ): string {
   if (typeof value === "string") {
@@ -217,6 +266,8 @@ const formatCompactMetric = (
   return formatExponentialMetric(value, maxCharacters);
 };
 
+const MIN_DISPLAYED_USD = 0.01;
+
 const durationDivisors = [1, 1_000, 60_000, 3_600_000, 86_400_000] as const;
 const durationUnits = [
   "millisecond",
@@ -285,10 +336,11 @@ const formatWithConstrainedDecimals = ({
 /**
  * Formats a metric into structured parts for chart labels, axes, and tooltips.
  *
- * - `unit === "millisecond"` auto-scales across ms/s/min/h/d and can reduce
+ * - `unit === "milliseconds"` auto-scales across ms/s/min/h/d and can reduce
  *   fractional precision to satisfy `maxCharacters`.
  * - `unit === "USD"` formats with a currency prefix and can reduce fractional
- *   precision to satisfy `maxCharacters`.
+ *   precision to satisfy `maxCharacters`. With `usdPrecision: "cents"` it keeps
+ *   at most two decimals and renders non-zero values below one cent as `<$0.01`.
  * - `style === "compact"` uses compact suffixes for large values (`K`, `M`,
  *   `B`, `T`), decimal formatting for `1e-3 <= |value| < 1`, and exponential
  *   notation below `1e-3`.
@@ -303,7 +355,7 @@ export function formatMetric(
   value: number,
   options: FormatMetricOptions,
 ): FormattedMetric {
-  const { unit, style, maxCharacters } = options;
+  const { unit, style, maxCharacters, usdPrecision } = options;
 
   const negative = value < 0;
   const absValue = Math.abs(value);
@@ -314,19 +366,23 @@ export function formatMetric(
   const applyNegative = (formatted: FormattedMetric): FormattedMetric =>
     negative ? { negative: true, ...formatted } : formatted;
 
-  if (unit === "millisecond") {
+  if (unit === "milliseconds") {
     const tier = durationDivisors.reduce(
       (acc, divisor, i) => (absValue >= divisor ? i : acc),
       0,
     );
 
     const normalizedValue = absValue / durationDivisors[tier];
+    const maxFractionDigits =
+      normalizedValue > 0 && normalizedValue < 1
+        ? Math.min(20, 2 - Math.floor(Math.log10(normalizedValue)))
+        : 2;
 
     return applyNegative(
       formatWithConstrainedDecimals({
         value: normalizedValue,
         maxCharacters: magnitudeMaxCharacters,
-        maxFractionDigits: 2,
+        maxFractionDigits,
         createFormatter: (fractionDigits) =>
           new Intl.NumberFormat("en-US", {
             style: "unit",
@@ -341,7 +397,12 @@ export function formatMetric(
   }
 
   if (unit === "USD") {
-    const maxFractionDigits = value && absValue < 5 ? 6 : 2;
+    const roundsToCents = usdPrecision === "cents";
+    if (roundsToCents && absValue > 0 && absValue < MIN_DISPLAYED_USD) {
+      return applyNegative({ prefix: "<$", main: "0.01" });
+    }
+    const keepsSubCentDigits = !roundsToCents && absValue > 0 && absValue < 5;
+    const maxFractionDigits = keepsSubCentDigits ? 6 : 2;
 
     return applyNegative(
       formatWithConstrainedDecimals({

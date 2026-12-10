@@ -1,19 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { usePlaygroundContext } from "../context";
+import { usePlaygroundContext } from "../context/PlaygroundProvider";
 import { ChatMessageRole, ChatMessageType } from "@langfuse/shared";
-import { BracesIcon, Check, Copy, Plus } from "lucide-react";
+import { BracesIcon, Check, Copy, Plus } from "@langfuse/icons";
 import { ToolCallCard } from "@/src/components/ChatMessages/ToolCallCard";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { ThinkingBlock } from "@/src/components/trace/components/IOPreview/components/ThinkingBlock";
+import { ThinkingBlock } from "@/src/features/traces/components/ThinkingBlock";
 
 export const GenerationOutput = () => {
   const [isCopied, setIsCopied] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
   const [isJson, setIsJson] = useState(false);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
-  const { output, outputReasoning, outputJson, addMessage, outputToolCalls } =
-    usePlaygroundContext();
+  const {
+    output,
+    outputReasoning,
+    outputJson,
+    addMessage,
+    outputToolCalls,
+    scrollToMessage,
+  } = usePlaygroundContext();
 
   const handleCopy = () => {
     setIsCopied(true);
@@ -24,20 +30,25 @@ export const GenerationOutput = () => {
 
   const handleAddAssistantMessage = () => {
     setIsAdded(true);
-    if (outputToolCalls.length > 0) {
-      addMessage({
-        type: ChatMessageType.AssistantToolCall,
-        role: ChatMessageRole.Assistant,
-        content: output,
-        toolCalls: outputToolCalls,
-      });
-    } else {
-      addMessage({
-        type: ChatMessageType.AssistantText,
-        role: ChatMessageRole.Assistant,
-        content: output,
-      });
-    }
+    const newMessage =
+      outputToolCalls.length > 0
+        ? addMessage({
+            type: ChatMessageType.AssistantToolCall,
+            role: ChatMessageRole.Assistant,
+            content: output,
+            toolCalls: outputToolCalls,
+          })
+        : addMessage({
+            type: ChatMessageType.AssistantText,
+            role: ChatMessageRole.Assistant,
+            content: output,
+          });
+    // Scroll the appended row into view without stealing focus: this is a
+    // programmatic add from the Output panel, so unlike the Add-message button
+    // path (focus=true) we shouldn't yank the caret into the new editor. For a
+    // tool-call add, addMessage returns the last appended row (the final
+    // ToolResult placeholder), so we reveal the newest content (LFE-6864).
+    scrollToMessage(newMessage.id, false);
     setTimeout(() => setIsAdded(false), 1000);
   };
 
@@ -48,12 +59,12 @@ export const GenerationOutput = () => {
     }
   }, [output]);
 
-  const checkIcon = <Check className="h-2 w-2" />;
-  const copyIcon = <Copy className="h-2 w-2" />;
-  const plusIcon = <Plus className="h-2 w-2" />;
+  const checkIcon = <Check size="sm" />;
+  const copyIcon = <Copy size="sm" />;
+  const plusIcon = <Plus size="sm" />;
 
   const copyButton =
-    output || outputToolCalls.length ? (
+    output || outputToolCalls.length > 0 ? (
       <div className="absolute top-2 right-3 flex space-x-1 opacity-50">
         <Button
           size="icon"
@@ -63,7 +74,7 @@ export const GenerationOutput = () => {
           }}
           title="Toggle Input/Output JSON"
         >
-          <BracesIcon size={15} />
+          <BracesIcon size="base" />
         </Button>
 
         <Button
@@ -96,7 +107,7 @@ export const GenerationOutput = () => {
       >
         <div className="bg-muted sticky top-0 z-10 p-3">
           <div className="flex w-full items-center">
-            <p className="flex-1 text-xs font-semibold">Output</p>
+            <p className="flex-1 text-xs font-bold">Output</p>
             {copyButton}
           </div>
         </div>
@@ -106,7 +117,7 @@ export const GenerationOutput = () => {
               <ThinkingBlock content={outputReasoning} />
             </div>
           )}
-          <pre className="text-xs wrap-break-word whitespace-break-spaces">
+          <pre className="ph-no-capture text-xs wrap-break-word whitespace-break-spaces">
             {isJson ? outputJson : output}
           </pre>
           {outputToolCalls.length > 0

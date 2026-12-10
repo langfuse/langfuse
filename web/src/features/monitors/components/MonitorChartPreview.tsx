@@ -1,18 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { type z } from "zod";
 
 import { api } from "@/src/utils/api";
 import { Card, CardContent } from "@/src/components/ui/card";
+import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
-import { Chart } from "@/src/features/widgets/chart-library/Chart";
-import { ChartLoadingState } from "@/src/features/widgets/chart-library/ChartLoadingState";
-import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
+  useLargeDatasetGuard,
+  LARGE_DATASET_CONFIRMATION,
+} from "@/src/features/widgets/chart-library/useLargeDatasetGuard";
+import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
+import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { getWidgetMetricPresentation } from "@/src/features/widgets/utils";
 import {
   type FilterState,
@@ -20,21 +18,15 @@ import {
   RESOURCE_LIMIT_ERROR_MESSAGE,
 } from "@langfuse/shared";
 import {
+  monitorEvaluationOffsetMs,
   type MonitorThresholdOperator,
   type MonitorView,
+  type MonitorWindow,
+  windowToMs,
 } from "@langfuse/shared/monitors";
-import { TIME_RANGES } from "@/src/utils/date-range-utils";
 
-/** previewRangePresets lists the time ranges offered in the preview picker. */
-const previewRangePresets = [
-  "last1Hour",
-  "last6Hours",
-  "last1Day",
-  "last7Days",
-  "last30Days",
-] as const satisfies ReadonlyArray<keyof typeof TIME_RANGES>;
-
-type PreviewRangePreset = (typeof previewRangePresets)[number];
+import { renderChartSubtitle } from "../helpers/renderMonitorLabels";
+import { getMonitorPreviewRange } from "../helpers/monitorTimeRanges";
 
 /** MonitorChartPreview renders the live time-series preview with alert/warning threshold bands for a monitor draft. */
 export const MonitorChartPreview = ({
@@ -43,6 +35,7 @@ export const MonitorChartPreview = ({
   filters,
   measure,
   aggregation,
+  window,
   thresholdOperator,
   alertThreshold,
   warningThreshold,
@@ -52,25 +45,27 @@ export const MonitorChartPreview = ({
   filters: FilterState;
   measure: string;
   aggregation: z.infer<typeof metricAggregations>;
+  window: MonitorWindow;
   thresholdOperator: MonitorThresholdOperator;
   alertThreshold: number | null | undefined;
   warningThreshold: number | null | undefined;
 }) => {
-  /** rangePreset is the currently selected preview window key. */
-  const [rangePreset, setRangePreset] =
-    useState<PreviewRangePreset>("last1Day");
-
-  /** fromTimestamp and toTimestamp bound the preview query to the picked range, anchored to now. */
+  /** bucketRange spans 20 complete window buckets ending at the last floored boundary. */
   const { fromTimestamp, toTimestamp } = useMemo(() => {
-    const now = Date.now();
-    const minutes = TIME_RANGES[rangePreset].minutes ?? 24 * 60;
+    const { from, to } = getMonitorPreviewRange(window, Date.now());
     return {
-      toTimestamp: new Date(now).toISOString(),
-      fromTimestamp: new Date(now - minutes * 60_000).toISOString(),
+      toTimestamp: to.toISOString(),
+      fromTimestamp: from.toISOString(),
     };
-  }, [rangePreset]);
+  }, [window]);
 
-  /** queryResult runs the preview query for the draft monitor. */
+  /** leadingRange is the [now−offset−windowMs, now−offset] scalar query range matching the processor's evaluationWindow. */
+  const leadingRange = useMemo(
+    () => leadingWindowRange(window, Date.now()),
+    [window],
+  );
+
+  /** queryResult runs the 20-bucket time-series preview query. */
   const queryResult = api.dashboard.executeQuery.useQuery(
     {
       projectId,
@@ -80,7 +75,7 @@ export const MonitorChartPreview = ({
         dimensions: [],
         metrics: [{ measure, aggregation }],
         filters,
-        timeDimension: { granularity: "auto" },
+        timeDimension: { granularity: window },
         fromTimestamp,
         toTimestamp,
         orderBy: null,
@@ -89,16 +84,44 @@ export const MonitorChartPreview = ({
     },
     {
       trpc: { context: { skipBatch: true } },
-      meta: { silentHttpCodes: [422] },
+      meta: { silentHttpCodes: [412, 422] },
       refetchOnWindowFocus: false,
     },
   );
 
-  /** data reshapes the query rows into chart points. */
-  const data: DataPoint[] = useMemo(
-    () => toChartPoints(queryResult.data ?? [], measure, aggregation),
-    [queryResult.data, measure, aggregation],
+  /** scalarResult runs the full-window scalar query for the leading point. */
+  const scalarResult = api.dashboard.executeQuery.useQuery(
+    {
+      projectId,
+      version: "v2",
+      query: {
+        view,
+        dimensions: [],
+        metrics: [{ measure, aggregation }],
+        filters,
+        timeDimension: null,
+        fromTimestamp: leadingRange.fromTimestamp,
+        toTimestamp: leadingRange.toTimestamp,
+        orderBy: null,
+        chartConfig: { type: "LINE_TIME_SERIES" },
+      },
+    },
+    {
+      trpc: { context: { skipBatch: true } },
+      meta: { silentHttpCodes: [412, 422] },
+      refetchOnWindowFocus: false,
+    },
   );
+
+  /** data merges the 20-bucket series with an optional leading point. */
+  const data: DataPoint[] = useMemo(() => {
+    const points = toChartPoints(queryResult.data ?? [], measure, aggregation);
+    const scalarRow = scalarResult.data?.[0];
+    if (scalarRow !== undefined) {
+      points.push(toLeadingPoint(scalarRow, toTimestamp, measure, aggregation));
+    }
+    return points;
+  }, [queryResult.data, scalarResult.data, toTimestamp, measure, aggregation]);
 
   /** thresholds lists the warning and alert bands to draw on the chart. */
   const thresholds = useMemo(() => {
@@ -135,47 +158,60 @@ export const MonitorChartPreview = ({
     [measure, aggregation, view],
   );
 
+  const { shouldWarn, proceed } = useLargeDatasetGuard(data.length, false);
+  const isLoading = queryResult.isPending || scalarResult.isPending;
+  const prepared = useLineChartTimeSeries({
+    data: !shouldWarn ? data : [],
+    thresholds,
+    metricFormatter,
+    compactYAxis: true,
+  });
+
   return (
     <Card className="h-full">
       <CardContent className="flex h-full flex-col pt-4">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-lg font-bold tracking-tight">Live Preview</h3>
-          <Select
-            value={rangePreset}
-            onValueChange={(value) =>
-              setRangePreset(value as PreviewRangePreset)
-            }
-          >
-            <SelectTrigger className="h-8 w-auto gap-2 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {previewRangePresets.map((preset) => (
-                <SelectItem key={preset} value={preset} className="text-xs">
-                  {TIME_RANGES[preset].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div>
+            <h3 className="text-lg font-bold tracking-tight">Live Preview</h3>
+            <p className="text-muted-foreground text-sm">
+              {renderChartSubtitle({
+                view,
+                metric: { measure, aggregation },
+                window,
+              })}
+            </p>
+          </div>
         </div>
         <div className="relative min-h-0 flex-1">
-          <Chart
-            chartType="LINE_TIME_SERIES"
-            data={data}
-            rowLimit={1000}
-            thresholds={thresholds}
-            metricFormatter={metricFormatter}
-          />
-          <ChartLoadingState
-            isLoading={queryResult.isError}
-            showSpinner={false}
-            showHintImmediately
-            layout="compact"
-            hintText={
-              queryResult.error?.message ?? RESOURCE_LIMIT_ERROR_MESSAGE
-            }
-            className="bg-background/80 absolute inset-0 z-20 backdrop-blur-xs"
-          />
+          {shouldWarn && (
+            <VisualizationFrame
+              content={{
+                ...LARGE_DATASET_CONFIRMATION,
+                onConfirm: proceed,
+              }}
+            />
+          )}
+          {!shouldWarn && !isLoading && isChartDataEmpty(data) && (
+            <VisualizationFrame content={{ type: "empty" }} />
+          )}
+          {!shouldWarn && (isLoading || !isChartDataEmpty(data)) && (
+            <VisualizationFrame
+              {...prepared}
+              content={prepared.visualization}
+            />
+          )}
+          {queryResult.isError && (
+            <div className="bg-background/80 absolute inset-0 z-20 backdrop-blur-xs">
+              <VisualizationFrame
+                content={{
+                  type: "error",
+                  layout: "compact",
+                  message:
+                    queryResult.error?.message ?? RESOURCE_LIMIT_ERROR_MESSAGE,
+                }}
+              />
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -183,11 +219,11 @@ export const MonitorChartPreview = ({
 };
 
 /** toChartPoints reshapes executeQuery rows into LINE_TIME_SERIES points, coercing string-typed metric values into numbers. */
-const toChartPoints = (
+function toChartPoints(
   rows: Array<Record<string, unknown>>,
   measure: string,
   aggregation: z.infer<typeof metricAggregations>,
-): DataPoint[] => {
+): DataPoint[] {
   const metricField = `${aggregation}_${measure}`;
   return rows.map((row) => {
     const metric = row[metricField];
@@ -197,4 +233,37 @@ const toChartPoints = (
       metric: Array.isArray(metric) ? metric : Number(metric || 0),
     } satisfies DataPoint;
   });
-};
+}
+
+/** leadingWindowRange returns the [now−offset−windowMs, now−offset] range for the scalar leading-point query. */
+function leadingWindowRange(
+  window: MonitorWindow,
+  now: number,
+): { fromTimestamp: string; toTimestamp: string } {
+  const windowMs = Number(windowToMs(window));
+  const to = now - monitorEvaluationOffsetMs;
+  const from = to - windowMs;
+  return {
+    toTimestamp: new Date(to).toISOString(),
+    fromTimestamp: new Date(from).toISOString(),
+  };
+}
+
+/** toLeadingPoint converts a scalar executeQuery row into a DataPoint pinned to toTimestamp. */
+function toLeadingPoint(
+  row: Record<string, unknown>,
+  toTimestamp: string,
+  measure: string,
+  aggregation: z.infer<typeof metricAggregations>,
+): DataPoint {
+  const metricField = `${aggregation}_${measure}`;
+  const metric = row[metricField];
+  return {
+    time_dimension: toTimestamp,
+    dimension: "metric",
+    metric: Array.isArray(metric) ? metric : Number(metric || 0),
+  } satisfies DataPoint;
+}
+
+/** @internal */
+export const __test = { leadingWindowRange, toLeadingPoint };

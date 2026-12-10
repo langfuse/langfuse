@@ -1,20 +1,28 @@
+/* eslint-disable no-nested-ternary */
 // Langfuse Cloud only
 
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import Header from "@/src/components/layouts/header";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
-import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 import { BillingUsageChart } from "./BillingUsageChart";
-import { BillingActionButtons } from "./BillingActionButtons";
+import { BillingPlanCard } from "./BillingPlanCard";
 import { BillingScheduleNotification } from "./BillingScheduleNotification";
-import { BillingInvoiceTable } from "./BillingInvoiceTable";
-import { BillingDiscountView } from "./BillingDiscountView";
-import { BillingPlanPeriodView } from "@/src/ee/features/billing/components/BillingPlanPeriodView";
+import {
+  ChbCheckoutActivationBanner,
+  useChbCheckoutActivation,
+} from "./ChbCheckoutActivationBanner";
+import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
+import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
+import { api } from "@/src/utils/api";
+import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
+import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
+import { ENTERPRISE_TRIAL_UNIT_LIMIT } from "@langfuse/shared";
 
 export const BillingSettings = () => {
   const router = useRouter();
@@ -27,41 +35,106 @@ export const BillingSettings = () => {
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const isCloudBillingEntitled = useHasEntitlement("cloud-billing");
   const isSpendAlertEntitled = useHasEntitlement("cloud-spend-alerts");
-  const { hasActiveSubscription } = useBillingInformation();
-
-  // Don't render billing settings if cloud billing is not available
-  if (!isCloudBillingAvailable) {
-    return null;
-  }
-
-  // Handle conditional rendering without early returns
-  if (!isCloudBillingEntitled) {
-    return null;
-  }
+  const {
+    organization,
+    billingProvider,
+    hasActiveSubscription,
+    planLabel,
+    cancellation,
+    scheduledPlanSwitch,
+  } = useBillingInformation();
+  const chbCheckoutActivation = useChbCheckoutActivation();
+  const chbPlanChange = useChbPlanChange();
+  const usage = api.cloudBilling.getUsage.useQuery(
+    { orgId: organization?.id ?? "" },
+    {
+      enabled: Boolean(
+        organization &&
+        isCloudBillingAvailable &&
+        isCloudBillingEntitled &&
+        hasAccess,
+      ),
+      trpc: {
+        context: {
+          skipBatch: true,
+        },
+      },
+    },
+  );
+  const showBillingDiscount = Boolean(
+    organization?.cloudConfig?.stripe?.activeSubscriptionId &&
+    billingProvider !== "clickhouse",
+  );
 
   if (!hasAccess) {
     return (
-      <Alert>
-        <AlertTitle>Access Denied</AlertTitle>
-        <AlertDescription>
-          You do not have permission to view the billing settings of this
-          organization.
-        </AlertDescription>
-      </Alert>
+      <Banner title="Access denied">
+        You do not have permission to view the billing settings of this
+        organization.
+      </Banner>
     );
   }
 
   return (
     <div>
-      <BillingScheduleNotification />
+      {cancellation ? (
+        <BillingScheduleNotification
+          type="cancellation"
+          planLabel={planLabel}
+          cancellation={cancellation}
+        />
+      ) : scheduledPlanSwitch ? (
+        <BillingScheduleNotification
+          type="scheduled-plan-switch"
+          planLabel={planLabel}
+          scheduledPlanSwitch={scheduledPlanSwitch}
+        />
+      ) : null}
 
       <Header title="Usage & Billing" />
       <div className="space-y-6">
-        <BillingUsageChart />
-        <BillingPlanPeriodView />
-        <BillingDiscountView />
-        <BillingActionButtons />
-        <BillingInvoiceTable />
+        {chbCheckoutActivation && (
+          <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
+        )}
+        {chbPlanChange && <ChbPlanChangeBanner change={chbPlanChange} />}
+        <BillingPlanCard
+          showDiscount={showBillingDiscount}
+          isActivating={
+            chbCheckoutActivation?.state === "activating" ||
+            chbPlanChange?.state === "activating"
+          }
+        />
+        {organization?.plan === "cloud:enterprise-trial" &&
+          organization.cloudConfig?.enterpriseTrial && (
+            <Banner variant="info" title="Enterprise trial">
+              {`Your enterprise trial ends on ${new Date(
+                organization.cloudConfig.enterpriseTrial.endsAt,
+              ).toLocaleDateString("en-US", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              })}. Upgrade to a paid plan to keep Enterprise features and ingest without the trial limit.`}
+            </Banner>
+          )}
+        {usage.data !== null && (
+          <BillingUsageChart
+            usage={usage.data}
+            planLimit={
+              organization?.plan === "cloud:enterprise-trial"
+                ? ENTERPRISE_TRIAL_UNIT_LIMIT
+                : (organization?.cloudConfig?.monthlyObservationLimit ??
+                  MAX_EVENTS_FREE_PLAN)
+            }
+            plan={organization?.plan ?? "cloud:hobby"}
+          />
+        )}
+        {organization && <OrganizationUsageBreakdown orgId={organization.id} />}
+        {isCloudBillingAvailable &&
+          organization &&
+          Boolean(
+            organization.cloudConfig?.stripe?.customerId ??
+            organization.cloudConfig?.clickhouse?.organizationId,
+          ) && <ConnectedBillingInvoiceTable key={organization.id} />}
         {isSpendAlertEntitled && orgId && hasActiveSubscription && (
           <SpendAlertsSection orgId={orgId} />
         )}

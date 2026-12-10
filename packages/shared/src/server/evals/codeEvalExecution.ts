@@ -1,4 +1,5 @@
 import { stringifyValue } from "../../utils/stringChecks";
+import type { EvalExecutionContext } from "../../features/evals/evalExecutionMetadata";
 import {
   INTERNAL_TRACE_EVENT_SOURCE,
   type InternalTraceEventInput,
@@ -9,7 +10,6 @@ import {
   type InternalTraceWriter,
 } from "../llm/types";
 import { logger } from "../logger";
-import type { EvalTemplateCodeBased } from "../../features/evals/types";
 import {
   CODE_EVAL_DISPATCH_PAYLOAD_MAX_BYTES,
   CODE_EVAL_DISPATCH_RESULT_MAX_BYTES,
@@ -19,29 +19,45 @@ import {
   withCodeEvalDocs,
   type CodeEvalDispatcherErrorCode,
   type CodeEvalDispatcher,
+  type CodeEvalRuntimeLanguage,
   type CodeEvalPayload,
   type CodeEvalScoreWithName,
   type DispatchResult,
 } from "./codeEvalDispatcherTypes";
+import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
+import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
+import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
+import type { CodeEvalTraceThread } from "../transcript/eval-threads";
 
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
 const INTERNAL_CODE_EVAL_ERROR_CODE = "INTERNAL_ERROR" as const;
+
+// Python runners deployed before trace targets have no trace fields on ctx.
+const OLD_PYTHON_RUNNER_TRACE_ERROR =
+  /^AttributeError: 'EvaluationContext' object has no attribute '(trace|target_type)'( \(line \d+\))?$/;
+const OLD_PYTHON_RUNNER_TRACE_MESSAGE =
+  "This code evaluator runtime does not support trace evaluators. Update the code eval runners.";
 
 const INTERNAL_CODE_EVAL_ERROR_CODES = new Set<CodeEvalDispatcherErrorCode>([
   CodeEvalDispatcherErrorCodes.LAMBDA_CONCURRENCY_LIMIT,
   CodeEvalDispatcherErrorCodes.LAMBDA_CONFIGURATION_ERROR,
   CodeEvalDispatcherErrorCodes.LAMBDA_INVOCATION_ERROR,
+  CodeEvalDispatcherErrorCodes.EXTERNAL_CONFIGURATION_ERROR,
+  CodeEvalDispatcherErrorCodes.EXTERNAL_INVOCATION_ERROR,
 ]);
 
 const USER_VISIBLE_CODE_EVAL_ERROR_MESSAGE_BY_CODE: Partial<
   Record<CodeEvalDispatcherErrorCode, string>
 > = {
   [CodeEvalDispatcherErrorCodes.INVALID_RESULT]: withCodeEvalDocs(
-    "The evaluator returned an invalid result. Return { scores: [...] } with at least one score. Each score requires a name, dataType, and value; dataType must match the value type.",
+    "The evaluator returned an invalid result. Return { scores: [...] }. Each score requires a name, dataType, and value; dataType must match the value type.",
   ),
   [CodeEvalDispatcherErrorCodes.TIMEOUT]: withCodeEvalDocs(
     "Evaluator timed out. Code-based evaluators must complete within the configured runtime limit. Long executions can be caused by network calls, which are forbidden and may never complete. Remove network calls, optimize your evaluator code, and try again.",
+  ),
+  [CodeEvalDispatcherErrorCodes.OUT_OF_MEMORY]: withCodeEvalDocs(
+    "Evaluator exceeded the available memory limit. Reduce memory usage in your evaluator code to stay within the limit, then try again.",
   ),
   [CodeEvalDispatcherErrorCodes.SOURCE_TOO_LARGE]: withCodeEvalDocs(
     `Evaluator source code is too large. Code-based evaluator source code is limited to ${formatCodeEvalByteLimit(CODE_EVAL_SOURCE_MAX_BYTES)}. Shorten the evaluator code and try again.`,
@@ -103,28 +119,58 @@ type CodeBasedEvaluationDispatchResult =
     };
 
 function buildCodeEvalPayload(params: {
+  targetType: CodeEvalPayload["targetType"];
   extractedVariables: ExtractedVariable[];
   hasExperimentContext: boolean;
 }): CodeEvalPayload {
   const byName = new Map(
     params.extractedVariables.map((v) => [v.var, v.value]),
   );
-  const payload: CodeEvalPayload = {
+  if (params.targetType === "trace") {
+    // Transcript extraction already projects each message to { role, parts }.
+    return {
+      targetType: "trace",
+      trace: {
+        threads: byName.get(
+          TRACE_TRANSCRIPT_EVAL_COLUMN,
+        ) as CodeEvalTraceThread[],
+      },
+    };
+  }
+  // Extraction zips tool calls into named objects (extractObservationVariables).
+  // Configs saved before "toolCalls" entered the code eval mapping extract
+  // nothing for it, so those evaluators see empty arrays. Parse rather than
+  // cast: a mapping row with a jsonSelector on toolCalls (or a corrupted row)
+  // would otherwise ship wrong-shaped elements into user evaluator code.
+  const rawToolCalls = byName.get("toolCalls");
+  const parsedToolCalls = z
+    .array(toolCallForEvalSchema)
+    .safeParse(rawToolCalls ?? []);
+  if (!parsedToolCalls.success) {
+    logger.warn(
+      "Extracted toolCalls variable is not ToolCallForEval[]; evaluator receives an empty array",
+      { error: parsedToolCalls.error.message },
+    );
+  }
+  const toolCalls = parsedToolCalls.success ? parsedToolCalls.data : [];
+  return {
+    targetType: "observation",
     observation: {
       input: byName.get("input") ?? null,
       output: byName.get("output") ?? null,
       metadata: byName.get("metadata") ?? null,
+      toolCalls,
     },
+    ...(params.hasExperimentContext
+      ? {
+          experiment: {
+            itemExpectedOutput:
+              byName.get("experimentItemExpectedOutput") ?? null,
+            itemMetadata: byName.get("experimentItemMetadata") ?? null,
+          },
+        }
+      : {}),
   };
-
-  if (params.hasExperimentContext) {
-    payload.experiment = {
-      itemExpectedOutput: byName.get("experimentItemExpectedOutput") ?? null,
-      itemMetadata: byName.get("experimentItemMetadata") ?? null,
-    };
-  }
-
-  return payload;
 }
 
 function getCodeEvalErrorDetails(error: unknown): {
@@ -190,14 +236,21 @@ export async function runCodeBasedEvaluationDispatch(params: {
   projectId: string;
   executionTraceId: string;
   jobExecutionId: string;
-  template: EvalTemplateCodeBased;
+  evaluator: { id: string };
+  version: {
+    sourceCode: string;
+    sourceCodeLanguage: CodeEvalRuntimeLanguage;
+  };
+  targetType: CodeEvalPayload["targetType"];
   extractedVariables: ExtractedVariable[];
   hasExperimentContext?: boolean;
   traceName: string;
   metadata: Record<string, unknown>;
+  evaluationContext?: EvalExecutionContext;
   writeTrace?: InternalTraceWriter;
 }): Promise<CodeBasedEvaluationDispatchResult> {
   const payload = buildCodeEvalPayload({
+    targetType: params.targetType,
     extractedVariables: params.extractedVariables,
     hasExperimentContext: params.hasExperimentContext ?? false,
   });
@@ -209,11 +262,11 @@ export async function runCodeBasedEvaluationDispatch(params: {
       scope: {
         organizationId: params.organizationId,
         projectId: params.projectId,
-        evaluatorId: params.template.id,
+        evaluatorId: params.evaluator.id,
       },
-      runtime: { language: params.template.sourceCodeLanguage },
+      runtime: { language: params.version.sourceCodeLanguage },
       execution: { jobExecutionId: params.jobExecutionId },
-      code: { source: params.template.sourceCode },
+      code: { source: params.version.sourceCode },
       payload,
     });
 
@@ -227,7 +280,8 @@ export async function runCodeBasedEvaluationDispatch(params: {
         payload,
         output: dispatchResult,
         metadata: params.metadata,
-        sourceCode: params.template.sourceCode,
+        evaluationContext: params.evaluationContext,
+        sourceCode: params.version.sourceCode,
       }),
     });
 
@@ -241,6 +295,14 @@ export async function runCodeBasedEvaluationDispatch(params: {
   } catch (error) {
     const errorDetails = getCodeEvalErrorDetails(error);
     const visibleError = getCodeEvalUserVisibleError(error);
+    if (
+      params.version.sourceCodeLanguage === "PYTHON" &&
+      params.targetType === "trace" &&
+      visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
+      OLD_PYTHON_RUNNER_TRACE_ERROR.test(visibleError.message)
+    ) {
+      visibleError.message = OLD_PYTHON_RUNNER_TRACE_MESSAGE;
+    }
     const traceError = {
       name: errorDetails.name,
       code: visibleError.code,
@@ -274,7 +336,8 @@ export async function runCodeBasedEvaluationDispatch(params: {
             : {}),
           error_retryable: errorDetails.retryable,
         },
-        sourceCode: params.template.sourceCode,
+        evaluationContext: params.evaluationContext,
+        sourceCode: params.version.sourceCode,
         level: "ERROR",
         statusMessage: `Code eval execution failed: ${visibleError.message}`,
       }),
@@ -297,6 +360,7 @@ function buildCodeEvalTraceInput(params: {
   payload: CodeEvalPayload;
   output: unknown;
   metadata: Record<string, unknown>;
+  evaluationContext?: EvalExecutionContext;
   sourceCode: string;
   level?: string;
   statusMessage?: string;
@@ -319,6 +383,7 @@ function buildCodeEvalTraceInput(params: {
       ...params.metadata,
       code_eval_source_code: params.sourceCode,
     },
+    evaluationContext: params.evaluationContext,
     source: INTERNAL_TRACE_EVENT_SOURCE,
   };
 

@@ -347,9 +347,8 @@ import {
   instrumentAsync,
   traceException,
   redis,
-  clickhouseClient,
   StorageService,
-  fetchLLMCompletion,
+  generateLLMText,
   filterToPrisma,
 } from "@langfuse/shared/src/server";
 

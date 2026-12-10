@@ -1,62 +1,96 @@
+import { widgetDefinitionSchema } from "@langfuse/shared/dashboards";
 import { z } from "zod";
 import {
   getValidAggregationsForMeasureType,
   metricAggregations,
+  resolveWidgetEditorVersion,
   viewDeclarations,
   views,
   type ViewVersion,
 } from "@langfuse/shared/query";
 import {
   getWidgetImportFilterConfig,
-  normalizeStoredWidgetFiltersForEditor,
   partitionStoredUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import startCase from "lodash/startCase";
 import {
   ChartConfigSchema,
-  DashboardWidgetChartType,
   DimensionSchema,
   MetricSchema,
-  singleFilter,
+  singleFilterList,
   type FilterState,
 } from "@langfuse/shared";
+import { dashboardWidgetChartTypeSchema } from "@/src/features/widgets/lib/dashboardWidgetChartTypes";
 import {
   MAX_PIVOT_TABLE_DIMENSIONS,
   MAX_PIVOT_TABLE_METRICS,
 } from "@/src/features/widgets/utils/pivot-table-utils";
-
-const dashboardWidgetChartTypeSchema = z.enum(DashboardWidgetChartType);
 const widgetMetricSchema = MetricSchema.extend({
   agg: metricAggregations,
 });
 
+/**
+ * Widget JSON file-format version. `$langfuseWidget: true` marks a JSON
+ * payload (file or clipboard text) as a Langfuse widget export and `version`
+ * is the version of that envelope — bump it when the export shape changes
+ * incompatibly. Distinct from the widget's own `minVersion`, which is the
+ * query-engine (v1/v2) version.
+ * @internal
+ */
+export const WIDGET_FILE_FORMAT_VERSION = 2;
+
 const widgetImportBaseSchema = z
   .object({
+    $langfuseWidget: z.literal(true).optional(),
+    version: z.number().int().positive().optional(),
     name: z.string(),
     description: z.string(),
     view: views,
     dimensions: z.array(DimensionSchema),
     metrics: z.array(widgetMetricSchema),
-    filters: z.array(singleFilter),
+    filters: singleFilterList,
     chartType: dashboardWidgetChartTypeSchema,
     chartConfig: ChartConfigSchema,
     minVersion: z.number().int().optional(),
+    definition: widgetDefinitionSchema.nullish(),
   })
   .loose();
 
-export const widgetImportSchema = widgetImportBaseSchema.superRefine(
-  (widget, ctx) => {
-    if (widget.chartConfig.type !== widget.chartType) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["chartConfig", "type"],
-        message: "chartConfig.type must match chartType",
-      });
-    }
-  },
-);
+const widgetImportSchema = widgetImportBaseSchema.superRefine((widget, ctx) => {
+  if (widget.chartConfig.type !== widget.chartType) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["chartConfig", "type"],
+      message: "chartConfig.type must match chartType",
+    });
+  }
+  if (
+    widget.$langfuseWidget === true &&
+    (widget.version ?? 1) > WIDGET_FILE_FORMAT_VERSION
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["version"],
+      message: `Unsupported widget format version ${widget.version}`,
+    });
+  }
+});
 
-type WidgetImport = z.infer<typeof widgetImportSchema>;
+export type WidgetImport = z.infer<typeof widgetImportSchema>;
+
+/**
+ * True when a parsed JSON payload carries the Langfuse widget envelope.
+ * Clipboard and drag-drop flows use this to distinguish "not a widget at all"
+ * (silently ignore) from "claims to be a widget but is malformed" (surface an
+ * error).
+ */
+function isLangfuseWidgetPayload(parsed: unknown): boolean {
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "$langfuseWidget" in parsed &&
+    (parsed as Record<string, unknown>).$langfuseWidget === true
+  );
+}
 
 export type WidgetImportOptionSets = {
   environmentValues?: string[];
@@ -68,35 +102,7 @@ export type WidgetImportOptionSets = {
   observationLevels: string[];
 };
 
-export type ImportedWidgetFormSnapshot = {
-  widgetMinVersion: number;
-  widgetName: string;
-  widgetDescription: string;
-  selectedView: WidgetImport["view"];
-  selectedChartType: WidgetImport["chartType"];
-  selectedMeasure: string;
-  selectedAggregation: z.infer<typeof metricAggregations>;
-  selectedMetrics: {
-    id: string;
-    measure: string;
-    aggregation: z.infer<typeof metricAggregations>;
-    label: string;
-  }[];
-  selectedDimension: string;
-  pivotDimensions: string[];
-  userFilterState: FilterState;
-  rowLimit: number;
-  histogramBins: number;
-  defaultSortColumn: string;
-  defaultSortOrder: "ASC" | "DESC";
-};
-
-export type ImportedWidgetResult = {
-  snapshot: ImportedWidgetFormSnapshot;
-  removedValues: boolean;
-  removedFilters: boolean;
-};
-
+/** @internal */
 export function buildWidgetImportAllowedValues(
   options: WidgetImportOptionSets,
   parsedJson: unknown,
@@ -150,21 +156,29 @@ export function buildWidgetImportAllowedValues(
   return allowedValuesByColumn;
 }
 
-export function downloadWidgetJson(
-  widget: Pick<
-    WidgetImport,
-    | "name"
-    | "description"
-    | "view"
-    | "dimensions"
-    | "metrics"
-    | "filters"
-    | "chartType"
-    | "chartConfig"
-    | "minVersion"
-  >,
-) {
-  const exportWidget = {
+export type WidgetExportSource = Pick<
+  WidgetImport,
+  | "name"
+  | "description"
+  | "view"
+  | "dimensions"
+  | "metrics"
+  | "filters"
+  | "chartType"
+  | "chartConfig"
+  | "minVersion"
+  | "definition"
+>;
+
+/**
+ * The canonical widget export shape: the widget's portable configuration
+ * wrapped in the Langfuse widget envelope. Downloaded files and
+ * copied-to-clipboard widgets both serialize exactly this object.
+ */
+export function buildWidgetExport(widget: WidgetExportSource) {
+  return {
+    $langfuseWidget: true as const,
+    version: widget.definition ? WIDGET_FILE_FORMAT_VERSION : 1,
     name: widget.name,
     description: widget.description,
     view: widget.view,
@@ -174,9 +188,12 @@ export function downloadWidgetJson(
     chartType: widget.chartType,
     chartConfig: widget.chartConfig,
     minVersion: widget.minVersion,
+    ...(widget.definition ? { definition: widget.definition } : {}),
   };
+}
 
-  const blob = new Blob([JSON.stringify(exportWidget, null, 2)], {
+export function downloadWidgetJson(widget: WidgetExportSource) {
+  const blob = new Blob([JSON.stringify(buildWidgetExport(widget), null, 2)], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
@@ -188,7 +205,7 @@ export function downloadWidgetJson(
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
-export function buildWidgetJsonFileName(widgetName: string) {
+function buildWidgetJsonFileName(widgetName: string) {
   const fileSafeName = widgetName
     .trim()
     .toLowerCase()
@@ -198,7 +215,7 @@ export function buildWidgetJsonFileName(widgetName: string) {
   return `${fileSafeName || "widget"}.json`;
 }
 
-export function normalizeImportedFilters(params: {
+function normalizeImportedFilters(params: {
   filters: FilterState;
   view: z.infer<typeof views>;
   allowedValuesByColumn: Map<string, Set<string>>;
@@ -262,7 +279,7 @@ export function normalizeImportedFilters(params: {
   return { filters, removedValues, removedFilters };
 }
 
-export function normalizeImportedWidget(params: {
+function normalizeImportedWidget(params: {
   widget: WidgetImport;
   allowedValuesByColumn: Map<string, Set<string>>;
 }): {
@@ -286,6 +303,7 @@ export function normalizeImportedWidget(params: {
   };
 }
 
+/** @internal */
 export function parseAndNormalizeImportedWidget(params: {
   parsedJson: unknown;
   allowedValuesByColumn: Map<string, Set<string>>;
@@ -295,6 +313,9 @@ export function parseAndNormalizeImportedWidget(params: {
   removedFilters: boolean;
 } {
   const parsed = widgetImportSchema.parse(params.parsedJson);
+  if (parsed.definition) {
+    return { widget: parsed, removedValues: false, removedFilters: false };
+  }
   const normalized = normalizeImportedWidget({
     widget: parsed,
     allowedValuesByColumn: params.allowedValuesByColumn,
@@ -303,7 +324,7 @@ export function parseAndNormalizeImportedWidget(params: {
   return normalized;
 }
 
-export function validateImportedWidget(params: {
+function validateImportedWidget(params: {
   widget: WidgetImport;
   importedViewVersion: ViewVersion;
 }): void {
@@ -346,106 +367,141 @@ export function validateImportedWidget(params: {
   }
 }
 
-export function toImportedWidgetFormSnapshot(
-  widget: WidgetImport,
-): ImportedWidgetFormSnapshot {
-  const importedMetrics =
-    widget.metrics.length > 0
-      ? widget.metrics
-      : [{ measure: "count", agg: "count" as const }];
-  const importedDimensions =
-    widget.chartType === "PIVOT_TABLE"
-      ? widget.dimensions
-      : widget.dimensions.slice(0, 1);
-  const importedChartConfig = widget.chartConfig;
-
-  return {
-    widgetMinVersion: widget.minVersion ?? 1,
-    widgetName: widget.name,
-    widgetDescription: widget.description,
-    selectedView: widget.view,
-    selectedChartType: widget.chartType,
-    selectedMeasure: importedMetrics[0]?.measure ?? "count",
-    selectedAggregation: importedMetrics[0]?.agg ?? "count",
-    selectedMetrics: importedMetrics.map((metric) => ({
-      id: `${metric.agg}_${metric.measure}`,
-      measure: metric.measure,
-      aggregation: metric.agg,
-      label: `${startCase(metric.agg)} ${startCase(metric.measure)}`,
-    })),
-    selectedDimension: importedDimensions[0]?.field ?? "none",
-    pivotDimensions: importedDimensions.map((dimension) => dimension.field),
-    userFilterState: normalizeStoredWidgetFiltersForEditor(
-      widget.view,
-      widget.filters,
-    ).editorFilters,
-    rowLimit:
-      "row_limit" in importedChartConfig
-        ? (importedChartConfig.row_limit ?? 100)
-        : 100,
-    histogramBins:
-      importedChartConfig.type === "HISTOGRAM"
-        ? (importedChartConfig.bins ?? 10)
-        : 10,
-    defaultSortColumn:
-      importedChartConfig.type === "PIVOT_TABLE"
-        ? (importedChartConfig.defaultSort?.column ?? "none")
-        : "none",
-    defaultSortOrder:
-      importedChartConfig.type === "PIVOT_TABLE"
-        ? (importedChartConfig.defaultSort?.order ?? "DESC")
-        : "DESC",
-  };
-}
-
 function normalizeImportedWidgetVersion(widget: WidgetImport): WidgetImport {
   if (widget.view !== "traces") {
     return widget;
   }
 
+  // v2 is a deployment/read-path choice for traces, not a v2-only widget
+  // shape. Keep the persisted hint at the actual minimum while allowing v4
+  // imports to validate against the events-backed trace declaration.
   return {
     ...widget,
     minVersion: 1,
   };
 }
 
-export async function importWidgetFile(params: {
-  file: File;
-  optionSets: WidgetImportOptionSets;
-  isBetaEnabled: boolean;
-}): Promise<ImportedWidgetResult> {
-  const rawContent = await params.file.text();
-  const parsedJson: unknown = JSON.parse(rawContent);
-  const allowedValuesByColumn = buildWidgetImportAllowedValues(
-    params.optionSets,
-    parsedJson,
-  );
+/**
+ * Full import pipeline for one parsed widget JSON payload: schema parse,
+ * filter normalization (value-level pruning only when option sets are
+ * provided — clipboard/drop flows skip the option queries and pass none),
+ * traces-view version normalization, and view-declaration validation. The
+ * imported minVersion is a preview hint only; the write API derives the
+ * persisted version from the submitted shape.
+ * Throws on any payload that cannot become a valid widget.
+ */
+export function parseImportedWidgetJson(params: {
+  parsedJson: unknown;
+  optionSets?: WidgetImportOptionSets;
+  isV4: boolean;
+}): { widget: WidgetImport; removedValues: boolean; removedFilters: boolean } {
+  const candidate = widgetImportSchema.parse(params.parsedJson);
+  if (candidate.definition) {
+    return { widget: candidate, removedValues: false, removedFilters: false };
+  }
+  const allowedValuesByColumn = params.optionSets
+    ? buildWidgetImportAllowedValues(params.optionSets, params.parsedJson)
+    : new Map<string, Set<string>>();
 
   const {
     widget: importedWidget,
     removedValues,
     removedFilters,
   } = parseAndNormalizeImportedWidget({
-    parsedJson,
+    parsedJson: params.parsedJson,
     allowedValuesByColumn,
   });
 
   const normalizedWidget = normalizeImportedWidgetVersion(importedWidget);
-  const importedMinVersion = normalizedWidget.minVersion ?? 1;
-  const importedViewVersion: ViewVersion =
-    (params.isBetaEnabled && normalizedWidget.view !== "traces") ||
-    importedMinVersion >= 2
-      ? "v2"
-      : "v1";
+  const importedViewVersion: ViewVersion = resolveWidgetEditorVersion({
+    shape: {
+      view: normalizedWidget.view,
+      dimensions: normalizedWidget.dimensions,
+      measures: normalizedWidget.metrics.map((metric) => ({
+        measure: metric.measure,
+      })),
+      filters: normalizedWidget.filters,
+    },
+    baseMinVersion: normalizedWidget.minVersion ?? 1,
+    activeVersion: params.isV4 ? "v2" : "v1",
+  });
 
   validateImportedWidget({
     widget: normalizedWidget,
     importedViewVersion,
   });
 
+  return { widget: normalizedWidget, removedValues, removedFilters };
+}
+
+export type PastedWidgetParseResult =
+  | { status: "not-widget" }
+  | { status: "invalid"; reason: string }
+  | { status: "widget"; widget: WidgetImport; removedFilters: boolean };
+
+/**
+ * Parses clipboard or dropped text into a widget. Anything that does not
+ * carry the Langfuse widget envelope is "not-widget" (callers ignore it
+ * silently); an enveloped payload that fails validation is "invalid" with a
+ * user-facing reason.
+ */
+export function parsePastedWidget(
+  text: string,
+  params: { isV4: boolean },
+): PastedWidgetParseResult {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(text);
+  } catch {
+    return { status: "not-widget" };
+  }
+
+  if (!isLangfuseWidgetPayload(parsedJson)) {
+    return { status: "not-widget" };
+  }
+
+  const declaredVersion = (parsedJson as Record<string, unknown>).version;
+  if (
+    typeof declaredVersion === "number" &&
+    declaredVersion > WIDGET_FILE_FORMAT_VERSION
+  ) {
+    return {
+      status: "invalid",
+      reason: `This widget uses format version ${declaredVersion}; this Langfuse version supports up to ${WIDGET_FILE_FORMAT_VERSION}.`,
+    };
+  }
+
+  try {
+    const { widget, removedFilters } = parseImportedWidgetJson({
+      parsedJson,
+      isV4: params.isV4,
+    });
+    return { status: "widget", widget, removedFilters };
+  } catch {
+    return {
+      status: "invalid",
+      reason: "The widget configuration is malformed or not supported.",
+    };
+  }
+}
+
+/**
+ * Portable widget fields in the shape of the `dashboardWidgets.create`
+ * mutation input (minus projectId) — used to recreate a pasted, dropped, or
+ * duplicated widget as a new project-owned widget.
+ */
+export function toWidgetCreateFields(widget: WidgetExportSource) {
+  if (widget.definition) {
+    throw new Error("Save this widget using its complete definition.");
+  }
   return {
-    snapshot: toImportedWidgetFormSnapshot(normalizedWidget),
-    removedValues,
-    removedFilters,
+    name: widget.name,
+    description: widget.description,
+    view: widget.view,
+    dimensions: widget.dimensions,
+    metrics: widget.metrics,
+    filters: widget.filters,
+    chartType: widget.chartType,
+    chartConfig: widget.chartConfig,
   };
 }

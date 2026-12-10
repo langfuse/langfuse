@@ -39,6 +39,7 @@ describe("Slack Processor", () => {
   let automationId: string;
   let promptId: string;
   let executionId: string;
+  let monitorId: string;
   let mockSlackService: any;
 
   beforeAll(async () => {
@@ -92,6 +93,24 @@ describe("Slack Processor", () => {
         botUserId: "U123456",
       },
     });
+
+    // monitor-alert jobs are only delivered while their monitor exists
+    ({ id: monitorId } = await prisma.monitor.create({
+      data: {
+        projectId,
+        name: "Test monitor",
+        view: "OBSERVATIONS",
+        filters: [],
+        metric: { measure: "count", aggregation: "count" },
+        windowMs: 5n * 60_000n,
+        cadenceMs: 60_000n,
+        thresholdOperator: "GT",
+        alertThreshold: 100,
+        noData: { mode: "SHOW_NO_DATA" },
+        renotify: { mode: "OFF" },
+        schedulerBatchId: 0n,
+      },
+    }));
 
     // Create test prompt
     promptId = v4();
@@ -217,6 +236,42 @@ describe("Slack Processor", () => {
       });
       expect(execution?.startedAt).toBeDefined();
       expect(execution?.finishedAt).toBeDefined();
+    });
+
+    it("delivers prompt changes whose config is not a JSON object", async () => {
+      const fullPrompt = await prisma.prompt.findUniqueOrThrow({
+        where: { id: promptId },
+      });
+      const slackInput: WebhookInput = {
+        projectId,
+        automationId,
+        executionId,
+        payload: {
+          prompt: { ...(fullPrompt as PromptDomain), config: [] },
+          action: "created",
+          type: "prompt-version",
+        },
+      };
+      await prisma.automationExecution.create({
+        data: {
+          id: executionId,
+          projectId,
+          triggerId,
+          automationId,
+          actionId,
+          status: ActionExecutionStatus.PENDING,
+          sourceId: slackInput.executionId,
+          input: {},
+        },
+      });
+
+      await executeWebhook(slackInput);
+
+      expect(mockSlackService.sendMessage).toHaveBeenCalled();
+      const execution = await prisma.automationExecution.findUniqueOrThrow({
+        where: { id: executionId },
+      });
+      expect(execution.status).toBe(ActionExecutionStatus.COMPLETED);
     });
 
     it("should handle missing automation gracefully", async () => {
@@ -452,6 +507,66 @@ describe("Slack Processor", () => {
       expect(trigger?.status).toBe(JobConfigState.INACTIVE);
     });
 
+    it("project-notification Slack: records ERROR rows on failure but never disables the trigger", async () => {
+      mockSlackService.sendMessage.mockRejectedValue(
+        new Error("Slack API error"),
+      );
+
+      const buildInput = (): WebhookInput => {
+        const executionId = v4();
+        return {
+          projectId,
+          automationId,
+          executionId,
+          payload: {
+            id: executionId,
+            timestamp: new Date(),
+            type: "project-notification",
+            apiVersion: "v1",
+            event: {
+              eventType: "blob-export-failed",
+              severity: "ALERT",
+              projectId,
+              projectName: "Test Project",
+              resourceId: projectId,
+              resourceName: "test-bucket",
+              message: "Blob storage export failed.",
+            },
+          },
+        };
+      };
+
+      // Fail many times over — well past any historical threshold.
+      for (let i = 0; i < 8; i++) {
+        const input = buildInput();
+        await prisma.automationExecution.create({
+          data: {
+            id: input.executionId,
+            projectId,
+            triggerId,
+            automationId,
+            actionId,
+            status: ActionExecutionStatus.PENDING,
+            sourceId: projectId,
+            input: {},
+          },
+        });
+        await executeWebhook(input, { skipValidation: true });
+
+        // Each failure is recorded as an ERROR row for visibility.
+        const execution = await prisma.automationExecution.findUnique({
+          where: { id: input.executionId },
+        });
+        expect(execution?.status).toBe(ActionExecutionStatus.ERROR);
+      }
+
+      // Project-notification channels never auto-disable.
+      const trigger = await prisma.trigger.findUnique({
+        where: { id: triggerId },
+      });
+      expect(trigger?.status).toBe(JobConfigState.ACTIVE);
+    });
+
     it("monitor-alert with a JSON-round-tripped (string) timestamp builds the full message, not the fallback", async () => {
       // Reconfigure the action as a monitor-alert SLACK action.
       await prisma.action.update({
@@ -475,7 +590,7 @@ describe("Slack Processor", () => {
           type: "monitor-alert",
           apiVersion: "v1",
           payload: {
-            monitorId: "mon_01",
+            monitorId,
             projectId,
             severity: "ALERT",
             permalink:
@@ -536,7 +651,7 @@ describe("Slack Processor", () => {
           type: "monitor-alert",
           apiVersion: "v1",
           payload: {
-            monitorId: "mon_01",
+            monitorId,
             projectId,
             severity: "ALERT",
             permalink:
@@ -587,7 +702,7 @@ describe("Slack Processor", () => {
           type: "monitor-alert",
           apiVersion: "v1",
           payload: {
-            monitorId: "mon_01",
+            monitorId,
             projectId,
             severity: "ALERT",
             permalink:

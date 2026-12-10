@@ -1,0 +1,693 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/fern-api/fern/main/fern.schema.json
+imports:
+  errors: ./errors.yml
+  evals: ../evaluation-commons.yml
+  pagination: ../utils/pagination.yml
+
+service:
+  auth: true
+  base-path: /api/public/unstable
+  endpoints:
+    listMaps:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+      method: GET
+      path: /topic-maps
+      request:
+        name: ListTopicMapsRequest
+        query-parameters:
+          kind:
+            type: optional<TopicMapKind>
+            docs: Filter by map kind (`live` or `snapshot`).
+          name:
+            type: optional<string>
+            docs: Filter by map name (case-insensitive).
+          enabled:
+            type: optional<boolean>
+            docs: Filter live maps by whether automatic processing is enabled.
+          status:
+            type: optional<string>
+            docs: Filter snapshots by execution status (`queued`, `running`, `completed`, `completed_with_errors`, `failed`).
+          filter:
+            type: optional<string>
+            docs: JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+          page:
+            type: optional<integer>
+            docs: 1-based page number. Defaults to `1`.
+          limit:
+            type: optional<integer>
+            docs: Maximum number of items per page. Defaults to `50`, at most `100`.
+      response: TopicMapList
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    getMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+      method: GET
+      path: /topic-maps/{mapId}
+      path-parameters:
+        mapId: string
+      response: TopicMap
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    listFacets:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's Topics facets. Only active facets (included in a
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
+
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
+        `filter` is a JSON array of filter conditions combined with AND.
+        String matching is case-insensitive. Columns: `id` (stringOptions),
+        `name` (string, stringOptions), `description` (string), `isBuiltIn`
+        (boolean), `active` (boolean).
+      method: GET
+      path: /topic-facets
+      request:
+        name: ListTopicFacetsRequest
+        query-parameters:
+          name:
+            type: optional<string>
+            docs: Filter by facet name (case-insensitive).
+          active:
+            type: optional<boolean>
+            docs: Filter by whether the facet is active in at least one live map.
+          filter:
+            type: optional<string>
+            docs: JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"issue"}]`.
+          page:
+            type: optional<integer>
+            docs: 1-based page number. Defaults to `1`.
+          limit:
+            type: optional<integer>
+            docs: Maximum number of items per page. Defaults to `50`, at most `100`.
+      response: TopicFacetList
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    getFacet:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one Topics facet by id, including inactive facets.
+      method: GET
+      path: /topic-facets/{facetId}
+      path-parameters:
+        facetId: string
+      response: TopicFacet
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    list:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
+
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
+
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
+      method: GET
+      path: /topics
+      request:
+        name: ListTopicsRequest
+        query-parameters:
+          fromTimestamp:
+            type: optional<datetime>
+            docs: Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
+          toTimestamp:
+            type: optional<datetime>
+            docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+          mapId:
+            type: optional<string>
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          mapName:
+            type: optional<string>
+            docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
+          mapKind:
+            type: optional<TopicMapKind>
+            docs: Scope by map kind (`live` or `snapshot`).
+          facetId:
+            type: optional<string>
+            docs: Filter to a specific facet id.
+          facetName:
+            type: optional<string>
+            docs: Filter by facet name (case-insensitive).
+          filter:
+            type: optional<string>
+            docs: JSON array of filter conditions, for example `[{"type":"stringOptions","column":"facetName","operator":"any of","value":["Issues"]}]`.
+          orderBy:
+            type: optional<TopicsOrderBy>
+            docs: Defaults to `traceCount.desc`.
+          page:
+            type: optional<integer>
+            docs: 1-based page number. Defaults to `1`.
+          limit:
+            type: optional<integer>
+            docs: Maximum number of items per page. Defaults to `50`, at most `100`.
+      response: TopicList
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    get:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
+      method: GET
+      path: /topics/{topicStableId}
+      path-parameters:
+        topicStableId: string
+      request:
+        name: GetTopicRequest
+        query-parameters:
+          fromTimestamp:
+            type: optional<datetime>
+            docs: Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
+          toTimestamp:
+            type: optional<datetime>
+            docs: End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
+          mapId:
+            type: optional<string>
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          mapName:
+            type: optional<string>
+            docs: Scope by map name (case-insensitive).
+          mapKind:
+            type: optional<TopicMapKind>
+            docs: Scope by map kind (`live` or `snapshot`).
+      response: TopicWithStatus
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    listSummaries:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the current Topics summary per trace and facet: what the trace
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
+
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
+
+        Each request scans a bounded number of candidate rows. A page shorter
+        than `limit` (even an empty one) with a `meta.cursor` does not
+        indicate completion; continue with the cursor until it is null.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
+        `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
+        (stringOptions, `any of` only).
+      method: GET
+      path: /topic-summaries
+      request:
+        name: GetTopicSummariesRequest
+        query-parameters:
+          fromTimestamp:
+            type: optional<datetime>
+            docs: Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
+          toTimestamp:
+            type: optional<datetime>
+            docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+          mapId:
+            type: optional<string>
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          mapName:
+            type: optional<string>
+            docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
+          mapKind:
+            type: optional<TopicMapKind>
+            docs: Scope by map kind (`live` or `snapshot`).
+          facetId:
+            type: optional<string>
+            docs: Filter to a specific facet id.
+          facetName:
+            type: optional<string>
+            docs: Filter by facet name (case-insensitive).
+          topicStableId:
+            type: optional<string>
+            docs: Filter to a specific topic stable id.
+          topicName:
+            type: optional<string>
+            docs: Filter by topic name (case-insensitive).
+          traceId:
+            type: optional<string>
+            docs: Filter to a specific trace id.
+          state:
+            type: optional<string>
+            docs: Filter by summary state (`complete`, `not_applicable`, `insufficient_input`, `empty_input`, `input_too_large`).
+          assignmentStatus:
+            type: optional<string>
+            docs: Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
+          filter:
+            type: optional<string>
+            docs: JSON array of filter conditions, for example `[{"type":"stringOptions","column":"traceId","operator":"any of","value":["<trace id>"]}]`.
+          truncateSummaries:
+            type: optional<boolean>
+            docs: Whether to truncate summaries to 500 characters. Defaults to `false`.
+          orderBy:
+            type: optional<TopicResultsOrderBy>
+            docs: Defaults to `timestamp.desc`.
+          limit:
+            type: optional<integer>
+            docs: Maximum number of rows per page. Defaults to `50`, at most `100`.
+          cursor:
+            type: optional<string>
+            docs: The `meta.cursor` of the previous page.
+      response: TopicSummaryList
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    listAssignments:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
+
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
+
+        Each request scans a bounded number of candidate rows. A page shorter
+        than `limit` (even an empty one) with a `meta.cursor` does not
+        indicate completion; continue with the cursor until it is null.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
+      method: GET
+      path: /topic-assignments
+      request:
+        name: GetTopicAssignmentsRequest
+        query-parameters:
+          fromTimestamp:
+            type: optional<datetime>
+            docs: Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
+          toTimestamp:
+            type: optional<datetime>
+            docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+          mapId:
+            type: optional<string>
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          mapName:
+            type: optional<string>
+            docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
+          mapKind:
+            type: optional<TopicMapKind>
+            docs: Scope by map kind (`live` or `snapshot`).
+          facetId:
+            type: optional<string>
+            docs: Filter to a specific facet id.
+          facetName:
+            type: optional<string>
+            docs: Filter by facet name (case-insensitive).
+          topicStableId:
+            type: optional<string>
+            docs: Filter to a specific topic stable id.
+          topicName:
+            type: optional<string>
+            docs: Filter by topic name (case-insensitive).
+          traceId:
+            type: optional<string>
+            docs: Filter to a specific trace id.
+          status:
+            type: optional<string>
+            docs: Filter by assignment status (`assigned` or `outlier`).
+          filter:
+            type: optional<string>
+            docs: JSON array of filter conditions, for example `[{"type":"stringOptions","column":"topicName","operator":"any of","value":["Refunds"]}]`.
+          orderBy:
+            type: optional<TopicResultsOrderBy>
+            docs: Defaults to `timestamp.desc`.
+          limit:
+            type: optional<integer>
+            docs: Maximum number of rows per page. Defaults to `50`, at most `100`.
+          cursor:
+            type: optional<string>
+            docs: The `meta.cursor` of the previous page.
+      response: TopicAssignmentList
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+
+types:
+  TopicMapKind:
+    enum:
+      - value: live
+        name: Live
+      - value: snapshot
+        name: Snapshot
+  TopicMapFacet:
+    properties:
+      facetId: string
+      facetName: string
+      facetVersion: integer
+      clusteringRunId:
+        type: optional<string>
+        docs: Serving clustering run id for this map and facet. Null before the first completed run.
+      outcome:
+        type: optional<string>
+        docs: Facet execution outcome (snapshots only; null for live maps).
+      completedAt:
+        type: optional<datetime>
+        docs: When the serving clustering run completed.
+      topicCount: integer
+  TopicMap:
+    properties:
+      id:
+        type: string
+        docs: Prefixed map identifier (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+      kind: TopicMapKind
+      name: string
+      enabled:
+        type: optional<boolean>
+        docs: Whether automatic processing is enabled (live maps only; null for snapshots).
+      status:
+        type: optional<string>
+        docs: Execution status (snapshots only; null for live maps).
+      filter:
+        type: list<evals.EvaluationRuleReadFilter>
+        docs: Observation/trace filter that selects the map's traces, returned verbatim.
+      sampling:
+        type: optional<double>
+        docs: Fraction of matching traces processed (live maps only; null for snapshots).
+      window:
+        type: optional<TopicWindow>
+        docs: Fixed trace time window (snapshots only; null for live maps).
+      facetIds:
+        type: list<string>
+        docs: Facets included in the map.
+      lastRefitAt:
+        type: optional<datetime>
+        docs: Timestamp of the most recent completed refit across this live map's facets (live maps only; null for snapshots).
+      createdAt: optional<datetime>
+      updatedAt: datetime
+      facets:
+        type: list<TopicMapFacet>
+        docs: Per-facet serving clustering run status and topic counts for this map.
+  TopicMapList:
+    properties:
+      data: list<TopicMap>
+      meta: pagination.MetaResponse
+  TopicResultsOrderBy:
+    enum:
+      - value: timestamp.desc
+        name: TimestampDesc
+      - value: timestamp.asc
+        name: TimestampAsc
+  TopicResultListMeta:
+    properties:
+      cursor:
+        type: optional<string>
+        docs: Pass as `cursor` to fetch the next page. Null on the last page.
+      comment:
+        type: optional<string>
+        docs: Set when the page is shorter than `limit` but more rows may follow.
+  TopicSummaryState:
+    enum:
+      - value: complete
+        name: Complete
+      - value: not_applicable
+        name: NotApplicable
+      - value: insufficient_input
+        name: InsufficientInput
+      - value: empty_input
+        name: EmptyInput
+      - value: input_too_large
+        name: InputTooLarge
+  TopicSummary:
+    properties:
+      traceId: string
+      traceName: string
+      environment: string
+      timestamp:
+        type: datetime
+        docs: Trace start time.
+      facetId: string
+      facetName: string
+      facetVersion: integer
+      state: TopicSummaryState
+      summary:
+        type: optional<string>
+        docs: Set when `state` is `complete`.
+      summaryTruncated: boolean
+      createdAt: datetime
+  TopicSummaryList:
+    properties:
+      window:
+        type: TopicWindow
+        docs: Window the query read.
+      data: list<TopicSummary>
+      meta: TopicResultListMeta
+  TopicAssignmentStatus:
+    enum:
+      - value: assigned
+        name: Assigned
+      - value: outlier
+        name: Outlier
+  TopicAssignmentTopic:
+    properties:
+      stableId:
+        type: string
+        docs: Stable topic id.
+      versionId:
+        type: string
+        docs: Id of this topic version.
+      name: string
+  TopicAssignment:
+    properties:
+      traceId: string
+      timestamp:
+        type: datetime
+        docs: Trace start time.
+      facetId: string
+      facetName: string
+      facetVersion: integer
+      mapId:
+        type: string
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that produced this assignment.
+      mapKind:
+        type: TopicMapKind
+        docs: Kind of the map (`live` or `snapshot`).
+      mapName:
+        type: string
+        docs: Name of the map.
+      clusteringRunId:
+        type: optional<string>
+        docs: Id of the clustering run that assigned the trace.
+      status: TopicAssignmentStatus
+      topic:
+        type: optional<TopicAssignmentTopic>
+        docs: Set when `status` is `assigned`.
+      createdAt: datetime
+  TopicAssignmentList:
+    properties:
+      window:
+        type: TopicWindow
+        docs: Window the query read.
+      data: list<TopicAssignment>
+      meta: TopicResultListMeta
+  TopicsOrderBy:
+    enum:
+      - value: traceCount.desc
+        name: TraceCountDesc
+      - value: traceCount.asc
+        name: TraceCountAsc
+      - value: name.asc
+        name: NameAsc
+      - value: name.desc
+        name: NameDesc
+  TopicFacet:
+    properties:
+      id: string
+      name: string
+      description: string
+      isBuiltIn: boolean
+      active:
+        type: boolean
+        docs: Whether a live map runs the facet.
+      liveMapIds:
+        type: list<string>
+        docs: Prefixed ids (`live_<id>`) of the live maps that include this facet.
+      version:
+        type: integer
+        docs: Latest facet version.
+      prompt:
+        type: string
+        docs: Prompt of the latest facet version.
+  TopicFacetList:
+    properties:
+      data: list<TopicFacet>
+      meta: pagination.MetaResponse
+  TopicFacetRef:
+    properties:
+      id: string
+      name: string
+      version: integer
+  TopicWindow:
+    properties:
+      from: datetime
+      to: datetime
+  Topic:
+    properties:
+      stableId:
+        type: string
+        docs: Stable topic id, kept across map updates.
+      versionId:
+        type: string
+        docs: Id of this topic version.
+      name: string
+      description: string
+      facet: TopicFacetRef
+      mapId:
+        type: string
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`).
+      mapKind:
+        type: TopicMapKind
+        docs: Kind of the map (`live` or `snapshot`).
+      mapName:
+        type: string
+        docs: Name of the map.
+      clusteringRunId:
+        type: string
+        docs: Id of the serving clustering run that contains this topic.
+      traceCount:
+        type: integer
+        docs: Traces in the window whose current result for this map and facet is this topic.
+  TopicWithStatus:
+    extends: Topic
+    properties:
+      inCurrentMap:
+        type: boolean
+        docs: Always true; retired topics are not returned.
+      window: TopicWindow
+  TopicStatusCounts:
+    docs: Traces in the window by their current result for one map and facet.
+    properties:
+      assigned: integer
+      outlier: integer
+      awaitingMap: integer
+      notApplicable: integer
+      insufficientInput: integer
+      emptyInput: integer
+      inputTooLarge: integer
+  TopicFacetCounts:
+    properties:
+      facet: TopicFacetRef
+      mapId: string
+      mapKind: TopicMapKind
+      mapName: string
+      clusteringRunId: optional<string>
+      window: TopicWindow
+      counts: TopicStatusCounts
+  TopicList:
+    properties:
+      window:
+        type: optional<TopicWindow>
+        docs: Shared window of the query, or null when matched maps span distinct windows.
+      data: list<Topic>
+      facets: list<TopicFacetCounts>
+      meta: pagination.MetaResponse

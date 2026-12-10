@@ -2,98 +2,48 @@
  * Adapters that transform data prepared for tremor-v4-chart to the recharts chart library data format.
  * This can be removed once we have converted all data API calls to the DataPoint format that recharts expects.
  */
-import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
+import type {
+  DataPoint,
+  MetricUnit,
+} from "@/src/features/widgets/chart-library/chart-props";
 import type { TimeSeriesChartDataPoint } from "@/src/features/dashboard/components/hooks";
 import type { ChartBin } from "@/src/features/scores/types";
-import {
-  dashboardDateRangeAggregationSettings,
-  type DashboardDateRangeAggregationOption,
-} from "@/src/utils/date-range-utils";
-
 /** Histogram bin shape: binLabel plus numeric fields (e.g. count). Compatible with createHistogramData return type. */
 type HistogramBinLike = { binLabel: string; [key: string]: string | number };
 
-function convertDate(
-  date: number,
-  agg: DashboardDateRangeAggregationOption,
-): string {
-  const parsedDate = new Date(date);
-  const { dateTrunc, minutes } = dashboardDateRangeAggregationSettings[agg];
-
-  switch (dateTrunc) {
-    case "minute":
-      return parsedDate.toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-      });
-    case "hour":
-      if (minutes && minutes <= 24 * 60) {
-        return parsedDate.toLocaleString("en-US", {
-          month: "numeric",
-          day: "numeric",
-          hour: "numeric",
-        });
-      }
-      return parsedDate.toLocaleString("en-US", {
-        month: "numeric",
-        day: "numeric",
-        hour: "numeric",
-      });
-    case "day":
-    case "week":
-      return parsedDate.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      });
-    case "month":
-      return parsedDate.toLocaleDateString("en-US", {
-        month: "short",
-        year: "numeric",
-      });
-    default:
-      return parsedDate.toLocaleDateString("en-US", {
-        month: "numeric",
-        day: "numeric",
-      });
-  }
-}
-
 /**
- * Converts legacy time series data (ts + values per point) to widget Chart DataPoint[].
- * One row per (timestamp, label) with dimension = label, metric = value.
+ * Converts legacy time series data (ts + values per point) to widget Chart
+ * DataPoint[]. One row per (timestamp, label). The timestamp is passed through
+ * as a raw ISO string — all date/time *formatting* is decided later by the
+ * `prepareTimeAxis` preparer, so every chart formats time identically. (LFE-10549)
+ *
+ * A value-less entry stays `null` (a gap, never a fabricated 0), and a bucket
+ * with no values at all emits a dimension-less marker so the time axis keeps
+ * the bucket. (LFE-10694)
  */
 export function timeSeriesToDataPoints(
   data: TimeSeriesChartDataPoint[],
-  agg: DashboardDateRangeAggregationOption,
 ): DataPoint[] {
   const result: DataPoint[] = [];
   for (const point of data) {
-    const timeDimension = convertDate(point.ts, agg);
+    const timeDimension = new Date(point.ts).toISOString();
+    if (point.values.length === 0) {
+      result.push({
+        time_dimension: timeDimension,
+        dimension: undefined,
+        metric: null,
+      });
+      continue;
+    }
     for (const v of point.values) {
       result.push({
         time_dimension: timeDimension,
         dimension: v.label,
-        metric: v.value ?? 0,
+        metric: v.value ?? null,
       });
     }
   }
   return result;
-}
-
-/**
- * Converts bar list items (name, value) to widget Chart DataPoint[].
- */
-export function barListToDataPoints(
-  items: {
-    name: string;
-    value: number;
-  }[],
-): DataPoint[] {
-  return items.map(({ name, value }) => ({
-    dimension: name,
-    metric: value,
-    time_dimension: undefined,
-  }));
 }
 
 /**
@@ -105,13 +55,14 @@ export function scoreHistogramToDataPoints(
   chartLabels: string[],
 ): DataPoint[] {
   return chartData.map((bin) => {
-    const metric = chartLabels.length
-      ? chartLabels.reduce(
-          (sum, label) =>
-            sum + (Number((bin as Record<string, number>)[label]) || 0),
-          0,
-        )
-      : 0;
+    const metric =
+      chartLabels.length > 0
+        ? chartLabels.reduce(
+            (sum, label) =>
+              sum + (Number((bin as Record<string, number>)[label]) || 0),
+            0,
+          )
+        : 0;
     return {
       dimension: bin.binLabel,
       metric,
@@ -144,10 +95,12 @@ export function scoreChartDataToDataPoints(
 
 const compareViewMetricUnits = {
   cost: "USD",
-  latency: "millisecond",
+  latency: "milliseconds",
 } as const;
 
-export function getCompareViewChartUnit(metricKey: string): string | undefined {
+export function getCompareViewChartUnit(
+  metricKey: string,
+): MetricUnit | undefined {
   return compareViewMetricUnits[
     metricKey as keyof typeof compareViewMetricUnits
   ];

@@ -1,4 +1,4 @@
-import { CreateEvalTemplateInputSchema } from "@/src/features/evals/server/router";
+import { CreateEvalTemplateInputSchema } from "@/src/features/evals/server/evalTemplateCreation";
 import {
   createBooleanEvalOutputDefinition,
   createCategoricalEvalOutputDefinition,
@@ -10,6 +10,7 @@ describe("CreateEvalTemplateInputSchema", () => {
   const baseInput = {
     name: "Accuracy evaluator",
     projectId: "project-1",
+    intent: "new" as const,
     prompt: "Judge {{output}} against {{expected_output}}",
     provider: null,
     model: null,

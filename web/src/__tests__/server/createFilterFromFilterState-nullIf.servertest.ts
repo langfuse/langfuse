@@ -1,4 +1,4 @@
-import { createFilterFromFilterState } from "@langfuse/shared/src/server";
+import { createFilterFromFilterState } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 /**
  * Unit tests for the emptyEqualsNull flag on filter classes, passed through
@@ -35,7 +35,7 @@ describe("createFilterFromFilterState with emptyEqualsNull", () => {
   it.each<{
     desc: string;
     operator: "is null" | "is not null";
-    mapping: typeof withEmptyEqualsNull;
+    mapping: typeof withoutFlag & { emptyEqualsNull?: boolean };
     expected: string;
   }>([
     {

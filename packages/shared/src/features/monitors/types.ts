@@ -7,11 +7,15 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
-import { singleFilter } from "../../interfaces/filters";
-import { metric as MetricSchema, viewsV2 } from "../query/types";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { singleFilterList } from "../../interfaces/filters";
+import { granularities, metric as MetricSchema, viewsV2 } from "../query/types";
 
 import { isValidQuery } from "./isValidQuery";
 import { isValidThresholdOrder } from "./isValidThresholdOrder";
+
+/** monitorEvaluationOffsetMs shifts the query window back so ClickHouse reads settled data past the events-table write lag. */
+export const monitorEvaluationOffsetMs = 30 * 1000;
 
 /** ErrorNameRequired is the message emitted when the Monitor name is missing or empty. */
 export const ErrorNameRequired = "Name is a required field";
@@ -25,10 +29,13 @@ export const ErrorAtLeastOneTrigger = "At least one automation is required";
 
 /**
  * MonitorFiltersSchema is the array of filters applied to a Monitor's
- * underlying query — a thin alias over `singleFilter[]` so all Monitor
- * schemas reference one source of truth.
+ * underlying query. It routes through `singleFilterList` so the scheduler's
+ * raw-SQL read path (which bypasses `monitorFromPrisma`) still coerces legacy
+ * empty-substring metadata filters to `is set` before the queue event is
+ * validated in the worker — otherwise a single legacy filter throws on parse
+ * and takes down the whole shared scheduler batch.
  */
-export const MonitorFiltersSchema = z.array(singleFilter);
+export const MonitorFiltersSchema = singleFilterList;
 export type MonitorFilters = z.infer<typeof MonitorFiltersSchema>;
 
 /** MonitorSeveritySchema is the wire form of Prisma's `MonitorSeverity` enum. */
@@ -59,7 +66,7 @@ export type MonitorThresholdOperator = z.infer<
  * window. The service translates between this and a bigint of milliseconds
  * (the Prisma `windowMs` column) at the persistence boundary.
  */
-export const MonitorWindowSchema = z.enum([
+export const MonitorWindowSchema = granularities.extract([
   "5m",
   "10m",
   "15m",
@@ -72,6 +79,62 @@ export const MonitorWindowSchema = z.enum([
   "1w",
 ]);
 export type MonitorWindow = z.infer<typeof MonitorWindowSchema>;
+
+/** windowToMs converts the MonitorWindow api enum to a bigint of milliseconds. */
+export const windowToMs = (w: MonitorWindow): bigint => {
+  switch (w) {
+    case "5m":
+      return 5n * 60_000n;
+    case "10m":
+      return 10n * 60_000n;
+    case "15m":
+      return 15n * 60_000n;
+    case "30m":
+      return 30n * 60_000n;
+    case "1h":
+      return 60n * 60_000n;
+    case "2h":
+      return 2n * 60n * 60_000n;
+    case "4h":
+      return 4n * 60n * 60_000n;
+    case "1d":
+      return 24n * 60n * 60_000n;
+    case "2d":
+      return 2n * 24n * 60n * 60_000n;
+    case "1w":
+      return 7n * 24n * 60n * 60_000n;
+  }
+};
+
+/** windowFromMs converts a bigint of milliseconds to the MonitorWindow api enum. */
+export const windowFromMs = (ms: bigint): MonitorWindow => {
+  switch (ms) {
+    case 5n * 60_000n:
+      return "5m";
+    case 10n * 60_000n:
+      return "10m";
+    case 15n * 60_000n:
+      return "15m";
+    case 30n * 60_000n:
+      return "30m";
+    case 60n * 60_000n:
+      return "1h";
+    case 2n * 60n * 60_000n:
+      return "2h";
+    case 4n * 60n * 60_000n:
+      return "4h";
+    case 24n * 60n * 60_000n:
+      return "1d";
+    case 2n * 24n * 60n * 60_000n:
+      return "2d";
+    case 7n * 24n * 60n * 60_000n:
+      return "1w";
+    default:
+      throw new InvalidRequestError(
+        `windowMs ${ms.toString()} does not correspond to a known MonitorWindow tier`,
+      );
+  }
+};
 
 /**
  * MonitorViewSchema is an alias of the query `viewsV2` schema.
@@ -100,6 +163,7 @@ export type MonitorRenotify = z.infer<typeof MonitorRenotifySchema>;
 /** MonitorNoDataModeSchema enumerates how a null metric value resolves to a severity. */
 export const MonitorNoDataModeSchema = z.enum([
   "SUBSTITUTE_ZERO",
+  "SUBSTITUTE_OK",
   "LAST_SEVERITY",
   "SHOW_NO_DATA",
   "NOTIFY_NO_DATA",
@@ -109,6 +173,7 @@ export type MonitorNoDataMode = z.infer<typeof MonitorNoDataModeSchema>;
 /** MonitorNoDataSchema describes how a null metric value resolves to a severity. */
 export const MonitorNoDataSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO) }),
+  z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SUBSTITUTE_OK) }),
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.LAST_SEVERITY) }),
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SHOW_NO_DATA) }),
   z.object({
@@ -239,6 +304,8 @@ export const MonitorAlertSchema = z.object({
   monitorId: z.string(),
   projectId: z.string(),
   permalink: z.url().optional(),
+  /** dataPermalink deep-links to the data table scoped to the breaching window. Optional so in-flight webhook messages without it still parse. */
+  dataPermalink: z.url().optional(),
   message: z.object({ title: z.string(), body: z.string() }),
   severity: MonitorSeveritySchema,
   timestamp: z.coerce.date(),
@@ -247,5 +314,12 @@ export const MonitorAlertSchema = z.object({
   view: MonitorViewSchema,
   filters: MonitorFiltersSchema,
   window: MonitorWindowSchema,
+  monitorName: z.string().optional(),
+  metric: MetricSchema.optional(),
+  metricValue: z.number().nullable().optional(),
+  thresholdOperator: MonitorThresholdOperatorSchema.optional(),
+  alertThreshold: z.number().optional(),
+  warningThreshold: z.number().nullable().optional(),
+  alertedAt: z.coerce.date().optional(),
 });
 export type MonitorAlert = z.infer<typeof MonitorAlertSchema>;

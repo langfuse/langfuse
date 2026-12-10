@@ -1,5 +1,6 @@
 import {
   logger,
+  buildSlackLinkSection,
   escapeSlackMrkdwn,
   type WebhookInput,
   type SlackMessage,
@@ -11,6 +12,36 @@ type PromptVersionPayload = Extract<
   WebhookInputPayload,
   { type: "prompt-version" }
 >;
+
+type SkillVersionPayload = Extract<
+  WebhookInputPayload,
+  { type: "skill-version" }
+>;
+
+const getProductBaseUrl = () => {
+  if (!env.NEXTAUTH_URL) return undefined;
+
+  const baseUrl = new URL(env.NEXTAUTH_URL);
+
+  baseUrl.pathname = baseUrl.pathname.replace(/\/api\/auth\/?$/, "/");
+  baseUrl.search = "";
+  baseUrl.hash = "";
+
+  const basePath = env.NEXT_PUBLIC_BASE_PATH?.replace(/\/$/, "");
+  if (
+    basePath &&
+    baseUrl.pathname !== basePath &&
+    !baseUrl.pathname.startsWith(`${basePath}/`)
+  ) {
+    baseUrl.pathname = `${basePath}${baseUrl.pathname}`;
+  }
+
+  if (!baseUrl.pathname.endsWith("/")) {
+    baseUrl.pathname = `${baseUrl.pathname}/`;
+  }
+
+  return baseUrl;
+};
 
 /**
  * Builds Slack Block Kit messages for different Langfuse event types
@@ -24,6 +55,7 @@ export class SlackMessageBuilder {
 
     // Determine action emoji and color
     const actionConfig = this.getActionConfig(action);
+    const promptUrl = this.buildPromptUrl(prompt);
 
     // Build the main message blocks
     const blocks = [
@@ -82,29 +114,46 @@ export class SlackMessageBuilder {
             },
           ]
         : []),
-      // Action buttons
-      ...(env.NEXTAUTH_URL
-        ? [
-            {
-              type: "actions",
-              elements: [
-                {
-                  type: "button",
-                  text: {
-                    type: "plain_text",
-                    text: "View Prompt",
-                    emoji: true,
-                  },
-                  url: `${env.NEXTAUTH_URL}/project/${prompt.projectId}/prompts/${encodeURIComponent(prompt.name)}?version=${prompt.version}`,
-                  style: "primary",
-                },
-              ],
-            },
-          ]
+      ...(promptUrl
+        ? [buildSlackLinkSection([{ label: "View Prompt", url: promptUrl }])]
         : []),
     ];
 
     return blocks;
+  }
+
+  static buildSkillVersionMessage(
+    payload: SkillVersionPayload,
+  ): SlackMessage["blocks"] {
+    const { skill, action } = payload;
+    const baseUrl = getProductBaseUrl();
+    const url = baseUrl
+      ? new URL(
+          `project/${skill.projectId}/skills/${encodeURIComponent(skill.name)}`,
+          baseUrl,
+        )
+      : undefined;
+    url?.searchParams.set("version", String(skill.version));
+    return [
+      {
+        type: "header",
+        text: { type: "plain_text", text: `Skill ${action}` },
+      },
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `*${escapeSlackMrkdwn(skill.name)}* (version ${skill.version}) has been *${action}*`,
+        },
+      },
+      ...(url
+        ? [
+            buildSlackLinkSection([
+              { label: "View Skill", url: url.toString() },
+            ]),
+          ]
+        : []),
+    ];
   }
 
   /**
@@ -145,12 +194,27 @@ export class SlackMessageBuilder {
     }
   }
 
+  private static buildPromptUrl(prompt: PromptVersionPayload["prompt"]) {
+    const baseUrl = getProductBaseUrl();
+    if (!baseUrl) return undefined;
+
+    const url = new URL(
+      `project/${prompt.projectId}/prompts/${encodeURIComponent(prompt.name)}`,
+      baseUrl,
+    );
+    url.searchParams.set("version", String(prompt.version));
+
+    return url.toString();
+  }
+
   /**
    * Main entry point - builds appropriate message for event type
    */
   static buildMessage(payload: WebhookInputPayload): SlackMessage {
     try {
       switch (payload.type) {
+        case "skill-version":
+          return { blocks: this.buildSkillVersionMessage(payload) };
         case "prompt-version":
           return { blocks: this.buildPromptVersionMessage(payload) };
         default: {

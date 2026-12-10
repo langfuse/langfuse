@@ -1,3 +1,5 @@
+/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/no-exotic-operators */
 /** service/helpers.ts contains the mapping + calculate helpers consumed
  * by MonitorService. Exported so that colocated unit tests can exercise them,
  * but intentionally not re-exported from the service barrel — internal
@@ -10,8 +12,7 @@ import {
   Prisma,
 } from "@prisma/client";
 
-import { InvalidRequestError } from "../../../errors";
-
+import { coerceLegacyEmptyMetadataFilters } from "../../../interfaces/filters";
 import { DAY, HOUR, MINUTE, WEEK } from "../helpers";
 import {
   type Monitor,
@@ -19,9 +20,10 @@ import {
   type MonitorSeverity,
   type MonitorStatus,
   type MonitorView,
-  type MonitorWindow,
   MonitorSchema,
   MonitorStatusSchema,
+  windowFromMs,
+  windowToMs,
 } from "../types";
 
 import {
@@ -56,9 +58,18 @@ export const toPrismaOrderBy = (
 export const toPrismaWhere = (
   projectId: string,
   filter: ListMonitorFilter | undefined,
+  evaluatorMonitorIds?: string[],
 ): Prisma.MonitorWhereInput => {
   const and: Prisma.MonitorWhereInput[] = [];
   for (const f of filter ?? []) {
+    if (f.column === "evaluatorId") {
+      and.push(
+        f.operator === "any of"
+          ? { id: { in: evaluatorMonitorIds ?? [] } }
+          : { id: { notIn: evaluatorMonitorIds ?? [] } },
+      );
+      continue;
+    }
     if (f.type === "stringOptions") {
       and.push(
         f.operator === "any of"
@@ -165,8 +176,12 @@ export const viewToPrisma = (view: MonitorView): PrismaMonitorView => {
       return PrismaMonitorView.OBSERVATIONS;
     case "scores-numeric":
       return PrismaMonitorView.SCORES_NUMERIC;
+    case "scores-boolean":
+      return PrismaMonitorView.SCORES_BOOLEAN;
     case "scores-categorical":
       return PrismaMonitorView.SCORES_CATEGORICAL;
+    case "billable-units":
+      return PrismaMonitorView.BILLABLE_UNITS;
   }
 };
 
@@ -177,71 +192,24 @@ export const viewFromPrisma = (view: PrismaMonitorView): MonitorView => {
       return "observations";
     case PrismaMonitorView.SCORES_NUMERIC:
       return "scores-numeric";
+    case PrismaMonitorView.SCORES_BOOLEAN:
+      return "scores-boolean";
     case PrismaMonitorView.SCORES_CATEGORICAL:
       return "scores-categorical";
+    case PrismaMonitorView.BILLABLE_UNITS:
+      return "billable-units";
   }
 };
 
-/** windowToMs converts the MonitorWindow api enum to a bigint of milliseconds. */
-export const windowToMs = (w: MonitorWindow): bigint => {
-  switch (w) {
-    case "5m":
-      return 5n * 60_000n;
-    case "10m":
-      return 10n * 60_000n;
-    case "15m":
-      return 15n * 60_000n;
-    case "30m":
-      return 30n * 60_000n;
-    case "1h":
-      return 60n * 60_000n;
-    case "2h":
-      return 2n * 60n * 60_000n;
-    case "4h":
-      return 4n * 60n * 60_000n;
-    case "1d":
-      return 24n * 60n * 60_000n;
-    case "2d":
-      return 2n * 24n * 60n * 60_000n;
-    case "1w":
-      return 7n * 24n * 60n * 60_000n;
-  }
-};
-
-/** windowFromMs converts a bigint of milliseconds to the MonitorWindow api enum. */
-export const windowFromMs = (ms: bigint): MonitorWindow => {
-  switch (ms) {
-    case 5n * 60_000n:
-      return "5m";
-    case 10n * 60_000n:
-      return "10m";
-    case 15n * 60_000n:
-      return "15m";
-    case 30n * 60_000n:
-      return "30m";
-    case 60n * 60_000n:
-      return "1h";
-    case 2n * 60n * 60_000n:
-      return "2h";
-    case 4n * 60n * 60_000n:
-      return "4h";
-    case 24n * 60n * 60_000n:
-      return "1d";
-    case 2n * 24n * 60n * 60_000n:
-      return "2d";
-    case 7n * 24n * 60n * 60_000n:
-      return "1w";
-    default:
-      throw new InvalidRequestError(
-        `windowMs ${ms.toString()} does not correspond to a known MonitorWindow tier`,
-      );
-  }
-};
+export { windowToMs, windowFromMs };
 
 /** monitorFromPrisma converts a Prisma monitor row to the domain Monitor. */
 export const monitorFromPrisma = (monitor: PrismaMonitor): Monitor =>
   MonitorSchema.parse({
     ...monitor,
+    // Persisted filters may use the legacy metadata `contains ""` key-presence
+    // idiom that the value guard now rejects; coerce it to `is set` on read.
+    filters: coerceLegacyEmptyMetadataFilters(monitor.filters),
     view: viewFromPrisma(monitor.view),
     window: windowFromMs(monitor.windowMs),
     alertThreshold: monitor.alertThreshold.toNumber(),

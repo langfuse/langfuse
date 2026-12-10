@@ -28,6 +28,10 @@ const getReasonSummary = (blockReason: EvaluatorBlockReason) => {
   switch (blockReason) {
     case EvaluatorBlockReason.LLM_CONNECTION_AUTH_INVALID:
       return "LLM authentication failed";
+    case EvaluatorBlockReason.LLM_CONNECTION_BILLING_EXHAUSTED:
+      return "LLM provider credits exhausted";
+    case EvaluatorBlockReason.LLM_CONNECTION_ENDPOINT_UNREACHABLE:
+      return "LLM connection endpoint unreachable";
     case EvaluatorBlockReason.LLM_CONNECTION_MISSING:
       return "LLM connection missing";
     case EvaluatorBlockReason.DEFAULT_EVAL_MODEL_MISSING:
@@ -49,8 +53,25 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
         <>
           • Check the LLM connection credentials in Project Settings → LLM
           Connections
-          <br />
-          • Save the corrected connection
+          <br />• Save the corrected connection
+          <br />• Reactivate the paused evaluator
+        </>
+      );
+    case EvaluatorBlockReason.LLM_CONNECTION_BILLING_EXHAUSTED:
+      return (
+        <>
+          • Add credits or raise the spend limit in your LLM provider account
+          <br />• Check which connection is affected in Project Settings → LLM
+          Connections
+          <br />• Reactivate the paused evaluator
+        </>
+      );
+    case EvaluatorBlockReason.LLM_CONNECTION_ENDPOINT_UNREACHABLE:
+      return (
+        <>
+          • The endpoint hostname of the LLM connection could not be resolved
+          <br />• Fix the connection&apos;s base URL in Project Settings → LLM
+          Connections
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -59,8 +80,7 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
         <>
           • Add or restore the missing LLM connection in Project Settings → LLM
           Connections
-          <br />
-          • Confirm the evaluator still points to the expected provider
+          <br />• Confirm the evaluator still points to the expected provider
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -68,8 +88,8 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
       return (
         <>
           • Configure a default evaluation model in Project Settings
-          <br />
-          • Or edit the evaluator template to use an explicit provider/model
+          <br />• Or edit the evaluator template to use an explicit
+          provider/model
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -77,8 +97,7 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
       return (
         <>
           • The configured model may have been deleted or renamed
-          <br />
-          • Update the evaluator template or default evaluation model
+          <br />• Update the evaluator template or default evaluation model
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -86,8 +105,7 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
       return (
         <>
           • Complete the provider account setup required to use this model
-          <br />
-          • Retry the evaluator configuration once the provider is ready
+          <br />• Retry the evaluator configuration once the provider is ready
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -96,8 +114,7 @@ const getResolutionSteps = (blockReason: EvaluatorBlockReason) => {
       return (
         <>
           • Review the evaluator configuration and error details
-          <br />
-          • Update the evaluator template or default evaluation model
+          <br />• Update the evaluator template or default evaluation model
           <br />• Reactivate the paused evaluator
         </>
       );
@@ -126,7 +143,7 @@ export const EvaluatorBlockedEmailTemplate = ({
               <Img
                 src="https://static.langfuse.com/langfuse_logo_transactional_email.png"
                 width="40"
-                height="40"
+                height="26"
                 alt="Langfuse"
                 className="mx-auto my-0"
               />
@@ -187,5 +204,3 @@ export const EvaluatorBlockedEmailTemplate = ({
     </Html>
   );
 };
-
-export default EvaluatorBlockedEmailTemplate;

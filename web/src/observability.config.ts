@@ -19,12 +19,13 @@ import { PrismaInstrumentation } from "@prisma/instrumentation";
 import { WinstonInstrumentation } from "@opentelemetry/instrumentation-winston";
 import { AwsInstrumentation } from "@opentelemetry/instrumentation-aws-sdk";
 import { BullMQInstrumentation } from "@appsignal/opentelemetry-instrumentation-bullmq";
-import { ioredisRequestHook } from "@langfuse/shared/src/server";
 import {
-  envDetector,
-  processDetector,
-  resourceFromAttributes,
-} from "@opentelemetry/resources";
+  SDK_NAME_ATTRIBUTE,
+  SDK_VERSION_ATTRIBUTE,
+  extractSdkAttributes,
+  ioredisRequestHook,
+} from "@langfuse/shared/instrumentation/bootstrap";
+import { envDetector, resourceFromAttributes } from "@opentelemetry/resources";
 import { awsEcsDetector } from "@opentelemetry/resource-detector-aws";
 import { containerDetector } from "@opentelemetry/resource-detector-container";
 import { env } from "@/src/env.mjs";
@@ -103,6 +104,7 @@ class ScopeFilteringTracerProvider implements TracerProvider {
 
 dd.init({
   runtimeMetrics: true,
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   plugins: false,
 });
 
@@ -138,6 +140,16 @@ const sdk = new NodeSDK({
         }
         span.updateName(`${req?.method} ${path}`);
         span.setAttribute("http.route", path);
+
+        // Incoming requests (IncomingMessage) carry headers; outgoing
+        // ClientRequests expose `path` instead.
+        if (!("path" in req) && req?.headers) {
+          const { sdkName, sdkVersion } = extractSdkAttributes(req.headers);
+          if (sdkName) span.setAttribute(SDK_NAME_ATTRIBUTE, sdkName);
+          if (sdkVersion) {
+            span.setAttribute(SDK_VERSION_ATTRIBUTE, sdkVersion);
+          }
+        }
       },
     }),
     new PrismaInstrumentation({
@@ -155,9 +167,9 @@ const sdk = new NodeSDK({
   ],
   resourceDetectors: [
     envDetector,
-    processDetector,
-    awsEcsDetector,
-    containerDetector,
+    ...(env.OTEL_CONTAINER_RESOURCE_DETECTORS_ENABLED === "true"
+      ? [awsEcsDetector, containerDetector]
+      : []),
   ],
   sampler: new TraceIdRatioBasedSampler(env.OTEL_TRACE_SAMPLING_RATIO),
 });

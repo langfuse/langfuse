@@ -1,45 +1,67 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { ClickHouseClientConfigOptions } from "@clickhouse/client";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { OrderByState } from "../../interfaces/orderBy";
 import { FilterState } from "../../types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
-import { measureAndReturn } from "../clickhouse/measureAndReturn";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  ALL_SESSION_EVENTS_FIELDS,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CTEQueryBuilder,
+  type SessionEventsFields,
+} from "../queries/clickhouse-sql/event-query-builder";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
-  orderByToClickhouseSql,
-} from "../queries";
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  filtersRequireEventsFull,
+} from "../queries/clickhouse-sql/clickhouse-filter";
+import { metadataFilterCanPruneEventsFull } from "../clickhouse/eventsFullPruning";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+import {
+  type SessionEventsField,
+  type SessionEventsMetricsRow,
+  traceAggregationSelects,
+} from "../repositories/events-selects";
+
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
+  compileClickhouseQuery,
+  mergeClickhouseParams,
+} from "../query-ast/compile";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsSessionsAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsSessionScoresAggregation,
-  eventsTracesAggregation,
 } from "../queries/clickhouse-sql/query-fragments";
-import { queryClickhouse } from "../repositories";
-import { sessionCols } from "../tableMappings/mapSessionTable";
-import { sessionsViewCols } from "../../tableDefinitions/sessionsView";
-import { findUiColumnMapping } from "../../tableDefinitions";
-import { parseClickhouseUTCDateTimeFormat } from "../repositories/clickhouse";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  queryClickhouse,
+  parseClickhouseUTCDateTimeFormat,
+} from "../repositories/clickhouse";
 
-type SessionEventsBaseReturnType = {
-  session_id: string;
-  max_timestamp: string;
-  min_timestamp: string;
-  trace_ids: string[];
-  user_ids: string[];
-  trace_count: number;
-  trace_tags: string[];
-  environment?: string;
-};
-
-type SessionScoreFields = {
-  scores_avg?: Array<Array<[string, number]>>;
-  score_categories?: Array<Array<string>>;
-};
-
-export type SessionEventsDataReturnType = SessionEventsBaseReturnType &
-  SessionScoreFields;
+import {
+  sessionEventsCols,
+  sessionEventsOrderByCols,
+} from "../tableMappings/mapSessionTable";
+import { sessionsEventsViewCols } from "../../tableDefinitions/sessionsView";
+import { findUiColumnMapping } from "../../tableDefinitions/types";
+import {
+  sessionTraceFilterSchema,
+  sessionTraceFilterColumns,
+} from "../../features/filters/sessionTraceFilters";
+import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { buildEventsObservationRowSelection } from "../queries/clickhouse-sql/events-observation-row-selection";
 
 export type SessionTraceFromEvents = {
   id: string;
@@ -47,57 +69,111 @@ export type SessionTraceFromEvents = {
   timestamp: Date;
   environment: string | null;
   userId: string | null;
+  observationCount: number;
+  latencyMs: number | null;
 };
 
 export const getSessionTracesFromEvents = async (props: {
   projectId: string;
   sessionId: string;
+  filter: FilterState;
+  limit?: number;
+  traceIds?: string[];
 }) => {
-  const tracesBuilder = eventsTracesAggregation({
-    projectId: props.projectId,
-  })
-    .whereRaw("e.session_id = {sessionId: String}", {
-      sessionId: props.sessionId,
-    })
-    .whereRaw("e.is_deleted = 0")
-    .orderByColumns([{ column: "timestamp", direction: "ASC" }]);
-
-  const tracesCte = tracesBuilder.buildWithParams();
-
-  const query = `
-    ${tracesCte.query}
+  const { projectId, sessionId } = props;
+  let builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    // No input, output or metadata, so `events` routes to `events_core`.
+    // `project_id` is a GROUP BY key.
+    .select(
+      traceAggregationSelects([
+        "id",
+        "project_id",
+        "name",
+        "timestamp",
+        "environment",
+        "user_id",
+        "latency_milliseconds",
+        "observation_count",
+      ]),
+    )
+    .where("e.session_id", "=", sessionId)
+    .groupBy(["trace_id", "project_id"])
+    .orderBy("timestamp", "asc");
+  if (props.traceIds)
+    builder = builder.where("e.trace_id", "in", props.traceIds);
+  const { sql: tracesQuery, params: tracesParams } = compileClickhouseQuery(
+    builder,
+    projectId,
+  );
+  const filters = sessionTraceFilterSchema.parse(props.filter);
+  const traceFilters = new FilterList(
+    createFilterFromFilterState(
+      filters.filter((filter) => filter.column === "traceName"),
+      tracesTableUiColumnDefinitions,
+      sessionTraceFilterColumns,
+    ),
+  ).apply();
+  const observationFilters = filters.filter(
+    (filter) => filter.column !== "traceName",
+  );
+  let observationQuery: {
+    query: string;
+    params: Record<string, unknown>;
+  } | null = null;
+  if (observationFilters.length > 0) {
+    const sessionTraceIdsQuery = compileClickhouseQuery(
+      builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
+      projectId,
+      "sti_",
+    );
+    const { queryBuilder } = buildEventsObservationRowSelection({
+      projectId,
+      filter: observationFilters,
+    });
+    observationQuery = queryBuilder
+      .selectRaw("e.trace_id")
+      .whereRaw(
+        `e.trace_id IN (${sessionTraceIdsQuery.sql})`,
+        sessionTraceIdsQuery.params,
+      )
+      .buildWithParams();
+  }
+  const query =
+    filters.length === 0
+      ? tracesQuery
+      : `
+    WITH session_traces AS (${tracesQuery})
+    SELECT t.* FROM session_traces t
+    WHERE 1 = 1 ${traceFilters.query ? `AND ${traceFilters.query}` : ""}
+      ${observationQuery ? `AND t.id IN (${observationQuery.query})` : ""}
+    ORDER BY t.timestamp ASC
   `;
 
-  const rows = await measureAndReturn({
-    operationName: "getSessionTracesFromEvents",
-    projectId: props.projectId,
-    input: {
-      params: {
-        ...tracesCte.params,
-        projectId: props.projectId,
-        sessionId: props.sessionId,
-      },
-      tags: {
-        feature: "tracing",
-        type: "sessions-traces",
-        projectId: props.projectId,
-        operation_name: "getSessionTracesFromEvents",
-      },
-    },
-    fn: async (input) => {
-      return queryClickhouse<{
-        id: string;
-        name: string | null;
-        timestamp: string;
-        environment: string | null;
-        user_id: string | null;
-      }>({
-        query,
-        params: input.params,
-        tags: input.tags,
-        preferredClickhouseService: "EventsReadOnly",
-      });
-    },
+  const params =
+    filters.length === 0
+      ? tracesParams
+      : mergeClickhouseParams(
+          tracesParams,
+          traceFilters.params,
+          observationQuery?.params ?? {},
+        );
+
+  const rows = await queryClickhouse<{
+    id: string;
+    name: string | null;
+    timestamp: string;
+    environment: string | null;
+    user_id: string | null;
+    observation_count: number | string;
+    latency_milliseconds: number | string | null;
+  }>({
+    query: props.limit
+      ? `${query} LIMIT ${Math.max(1, Math.floor(props.limit))}`
+      : query,
+    params,
+    tags: { projectId },
+    preferredClickhouseService: "EventsReadOnly",
   });
 
   return rows.map((row) => ({
@@ -106,6 +182,11 @@ export const getSessionTracesFromEvents = async (props: {
     timestamp: parseClickhouseUTCDateTimeFormat(row.timestamp),
     environment: row.environment,
     userId: row.user_id,
+    observationCount: Number(row.observation_count),
+    latencyMs:
+      row.latency_milliseconds === null
+        ? null
+        : Number(row.latency_milliseconds),
   }));
 };
 
@@ -123,38 +204,39 @@ export const getSessionsTableCountFromEvents = async (props: {
     orderBy: props.orderBy,
     limit: props.limit,
     page: props.page,
-    tags: { kind: "count" },
   });
 
   return rows.length > 0 ? Number(rows[0].count) : 0;
 };
 
-export const getSessionsTableFromEvents = async (props: {
+export const getSessionsTableFromEvents = async <
+  F extends SessionEventsField,
+>(props: {
   projectId: string;
   filter: FilterState;
+  fields: SessionEventsFields<F>;
   orderBy?: OrderByState;
   limit?: number;
   page?: number;
+  clickhouseConfigs?: ClickHouseClientConfigOptions | undefined;
 }) => {
-  const rows =
-    await getSessionsTableFromEventsGeneric<SessionEventsDataReturnType>({
-      select: "rows",
-      projectId: props.projectId,
-      filter: props.filter,
-      orderBy: props.orderBy,
-      limit: props.limit,
-      page: props.page,
-      tags: { kind: "list" },
-    });
+  const rows = await getSessionsTableFromEventsGeneric<
+    Pick<SessionEventsMetricsRow, F>
+  >({
+    select: { fields: props.fields },
+    projectId: props.projectId,
+    filter: props.filter,
+    orderBy: props.orderBy,
+    limit: props.limit,
+    page: props.page,
+    clickhouseConfigs: props.clickhouseConfigs,
+  });
 
-  return rows.map((row) => ({
-    ...row,
-    trace_count: Number(row.trace_count),
-  }));
+  return rows;
 };
 
 export type FetchSessionsTableFromEventsProps = {
-  select: "count" | "rows" | "metrics";
+  select: "count" | { fields: SessionEventsFields<SessionEventsField> };
   projectId: string;
   filter: FilterState;
   searchQuery?: string;
@@ -171,8 +253,24 @@ const getSessionsTableFromEventsGeneric = async <T>(
   const { select, projectId, filter, orderBy, limit, page, clickhouseConfigs } =
     props;
 
+  const nullMetadataFilter = filter.find(
+    (candidate) =>
+      candidate.type === "null" &&
+      findUiColumnMapping(sessionEventsCols, candidate.column)?.uiTableId ===
+        "metadata",
+  );
+  if (nullMetadataFilter) {
+    throw new InvalidRequestError(
+      `Invalid filter type 'null' for column '${nullMetadataFilter.column}'. Expected filter type 'stringObject'.`,
+    );
+  }
+
   const sessionFilters = new FilterList(
-    createFilterFromFilterState(filter, sessionCols, sessionsViewCols),
+    createFilterFromFilterState(
+      filter,
+      sessionEventsCols,
+      sessionsEventsViewCols,
+    ),
   );
   const sessionsFilterRes = sessionFilters.apply();
 
@@ -182,127 +280,165 @@ const getSessionsTableFromEventsGeneric = async <T>(
       (f.operator === ">=" || f.operator === ">"),
   ) as DateTimeFilter | undefined;
 
+  // Only push the session_id filter into the inner aggregation CTE for
+  // "any of": withSessionIds always emits `session_id IN (...)`, which would
+  // contradict the outer `NOT IN (...)` for "none of" and yield empty results.
   const sessionIdFilter = sessionFilters.find(
-    (f) => f instanceof StringOptionsFilter && f.field === "session_id",
+    (f) =>
+      f instanceof StringOptionsFilter &&
+      f.field === "session_id" &&
+      f.operator === "any of",
   ) as StringOptionsFilter | undefined;
 
   const requiresScoresJoin =
     sessionFilters.some((f) => f.clickhouseTable === "scores") ||
-    findUiColumnMapping(sessionCols, orderBy?.column)?.clickhouseTableName ===
-      "scores";
+    findUiColumnMapping(sessionEventsOrderByCols, orderBy?.column)
+      ?.clickhouseTableName === "scores";
+  const requiresMetadata = sessionFilters.some(
+    (filter) =>
+      filter.clickhouseTable === "events_proto" && filter.field === "metadata",
+  );
+  const fullTable = filtersRequireEventsFull(sessionFilters);
+  const metadataSessionPrefilter = fullTable
+    ? buildMetadataSessionPrefilter(filter)
+    : null;
+  const toolColumns = ["toolNames", "calledToolNames", "toolCalls"];
+  const requiresTools =
+    filter.some((item) => toolColumns.includes(item.column)) ||
+    (orderBy != null && toolColumns.includes(orderBy.column));
 
-  // Build session_data CTE
-  const sessionsBuilder = eventsSessionsAggregation({
-    projectId,
-    sessionIds: sessionIdFilter?.values,
-    startTimeFrom: traceTimestampFilter
-      ? convertDateToClickhouseDateTime(traceTimestampFilter.value)
-      : null,
-  });
+  const orderBySql = orderByToClickhouseSql(
+    orderBy ?? null,
+    sessionEventsOrderByCols,
+  );
 
-  // Compose query using CTEQueryBuilder
-  let queryBuilder = new CTEQueryBuilder()
-    .withCTEFromBuilder("session_data", sessionsBuilder)
-    .from("session_data", "s");
-
-  // Conditionally add scores CTE
-  if (select === "metrics" || requiresScoresJoin) {
-    queryBuilder = queryBuilder
-      .withCTE("scores_agg", eventsSessionScoresAggregation({ projectId }))
-      .leftJoin(
-        "scores_agg",
-        "sc",
-        "ON sc.project_id = {projectId: String} AND sc.score_session_id = s.session_id",
+  const buildQuery = (
+    cteName: "session_data" | "page_sessions",
+    columns: FetchSessionsTableFromEventsProps["select"],
+    pageSessions?: { query: string; params: Record<string, unknown> },
+  ) => {
+    // Build the session aggregation CTE
+    const sessionsBuilder = eventsSessionsAggregation({
+      projectId,
+      fields: ALL_SESSION_EVENTS_FIELDS,
+      sessionIds: sessionIdFilter?.values,
+      startTimeFrom: traceTimestampFilter
+        ? convertDateToClickhouseDateTime(traceTimestampFilter.value)
+        : null,
+      includeMetadata: requiresMetadata,
+      includeTools: requiresTools,
+      fullTable,
+      // The page subquery has already applied the prefilter.
+      metadataSessionPrefilter: pageSessions ? null : metadataSessionPrefilter,
+    });
+    if (pageSessions) {
+      sessionsBuilder.whereRaw(
+        `session_id IN (${pageSessions.query})`,
+        pageSessions.params,
       );
-  }
-
-  // Select fields based on query type
-  switch (select) {
-    case "count":
-      queryBuilder.select("count(s.session_id) as count");
-      break;
-    case "rows":
-      queryBuilder.selectColumns(
-        "s.session_id",
-        "s.max_timestamp",
-        "s.min_timestamp",
-        "s.trace_ids",
-        "s.user_ids",
-        "s.trace_count",
-        "s.trace_tags",
-        "s.environment",
-      );
-      break;
-    case "metrics":
-      queryBuilder
-        .selectColumns(
-          "s.session_id",
-          "s.max_timestamp",
-          "s.min_timestamp",
-          "s.trace_ids",
-          "s.user_ids",
-          "s.trace_count",
-          "s.trace_tags",
-          "s.environment",
-          "s.total_observations",
-          "s.duration",
-          "s.session_usage_details",
-          "s.session_cost_details",
-          "s.session_input_cost",
-          "s.session_output_cost",
-          "s.session_total_cost",
-          "s.session_input_usage",
-          "s.session_output_usage",
-          "s.session_total_usage",
-        )
-        .select("sc.scores_avg", "sc.score_categories");
-      break;
-    default: {
-      const exhaustiveCheckDefault: never = select;
-      throw new Error(`Unknown select type: ${exhaustiveCheckDefault}`);
     }
-  }
 
-  // Apply filters, ordering, and pagination
-  if (sessionsFilterRes.query) {
-    queryBuilder.whereRaw(sessionsFilterRes.query, sessionsFilterRes.params);
-  }
+    // Compose query using CTEQueryBuilder
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+    let queryBuilder = new CTEQueryBuilder()
+      .withCTEFromBuilder(cteName, sessionsBuilder)
+      .from(cteName, "s");
 
-  const orderBySql = orderByToClickhouseSql(orderBy ?? null, sessionCols);
-  if (orderBySql) {
-    queryBuilder.orderBy(orderBySql);
-  }
+    // Conditionally add scores CTE
+    if (requiresScoresJoin) {
+      queryBuilder = queryBuilder
+        .withCTE("scores_agg", eventsSessionScoresAggregation({ projectId }))
+        .leftJoin(
+          "scores_agg",
+          "sc",
+          "ON sc.project_id = {projectId: String} AND sc.score_session_id = s.session_id",
+        );
+    }
 
-  if (limit !== undefined && page !== undefined) {
-    queryBuilder.limit(limit, limit * page);
-  }
+    if (columns === "count") {
+      queryBuilder.select("count(s.session_id) as count");
+    } else {
+      queryBuilder.selectColumns(
+        ...columns.fields.map((field) => `s.${field}` as const),
+      );
+    }
 
-  const { query, params } = queryBuilder.buildWithParams();
+    // Apply filters, ordering, and pagination
+    if (sessionsFilterRes.query) {
+      queryBuilder.whereRaw(sessionsFilterRes.query, sessionsFilterRes.params);
+    }
 
-  return measureAndReturn({
-    operationName: "getSessionsTableFromEventsGeneric",
-    projectId,
-    input: {
-      params: {
-        ...params,
-        projectId,
-      },
-      tags: {
-        ...(props.tags ?? {}),
-        feature: "tracing",
-        type: "sessions-table",
-        projectId,
-        operation_name: `getSessionsTableFromEventsGeneric-${select}`,
-      },
+    if (orderBySql) {
+      queryBuilder.orderBy(orderBySql);
+    }
+
+    // The page subquery has already applied the pagination.
+    if (!pageSessions && limit !== undefined && page !== undefined) {
+      queryBuilder.limit(limit, limit * page);
+    }
+
+    return queryBuilder.buildWithParams();
+  };
+
+  // A page of rows is read in two steps within one query. The subquery ranks
+  // the sessions selecting only session_id, so ClickHouse computes just the
+  // aggregates that filters and ordering read for every session in the
+  // window. The outer query then computes the requested fields for the
+  // page's sessions only, over the same events, so the values are unchanged.
+  // Score filters and ordering keep the single query: both steps would have
+  // to join the session scores aggregation, which reads the whole project.
+  const { query, params } =
+    select !== "count" &&
+    !requiresScoresJoin &&
+    limit !== undefined &&
+    page !== undefined
+      ? buildQuery(
+          "session_data",
+          select,
+          buildQuery("page_sessions", { fields: ["session_id"] }),
+        )
+      : buildQuery("session_data", select);
+
+  const input = {
+    params: {
+      ...params,
+      projectId,
     },
-    fn: async (input) => {
-      return queryClickhouse<T>({
-        query,
-        params: input.params,
-        tags: input.tags,
-        clickhouseConfigs,
-        preferredClickhouseService: "EventsReadOnly",
-      });
-    },
+    tags: { ...(props.tags ?? {}), projectId },
+  };
+
+  return queryClickhouse<T>({
+    query,
+    params: input.params,
+    tags: input.tags,
+    clickhouseConfigs,
+    preferredClickhouseService: "EventsReadOnly",
   });
+};
+
+// Keeps only metadata filters an events_full skip index can prune on, so the
+// prefilter subquery stays bounded. Any subset of the conjuncts is still a
+// necessary condition for the outer filter. Returns null when none qualify.
+const buildMetadataSessionPrefilter = (filter: FilterState) => {
+  const prunableMetadataFilters = filter.filter(
+    (item) =>
+      item.type === "stringObject" &&
+      findUiColumnMapping(sessionEventsCols, item.column)?.uiTableId ===
+        "metadata" &&
+      metadataFilterCanPruneEventsFull(item.operator, item.value),
+  );
+  if (prunableMetadataFilters.length === 0) {
+    return null;
+  }
+  return new FilterList(
+    createFilterFromFilterState(
+      prunableMetadataFilters,
+      sessionEventsCols.map((column) =>
+        column.uiTableId === "metadata"
+          ? { ...column, queryPrefix: "m" }
+          : column,
+      ),
+      sessionsEventsViewCols,
+    ),
+  ).apply();
 };

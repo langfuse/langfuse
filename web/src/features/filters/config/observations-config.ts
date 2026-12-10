@@ -1,10 +1,12 @@
 import { observationsTableCols } from "@langfuse/shared";
 import {
+  dropNumericMetadataFilters,
   omitFilterFacets,
   type FilterConfig,
 } from "@/src/features/filters/lib/filter-config";
 import type { ColumnToBackendKeyMap } from "@/src/features/filters/lib/filter-transform";
 import { renderFilterIcon } from "@/src/components/ItemBadge";
+import { renderLevelIcon } from "@/src/components/ObservationLevelTag";
 
 export type ObservationsOmittableFilterColumn = "model" | "promptName";
 
@@ -16,10 +18,13 @@ export const OBSERVATION_COLUMN_TO_BACKEND_KEY: ColumnToBackendKeyMap = {
   tags: "traceTags",
 };
 
+/** @internal */
 export const observationFilterConfig: FilterConfig = {
   tableName: "observations",
 
   columnDefinitions: observationsTableCols,
+
+  migrateFilterState: dropNumericMetadataFilters,
 
   defaultExpanded: ["environment", "name"],
 
@@ -46,9 +51,19 @@ export const observationFilterConfig: FilterConfig = {
       label: "Trace Name",
     },
     {
+      // Tags are a primary, user-defined filter — keep them near the identity
+      // facets at the top of the sidebar rather than buried mid-list (LFE-10494).
+      type: "categorical" as const,
+      column: "tags",
+      label: "Trace Tags",
+    },
+    {
+      // Display name is "Status"; column id stays `level` to match the
+      // observation-level API field and saved filters.
       type: "categorical" as const,
       column: "level",
-      label: "Level",
+      label: "Status",
+      renderIcon: renderLevelIcon,
     },
     {
       type: "categorical" as const,
@@ -64,11 +79,6 @@ export const observationFilterConfig: FilterConfig = {
       type: "categorical" as const,
       column: "promptName",
       label: "Prompt Name",
-    },
-    {
-      type: "categorical" as const,
-      column: "tags",
-      label: "Trace Tags",
     },
     {
       type: "stringKeyValue" as const,
@@ -174,6 +184,11 @@ export const observationFilterConfig: FilterConfig = {
       type: "numericKeyValue" as const,
       column: "scores_avg",
       label: "Numeric Scores",
+    },
+    {
+      type: "booleanKeyValue" as const,
+      column: "score_booleans",
+      label: "Boolean Scores",
     },
     {
       type: "numeric" as const,

@@ -1,22 +1,31 @@
+/* eslint-disable no-nested-ternary */
 import {
   asRecord,
   convertEventRecordToObservationForEval,
   DatasetItemDomain,
   Prisma,
+  validateDatasetItem,
+  normalizeDatasetItemInput,
 } from "@langfuse/shared";
 import {
   ChatMessage,
+  compileLangfuseMediaMessages,
   convertDateToClickhouseDateTime,
+  createLLMOutput,
+  createLLMToolSet,
+  createUnknownSdkIngestionAttribution,
   createDatasetItemFilterState,
   DatasetRunItemUpsertQueue,
   eventTypes,
   ExperimentCreateEventSchema,
-  fetchLLMCompletion,
+  generateLLMText,
   getDatasetItems,
   IngestionEventType,
   LangfuseInternalTraceEnvironment,
   logger,
+  mapLegacyLLMCompletionParams,
   processEventBatch,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   QueueJobs,
   redis,
@@ -30,12 +39,9 @@ import {
   validateAndSetupExperiment,
   type PromptExperimentConfig,
 } from "./utils";
-import {
-  validateDatasetItem,
-  normalizeDatasetItemInput,
-} from "@langfuse/shared";
+
 import { randomUUID } from "crypto";
-import { createW3CTraceId } from "../utils";
+import { createW3CTraceId } from "../utils/utilities";
 import { scheduleExperimentObservationEvals } from "./scheduleExperimentEvals";
 import { createInternalEventsWriter } from "../internal-tracing/createInternalEventsWriter";
 
@@ -59,12 +65,7 @@ async function getExistingRunItemDatasetItemIds(
       runId,
       datasetId,
     },
-    tags: {
-      feature: "dataset-run-item",
-      type: "read",
-      kind: "list",
-      projectId,
-    },
+    tags: { projectId },
   });
 
   return new Set(rows.map((row) => row.id));
@@ -97,19 +98,17 @@ async function processItem(
     },
   };
 
-  const ingestionResult = await processEventBatch(
-    [event],
-    {
-      validKey: true,
-      scope: {
-        projectId: config.projectId,
-        accessLevel: "project" as const,
-      },
+  const auth = {
+    validKey: true as const,
+    scope: {
+      projectId: config.projectId,
     },
-    {
-      isLangfuseInternal: true,
-    },
-  );
+  };
+
+  const ingestionResult = await processEventBatch([event], auth, {
+    isLangfuseInternal: true,
+    attribution: createUnknownSdkIngestionAttribution({ authCheck: auth }),
+  });
 
   if (ingestionResult.errors.length > 0) {
     const error = ingestionResult.errors[0];
@@ -211,10 +210,8 @@ async function processLLMCall(
     }),
   };
 
-  await fetchLLMCompletion({
-    streaming: false,
-    llmConnection: config.validatedApiKey,
-    maxRetries: 1,
+  const llmParams = mapLegacyLLMCompletionParams({
+    connection: config.validatedApiKey,
     messages,
     modelParams: {
       provider: config.provider,
@@ -222,9 +219,27 @@ async function processLLMCall(
       adapter: config.validatedApiKey.adapter,
       ...config.model_params,
     },
-    structuredOutputSchema: config.structuredOutputSchema,
-    traceSinkParams,
-  }).catch(); // catch errors and do not retry
+  });
+  const { providerMessages, traceMessages } =
+    await compileLangfuseMediaMessages({
+      projectId: config.projectId,
+      messages,
+      adapter: config.validatedApiKey.adapter,
+    });
+
+  await generateLLMText({
+    ...llmParams,
+    messages: providerMessages,
+    traceInput: traceMessages,
+    maxRetries: 1,
+    // Setup rejects the unsupported tools + structured-output combination.
+    ...(config.structuredOutputSchema
+      ? { output: createLLMOutput(config.structuredOutputSchema) }
+      : config.tools.length > 0
+        ? { tools: { ...llmParams.tools, ...createLLMToolSet(config.tools) } }
+        : {}),
+    trace: traceSinkParams,
+  }).catch(() => undefined); // catch errors and do not retry
 
   return { success: true };
 }
@@ -263,7 +278,7 @@ async function getItemsToProcess(
       };
     });
 
-  if (!validatedDatasetItems.length) {
+  if (validatedDatasetItems.length === 0) {
     logger.info(
       `No Dataset ${datasetId} item input matches expected prompt variable format`,
     );
@@ -464,16 +479,16 @@ async function createAllDatasetRunItemsWithConfigError(
       `Creating ${events.length / 3} dataset run items with config error`,
     );
 
-    await processEventBatch(
-      events,
-      {
-        validKey: true,
-        scope: {
-          projectId,
-          accessLevel: "project" as const,
-        },
+    const auth = {
+      validKey: true as const,
+      scope: {
+        projectId,
       },
-      { isLangfuseInternal: true },
-    );
+    };
+
+    await processEventBatch(events, auth, {
+      isLangfuseInternal: true,
+      attribution: createUnknownSdkIngestionAttribution({ authCheck: auth }),
+    });
   }
 }

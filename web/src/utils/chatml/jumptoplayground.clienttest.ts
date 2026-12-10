@@ -72,7 +72,7 @@ vi.mock("@langfuse/shared", async () => {
   };
 });
 
-import { normalizeInput, normalizeOutput } from "./adapters";
+import { normalizeInput, normalizeOutput } from "@langfuse/shared";
 import { convertChatMlToPlayground } from "./playgroundConverter";
 import { extractTools } from "./extractTools";
 
@@ -761,6 +761,83 @@ describe("Playground Jump Full Pipeline", () => {
         "The weather in Tokyo is sunny.",
       );
     }
+  });
+
+  it("should normalize standalone OpenAI Responses function_call output", () => {
+    const output = {
+      id: "fc_order_status",
+      type: "function_call",
+      status: "completed",
+      arguments: '{"orderIds":null}',
+      call_id: "call_order_status",
+      name: "getOrderStatus",
+    };
+
+    const outputResult = normalizeOutput(output, { framework: "openai" });
+    expect(outputResult.success).toBe(true);
+
+    expect(outputResult.data![0]).toMatchObject({
+      role: "assistant",
+      tool_calls: [
+        {
+          id: "call_order_status",
+          name: "getOrderStatus",
+          arguments: '{"orderIds":null}',
+          type: "function",
+        },
+      ],
+    });
+  });
+
+  it("should normalize OpenAI Responses function_call output arrays", () => {
+    const output = [
+      {
+        id: "fc_order_status",
+        type: "function_call",
+        status: "completed",
+        arguments: '{"orderIds":null}',
+        call_id: "call_order_status",
+        name: "getOrderStatus",
+      },
+      {
+        id: "fc_promotions",
+        type: "function_call",
+        status: "completed",
+        arguments: "{}",
+        call_id: "call_promotions",
+        name: "getPromotions",
+      },
+    ];
+
+    const outputResult = normalizeOutput(output, {
+      observationName: "OpenAI.responses",
+    });
+    expect(outputResult.success).toBe(true);
+
+    expect(outputResult.data).toEqual([
+      expect.objectContaining({
+        role: "assistant",
+        tool_calls: [
+          {
+            id: "call_order_status",
+            name: "getOrderStatus",
+            arguments: '{"orderIds":null}',
+            type: "function",
+          },
+        ],
+      }),
+      expect.objectContaining({
+        role: "assistant",
+        tool_calls: [
+          {
+            id: "call_promotions",
+            name: "getPromotions",
+            arguments: "{}",
+            type: "function",
+          },
+        ],
+      }),
+    ]);
   });
 
   it("should handle VAPI camelCase toolCalls and preserve IDs", () => {
