@@ -5,7 +5,7 @@ import { useId, useMemo, useState, type PointerEvent } from "react";
 import { scaleLinear, scalePoint, scaleUtc } from "d3-scale";
 import { area, line } from "d3-shape";
 
-import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";

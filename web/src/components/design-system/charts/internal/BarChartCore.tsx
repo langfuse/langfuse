@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { scaleLinear } from "d3-scale";
 
-import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import {
   BAR_RADIUS,
   CHART_TRANSITION_DURATION,
