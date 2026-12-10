@@ -4,7 +4,6 @@ import preview from "../../../../../.storybook/preview";
 
 import { DataTable } from "@/src/components/table/data-table";
 import type { AsyncTableData } from "@/src/components/table/types";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { createDropdownTableColumn } from "./createDropdownTableColumn";
 
 type Row = {
@@ -24,12 +23,17 @@ function DropdownTableColumnStory({
       accessorFn: (row) => row.id,
       header: "Actions",
       size: 70,
-      renderMenu: (id) =>
-        id ? (
-          <DropdownMenuItem onClick={() => onDelete(id)}>
-            Delete
-          </DropdownMenuItem>
-        ) : null,
+      getMenuItems: (id) =>
+        id
+          ? [
+              {
+                type: "item",
+                id: "delete",
+                title: "Delete",
+                onClick: () => onDelete(id),
+              },
+            ]
+          : [],
     }),
   ];
 
