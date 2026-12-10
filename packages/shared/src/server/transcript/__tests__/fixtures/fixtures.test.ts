@@ -538,35 +538,11 @@ describe("transcript fixtures", () => {
     }
   });
 
-  it("matches threads when an unreplaced screenshot shares a user message with a claimed tool result", () => {
+  it("guards replaced-media thread matching against exact matches, different images, and unanchored tail media", () => {
     const screenshot = (url: string) => ({
       type: "image_url",
       image_url: { url },
     });
-    const call = {
-      role: "assistant",
-      content: [
-        {
-          type: "tool-call",
-          toolCallId: "call-1",
-          toolName: "click",
-          input: { x: 10 },
-        },
-      ],
-    };
-    const mixedToolResultAndScreenshot = {
-      role: "user",
-      content: [
-        {
-          type: "tool-result",
-          toolCallId: "call-1",
-          toolName: "click",
-          output: { type: "json", value: { ok: true } },
-        },
-        screenshot("https://example.com/step-2.png"),
-      ],
-    };
-    const reply2 = { role: "assistant", content: "Clicked." };
     const step = (id: string, input: unknown[], output: unknown[]) => ({
       ...convertObservation(
         createObservation({
@@ -580,179 +556,60 @@ describe("transcript fixtures", () => {
       ),
       nestingLevel: 0,
     });
+    const ok = { role: "assistant", content: "OK." };
 
-    const transcript = assembleTranscript([
-      step(
-        "1",
-        [
-          {
-            role: "user",
-            content: [screenshot("https://example.com/step-1.png")],
-          },
-        ],
-        [call],
-      ),
+    // Exact match on an older thread takes precedence over a newer media thread.
+    const exactWins = assembleTranscript([
+      step("1", [{ role: "user", content: "Hello" }], [ok]),
       step(
         "2",
-        [
-          {
-            role: "user",
-            content: [screenshot("https://example.com/step-1.png")],
-          },
-          call,
-          mixedToolResultAndScreenshot,
-        ],
-        [reply2],
+        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [ok],
       ),
       step(
         "3",
         [
-          { role: "user", content: "<image>" },
-          call,
-          mixedToolResultAndScreenshot,
-          reply2,
-          {
-            role: "user",
-            content: [screenshot("https://example.com/step-3.png")],
-          },
+          { role: "user", content: "Hello" },
+          ok,
+          { role: "user", content: "More" },
         ],
-        [{ role: "assistant", content: "Done." }],
+        [{ role: "assistant", content: "Continued." }],
       ),
     ]);
-
-    expect(transcript?.threads).toHaveLength(1);
-    expect(transcript?.threads[0]?.currentTurn.observations).toEqual([
+    expect(exactWins?.threads).toHaveLength(2);
+    expect(exactWins?.threads[0]?.currentTurn.observations).toEqual([
       { id: "1", traceId },
-      { id: "2", traceId },
       { id: "3", traceId },
     ]);
-    expect(
-      transcript?.threads[0]?.currentTurn.messages.map((message) => ({
-        role: message.role,
-        observationId: message.observationId,
-        partTypes: message.parts.map((part) => part.type),
-      })),
-    ).toEqual([
-      { role: "user", observationId: "1", partTypes: ["file"] },
-      { role: "assistant", observationId: "1", partTypes: ["tool-call"] },
-      { role: "tool", observationId: "2", partTypes: ["tool-result"] },
-      { role: "user", observationId: "2", partTypes: ["file"] },
-      { role: "assistant", observationId: "2", partTypes: ["text"] },
-      { role: "user", observationId: "3", partTypes: ["file"] },
-      { role: "assistant", observationId: "3", partTypes: ["text"] },
-    ]);
-  });
 
-  it("does not strip unclaimed tool results and preserves references for unclaimed mixed media", () => {
-    const screenshot = (url: string) => ({
-      type: "image_url",
-      image_url: { url },
-    });
-    const step = (id: string, input: unknown[], output: unknown[]) => ({
-      ...convertObservation(
-        createObservation({
-          id,
-          trace_id: traceId,
-          type: "GENERATION",
-          start_time: `2026-01-01T12:00:0${id}.000Z`,
-          input: JSON.stringify(input),
-          output: JSON.stringify(output),
-        }),
-      ),
-      nestingLevel: 0,
-    });
-
-    // 1. Thread with an attached tool response must not merge a generation
-    //    carrying an unclaimed tool result alongside matching text.
-    const call1 = {
-      role: "assistant",
-      content: [
-        {
-          type: "tool-call",
-          toolCallId: "call-1",
-          toolName: "lookup",
-          input: { id: 1 },
-        },
-      ],
-    };
-    const result1 = {
-      role: "tool",
-      content: [
-        {
-          type: "tool-result",
-          toolCallId: "call-1",
-          toolName: "lookup",
-          output: { type: "json", value: { ok: true } },
-        },
-      ],
-    };
-    const done = { role: "assistant", content: "Done." };
-    const unclaimedSplit = assembleTranscript([
-      step("1", [{ role: "user", content: "Start" }], [call1]),
-      step("2", [{ role: "user", content: "Start" }, call1, result1], [done]),
-      step(
-        "3",
-        [
-          {
-            role: "user",
-            content: [
-              {
-                type: "tool-result",
-                toolCallId: "other-call",
-                toolName: "lookup",
-                output: { type: "json", value: { other: true } },
-              },
-              { type: "text", text: "Start" },
-            ],
-          },
-          call1,
-          result1,
-          done,
-        ],
-        [{ role: "assistant", content: "Separate." }],
-      ),
-    ]);
-    expect(unclaimedSplit?.threads).toHaveLength(2);
-
-    // 2. Unclaimed mixed [tool-result, file] history on a thread must still
-    //    match when its image is replaced in place with a placeholder.
-    const histResult = {
-      type: "tool-result",
-      toolCallId: "hist-call",
-      toolName: "capture",
-      output: { type: "json", value: { captured: true } },
-    };
-    const unclaimedMedia = assembleTranscript([
+    // Parallel branches with different real images must not merge.
+    const distinctBranches = assembleTranscript([
       step(
         "1",
-        [
-          {
-            role: "user",
-            content: [histResult, screenshot("https://example.com/hist.png")],
-          },
-          done,
-        ],
-        [{ role: "assistant", content: "Ready." }],
+        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [ok],
       ),
       step(
         "2",
         [
-          {
-            role: "user",
-            content: [histResult, { type: "text", text: "<image>" }],
-          },
-          done,
-          { role: "assistant", content: "Ready." },
-          { role: "user", content: "Next" },
+          { role: "user", content: [screenshot("https://example.com/b.png")] },
+          ok,
         ],
-        [{ role: "assistant", content: "Finished." }],
+        [{ role: "assistant", content: "Branch B." }],
       ),
     ]);
-    expect(unclaimedMedia?.threads).toHaveLength(1);
-    expect(unclaimedMedia?.threads[0]?.currentTurn.observations).toEqual([
-      { id: "1", traceId },
-      { id: "2", traceId },
+    expect(distinctBranches?.threads).toHaveLength(2);
+
+    // Tail media without a following continuity anchor must not match text.
+    const unanchoredTail = assembleTranscript([
+      step(
+        "1",
+        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [],
+      ),
+      step("2", [{ role: "user", content: "<image>" }], [ok]),
     ]);
+    expect(unanchoredTail?.threads).toHaveLength(2);
   });
 
   it.each(transcriptFixtures)("$name", (fixture) => {

@@ -8,11 +8,7 @@ import {
   type MessageKeys,
   type PreparedMessage,
 } from "./messages";
-import {
-  createMessageDeduplicator,
-  findReplacedMedia,
-  hasMedia,
-} from "./replay";
+import { createMessageDeduplicator, hasMedia } from "./replay";
 
 export type TranscriptObservation = OrderedObservation & { traceId: string };
 
@@ -36,134 +32,122 @@ export const createThread = (): ThreadState => ({
   replayEnrichments: new WeakSet(),
 });
 
-function attachedThreadToolCallCounts(messages: ThreadState["messages"]) {
-  const attached = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== "tool" || message.identityKey !== undefined) continue;
-    for (const part of message.parts) {
-      if (part.type === "tool-result" && part.toolCallId)
-        attached.add(part.toolCallId);
-    }
-  }
-  if (attached.size === 0) return undefined;
+const findKey = (
+  messages: PreparedMessage[],
+  key: string | undefined,
+  from: number,
+) =>
+  messages.findIndex(
+    (message, index) => index >= from && message.identityKey === key,
+  );
 
-  const seen = new Set<string>();
-  const counts = new Map<string, number>();
-  for (const message of messages) {
-    if (message.source !== "output") continue;
-    for (const part of message.parts) {
-      if (
-        part.type !== "tool-call" ||
-        !part.toolCallId ||
-        !attached.has(part.toolCallId)
-      )
-        continue;
-      const traceCall = JSON.stringify([message.traceId, part.toolCallId]);
-      if (seen.has(traceCall)) continue;
-      seen.add(traceCall);
-      counts.set(part.toolCallId, (counts.get(part.toolCallId) ?? 0) + 1);
-    }
+function hasPlaceholders(
+  replaced: PreparedMessage[],
+  incoming: PreparedMessage[],
+  start: number,
+  end: number,
+) {
+  let cursor = start;
+  for (const media of replaced) {
+    const match = incoming.findIndex(
+      (message, index) =>
+        index >= cursor &&
+        index < end &&
+        message.role === media.role &&
+        !hasMedia(message),
+    );
+    if (match === -1) return false;
+    cursor = match + 1;
   }
-  return counts.size > 0 ? counts : undefined;
+  return true;
 }
 
-function stripAttachedToolResults(
-  messages: ThreadState["messages"],
-  input: PreparedMessage[],
-  inputCallTotals: Map<string, number>,
-): PreparedMessage[] {
-  const callCounts = attachedThreadToolCallCounts(messages);
-  if (!callCounts) return input;
+function matchesWithReplacedMedia(
+  defining: PreparedMessage[],
+  incoming: PreparedMessage[],
+) {
+  let cursor = 0;
+  let replaced: PreparedMessage[] = [];
 
-  const occurrences = new Map<string, number>();
-  let changed = false;
-  const stripped = input.flatMap((message) => {
-    const parts: NormalizedMessage["parts"] = [];
-    for (const part of message.parts) {
-      if (part.type === "tool-call" && part.toolCallId) {
-        occurrences.set(
-          part.toolCallId,
-          (occurrences.get(part.toolCallId) ?? 0) + 1,
-        );
+  for (let i = 0; i < defining.length; i++) {
+    const message = defining[i]!;
+    const match = findKey(incoming, message.identityKey, cursor);
+
+    if (hasMedia(message)) {
+      let nextAnchorIndex = -1;
+      if (match !== -1) {
+        for (let j = i + 1; j < defining.length && nextAnchorIndex === -1; j++)
+          nextAnchorIndex = findKey(incoming, defining[j]!.identityKey, cursor);
       }
-      if (part.type === "tool-result" && part.toolCallId) {
-        const count = callCounts.get(part.toolCallId) ?? 0;
-        const total = inputCallTotals.get(part.toolCallId) ?? 0;
-        const occurrence = occurrences.get(part.toolCallId) ?? 0;
-        if (count > 0 && total === count && occurrence > 0) {
-          changed = true;
-          continue;
-        }
+      if (
+        match === -1 ||
+        (nextAnchorIndex !== -1 &&
+          match > nextAnchorIndex &&
+          hasPlaceholders(
+            [...replaced, message],
+            incoming,
+            cursor,
+            nextAnchorIndex,
+          ))
+      ) {
+        replaced.push(message);
+        continue;
       }
-      parts.push(part);
     }
-    if (parts.length === 0) return [];
-    if (parts.length === message.parts.length) return [message];
-    return [prepareMessage({ ...message, parts })];
+
+    if (match === -1) return false;
+    if (
+      replaced.length > 0 &&
+      !hasPlaceholders(replaced, incoming, cursor, match)
+    ) {
+      return false;
+    }
+    replaced = [];
+    cursor = match + 1;
+  }
+
+  return replaced.length === 0;
+}
+
+/**
+ * Fallback thread lookup for threads whose historical media messages were
+ * replaced in place with non-media placeholders (for example, sliding-window
+ * screenshot pruning). Walks continuity messages as a subsequence so
+ * interleaved messages such as tool results are skipped naturally.
+ */
+function findThreadWithReplacedMedia(
+  threads: ThreadState[],
+  incoming: PreparedMessage[],
+) {
+  if (incoming.length === 0) return undefined;
+
+  return threads.findLast(({ messages }) => {
+    const defining = messages.filter(contributesToContinuity);
+    return (
+      defining.length > 0 &&
+      defining.some(hasMedia) &&
+      matchesWithReplacedMedia(defining, incoming)
+    );
   });
-  return changed ? stripped : input;
 }
 
 /**
  * Find the newest thread whose continuity-defining messages all appear in the
- * input. Falls back to matching historical media messages replaced in place by
- * non-media placeholders (and input messages whose attached tool results were
- * stripped when appended to the thread).
+ * input, falling back to replaced-media matching when no exact match exists.
  */
 export function findThread(threads: ThreadState[], input: PreparedMessage[]) {
   if (threads.length === 0) return undefined;
 
-  const incoming = new Set(
-    input.filter(contributesToContinuity).map((message) => message.identityKey),
-  );
+  const incoming = input.filter(contributesToContinuity);
+  const incomingKeys = new Set(incoming.map((message) => message.identityKey));
   const exact = threads.findLast(({ messages }) => {
     const defining = messages.filter(contributesToContinuity);
     return (
       defining.length > 0 &&
-      defining.every((message) => incoming.has(message.identityKey))
+      defining.every((message) => incomingKeys.has(message.identityKey))
     );
   });
-  if (exact) return exact;
-
-  const inputCallTotals = new Map<string, number>();
-  for (const message of input) {
-    for (const part of message.parts) {
-      if (part.type === "tool-call" && part.toolCallId) {
-        inputCallTotals.set(
-          part.toolCallId,
-          (inputCallTotals.get(part.toolCallId) ?? 0) + 1,
-        );
-      }
-    }
-  }
-
-  return threads.findLast(({ messages }) => {
-    const defining = messages.filter(contributesToContinuity);
-    if (defining.length === 0) return false;
-    const strippedInput = stripAttachedToolResults(
-      messages,
-      input,
-      inputCallTotals,
-    );
-    const strippedIncoming =
-      strippedInput === input
-        ? incoming
-        : new Set(
-            strippedInput
-              .filter(contributesToContinuity)
-              .map((message) => message.identityKey),
-          );
-    const missing = defining.filter(
-      (message) =>
-        !incoming.has(message.identityKey) &&
-        !strippedIncoming.has(message.identityKey),
-    );
-    if (missing.length === 0) return true;
-    if (!missing.every(hasMedia)) return false;
-
-    const replacedMedia = findReplacedMedia(messages, strippedInput);
-    return missing.every((message) => replacedMedia.shown.has(message));
-  });
+  return exact ?? findThreadWithReplacedMedia(threads, incoming);
 }
 
 /**

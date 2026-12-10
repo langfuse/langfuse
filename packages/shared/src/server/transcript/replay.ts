@@ -12,7 +12,7 @@ export const hasMedia = (message: PreparedMessage) =>
  * matching continuity anchor. Tail messages without a following anchor are
  * never treated as replaced.
  */
-export function findReplacedMedia(
+function findReplacedMedia(
   messages: PreparedMessage[],
   input: PreparedMessage[],
 ) {
