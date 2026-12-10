@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest";
 import {
   formatCompactRelativeTime,
   formatIntervalSeconds,
+  getRelativeTimestampFromNow,
 } from "@/src/utils/dates";
 
 describe("formatCompactRelativeTime", () => {
@@ -43,5 +44,18 @@ describe("formatIntervalSeconds", () => {
     expect(formatIntervalSeconds(1200)).toBe("20m 00s");
     expect(formatIntervalSeconds(3903)).toBe("1h 05m 03s");
     expect(formatIntervalSeconds(9945)).toBe("2h 45m 45s");
+  });
+});
+
+describe("getRelativeTimestampFromNow", () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);
+
+  it.each([
+    [60, "1 minute ago"],
+    [5 * 60, "5 minutes ago"],
+    [60 * 60, "1 hour ago"],
+    [24 * 60 * 60, "1 day ago"],
+  ])("formats %ds ago as %s", (seconds, expected) => {
+    expect(getRelativeTimestampFromNow(ago(seconds))).toBe(expected);
   });
 });
