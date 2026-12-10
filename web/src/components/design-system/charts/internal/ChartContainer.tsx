@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useRef, useState } from "react";
 
-import { useResizeObserver } from "@/src/hooks/useResizeObserver";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 
 export function ChartContainer({
   children,
