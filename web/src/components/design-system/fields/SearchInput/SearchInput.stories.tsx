@@ -1,5 +1,12 @@
 import { useState, type ComponentProps } from "react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { SearchInput } from "./SearchInput";
 
@@ -106,12 +113,15 @@ export const TestOpensDropdown = meta.story({
     const trigger = canvas.getByRole("button", { name: "Names, Tags" });
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByRole(
-        "menuitemcheckbox",
-        { name: "Names, Tags", checked: true },
-      ),
-    ).toBeVisible();
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(
+        body.getByRole("menuitemcheckbox", {
+          name: "Names, Tags",
+          checked: true,
+        }),
+      ).toBeVisible(),
+    );
   },
 });
 
