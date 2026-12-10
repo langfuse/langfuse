@@ -2405,6 +2405,7 @@ jobs:
 
   snyk-container-release:
     needs: publish-docker-image-release
+    if: always() && needs.publish-docker-image-release.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: snyk
     continue-on-error: true

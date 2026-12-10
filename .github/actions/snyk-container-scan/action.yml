@@ -10,6 +10,9 @@ inputs:
   snyk-token:
     description: Snyk API token
     required: true
+  working-directory:
+    description: Checkout directory containing the Dockerfile
+    default: "."
 runs:
   using: composite
   steps:
@@ -19,6 +22,7 @@ runs:
         snyk-version: v1.1304.0
     - name: Scan published image
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         SNYK_TOKEN: ${{ inputs.snyk-token }}
         DOCKERFILE: ${{ inputs.dockerfile }}
@@ -30,16 +34,17 @@ runs:
           exit 1
         fi
         echo "Scanning $IMAGE_REFERENCE (linux/amd64)"
+        sarif_file="$GITHUB_WORKSPACE/snyk.sarif"
         status=0
         snyk container test "$IMAGE_REFERENCE" \
           --platform=linux/amd64 \
           --file="$DOCKERFILE" \
-          --sarif-file-output=snyk.sarif || status=$?
+          --sarif-file-output="$sarif_file" || status=$?
         # Snyk exits 1 for findings; only scanner failures should fail the job.
         if (( status > 1 )); then
           exit "$status"
         fi
-        if [[ ! -s snyk.sarif ]]; then
+        if [[ ! -s "$sarif_file" ]]; then
           echo "::error::Snyk did not produce a SARIF report"
           exit 1
         fi
@@ -48,4 +53,4 @@ runs:
           -e 's/"security-severity": "undefined"/"security-severity": "0"/g' \
           -e 's/"security-severity": "null"/"security-severity": "0"/g' \
           -e 's/"security-severity": null/"security-severity": "0"/g' \
-          snyk.sarif
+          "$sarif_file"

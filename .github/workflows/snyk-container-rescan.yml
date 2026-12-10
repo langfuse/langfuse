@@ -64,7 +64,8 @@ jobs:
       - name: Scan published image
         uses: ./.github/actions/snyk-container-scan
         with:
-          dockerfile: image-source/${{ matrix.service }}/Dockerfile
+          working-directory: image-source
+          dockerfile: ${{ matrix.service }}/Dockerfile
           image-reference: ${{ steps.image.outputs.reference }}
           snyk-token: ${{ secrets.SNYK_TOKEN }}
       - name: Upload result to GitHub Code Scanning
