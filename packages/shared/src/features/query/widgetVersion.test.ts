@@ -30,6 +30,11 @@ const stringMetadataShape: WidgetQueryShape = {
   filters: [{ column: "metadata", type: "stringObject" }],
 };
 
+const agentRunShape: WidgetQueryShape = {
+  ...v1Shape,
+  filters: [{ column: "isAgentRun", type: "boolean" }],
+};
+
 const tracesShape: WidgetQueryShape = {
   view: "traces",
   dimensions: [{ field: "name" }],
@@ -43,11 +48,7 @@ describe("widget query version selection", () => {
     ["v2-only shape", v2Shape, 2],
     ["numeric metadata filter shape", numericMetadataShape, 2],
     ["string metadata filter shape", stringMetadataShape, 1],
-    [
-      "agent run filter shape",
-      { ...v1Shape, filters: [{ column: "isAgentRun", type: "boolean" }] },
-      2,
-    ],
+    ["agent run filter shape", agentRunShape, 2],
     ["legacy traces shape", tracesShape, 1],
   ] as const)("classifies %s as v%s", (_name, shape, expected) => {
     expect(getWidgetRequiredVersion(shape)).toBe(expected);
