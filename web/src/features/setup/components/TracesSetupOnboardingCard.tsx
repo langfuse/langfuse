@@ -1,24 +1,31 @@
 import { ActionButton } from "@/src/components/ActionButton";
-import { Badge } from "@/src/components/ui/badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import { SplashScreen } from "@/src/components/ui/splash-screen";
+import { SplashScreen } from "@/src/components/ui/SplashScreen";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
+import {
+  onboardingApiKeyCreateInput,
+  onboardingApiKeyHint,
+} from "@/src/features/apiKey/fns/onboardingApiKey";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
-import { type RouterOutput } from "@/src/utils/types";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { Check, Copy, LockIcon, Sparkles } from "lucide-react";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { getSystemRoles } from "@langfuse/shared/rbac";
+import { Check, Copy, LockIcon, Sparkles } from "@langfuse/icons";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useState } from "react";
-import { showToast } from "@/src/features/notifications";
+import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 const SKILLS_INSTALL_COMMAND =
   "Install the Langfuse AI skill from github.com/langfuse/skills and use it to add tracing to this application with Langfuse following best practices.";
 const MANUAL_TRACING_DOCS_URL =
   "https://langfuse.com/docs/observability/get-started";
+const CREATE_API_KEYS_DESCRIPTION =
+  "Your application needs API keys to send traces to Langfuse.";
 
 function CopyableSnippet({
   value,
@@ -60,9 +67,9 @@ function CopyableSnippet({
         onClick={() => handleCopy()}
       >
         {copied ? (
-          <Check className="icon-base text-icon-foreground" />
+          <Check size="base" color="default" />
         ) : (
-          <Copy className="icon-base text-icon-foreground" />
+          <Copy size="base" color="default" />
         )}
         {copied ? "Copied" : "Copy prompt"}
       </Button>
@@ -81,22 +88,36 @@ export function TracesSetupOnboardingCard({
     projectId,
     scope: "apiKeys:CUD",
   });
-  const [apiKeys, setApiKeys] = useState<
-    RouterOutput["projectApiKeys"]["create"] | null
-  >(null);
+  const { data: session } = useSession();
+  const roleSelectionEnabled =
+    session?.environment?.apiKeyProjectRoleSelectionEnabled ?? false;
+  const keyHint = onboardingApiKeyHint(roleSelectionEnabled);
+  // The secret only works with the project it was created in, so a key
+  // created before switching projects must not show under the new one.
+  const [createdKey, setCreatedKey] = useState<{
+    projectId: string;
+    secretKey: string;
+  } | null>(null);
+  const apiKeys = createdKey?.projectId === projectId ? createdKey : null;
   const utils = api.useUtils();
   const mutCreateApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       utils.projectApiKeys.invalidate();
-      setApiKeys(data);
+      setCreatedKey({
+        projectId: variables.projectId,
+        secretKey: data.secretKey,
+      });
     },
   });
 
   const createApiKey = async () => {
-    capture("onboarding:tracing_api_key_create_clicked");
+    const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
+    capture("onboarding:tracing_api_key_create_clicked", {
+      role: input.role ?? getSystemRoles({ owner: "project", legacy: true })[0],
+    });
 
     try {
-      await mutCreateApiKey.mutateAsync({ projectId });
+      await mutCreateApiKey.mutateAsync(input);
     } catch (error) {
       reportNonTrpcError(error, "setup");
       showToast({
@@ -112,21 +133,21 @@ export function TracesSetupOnboardingCard({
       waitingFor="Waiting for first trace"
       title="Time to log your first trace, it only takes a minute"
       description="Get your API keys first, then ask your coding agent to add observability with Langfuse to your application."
-      videoSrc="https://static.langfuse.com/prod-assets/onboarding/traces-overview-v1.mp4"
-      videoPosition="bottom"
       steps={[
         {
           title: "Create API keys",
-          description:
-            "Your application needs API keys to send traces to Langfuse.",
+          description: hasApiKeyCreateAccess
+            ? `${CREATE_API_KEYS_DESCRIPTION} ${keyHint.sentence}`
+            : CREATE_API_KEYS_DESCRIPTION,
+          descriptionInfo: hasApiKeyCreateAccess ? keyHint.tooltip : undefined,
           content: apiKeys ? (
             <ApiKeyDetailContent
               scope="project"
               secretKey={apiKeys.secretKey}
-              publicKey={apiKeys.publicKey}
+              projectId={projectId}
               baseUrl={baseUrl}
               className="mt-1"
-              showMcpSection={false}
+              showSetupTabs={false}
             />
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -141,7 +162,8 @@ export function TracesSetupOnboardingCard({
               ) : (
                 <Button disabled className="self-start">
                   <LockIcon
-                    className="icon-base mr-2 -ml-0.5"
+                    size="base"
+                    __rawClassName="mr-2 -ml-0.5"
                     aria-hidden="true"
                   />
                   Create new API key
@@ -159,10 +181,7 @@ export function TracesSetupOnboardingCard({
         {
           title: "Add tracing with your coding agent",
           badge: (
-            <Badge variant="tertiary" className="gap-1">
-              <Sparkles className="icon-sm" />
-              Recommended
-            </Badge>
+            <Badge color="filled" leadingIcon={Sparkles} text="Recommended" />
           ),
           description:
             "Paste this prompt into Claude, Cursor, Copilot, or another coding agent.",

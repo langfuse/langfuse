@@ -31,6 +31,7 @@ export const [listEvaluatorsTool, handleListEvaluators] = defineTool({
           projectId: context.projectId,
           page: input.page,
           limit: input.limit,
+          includeTraceTranscriptAssignments: true,
         });
         const data = evaluators.map((evaluator) => ({
           ...evaluator,
@@ -50,5 +51,5 @@ export const [listEvaluatorsTool, handleListEvaluators] = defineTool({
         };
       },
     }),
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
 });

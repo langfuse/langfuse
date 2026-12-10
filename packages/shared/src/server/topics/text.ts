@@ -1,6 +1,14 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
 import { SignatureV4 } from "@smithy/signature-v4";
-import { NoObjectGeneratedError, Output, type LanguageModelUsage } from "ai";
+import {
+  APICallError,
+  NoObjectGeneratedError,
+  Output,
+  TypeValidationError,
+  type LanguageModelUsage,
+  type StepResult,
+  type ToolSet,
+} from "ai";
 import { z } from "zod";
 import { decrypt } from "../../encryption";
 import { BedrockConfigSchema } from "../../interfaces/customLLMProviderConfigSchemas";
@@ -9,14 +17,53 @@ import {
   canUseBedrockDefaultCredentials,
   resolveBedrockProviderAuth,
 } from "../llm/ai-sdk/providers/bedrock";
+import { isOpenRouterEndpoint } from "../llm/ai-sdk/openRouterProvenance";
+import { isPlainObject } from "../llm/ai-sdk/providers/utils";
 import { generateLLMText } from "../llm/llmText";
-import { LLMAdapter, type TraceSinkParams } from "../llm/types";
+import {
+  LangfuseInternalTraceEnvironment,
+  LLMAdapter,
+  type TraceSinkParams,
+} from "../llm/types";
 import { logger } from "../logger";
 import { parseOutboundUrl } from "../outbound-url/validation";
 import { writeInternalTraceViaOtelIngestion } from "../otel/internalTraceOtelWriter";
 import type { TopicsModel } from "./model-config";
 
 const TIMEOUT_MS = 60_000;
+/** Output floors when Topics cannot turn reasoning off. Older OpenAI models such as gpt-4-turbo cap output at 4,096. */
+export const TOPICS_OPENAI_REASONING_OUTPUT_TOKENS = 4_096;
+/** Reasoning models, such as o3 or Mistral's GLM, reason past 4,096 tokens. */
+export const TOPICS_REASONING_OUTPUT_TOKENS = 8_192;
+
+// Error identity and lifetime are preserved, including for frozen SDK errors.
+const responseMetadataByError = new WeakMap<
+  object,
+  TopicTextResponseMetadata
+>();
+
+const RAW_FINISH_REASONS = new Set([
+  "stop",
+  "length",
+  "content_filter",
+  "tool_calls",
+  "function_call",
+  "end_turn",
+  "max_tokens",
+  "stop_sequence",
+  "tool_use",
+  "refusal",
+  "guardrail_intervened",
+  "content_filtered",
+  "model_context_window_exceeded",
+  "malformed_model_output",
+  "pause_turn",
+  "STOP",
+  "MAX_TOKENS",
+  "SAFETY",
+  "RECITATION",
+  "OTHER",
+]);
 
 /**
  * Structured Topics text through the project's LLM connection. GPT-5.6+ models
@@ -25,29 +72,77 @@ const TIMEOUT_MS = 60_000;
  * use InvokeModel at the same regional endpoint and model ID.
  */
 export async function generateTopicText<T>(
-  params: TopicTextParams<T>,
-): Promise<TopicTextResult> {
+  requested: TopicTextParams<T>,
+): Promise<TopicTextResult & TopicTextUsageDetails> {
+  // Reasoning we cannot turn off spends output tokens before the JSON starts.
+  const params =
+    topicReasoning(requested.model) === undefined
+      ? {
+          ...requested,
+          maxOutputTokens: Math.max(
+            requested.maxOutputTokens,
+            hasLegacyOpenAIOutputCap(requested.model)
+              ? TOPICS_OPENAI_REASONING_OUTPUT_TOKENS
+              : TOPICS_REASONING_OUTPUT_TOKENS,
+          ),
+        }
+      : requested;
   const startTimeISO = new Date().toISOString();
   let result: TopicTextResult | undefined;
+  let responseMetadata: TopicTextResponseMetadata | undefined;
   let failure: unknown;
-  const recordResponse = (response: TopicTextResult) => {
+  const recordResponse = (
+    response: TopicTextResult,
+    metadata?: TopicTextResponseMetadata,
+  ) => {
     result = response;
+    responseMetadata = metadata;
   };
   try {
     result =
       isBedrockGPT(params.model) && params.system.some((part) => part.cache)
         ? await invokeWithCache(params, recordResponse)
         : await generateWithConnection(params, recordResponse);
-    return result;
+    return { ...result, ...textUsageDetails(result) };
   } catch (error) {
     failure = error;
-    if (NoObjectGeneratedError.isInstance(error)) {
+    // Responses refusal blocks can fail SDK validation before onEnd runs.
+    if (
+      APICallError.isInstance(error) &&
+      error.statusCode === 200 &&
+      TypeValidationError.isInstance(error.cause) &&
+      hasOpenAIRefusal(error.cause.value)
+    ) {
+      responseMetadata = {
+        "langfuse.topics.response.finish_reason": "content-filter",
+      };
+    }
+    if (responseMetadata && error !== null && typeof error === "object") {
+      responseMetadataByError.set(error, responseMetadata);
+    }
+    if (!result && NoObjectGeneratedError.isInstance(error)) {
       result = { output: error.text, usage: topicUsage(error.usage) };
     }
+    if (result && params.onFailedResponseUsage)
+      await params.onFailedResponseUsage(textUsageDetails(result));
     throw error;
   } finally {
     await writeTopicTrace(params, startTimeISO, result, failure);
   }
+}
+
+function textUsageDetails(result: TopicTextResult): TopicTextUsageDetails {
+  return {
+    usageDetails: topicTraceUsage(result.usage) ?? {},
+    providedCostDetails: result.providedCostDetails ?? {},
+  };
+}
+
+/** Bounded response diagnostics for the existing Topics failure log; no content. */
+export function getTopicTextResponseMetadata(error: unknown) {
+  return error !== null && typeof error === "object"
+    ? responseMetadataByError.get(error)
+    : undefined;
 }
 
 async function writeTopicTrace<T>(
@@ -79,6 +174,7 @@ async function writeTopicTrace<T>(
           input: JSON.stringify(topicMessages(params)),
           output: JSON.stringify(result?.output),
           providedUsageDetails: topicTraceUsage(result?.usage),
+          providedCostDetails: result?.providedCostDetails,
           metadata: trace.metadata ?? {},
           userId: trace.userId,
           sessionId: trace.sessionId,
@@ -86,9 +182,8 @@ async function writeTopicTrace<T>(
         },
       ],
     });
-  } catch (error) {
+  } catch {
     logger.error("Failed to publish Topics model trace", {
-      error,
       traceId: trace.traceId,
     });
   }
@@ -98,10 +193,14 @@ function topicTraceUsage(usage: TopicTextResult["usage"] | undefined) {
   if (!usage) return undefined;
   const details: Record<string, number | undefined> = {
     input: undefined,
-    output: usage.outputTokens,
+    output:
+      usage.outputTokens === undefined
+        ? undefined
+        : Math.max(0, usage.outputTokens - (usage.reasoningTokens ?? 0)),
     total: usage.totalTokens,
     input_cached_tokens: usage.cacheReadTokens,
     input_cache_creation: usage.cacheWriteTokens,
+    output_reasoning_tokens: usage.reasoningTokens,
   };
   /** Standard input excludes cached tokens, which have their own prices. */
   if (usage.inputTokens !== undefined) {
@@ -127,7 +226,11 @@ function topicTraceError(failure: unknown) {
   };
 }
 
-function topicMessages(params: { system: TopicPromptPart[]; input: string }) {
+/** The provider-bound messages of a Topics request; also used to measure its egress. */
+export function topicMessages(params: {
+  system: TopicPromptPart[];
+  input: string;
+}) {
   return [
     {
       role: "system" as const,
@@ -139,31 +242,76 @@ function topicMessages(params: { system: TopicPromptPart[]; input: string }) {
 
 function topicUsage(
   usage: LanguageModelUsage | undefined,
+  responseBody?: unknown,
 ): TopicTextResult["usage"] {
+  const raw = responseUsage(responseBody);
+  const details = isPlainObject(raw.prompt_tokens_details)
+    ? raw.prompt_tokens_details
+    : {};
   return {
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
     totalTokens: usage?.totalTokens,
     cacheReadTokens: usage?.inputTokenDetails?.cacheReadTokens,
-    cacheWriteTokens: usage?.inputTokenDetails?.cacheWriteTokens,
+    // Compatible adapters can retain cache writes only in the raw response.
+    cacheWriteTokens:
+      usage?.inputTokenDetails?.cacheWriteTokens ??
+      nonNegativeNumber(details.cache_write_tokens),
+    reasoningTokens: usage?.outputTokenDetails?.reasoningTokens || undefined,
   };
+}
+
+function responseUsage(body: unknown): Record<string, unknown> {
+  return isPlainObject(body) && isPlainObject(body.usage) ? body.usage : {};
+}
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function openRouterCost(body: unknown): number | undefined {
+  const usage = responseUsage(body);
+  const cost = nonNegativeNumber(usage.cost);
+  if (cost === undefined || usage.is_byok !== true) return cost;
+  const upstreamCost = isPlainObject(usage.cost_details)
+    ? nonNegativeNumber(usage.cost_details.upstream_inference_cost)
+    : undefined;
+  // BYOK bills the provider separately; an incomplete total uses catalog pricing.
+  return upstreamCost === undefined
+    ? undefined
+    : nonNegativeNumber(cost + upstreamCost);
 }
 
 async function generateWithConnection<T>(
   params: TopicTextParams<T>,
-  recordResponse: (result: TopicTextResult) => void,
+  recordResponse: (
+    result: TopicTextResult,
+    metadata: TopicTextResponseMetadata,
+  ) => void,
 ): Promise<TopicTextResult> {
-  const nativeOpenAI = isFirstPartyOpenAI(params.model);
+  const isOpenRouter =
+    params.model.adapter === LLMAdapter.OpenAI &&
+    isOpenRouterEndpoint(params.model.connection.baseURL);
+  const suppliedCosts = (body: unknown): Record<string, number> => {
+    const total = isOpenRouter ? openRouterCost(body) : undefined;
+    return total === undefined ? {} : { total };
+  };
   const result = await generateLLMText({
     model: { adapter: params.model.adapter, id: params.model.model },
     connection: params.model.connection,
-    openAIChatProvider: nativeOpenAI ? "native" : undefined,
+    internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
+    // Custom base URLs (gateways, proxies) also need max_completion_tokens for
+    // OpenAI reasoning models; the compatible adapter only sends max_tokens, but
+    // parses the content-chunk arrays other reasoning models (e.g. Mistral) return.
+    openAIChatProvider: isOpenAIModel(params.model) ? "native" : undefined,
     // The static system prompt comes first so providers with automatic prefix
     // caching can reuse it across traces.
     messages: topicMessages(params),
     output: Output.object({ schema: params.schema }),
     maxOutputTokens: params.maxOutputTokens,
-    reasoning: nativeOpenAI ? openAIReasoning(params.model.model) : "none",
+    reasoning: topicReasoning(params.model),
     // Bedrock ignores portable reasoning for OpenAI models; their default effort
     // is not none.
     ...(isBedrockGPT(params.model)
@@ -175,17 +323,121 @@ async function generateWithConnection<T>(
           },
         }
       : {}),
+    // @ai-sdk/openai detects reasoning models by ID prefix, which gateway slugs hide.
+    ...(isOpenAIReasoningModel(params.model)
+      ? { providerOptions: { openai: { forceReasoning: true } } }
+      : {}),
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
-    maxRetries: 2,
+    maxRetries: params.maxRetries ?? 2,
     timeout: params.timeoutMs ?? TIMEOUT_MS,
+    // Retain wire refusal markers in memory; diagnostics only expose their classification.
+    include: { responseBody: true },
+    // onEnd runs before structured-output parsing and the output getter can throw.
+    onEnd: ({ finalStep }) => {
+      const text = finalStep.text;
+      recordResponse(
+        {
+          output: text,
+          usage: topicUsage(finalStep.usage, finalStep.response.body),
+          providedCostDetails: suppliedCosts(finalStep.response.body),
+        },
+        responseAttributes(finalStep, text.length, params.maxOutputTokens),
+      );
+    },
   });
-  const usage = topicUsage(result.usage);
-  // The SDK's output getter can throw after a response with billable usage.
-  recordResponse({ output: result.text, usage });
+  const body = result.finalStep.response.body;
+  const usage = topicUsage(result.usage, body);
   return {
     output: result.output,
     usage,
+    providedCostDetails: suppliedCosts(body),
   };
+}
+
+function responseAttributes(
+  step: StepResult<ToolSet>,
+  textCharacters: number,
+  maxOutputTokens: number,
+): TopicTextResponseMetadata {
+  return {
+    "langfuse.topics.response.finish_reason": hasOpenAIRefusal(
+      step.response.body,
+    )
+      ? "content-filter"
+      : step.finishReason,
+    "langfuse.topics.response.raw_finish_reason": RAW_FINISH_REASONS.has(
+      step.rawFinishReason ?? "",
+    )
+      ? step.rawFinishReason!
+      : "other",
+    "langfuse.topics.response.text_characters": textCharacters,
+    "langfuse.topics.response.text_part_count": step.content.filter(
+      (part) => part.type === "text",
+    ).length,
+    "langfuse.topics.response.reasoning_part_count": step.content.filter(
+      (part) => part.type === "reasoning",
+    ).length,
+    "langfuse.topics.response.max_output_tokens": maxOutputTokens,
+    ...(step.usage.outputTokens !== undefined && {
+      "langfuse.topics.response.output_tokens": step.usage.outputTokens,
+    }),
+    ...(step.usage.outputTokenDetails?.reasoningTokens !== undefined && {
+      "langfuse.topics.response.reasoning_tokens":
+        step.usage.outputTokenDetails.reasoningTokens,
+    }),
+  };
+}
+
+function invokeFinishReason(json: {
+  choices?: { finish_reason?: string }[];
+}): string {
+  if (hasOpenAIRefusal(json)) return "content-filter";
+  const reason = json.choices?.[0]?.finish_reason ?? "";
+  return RAW_FINISH_REASONS.has(reason) ? reason : "other";
+}
+
+/** Inspect wire markers only; generated text and exception messages are not signals. */
+function hasOpenAIRefusal(body: unknown): boolean {
+  if (!isPlainObject(body)) return false;
+  const choice = Array.isArray(body.choices) ? body.choices[0] : undefined;
+  const message = isPlainObject(choice) ? choice.message : undefined;
+  if (
+    isPlainObject(message) &&
+    typeof message.refusal === "string" &&
+    message.refusal.length > 0
+  )
+    return true;
+  return (
+    Array.isArray(body.output) &&
+    body.output.some(
+      (item: unknown) =>
+        isPlainObject(item) &&
+        item.type === "message" &&
+        item.role === "assistant" &&
+        Array.isArray(item.content) &&
+        item.content.some(
+          (part: unknown) => isPlainObject(part) && part.type === "refusal",
+        ),
+    )
+  );
+}
+
+function topicReasoning(
+  model: TopicsModel,
+): "none" | "minimal" | "low" | undefined {
+  if (isFirstPartyOpenAI(model)) return openAIReasoning(model.model);
+  const effort =
+    model.adapter === LLMAdapter.OpenAI
+      ? openAIReasoning(providerModelId(model))
+      : undefined;
+  if (effort) return effort;
+  /** Compatible endpoints choose their own supported reasoning settings. */
+  if (
+    model.adapter === LLMAdapter.OpenAI &&
+    model.connection.config?.useResponsesApi !== true
+  )
+    return undefined;
+  return "none";
 }
 
 /** Topics owns its OpenAI request options; saved evaluator options keep their routing. */
@@ -204,8 +456,36 @@ function isFirstPartyOpenAI(model: TopicsModel): boolean {
   }
 }
 
+/** AI gateway model IDs are `<connection>:<provider model>`. */
+function providerModelId(model: TopicsModel): string {
+  return model.model.slice(model.model.indexOf(":") + 1);
+}
+
+function hasLegacyOpenAIOutputCap(model: TopicsModel): boolean {
+  return (
+    isOpenAIModel(model) &&
+    /^(?:openai\/)?(?:gpt-[34]|chatgpt-)/.test(providerModelId(model))
+  );
+}
+
+function isOpenAIModel(model: TopicsModel): boolean {
+  if (model.adapter !== LLMAdapter.OpenAI) return false;
+  return (
+    isFirstPartyOpenAI(model) ||
+    /^(?:openai\/)?(?:gpt-|chatgpt-|o\d+(?:-|$))/.test(providerModelId(model))
+  );
+}
+
+function isOpenAIReasoningModel(model: TopicsModel): boolean {
+  if (model.adapter !== LLMAdapter.OpenAI) return false;
+  const id = providerModelId(model);
+  return openAIReasoning(id) !== undefined || /^o\d+(?:-|$)/.test(id);
+}
+
 /** Selects low-latency reasoning only for known models; others use their defaults. */
-function openAIReasoning(model: string): "none" | "minimal" | undefined {
+function openAIReasoning(
+  model: string,
+): "none" | "minimal" | "low" | undefined {
   const id = model.replace(/-\d{4}-\d{2}-\d{2}$/, "");
   if (/^gpt-5(?:-(?:mini|nano))?$/.test(id)) return "minimal";
   if (
@@ -214,6 +494,8 @@ function openAIReasoning(model: string): "none" | "minimal" | undefined {
     id === "gpt-6-sol"
   )
     return "none";
+  // The API accepts none, but @ai-sdk/openai drops it for other GPT-6 models.
+  if (/^gpt-6(?:\.\d+)?(?:-[a-z]+)?$/.test(id)) return "low";
   return undefined;
 }
 
@@ -268,6 +550,8 @@ async function bedrockRequestHeaders(
     allowDefaultCredentials: canUseBedrockDefaultCredentials(
       model.connection.projectId,
     ),
+    projectId: model.connection.projectId,
+    externalId: model.connection.externalId,
   });
   if (auth.apiKey)
     return { ...headers, authorization: `Bearer ${auth.apiKey}` };
@@ -295,7 +579,10 @@ async function bedrockRequestHeaders(
 
 async function invokeWithCache(
   params: TopicTextParams<unknown>,
-  recordResponse: (result: TopicTextResult) => void,
+  recordResponse: (
+    result: TopicTextResult,
+    metadata?: TopicTextResponseMetadata,
+  ) => void,
 ): Promise<TopicTextResult> {
   const { region } = BedrockConfigSchema.parse(params.model.connection.config);
   assertValidBedrockRegion(region);
@@ -353,6 +640,7 @@ async function invokeWithCache(
         cached_tokens?: number;
         cache_write_tokens?: number;
       };
+      completion_tokens_details?: { reasoning_tokens?: number };
     };
   };
   const message = json.choices?.[0]?.message;
@@ -364,31 +652,56 @@ async function invokeWithCache(
       totalTokens: json.usage?.total_tokens,
       cacheReadTokens: json.usage?.prompt_tokens_details?.cached_tokens,
       cacheWriteTokens: json.usage?.prompt_tokens_details?.cache_write_tokens,
+      reasoningTokens:
+        json.usage?.completion_tokens_details?.reasoning_tokens || undefined,
     },
   };
   // Retain paid usage and the original response if parsing or validation fails.
-  recordResponse(result);
+  recordResponse(result, {
+    "langfuse.topics.response.finish_reason": invokeFinishReason(json),
+    "langfuse.topics.response.text_characters": message?.content?.length ?? 0,
+    "langfuse.topics.response.max_output_tokens": params.maxOutputTokens,
+    ...(result.usage.outputTokens !== undefined && {
+      "langfuse.topics.response.output_tokens": result.usage.outputTokens,
+    }),
+    ...(result.usage.reasoningTokens !== undefined && {
+      "langfuse.topics.response.reasoning_tokens": result.usage.reasoningTokens,
+    }),
+  });
 
   if (!message?.content || json.choices?.[0]?.finish_reason === "length")
-    throw new Error(
-      message?.refusal
-        ? `The model refused: ${message.refusal}`
-        : "The model returned no complete output.",
+    throw Object.assign(
+      new Error(
+        message?.refusal
+          ? `The model refused: ${message.refusal}`
+          : "The model returned no complete output.",
+      ),
+      { name: "AI_NoOutputGeneratedError" },
     );
+  // A model can append text after a valid object; the caller treats that as unusable output.
   return { ...result, output: JSON.parse(message.content) as unknown };
 }
 
 /** A system prompt segment; `cache` ends a reusable prefix with a cache breakpoint. */
 export type TopicPromptPart = { text: string; cache?: boolean };
 
+type TopicTextResponseMetadata = Record<string, string | number>;
+
+export type TopicTextUsageDetails = {
+  usageDetails: Record<string, number>;
+  providedCostDetails: Record<string, number>;
+};
+
 type TopicTextResult = {
   output: unknown;
+  providedCostDetails?: Record<string, number>;
   usage: {
     inputTokens?: number;
     outputTokens?: number;
     totalTokens?: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    reasoningTokens?: number;
   };
 };
 
@@ -399,5 +712,9 @@ type TopicTextParams<T> = {
   schema: z.ZodType<T>;
   maxOutputTokens: number;
   timeoutMs?: number;
+  /** AI SDK retries of 429 and 5xx responses; callers with their own backoff pass 0. */
+  maxRetries?: number;
   trace?: TraceSinkParams;
+  /** A provider may report usage before its response fails structured-output validation. */
+  onFailedResponseUsage?: (usage: TopicTextUsageDetails) => Promise<void>;
 };

@@ -15,8 +15,9 @@ use tracing_subscriber::{
 };
 
 /// Span field and its top-level log key. All are recorded on the server span.
-const CORRELATION_FIELDS: [(&str, &str); 7] = [
+const CORRELATION_FIELDS: [(&str, &str); 8] = [
     ("gateway.request.id", "request_id"),
+    ("gateway.connection.id", "connection_id"),
     ("langfuse.organization.id", "organization_id"),
     ("langfuse.project.id", "project_id"),
     ("gateway.provider", "provider"),
@@ -78,11 +79,12 @@ struct CorrelationVisitor(LoggedFields);
 
 impl Visit for CorrelationVisitor {
     fn record_str(&mut self, field: &Field, value: &str) {
-        if let Some(index) = CORRELATION_FIELDS
+        if let Some((_, slot)) = CORRELATION_FIELDS
             .iter()
-            .position(|(name, _)| *name == field.name())
+            .zip(&mut self.0.0)
+            .find(|((name, _), _)| *name == field.name())
         {
-            self.0.0[index] = Some(value.to_owned());
+            *slot = Some(value.to_owned());
         }
     }
 

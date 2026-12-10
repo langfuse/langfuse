@@ -3,18 +3,31 @@
  * Each filter is a pure function that can be tested in isolation
  */
 
-import { RouteGroup, type Route } from "@/src/components/layouts/routes";
+import { type Route } from "@/src/components/layouts/routes";
 import type { NavigationFilterContext } from "./navigationFilters.types";
-import { hasProjectAccess, hasOrganizationAccess } from "@/src/features/rbac";
+import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { Session } from "next-auth";
-import { isAdminOnlyFeaturePreviewFlag } from "@/src/features/feature-flags/available-flags";
+import { isInternalFeaturePreviewFlag } from "@/src/features/feature-flags/available-flags";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
-
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
+import { visibleGatewayPages } from "@/src/features/ai-gateway/fns/visibleGatewayPages";
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
   | NonNullable<Session["user"]>["organizations"][number]
   | null
   | undefined;
+
+function canRecoverV4(ctx: NavigationFilterContext): boolean {
+  return (
+    ctx.isLangfuseCloud &&
+    Boolean(ctx.routerProjectId) &&
+    ctx.forceV3Experience !== true &&
+    ctx.session?.environment?.v4WriteMode === "dual" &&
+    ctx.session?.user?.canToggleV4 === false &&
+    ctx.session?.user?.v4BetaEnabled === false
+  );
+}
 
 /**
  * Individual filter functions - each handles one concern
@@ -46,7 +59,8 @@ const filters = {
 
   /**
    * Filter routes based on UI customization settings (enterprise feature)
-   * Hides routes if their product module is not in visible modules list
+   * Hides routes if their product module is not in visible modules list,
+   * and hides "Book a call" while its booking link loads or when it is NONE
    */
   uiCustomization: (
     route: Route,
@@ -59,6 +73,13 @@ const filters = {
     ) {
       return null;
     }
+    if (
+      route.id === "book-a-call" &&
+      ctx.entitlements.includes("self-host-ui-customization") &&
+      (!ctx.uiCustomization || ctx.uiCustomization.bookACallHref === "NONE")
+    ) {
+      return null;
+    }
     return route;
   },
 
@@ -67,20 +88,12 @@ const filters = {
    * Shows route if:
    * - No flag requirement
    * - Experimental features enabled
-   * - User is cloud admin
    * - User has specific feature flag
    */
   featureFlags: (route: Route, ctx: NavigationFilterContext): Route | null => {
     if (route.featureFlag === undefined) return route;
 
-    if (
-      route.featureFlag === "skillManagement" &&
-      ctx.session?.user?.v4BetaEnabled !== true
-    ) {
-      return null;
-    }
-
-    if (isAdminOnlyFeaturePreviewFlag(route.featureFlag)) {
+    if (isInternalFeaturePreviewFlag(route.featureFlag)) {
       return ctx.session?.user?.featureFlags?.[route.featureFlag] === true
         ? route
         : null;
@@ -95,12 +108,13 @@ const filters = {
     }
 
     if (route.featureFlag === "v4BetaToggleVisible") {
-      return ctx.session?.user?.canToggleV4 === true ? route : null;
+      return ctx.session?.user?.canToggleV4 === true || canRecoverV4(ctx)
+        ? route
+        : null;
     }
 
     const hasFlag =
       ctx.enableExperimentalFeatures ||
-      (ctx.cloudAdmin && route.featureFlag !== "skillManagement") ||
       getContextualFeatureFlags(ctx.session?.user, {
         projectId: ctx.routerProjectId,
         organizationId: ctx.routerOrganizationId,
@@ -112,13 +126,9 @@ const filters = {
   /**
    * Filter routes based on plan entitlements
    * OR logic - user needs at least one of the required entitlements
-   * Cloud admins bypass this check
    */
   entitlements: (route: Route, ctx: NavigationFilterContext): Route | null => {
     if (!route.entitlements || route.entitlements.length === 0) return route;
-
-    // Cloud admins bypass entitlement checks
-    if (ctx.cloudAdmin) return route;
 
     // OR logic - user needs at least one entitlement
     const hasEntitlement = route.entitlements.some((ent) =>
@@ -131,13 +141,9 @@ const filters = {
   /**
    * Filter routes based on project-level RBAC scopes
    * OR logic - user needs at least one of the required scopes
-   * Cloud admins bypass this check
    */
   projectRbac: (route: Route, ctx: NavigationFilterContext): Route | null => {
     if (!route.projectRbacScopes || !ctx.routerProjectId) return route;
-
-    // Cloud admins bypass RBAC checks
-    if (ctx.cloudAdmin) return route;
 
     // OR logic - user needs at least one scope
     const hasScope = route.projectRbacScopes.some((scope) =>
@@ -153,16 +159,12 @@ const filters = {
 
   /**
    * Filter routes based on organization-level RBAC scope
-   * Cloud admins bypass this check
    */
   organizationRbac: (
     route: Route,
     ctx: NavigationFilterContext,
   ): Route | null => {
     if (!route.organizationRbacScope || !ctx.routerOrganizationId) return route;
-
-    // Cloud admins bypass RBAC checks
-    if (ctx.cloudAdmin) return route;
 
     const hasScope = hasOrganizationAccess({
       session: ctx.session,
@@ -183,13 +185,20 @@ const filters = {
     organization: Organization,
   ): Route | null => {
     if (!route.show) return route;
+    const gatewayPages = visibleGatewayPages(
+      ctx.session,
+      ctx.routerOrganizationId,
+    );
     // Convert null to undefined for route.show compatibility
     return route.show({
       organization: organization ?? undefined,
       projectId: ctx.routerProjectId,
+      canViewTopics: canViewTopics(ctx.session, ctx.routerProjectId),
+      visibleGatewayPages: gatewayPages,
       isLangfuseCloud: ctx.isLangfuseCloud,
       hasActiveCloudIncident: ctx.hasActiveCloudIncident,
       canToggleV4: ctx.session?.user?.canToggleV4 === true,
+      canRecoverV4: canRecoverV4(ctx),
       forceV3Experience: ctx.forceV3Experience,
       v4WriteMode: ctx.session?.environment?.v4WriteMode,
       v4UpgradeUiAvailable: ctx.session?.user?.v4UpgradeUiAvailable === true,
@@ -260,10 +269,5 @@ export function applyNavigationFilters(
 ): Route[] {
   return routes
     .map((route) => applyFiltersToRoute(route, ctx, organization))
-    .filter((route): route is Route => route !== null)
-    .map((route) =>
-      ctx.internalFeaturesEnabled && route.group === RouteGroup.PromptManagement
-        ? { ...route, group: RouteGroup.ContextManagement }
-        : route,
-    );
+    .filter((route): route is Route => route !== null);
 }

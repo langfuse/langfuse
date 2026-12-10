@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 
 type OrganizationFeaturePreviewIntroProps = {
   canOpenPersonalPreviews: boolean;
@@ -14,9 +14,8 @@ export function OrganizationFeaturePreviewIntro({
       {canOpenPersonalPreviews ? (
         <p className="text-muted-foreground text-sm">
           {[
-            <Button
+            <InlineButton
               key="personal-previews"
-              variant="text"
               text="Enable feature previews for only you here"
               onClick={onOpenPersonalPreviews}
             />,

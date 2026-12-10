@@ -1,23 +1,25 @@
 /* eslint-disable no-nested-ternary */
 import {
+  assertUnreachable,
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
   InternalServerError,
-  InvalidRequestError,
   observationVariableMappingList,
+  parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
-import {
-  EvaluatorDefinitionInputSchema,
-  isLegacyEvalTarget,
-  type EvaluatorService,
-  type RuleService,
-} from "@/src/features/evals/server";
+import { EvaluatorDefinitionInputSchema } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
+import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
+import type { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
+import type { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import {
   EvaluationRule,
   type CreateEvaluationRuleBodyType,
@@ -31,10 +33,14 @@ import {
   LegacyPromptVariableMapping,
   PublicEvaluationRuleReadFilter,
   PUBLIC_EVALUATOR_TYPE_CODE,
+  PUBLIC_EVALUATOR_TYPE_DECISION_MODEL,
   PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE,
+  toInternalDecisionModelQuestion,
+  toPublicDecisionModelQuestion,
   type LegacyPromptVariableMappingType,
   type PromptVariableMappingInputType,
   type PromptVariableMappingReadType,
+  type PublicEvaluationRuleTargetType,
   type PublicEvaluatorOutputDefinitionType,
 } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 
@@ -48,6 +54,7 @@ const PUBLIC_MAPPING_SOURCE_TO_INTERNAL_COLUMN: Record<
   tool_calls: "toolCalls",
   expected_output: "experimentItemExpectedOutput",
   experiment_item_metadata: "experimentItemMetadata",
+  threads: TRACE_TRANSCRIPT_EVAL_COLUMN,
 };
 
 const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
@@ -65,11 +72,39 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   experimentItemExpectedOutput: "expected_output",
   experimentItemMetadata: "experiment_item_metadata",
   experiment_item_metadata: "experiment_item_metadata",
+  [TRACE_TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
+
+type RuleTargetObject = EvalTargetObject | typeof TopicsTargetObject;
+
+const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
+  RuleTargetObject,
+  PublicEvaluationRuleTargetType
+> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "observation",
+  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE]: "legacy_trace",
+  [EvalTargetObject.DATASET]: "legacy_dataset",
+};
+
+const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
+  observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+  trace: [TopicsTargetObject],
+  legacy_trace: [EvalTargetObject.TRACE],
+  legacy_dataset: [EvalTargetObject.DATASET],
+} satisfies Record<PublicEvaluationRuleTargetType, RuleTargetObject[]>;
+
+export function toRuleTargetObjects(
+  target: PublicEvaluationRuleTargetType,
+): RuleTargetObject[] {
+  return RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target];
+}
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
   EvalTemplateType.CODE,
+  EvalTemplateType.DECISION_MODEL,
 ];
 
 export function isPublicApiEvaluatorType(type: EvalTemplateType) {
@@ -83,9 +118,7 @@ export function toPublicEvaluatorType(type: EvalTemplateType) {
     case EvalTemplateType.LLM_AS_JUDGE:
       return PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE;
     case EvalTemplateType.DECISION_MODEL:
-      throw new InvalidRequestError(
-        "Decision-model evaluators are not available through the public API",
-      );
+      return PUBLIC_EVALUATOR_TYPE_DECISION_MODEL;
   }
 }
 
@@ -102,6 +135,33 @@ export function toStoredMappingList(
   );
 }
 
+function toPublicMappingSource(selectedColumnId: string) {
+  return Object.hasOwn(
+    INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
+    selectedColumnId,
+  )
+    ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[selectedColumnId]
+    : undefined;
+}
+
+// The mapping a client would store by sending back what GET returns; null when
+// an entry has no public source.
+export function toRoundTrippedStoredMappingList(mappings: unknown) {
+  const parsed = observationVariableMappingList.safeParse(mappings);
+  if (!parsed.success) return null;
+  const publicMappings: PromptVariableMappingInputType[] = [];
+  for (const mapping of parsed.data) {
+    const source = toPublicMappingSource(mapping.selectedColumnId);
+    if (!source) return null;
+    publicMappings.push({
+      variable: mapping.templateVariable,
+      source,
+      ...(mapping.jsonSelector ? { jsonPath: mapping.jsonSelector } : {}),
+    });
+  }
+  return toStoredMappingList(publicMappings);
+}
+
 export function toApiReadMappings(
   mappings: unknown,
 ): PromptVariableMappingReadType[] {
@@ -114,10 +174,12 @@ export function toApiReadMappings(
   }
 
   return parsed.data.map((mapping) => {
-    const source =
-      INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[mapping.selectedColumnId];
+    const source = toPublicMappingSource(mapping.selectedColumnId);
+    // One unknown column must not fail a whole page of evaluators or rules.
     if (!source && mapping.selectedColumnId.trim()) {
-      throw new InternalServerError("Evaluation rule mapping is corrupted");
+      logger.warn("Unknown column in public evaluation mapping", {
+        selectedColumnId: mapping.selectedColumnId,
+      });
     }
     return {
       variable: mapping.templateVariable,
@@ -246,26 +308,36 @@ function toInternalOutputDefinition(
 export function toEvaluatorServiceDefinition(
   definition: EvaluatorDefinitionType,
 ) {
-  return EvaluatorDefinitionInputSchema.parse(
-    definition.type === PUBLIC_EVALUATOR_TYPE_CODE
-      ? {
-          type: EvalTemplateType.CODE,
-          sourceCode: definition.sourceCode,
-          sourceCodeLanguage: definition.sourceCodeLanguage,
-        }
-      : {
-          type: EvalTemplateType.LLM_AS_JUDGE,
-          promptMessages: definition.prompt,
-          modelConfig: definition.modelConfig ?? null,
-          variableMapping:
-            definition.variableMapping == null
-              ? null
-              : toStoredMappingList(definition.variableMapping),
-          outputDefinition: toInternalOutputDefinition(
-            definition.outputDefinition,
-          ),
-        },
-  );
+  switch (definition.type) {
+    case PUBLIC_EVALUATOR_TYPE_CODE:
+      return EvaluatorDefinitionInputSchema.parse({
+        type: EvalTemplateType.CODE,
+        sourceCode: definition.sourceCode,
+        sourceCodeLanguage: definition.sourceCodeLanguage,
+      });
+    case PUBLIC_EVALUATOR_TYPE_DECISION_MODEL:
+      return EvaluatorDefinitionInputSchema.parse({
+        type: EvalTemplateType.DECISION_MODEL,
+        questions: definition.questions.map(toInternalDecisionModelQuestion),
+        modelConfig: definition.modelConfig,
+        variableMapping: toStoredMappingList(definition.variableMapping),
+      });
+    case PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE:
+      return EvaluatorDefinitionInputSchema.parse({
+        type: EvalTemplateType.LLM_AS_JUDGE,
+        promptMessages: definition.prompt,
+        modelConfig: definition.modelConfig ?? null,
+        variableMapping:
+          definition.variableMapping == null
+            ? null
+            : toStoredMappingList(definition.variableMapping),
+        outputDefinition: toInternalOutputDefinition(
+          definition.outputDefinition,
+        ),
+      });
+    default:
+      return assertUnreachable(definition);
+  }
 }
 
 type ServiceEvaluator = Awaited<ReturnType<EvaluatorService["get"]>>;
@@ -285,9 +357,25 @@ export function toPublicEvaluatorVersion(
   };
 
   if (evaluatorType === EvalTemplateType.DECISION_MODEL) {
-    throw new InvalidRequestError(
-      "Decision-model evaluators are not available through the public API",
-    );
+    if (!version.provider || !version.model) {
+      throw new InternalServerError(
+        "Decision-model evaluator model configuration is corrupted",
+      );
+    }
+    const questions = parseDecisionModelQuestions(version.questions);
+    if (!questions.success) {
+      throw new InternalServerError(
+        "Decision-model evaluator questions are corrupted",
+      );
+    }
+    return EvaluatorVersion.parse({
+      ...common,
+      type: PUBLIC_EVALUATOR_TYPE_DECISION_MODEL,
+      questions: questions.data.map(toPublicDecisionModelQuestion),
+      variables: version.vars,
+      variableMapping: toApiReadMappings(version.variableMapping),
+      modelConfig: { provider: version.provider, model: version.model },
+    });
   }
 
   if (evaluatorType === EvalTemplateType.CODE) {
@@ -409,10 +497,27 @@ export function toInternalAssignments(
 
 type ServiceRule = Awaited<ReturnType<RuleService["get"]>>;
 
+// A rule written by a newer release can carry a target this release does not
+// know, for example during a rollback.
+export function toPublicRuleTarget(
+  rule: Pick<ServiceRule, "id" | "projectId" | "targetObject">,
+) {
+  if (Object.hasOwn(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT, rule.targetObject)) {
+    return PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject];
+  }
+  logger.warn("Unknown evaluation rule target object", {
+    projectId: rule.projectId,
+    ruleId: rule.id,
+    targetObject: rule.targetObject,
+  });
+  return undefined;
+}
+
 export function toPublicRule(rule: ServiceRule) {
   return EvaluationRule.parse({
     id: rule.id,
     name: rule.name,
+    target: toPublicRuleTarget(rule),
     createdBy: toCreator(rule.createdByUser),
     enabled: rule.enabled,
     sampling: rule.sampling,

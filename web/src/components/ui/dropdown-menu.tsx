@@ -4,12 +4,12 @@
 import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { cva } from "class-variance-authority";
-import { Check, Minus, type LucideIcon } from "lucide-react";
+import { Check, Minus, type IconComponent } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import Link from "next/link";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -17,17 +17,6 @@ const DropdownMenu = DropdownMenuPrimitive.Root;
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
-
-// Route the portal into the `popover` overlay layer (above `modal`). null
-// until mounted → falls back to <body>, SSR-parity. Layer order, not z-index,
-// stacks it. An explicit `container` prop still overrides the default.
-const DropdownMenuPortal = ({
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) => {
-  const container = useLayerContainer("popover");
-  return <DropdownMenuPrimitive.Portal container={container} {...props} />;
-};
-DropdownMenuPortal.displayName = "DropdownMenuPortal";
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
@@ -37,9 +26,8 @@ const DropdownMenuSubTrigger = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
     inset?: boolean;
-    hasCustomIcon?: boolean;
   }
->(({ className, inset, children, hasCustomIcon = false, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
@@ -50,11 +38,9 @@ const DropdownMenuSubTrigger = React.forwardRef<
     {...props}
   >
     {children}
-    {!hasCustomIcon && (
-      <span className="ml-auto flex">
-        <DropdownIndicator direction="right" />
-      </span>
-    )}
+    <span className="ml-auto flex">
+      <DropdownIndicator direction="right" />
+    </span>
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName =
@@ -269,7 +255,6 @@ type DropdownMenuControllerProps = {
     isOpen: boolean;
     Trigger: typeof DropdownMenuTrigger;
   }) => React.ReactNode;
-  maxWidth?: React.CSSProperties["maxWidth"];
   /** Customizes Radix focus restoration after the menu closes. */
   onCloseAutoFocus?: React.ComponentProps<
     typeof DropdownMenuContent
@@ -281,7 +266,6 @@ const DropdownMenuController = ({
   align,
   isActive = true,
   children,
-  maxWidth,
   onCloseAutoFocus,
   renderMenu,
 }: DropdownMenuControllerProps) => {
@@ -292,7 +276,6 @@ const DropdownMenuController = ({
       {children({ isOpen: isActive && isOpen, Trigger: DropdownMenuTrigger })}
       <DropdownMenuContent
         align={align}
-        style={maxWidth === undefined ? undefined : { maxWidth }}
         onClick={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {
           if (!isActive) event.preventDefault();
@@ -348,12 +331,13 @@ type DropdownMenuItemAction = {
 );
 
 type DropdownMenuItemWithSecondaryActionProps = {
+  noCapture?: boolean;
   disabled?: { reason: string };
-  icon?: LucideIcon;
+  icon?: IconComponent;
   title: string;
   secondaryAction?: DropdownMenuItemAction & {
     ariaLabel?: string;
-    icon: LucideIcon;
+    icon: IconComponent;
   };
 } & DropdownMenuItemAction;
 
@@ -382,7 +366,9 @@ const DropdownMenuItemWithSecondaryAction = (
     <>
       {PrimaryActionIcon && (
         <PrimaryActionIcon
-          className="icon-base text-icon-foreground mr-1.5"
+          size="base"
+          color="default"
+          __rawClassName="mr-1.5"
           aria-hidden="true"
         />
       )}
@@ -427,7 +413,7 @@ const DropdownMenuItemWithSecondaryAction = (
             }
           }}
         >
-          <SecondaryActionIcon className="icon-sm text-icon-foreground" />
+          <SecondaryActionIcon size="sm" color="default" />
         </Link>
       );
     }
@@ -443,7 +429,7 @@ const DropdownMenuItemWithSecondaryAction = (
           secondaryAction.onClick();
         }}
       >
-        <SecondaryActionIcon className="icon-sm text-icon-foreground" />
+        <SecondaryActionIcon size="sm" color="default" />
       </button>
     );
   }, [secondaryAction, SecondaryActionIcon, isDisabled]);
@@ -451,7 +437,10 @@ const DropdownMenuItemWithSecondaryAction = (
   return (
     <DropdownMenuItem
       allowPointerEventsWhenDisabled
-      className="h-8 p-0 data-disabled:cursor-not-allowed"
+      className={cn(
+        "h-8 p-0 data-disabled:cursor-not-allowed",
+        props.noCapture && "ph-no-capture",
+      )}
       disabled={isDisabled}
       title={props.disabled?.reason}
       onClick={(event) => {
@@ -529,12 +518,8 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   >
     <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
       <DropdownMenuPrimitive.ItemIndicator>
-        {checked === "indeterminate" && (
-          <Minus className="icon-base text-icon-foreground" />
-        )}
-        {checked === true && (
-          <Check className="icon-base text-icon-foreground" />
-        )}
+        {checked === "indeterminate" && <Minus size="base" color="default" />}
+        {checked === true && <Check size="base" color="default" />}
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
     {children}
@@ -616,7 +601,6 @@ export {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuGroup,
-  DropdownMenuPortal,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,

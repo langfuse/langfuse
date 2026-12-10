@@ -5,7 +5,7 @@ import {
   createStructuredPublicApiRateLimitError,
   structuredPublicApiErrorContract,
   toStructuredPublicApiError,
-} from "@/src/features/public-api/server";
+} from "@/src/features/public-api/server/structuredPublicApiErrorContract";
 
 describe("structured public api error contract", () => {
   it("uses one contract marker", () => {
@@ -50,12 +50,12 @@ describe("structured public api error contract", () => {
         projectId: "project-1",
         orgId: "org-1",
         plan: "cloud:hobby",
-        accessLevel: "project",
         rateLimitOverrides: [],
         apiKeyId: "api-key-1",
         publicKey: "pk-test",
         isIngestionSuspended: false,
         isInAppAgentKey: false,
+        accessAuditLogEnabled: false,
       },
       consumedPoints: 11,
       isFirstInDuration: false,

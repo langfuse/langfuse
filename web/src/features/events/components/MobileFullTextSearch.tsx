@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /**
  * Full-text search input for the mobile Filters sheet, used when the grammar

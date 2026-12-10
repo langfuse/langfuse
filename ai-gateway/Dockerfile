@@ -1,20 +1,19 @@
-# FIPS 140-3 base: UBI 9 builder and ubi9-micro runtime
-# The gateway performs no TLS today (plain HTTP; the dependency graph contains
-# no openssl or rustls crates), so FIPS readiness here means the whole image
-# lifecycle stays on the RHEL platform: the binary is compiled and linked
-# against UBI9 glibc, and the runtime carries the CMVP-validated OpenSSL FIPS
-# provider, so outbound TLS added later links the system libcrypto.so.3 and
-# inherits the validated module, the same pattern the RPM Node uses in
-# web/worker. The crypto policy stays at the default until the gateway does TLS.
+# UBI 9 builder and ubi9-micro runtime, the same platform as web/worker.
+# The gateway is not FIPS 140-3 validated. It serves plain HTTP, but its
+# outbound HTTPS (provider APIs, OTLP export) uses rustls with the aws-lc-rs
+# backend, statically linked in its non-FIPS build. The binary links no system
+# libcrypto, and the runtime image ships no OpenSSL. Validated TLS would need
+# aws-lc-rs's `fips` feature or an OpenSSL-backed client (which would also need
+# openssl-libs added back to the runtime packages).
 # The defaults are Red Hat's public UBI9 images, so the build needs no
 # credentials. Iron Bank serves the same content from an authenticated registry
 # with DoD provenance and scan attestations. Release builds opt in by overriding
 # both args after `docker login registry1.dso.mil` (free P1 account plus a CLI
 # secret):
-#   --build-arg BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.8
-#   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.8
-ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.8
-ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.8
+#   --build-arg BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.9
+#   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
+ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS toolchain
 
@@ -53,29 +52,25 @@ RUN set -eux; \
     rm -rf /tmp/rust.tar.gz /tmp/rust-1.98.0-${triple}
 
 # cargo-about renders the third-party license notices shipped in the runtime
-# image. Pinned, checksum-verified static release binary (sha256 from the
-# release's `.tar.gz.sha256` assets), so the builder does not compile it.
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-    amd64) about_arch=x86_64; about_sha256=9099a59e820c38a68b9d65f300662a567d56562f9a10f6aa4c7e86c17c2566af ;; \
-    arm64) about_arch=aarch64; about_sha256=af5169282fb6f84e13471493f405437e43ac517744c9ae12fbe2cdf0a6f0e5a8 ;; \
-    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    about_dir="cargo-about-0.9.2-${about_arch}-unknown-linux-musl"; \
-    curl -fsSL -o /tmp/cargo-about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.2/${about_dir}.tar.gz"; \
-    echo "${about_sha256}  /tmp/cargo-about.tar.gz" | sha256sum -c -; \
-    tar -xzf /tmp/cargo-about.tar.gz -C /tmp; \
-    install -m 0755 "/tmp/${about_dir}/cargo-about" /usr/local/bin/cargo-about; \
-    rm -rf /tmp/cargo-about.tar.gz "/tmp/${about_dir}"
+# image. cargo-auditable embeds the resolved dependency list in the binary so
+# image scanners (Trivy, Grype, Docker Scout) can match its Rust crates against
+# advisories; a stripped binary otherwise shows them nothing. Both build from
+# crates.io at pinned versions with their own lockfiles; keep the versions in
+# sync with worker/Dockerfile.
+RUN cargo install --locked --root /usr/local --features cli cargo-about@0.9.2 && \
+    cargo install --locked --root /usr/local cargo-auditable@0.7.7 && \
+    rm -rf "${CARGO_HOME:-$HOME/.cargo}/registry"
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} toolchain AS deps
 
-WORKDIR /app
+WORKDIR /app/ai-gateway
 
 # Fetch the locked dependency sources against empty targets, so this layer and
 # everything built on it stay cached until Cargo.toml or Cargo.lock change.
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && \
+COPY ai-gateway/Cargo.toml ai-gateway/Cargo.lock ai-gateway/rust-toolchain.toml ./
+COPY packages/ai-gateway-guardrail-rules/Cargo.toml /app/packages/ai-gateway-guardrail-rules/Cargo.toml
+RUN mkdir -p src /app/packages/ai-gateway-guardrail-rules/src && \
+    echo 'fn main() {}' > src/main.rs && touch src/lib.rs /app/packages/ai-gateway-guardrail-rules/src/lib.rs && \
     cargo fetch --locked
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} deps AS builder
@@ -87,19 +82,20 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} deps AS builder
 # rebuild just the crate. `cargo clean -p` drops the stub's own artifacts so
 # the real sources always rebuild regardless of their mtimes.
 RUN cargo build --release --frozen && \
-    cargo clean --release --frozen -p ai-gateway && \
-    rm -rf src
+    cargo clean --release --frozen -p ai-gateway -p ai-gateway-guardrail-rules && \
+    rm -rf src /app/packages/ai-gateway-guardrail-rules/src
 
-COPY src ./src
+COPY ai-gateway/src ./src
+COPY packages/ai-gateway-guardrail-rules/src /app/packages/ai-gateway-guardrail-rules/src
 
-RUN cargo build --release --frozen
+RUN cargo auditable build --release --frozen
 
 # Runs in parallel with the compile. `--frozen` reads licenses only from the
 # fetched crate sources, and `generate` fails on any dependency whose license
 # about.toml does not accept.
 FROM --platform=${TARGETPLATFORM:-linux/amd64} deps AS licenses
 
-COPY about.toml about.hbs ./
+COPY ai-gateway/about.toml ai-gateway/about.hbs ./
 RUN cargo about generate --frozen --fail about.hbs -o THIRD_PARTY_LICENSES.txt
 
 # Runtime rootfs assembled with dnf --installroot and layered onto ubi9-micro:
@@ -112,16 +108,16 @@ RUN cargo about generate --frozen --fail about.hbs -o THIRD_PARTY_LICENSES.txt
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS rpm-installer
 
 # glibc and libgcc are the binary's dynamic dependencies (libgcc_s for panics).
-# openssl-libs ships the FIPS provider module (/usr/lib64/ossl-modules/fips.so),
-# unlinked by today's binary but required the moment an OpenSSL-dependent
-# binary lands, so the validated module is already present. crypto-policies
-# provides the system policy OpenSSL reads; ca-certificates is the trust store
-# for future outbound TLS. wget serves the ECS container health command
+# ca-certificates is the trust store rustls reads for outbound TLS. wget serves
+# the ECS container health command
 # (`sh -c 'wget -qO /dev/null http://localhost:8080/health'`, exercised by
-# scripts/smoke-image.sh); ubi9-micro already provides the shell.
+# scripts/smoke-image.sh); ubi9-micro already provides the shell. crypto-policies
+# is the system policy wget's GnuTLS reads. coreutils-single satisfies the
+# packages' `coreutils` requirement, which dnf would otherwise resolve to the
+# much larger full coreutils (same pin as worker/Dockerfile).
 RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs --disableexcludes=all \
-    install glibc libgcc ca-certificates crypto-policies openssl-libs wget && \
+    install glibc libgcc coreutils-single ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
@@ -130,11 +126,19 @@ RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0
 RUN echo "gateway:x:10001:" >> /mnt/rootfs/etc/group && \
     echo "gateway:x:10001:10001::/home/gateway:/sbin/nologin" >> /mnt/rootfs/etc/passwd
 
+# The UBI EULA requires every image derived from UBI to include it unmodified.
+# The magic-byte check rejects an HTML error page served in its place.
+# Keep in sync with web/Dockerfile and worker/Dockerfile.
+RUN mkdir -p /mnt/rootfs/usr/share/licenses/redhat-ubi && \
+    curl -fsSL --retry 5 --retry-all-errors -o /mnt/rootfs/usr/share/licenses/redhat-ubi/EULA_Red_Hat_Universal_Base_Image_English_20190422.pdf \
+    https://www.redhat.com/licenses/EULA_Red_Hat_Universal_Base_Image_English_20190422.pdf && \
+    head -c 5 /mnt/rootfs/usr/share/licenses/redhat-ubi/EULA_Red_Hat_Universal_Base_Image_English_20190422.pdf | grep -qx '%PDF-'
+
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${MICRO_BASE_IMAGE} AS runtime
 
 COPY --from=rpm-installer /mnt/rootfs /
-COPY --from=builder /app/target/release/ai-gateway /usr/local/bin/ai-gateway
-COPY --from=licenses /app/THIRD_PARTY_LICENSES.txt /usr/share/licenses/ai-gateway/THIRD_PARTY_LICENSES.txt
+COPY --from=builder /app/ai-gateway/target/release/ai-gateway /usr/local/bin/ai-gateway
+COPY --from=licenses /app/ai-gateway/THIRD_PARTY_LICENSES.txt /usr/share/licenses/ai-gateway/THIRD_PARTY_LICENSES.txt
 ARG BUILD_ID
 ENV BUILD_ID=$BUILD_ID
 

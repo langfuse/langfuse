@@ -3,6 +3,7 @@
  * input DTOs. Server-only code (the service implementation, scheduler DTOs)
  * is re-exported from `./server` instead. */
 export * from "./types";
+export * from "./dataTable";
 export * from "./isValidQuery";
 export * from "./isValidThresholdOrder";
 export * from "./filterColumns";

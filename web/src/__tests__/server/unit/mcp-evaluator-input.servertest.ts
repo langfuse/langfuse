@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
+} from "@langfuse/shared";
+import {
   McpEvaluatorInput,
+  McpUpdateEvaluatorInput,
   toEvaluatorServiceInput,
 } from "@/src/features/mcp/server/evals/tools/evaluatorInput";
 import {
@@ -102,6 +107,25 @@ describe("MCP evaluator input", () => {
     }
   });
 
+  it("accepts threads mappings on create and update", () => {
+    const input = {
+      ...decisionModelInput,
+      variableMapping: [
+        {
+          templateVariable: "input",
+          selectedColumnId: TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
+          jsonSelector: "$[-1:].messages",
+        },
+      ],
+    };
+
+    expect(McpEvaluatorInput.safeParse(input).error?.issues).toBeUndefined();
+    expect(
+      McpUpdateEvaluatorInput.safeParse({ ...input, evaluatorId: "eval-1" })
+        .error?.issues,
+    ).toBeUndefined();
+  });
+
   it("rejects model parameters for decision-model evaluators", () => {
     const result = McpEvaluatorInput.safeParse({
       ...decisionModelInput,
@@ -123,7 +147,7 @@ describe("MCP evaluator input", () => {
     }
   });
 
-  it("exposes decision-model assignments in MCP evaluation rules", () => {
+  it("exposes the public target and decision-model assignments in MCP evaluation rules", () => {
     const createdAt = new Date("2026-10-02T00:00:00.000Z");
     const updatedAt = new Date("2026-10-02T01:00:00.000Z");
 
@@ -131,6 +155,7 @@ describe("MCP evaluator input", () => {
       toMcpEvaluationRule({
         id: "rule-1",
         name: "Support routing",
+        targetObject: TopicsTargetObject,
         enabled: true,
         sampling: 1,
         filter: [],
@@ -156,6 +181,7 @@ describe("MCP evaluator input", () => {
     ).toEqual({
       id: "rule-1",
       name: "Support routing",
+      target: "trace",
       enabled: true,
       sampling: 1,
       filter: [],

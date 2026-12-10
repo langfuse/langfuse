@@ -1,16 +1,21 @@
-import { auditLog } from "@/src/features/audit-logs/server";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { redis } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { LangfuseNotFoundError, StringNoHTML } from "@langfuse/shared";
-import { ProjectId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  UserId,
+} from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -82,7 +87,8 @@ export const projectApiKeysRouter = createTRPCRouter({
       });
 
       const apiKeyMeta = await createApiKey(ctx.prisma, {
-        owner: ProjectId(input.projectId),
+        tenant: OrganizationId(ctx.session.orgId),
+        scope: ProjectId(input.projectId),
         role: SystemRoleId(input.role),
         createdBy: UserId(ctx.session.user.id),
         name: input.name,
@@ -160,31 +166,19 @@ export const projectApiKeysRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "apiKeys:CUD",
       });
-      const apiKey = await ctx.prisma.apiKey.findFirst({
-        where: {
+      const [deleted] = await deleteApiKeys(
+        withPrisma(ctx.session, ctx.prisma),
+        {
           id: input.id,
+          isInAppAgentKey: false,
           projectId: input.projectId,
-          scope: "PROJECT",
         },
-      });
+      );
 
-      if (!apiKey) {
+      if (!deleted) {
         throw new LangfuseNotFoundError("API key not found");
       }
 
-      if (apiKey.isInAppAgentKey) return false;
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: input.id,
-        action: "delete",
-      });
-
-      return await new ApiAuthService(ctx.prisma, redis).deleteApiKey(
-        input.id,
-        input.projectId,
-        "PROJECT",
-      );
+      return true;
     }),
 });

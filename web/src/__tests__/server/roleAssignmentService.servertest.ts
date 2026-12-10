@@ -2,7 +2,7 @@ import { v4 } from "uuid";
 import { describe, expect, it, vi } from "vitest";
 
 import { InternalServerError, InvalidRequestError } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
   createOrgProjectAndApiKey,
@@ -10,16 +10,31 @@ import {
 import {
   assignRole,
   getRoleAssignmentsForPrincipal,
-  transferRoleAssignments,
+  revokeUserRoles,
+  transferApiKeyRoles,
 } from "@langfuse/shared/rbac/server";
 import {
+  createOrgMembership,
+  createProjectMembership,
+} from "@langfuse/shared/memberships";
+import {
   ApiKeyId,
+  GroupId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
+  type Action,
   type RoleId,
 } from "@langfuse/shared/rbac";
+import { authorize } from "@/src/features/rbac/authorize";
+import {
+  getPoliciesForApiKey,
+  getPoliciesForUser,
+} from "@/src/features/auth/policy/contextResolver";
+
+/** testTags marks user assignments that no membership owns, so tests can write them without one. */
+const testTags = ["source:test"];
 
 describe("role assignment integrity", () => {
   it.each(["system/UNKNOWN", "system/", "system/toString"])(
@@ -63,6 +78,27 @@ describe("role assignment integrity", () => {
     },
   );
 
+  it("rejects a group principal outside the assignment tenant", async () => {
+    const { orgId } = await createOrgProjectAndApiKey();
+    const tenant = await prisma.organization.create({ data: { name: v4() } });
+    const group = await prisma.group.create({
+      data: { orgId, displayName: v4(), source: "SCIM" },
+    });
+
+    await expect(
+      assignRole(prisma, {
+        tenantId: OrganizationId(tenant.id),
+        ownerId: OrganizationId(tenant.id),
+        principalId: GroupId(group.id),
+        roleId: SystemRoleId("ADMIN"),
+        tags: [],
+      }),
+    ).rejects.toBeInstanceOf(InvalidRequestError);
+    expect(
+      await prisma.roleAssignment.count({ where: { groupId: group.id } }),
+    ).toBe(0);
+  });
+
   it("holds project tenancy stable until assignment commit during a transfer", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
     const target = await prisma.organization.create({ data: { name: v4() } });
@@ -88,7 +124,7 @@ describe("role assignment integrity", () => {
           ownerId: ProjectId(projectId),
           principalId: UserId(user.id),
           roleId: SystemRoleId("VIEWER"),
-          tags: [],
+          tags: testTags,
         });
         signalAssigned();
         await commitAllowed;
@@ -106,7 +142,11 @@ describe("role assignment integrity", () => {
           where: { id: projectId },
           data: { orgId: target.id },
         });
-        await transferRoleAssignments(tx, projectId, target.id);
+        await revokeUserRoles(tx, { ownerId: ProjectId(projectId) });
+        await transferApiKeyRoles(tx, {
+          ownerId: ProjectId(projectId),
+          newTenantId: OrganizationId(target.id),
+        });
       },
       { timeout: 15000 },
     );
@@ -154,16 +194,12 @@ async function addUserAssignment(orgId: string, projectId: string) {
   const user = await prisma.user.create({
     data: { email: `${v4()}@example.com` },
   });
-  const assignment = await prisma.roleAssignment.create({
-    data: {
-      orgId,
-      userId: user.id,
-      principalId: UserId(user.id),
-      projectId,
-      ownerId: ProjectId(projectId),
-      systemRole: "VIEWER",
-      roleId: SystemRoleId("VIEWER"),
-    },
+  const assignment = await assignRole(prisma, {
+    tenantId: OrganizationId(orgId),
+    ownerId: ProjectId(projectId),
+    principalId: UserId(user.id),
+    roleId: SystemRoleId("VIEWER"),
+    tags: testTags,
   });
   return { ...assignment, userId: user.id };
 }
@@ -179,42 +215,66 @@ async function assignmentsFor(projectId: string, prefix: string) {
   });
 }
 
-describe("transferRoleAssignments", () => {
-  it("rolls back a root client's transfer when deleting user assignments fails", async () => {
+describe("revokeUserRoles", () => {
+  it("drops the owner's user assignments and keeps its api-key assignments", async () => {
+    const { projectId, orgId } = await createOrgProjectAndApiKey();
+    await addUserAssignment(orgId, projectId);
+    const otherProject = await prisma.project.create({
+      data: { id: v4(), name: v4(), orgId },
+    });
+    await addUserAssignment(orgId, otherProject.id);
+
+    await revokeUserRoles(prisma, { ownerId: ProjectId(projectId) });
+
+    expect(await assignmentsFor(projectId, "user/")).toHaveLength(0);
+    expect(await assignmentsFor(projectId, "apiKey/")).toHaveLength(1);
+    expect(await assignmentsFor(otherProject.id, "user/")).toHaveLength(1);
+  });
+});
+
+describe("transferApiKeyRoles", () => {
+  it("moves the owner's api-key assignments to the new tenant", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
     await addUserAssignment(orgId, projectId);
     const targetOrg = await prisma.organization.create({
       data: { id: v4(), name: v4() },
     });
-    const failingPrisma = prisma.$extends({
-      query: {
-        roleAssignment: {
-          deleteMany({ args, query }) {
-            if (args.where?.projectId === projectId) {
-              throw new InternalServerError("assignment deletion failed");
-            }
-            return query(args);
-          },
-        },
-      },
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { orgId: targetOrg.id },
+    });
+
+    await transferApiKeyRoles(prisma, {
+      ownerId: ProjectId(projectId),
+      newTenantId: OrganizationId(targetOrg.id),
+    });
+
+    const apiKeyAssignments = await assignmentsFor(projectId, "apiKey/");
+    expect(apiKeyAssignments).toHaveLength(1);
+    expect(apiKeyAssignments[0].orgId).toBe(targetOrg.id);
+    const userAssignments = await assignmentsFor(projectId, "user/");
+    expect(userAssignments[0].orgId).toBe(orgId);
+  });
+
+  it("rejects an owner outside the new tenant", async () => {
+    const { projectId, orgId } = await createOrgProjectAndApiKey();
+    const targetOrg = await prisma.organization.create({
+      data: { id: v4(), name: v4() },
     });
 
     await expect(
-      transferRoleAssignments(
-        failingPrisma as typeof prisma,
-        projectId,
-        targetOrg.id,
-      ),
-    ).rejects.toThrow("assignment deletion failed");
+      transferApiKeyRoles(prisma, {
+        ownerId: ProjectId(projectId),
+        newTenantId: OrganizationId(targetOrg.id),
+      }),
+    ).rejects.toBeInstanceOf(InvalidRequestError);
 
     const apiKeyAssignments = await assignmentsFor(projectId, "apiKey/");
     expect(apiKeyAssignments[0].orgId).toBe(orgId);
-    expect(await assignmentsFor(projectId, "user/")).toHaveLength(1);
   });
 
   it("joins the caller's transaction and rolls back with its project update", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
-    await addUserAssignment(orgId, projectId);
     const targetOrg = await prisma.organization.create({
       data: { id: v4(), name: v4() },
     });
@@ -225,14 +285,16 @@ describe("transferRoleAssignments", () => {
           where: { id: projectId },
           data: { orgId: targetOrg.id },
         });
-        await transferRoleAssignments(tx, projectId, targetOrg.id);
+        await transferApiKeyRoles(tx, {
+          ownerId: ProjectId(projectId),
+          newTenantId: OrganizationId(targetOrg.id),
+        });
 
         const assignments = await tx.roleAssignment.findMany({
-          where: { projectId: projectId },
+          where: { projectId: projectId, apiKeyId: { not: null } },
         });
         expect(assignments).toHaveLength(1);
         expect(assignments[0].orgId).toBe(targetOrg.id);
-        expect(assignments[0].apiKeyId).not.toBeNull();
         throw new InternalServerError("outer transaction failed");
       }),
     ).rejects.toThrow("outer transaction failed");
@@ -243,22 +305,6 @@ describe("transferRoleAssignments", () => {
     expect(project.orgId).toBe(orgId);
     const apiKeyAssignments = await assignmentsFor(projectId, "apiKey/");
     expect(apiKeyAssignments[0].orgId).toBe(orgId);
-    expect(await assignmentsFor(projectId, "user/")).toHaveLength(1);
-  });
-
-  it("moves api-key assignments to the destination org and drops user assignments", async () => {
-    const { projectId, orgId } = await createOrgProjectAndApiKey();
-    await addUserAssignment(orgId, projectId);
-    const targetOrg = await prisma.organization.create({
-      data: { id: v4(), name: v4() },
-    });
-
-    await transferRoleAssignments(prisma, projectId, targetOrg.id);
-
-    const apiKeyAssignments = await assignmentsFor(projectId, "apiKey/");
-    expect(apiKeyAssignments).toHaveLength(1);
-    expect(apiKeyAssignments[0].orgId).toBe(targetOrg.id);
-    expect(await assignmentsFor(projectId, "user/")).toHaveLength(0);
   });
 });
 
@@ -274,7 +320,8 @@ describe("API-key deletion", () => {
       data: { email: `apikey-creator-${v4()}@example.com` },
     });
     await createApiKey(prisma, {
-      owner: ProjectId(otherProject.id),
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(otherProject.id),
       role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
       createdBy: UserId(keyCreator.id),
     });
@@ -315,8 +362,8 @@ describe("role assignment rolling compatibility", () => {
 
       await prisma.$executeRaw`
       INSERT INTO role_assignments
-        (id, org_id, principal_user_id, principal_api_key_id, owner_project_id, owner_org_id, system_role)
-      VALUES (${id}, ${orgId}, ${userId}, ${apiKeyId}, ${ownerProjectId}, ${ownerOrgId}, 'VIEWER')
+        (id, org_id, principal_user_id, principal_api_key_id, owner_project_id, owner_org_id, system_role, tags)
+      VALUES (${id}, ${orgId}, ${userId}, ${apiKeyId}, ${ownerProjectId}, ${ownerOrgId}, 'VIEWER', ${testTags})
     `;
       expect(
         await prisma.roleAssignment.findUniqueOrThrow({ where: { id } }),
@@ -335,7 +382,7 @@ describe("role assignment rolling compatibility", () => {
         principalId,
         ownerId,
         roleId: SystemRoleId("ADMIN"),
-        tags: [],
+        tags: testTags,
       });
       const legacyRows = await prisma.$queryRaw`
       SELECT principal_user_id, principal_api_key_id, owner_project_id, owner_org_id,
@@ -420,7 +467,7 @@ describe("role assignment foreign keys", () => {
             ? OrganizationId(orgId)
             : ProjectId(projectId),
         roleId: SystemRoleId("VIEWER"),
-        tags: [],
+        tags: testTags,
       };
       await assignRole(prisma, assignment);
 
@@ -484,6 +531,7 @@ describe("role assignment foreign keys", () => {
       };
 
       await expect(
+        // eslint-disable-next-line @repo/no-restricted-prisma-writes -- writes a row with a dangling foreign key, which assignRole rejects before the database sees it.
         prisma.roleAssignment.create({ data }),
       ).rejects.toMatchObject({
         code: "P2003",
@@ -543,11 +591,18 @@ describe("role assignment foreign keys", () => {
     }[invalidShape];
 
     await expect(
+      // eslint-disable-next-line @repo/no-restricted-prisma-writes -- writes a malformed row, which assignRole rejects before the database sees it.
       prisma.roleAssignment.create({
         data: { ...validData, ...invalidFields },
       }),
     ).rejects.toThrow(/check constraint/);
-    const assignment = await prisma.roleAssignment.create({ data: validData });
+    const assignment = await assignRole(prisma, {
+      tenantId: OrganizationId(orgId),
+      ownerId: ProjectId(projectId),
+      principalId: UserId(user.id),
+      roleId: SystemRoleId("VIEWER"),
+      tags: testTags,
+    });
     await expect(
       prisma.roleAssignment.update({
         where: { id: assignment.id },
@@ -572,7 +627,7 @@ describe("role assignment foreign keys", () => {
         ownerId: OrganizationId(orgId),
         principalId: UserId(userAssignment.userId),
         roleId: SystemRoleId("VIEWER"),
-        tags: [],
+        tags: testTags,
       });
 
       const affectedAssignments = await prisma.roleAssignment.findMany({
@@ -614,7 +669,7 @@ describe("role assignment foreign keys", () => {
       ownerId: OrganizationId(orgId),
       principalId,
       roleId: SystemRoleId("ADMIN"),
-      tags: [],
+      tags: testTags,
     });
 
     expect(await getRoleAssignmentsForPrincipal(prisma, principalId)).toEqual(
@@ -625,11 +680,14 @@ describe("role assignment foreign keys", () => {
           orgId,
           userId: assignment.userId,
           apiKeyId: null,
+          groupId: null,
           principalId,
           ownerId: OrganizationId(orgId),
           projectId: null,
           systemRole: "ADMIN",
           roleId: SystemRoleId("ADMIN"),
+          expiresAt: null,
+          tags: testTags,
           createdAt: expect.any(Date),
           updatedAt: expect.any(Date),
         },
@@ -643,14 +701,459 @@ describe("role assignment foreign keys", () => {
         orgId,
         apiKeyId: key.id,
         userId: null,
+        groupId: null,
         principalId: ApiKeyId(key.id),
         projectId: projectId,
         ownerId: ProjectId(projectId),
         systemRole: "LEGACY_PROJECT_API_KEY",
         roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+        expiresAt: null,
+        tags: [],
         createdAt: expect.any(Date),
         updatedAt: expect.any(Date),
       },
     ]);
+  });
+});
+
+/** createUnassignedApiKey creates an api key whose role assignments were never written. */
+async function createUnassignedApiKey(scope: "ORGANIZATION" | "PROJECT") {
+  const { orgId, projectId } = await createOrgProjectAndApiKey();
+  const key = await createApiKey(prisma, {
+    tenant: OrganizationId(orgId),
+    ...(scope === "PROJECT"
+      ? {
+          scope: ProjectId(projectId),
+          role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+        }
+      : {
+          scope: OrganizationId(orgId),
+          role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+        }),
+    createdBy: "system",
+  });
+  await prisma.roleAssignment.deleteMany({ where: { apiKeyId: key.id } });
+  return { orgId, projectId, apiKeyId: ApiKeyId(key.id) };
+}
+
+/** createUnmirroredMember creates org and project memberships and then deletes their role assignments. */
+async function createUnmirroredMember(tx: Prisma.TransactionClient) {
+  const { orgId, projectId } = await createOrgProjectAndApiKey();
+  const user = await tx.user.create({
+    data: { email: `backfill-${v4()}@example.com` },
+  });
+  const orgMembership = await createOrgMembership(tx, {
+    orgId,
+    userId: user.id,
+    role: "VIEWER",
+  });
+  await createProjectMembership(tx, {
+    orgId,
+    orgMembershipId: orgMembership.id,
+    projectId,
+    userId: user.id,
+    role: "ADMIN",
+  });
+  await tx.roleAssignment.deleteMany({ where: { userId: user.id } });
+  return { orgId, projectId, user };
+}
+
+/** rolledBack returns fn's result from a transaction it rolls back, so unmirrored memberships never reach the commit-time check. */
+async function rolledBack<T>(
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  const rollback = new InternalServerError("roll back");
+  let result: { value: T } | undefined;
+  await prisma
+    .$transaction(async (tx) => {
+      result = { value: await fn(tx) };
+      throw rollback;
+    })
+    .catch((error: unknown) => {
+      if (error !== rollback) throw error;
+    });
+  if (result === undefined) throw new InternalServerError("no result");
+  return result.value;
+}
+
+/** ownerRoles formats assignments as sorted owner/role pairs. */
+function ownerRoles(assignments: { ownerId: string; roleId: string }[]) {
+  return assignments.map((a) => `${a.ownerId} ${a.roleId}`).sort();
+}
+
+describe("getRoleAssignmentsForPrincipal membership backfill", () => {
+  it("backfills a user's missing org and project role assignments", async () => {
+    const { orgId, projectId, assignments, stored } = await rolledBack(
+      async (tx) => {
+        const { orgId, projectId, user } = await createUnmirroredMember(tx);
+        const assignments = await getRoleAssignmentsForPrincipal(
+          tx,
+          UserId(user.id),
+        );
+        const stored = await tx.roleAssignment.findMany({
+          where: { principalId: UserId(user.id) },
+        });
+        return { orgId, projectId, assignments, stored };
+      },
+    );
+
+    const expected = [
+      `${OrganizationId(orgId)} ${SystemRoleId("VIEWER")}`,
+      `${ProjectId(projectId)} ${SystemRoleId("ADMIN")}`,
+    ].sort();
+    expect(ownerRoles(assignments)).toEqual(expected);
+    expect(ownerRoles(stored)).toEqual(expected);
+  });
+
+  it("skips the backfill for a user with role assignments", async () => {
+    const { orgId, assignments } = await rolledBack(async (tx) => {
+      const { orgId, user } = await createUnmirroredMember(tx);
+      await assignRole(tx, {
+        principalId: UserId(user.id),
+        roleId: SystemRoleId("MEMBER"),
+        tenantId: OrganizationId(orgId),
+        ownerId: OrganizationId(orgId),
+        tags: [],
+      });
+      const assignments = await getRoleAssignmentsForPrincipal(
+        tx,
+        UserId(user.id),
+      );
+      return { orgId, assignments };
+    });
+
+    expect(ownerRoles(assignments)).toEqual([
+      `${OrganizationId(orgId)} ${SystemRoleId("MEMBER")}`,
+    ]);
+  });
+});
+
+describe("getRoleAssignmentsForPrincipal api key backfill", () => {
+  it("backfills a project key's legacy role in its project's current org", async () => {
+    const { projectId, apiKeyId } = await createUnassignedApiKey("PROJECT");
+    const { orgId: currentOrgId } = await createOrgProjectAndApiKey();
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { orgId: currentOrgId },
+    });
+
+    const assignments = await getRoleAssignmentsForPrincipal(prisma, apiKeyId);
+
+    expect(assignments).toMatchObject([
+      {
+        orgId: currentOrgId,
+        ownerId: ProjectId(projectId),
+        roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      },
+    ]);
+  });
+
+  it("backfills an organization key's legacy role", async () => {
+    const { orgId, apiKeyId } = await createUnassignedApiKey("ORGANIZATION");
+
+    const assignments = await getRoleAssignmentsForPrincipal(prisma, apiKeyId);
+
+    expect(assignments).toMatchObject([
+      {
+        orgId,
+        ownerId: OrganizationId(orgId),
+        roleId: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+      },
+    ]);
+  });
+
+  it("backfills once under concurrent reads", async () => {
+    const { apiKeyId } = await createUnassignedApiKey("PROJECT");
+
+    await Promise.all(
+      Array.from({ length: 5 }, () =>
+        getRoleAssignmentsForPrincipal(prisma, apiKeyId),
+      ),
+    );
+
+    expect(
+      await prisma.roleAssignment.count({ where: { principalId: apiKeyId } }),
+    ).toBe(1);
+  });
+});
+
+describe("getPoliciesForUser group roles", () => {
+  type OrgRole = "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
+  type GroupRole = {
+    ownerId: OrganizationId | ProjectId;
+    role: OrgRole;
+    expiresAt?: Date;
+  };
+
+  /** createMember creates a user in the org with a direct org `role`. */
+  const createMember = async (orgId: string, role: OrgRole) => {
+    const user = await prisma.user.create({ data: { name: v4() } });
+    const membership = await createOrgMembership(prisma, {
+      orgId,
+      userId: user.id,
+      role,
+    });
+    return { userId: user.id, orgMembershipId: membership.id };
+  };
+
+  /** createGroupOf creates a group in the org holding `roles`, with the member in it. */
+  const createGroupOf = async (
+    orgId: string,
+    orgMembershipId: string,
+    roles: GroupRole[],
+  ) => {
+    const group = await prisma.group.create({
+      data: { orgId, displayName: v4(), source: "SCIM" },
+    });
+    await prisma.groupMembership.create({
+      data: { groupId: group.id, orgMembershipId },
+    });
+    for (const { ownerId, role, expiresAt } of roles) {
+      await assignRole(prisma, {
+        tenantId: OrganizationId(orgId),
+        ownerId,
+        principalId: GroupId(group.id),
+        roleId: SystemRoleId(role),
+        tags: [],
+        expiresAt,
+      });
+    }
+    return group;
+  };
+
+  /** accessOf loads the user's policies and returns a check of one action on one resource of the org. */
+  const accessOf = async (userId: string, orgId: string) => {
+    const policies = [await getPoliciesForUser(prisma, userId)];
+    return (action: Action, resource: OrganizationId | ProjectId) =>
+      authorize({ policies }, OrganizationId(orgId), action, resource).success;
+  };
+
+  /** memberOfGroup creates a user in the org with `role`, inside a new group holding `groupRole` on `ownerId`. */
+  const memberOfGroup = async (
+    orgId: string,
+    role: "MEMBER" | "NONE",
+    ownerId: OrganizationId | ProjectId,
+    groupRole: "VIEWER" | "ADMIN",
+  ) => {
+    const { userId, orgMembershipId } = await createMember(orgId, role);
+    await createGroupOf(orgId, orgMembershipId, [{ ownerId, role: groupRole }]);
+    return accessOf(userId, orgId);
+  };
+
+  it("grants a NONE member the group's org-wide role", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const can = await memberOfGroup(
+      orgId,
+      "NONE",
+      OrganizationId(orgId),
+      "VIEWER",
+    );
+    expect(can("project:read", ProjectId(projectId))).toBe(true);
+  });
+
+  it("adds a group's project role without shadowing the user's org role", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const can = await memberOfGroup(
+      orgId,
+      "MEMBER",
+      ProjectId(projectId),
+      "VIEWER",
+    );
+    expect(can("alerts:CUD", ProjectId(projectId))).toBe(true);
+  });
+
+  it("keeps a group's org role on a project where the same group has a lower role", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const user = await prisma.user.create({ data: { name: v4() } });
+    const membership = await createOrgMembership(prisma, {
+      orgId,
+      userId: user.id,
+      role: "NONE",
+    });
+    const group = await prisma.group.create({
+      data: { orgId, displayName: v4(), source: "SCIM" },
+    });
+    await prisma.groupMembership.create({
+      data: { groupId: group.id, orgMembershipId: membership.id },
+    });
+    for (const [ownerId, role] of [
+      [OrganizationId(orgId), "ADMIN"],
+      [ProjectId(projectId), "VIEWER"],
+    ] as const) {
+      await assignRole(prisma, {
+        tenantId: OrganizationId(orgId),
+        ownerId,
+        principalId: GroupId(group.id),
+        roleId: SystemRoleId(role),
+        tags: [],
+      });
+    }
+    const policies = [await getPoliciesForUser(prisma, user.id)];
+    expect(
+      authorize(
+        { policies },
+        OrganizationId(orgId),
+        "apiKeys:CUD",
+        ProjectId(projectId),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("grants an org-level action from a group's org role", async () => {
+    const { orgId } = await createOrgProjectAndApiKey();
+    const { userId, orgMembershipId } = await createMember(orgId, "VIEWER");
+    expect(
+      (await accessOf(userId, orgId))(
+        "organizationMembers:CUD",
+        OrganizationId(orgId),
+      ),
+    ).toBe(false);
+
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: OrganizationId(orgId), role: "ADMIN" },
+    ]);
+    expect(
+      (await accessOf(userId, orgId))(
+        "organizationMembers:CUD",
+        OrganizationId(orgId),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps a direct project downgrade for a user without groups", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const other = await prisma.project.create({ data: { name: v4(), orgId } });
+    const { userId, orgMembershipId } = await createMember(orgId, "MEMBER");
+    await createProjectMembership(prisma, {
+      orgId,
+      orgMembershipId,
+      projectId,
+      userId,
+      role: "VIEWER",
+    });
+    const can = await accessOf(userId, orgId);
+    expect(can("project:read", ProjectId(projectId))).toBe(true);
+    expect(can("datasets:CUD", ProjectId(projectId))).toBe(false);
+    expect(can("datasets:CUD", ProjectId(other.id))).toBe(true);
+  });
+
+  it("adds a group's org role on top of a direct project downgrade", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const { userId, orgMembershipId } = await createMember(orgId, "MEMBER");
+    await createProjectMembership(prisma, {
+      orgId,
+      orgMembershipId,
+      projectId,
+      userId,
+      role: "VIEWER",
+    });
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: OrganizationId(orgId), role: "ADMIN" },
+    ]);
+    const can = await accessOf(userId, orgId);
+    expect(can("apiKeys:CUD", ProjectId(projectId))).toBe(true);
+  });
+
+  it("adds a group's project role on top of a direct NONE on that project", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const { userId, orgMembershipId } = await createMember(orgId, "MEMBER");
+    await createProjectMembership(prisma, {
+      orgId,
+      orgMembershipId,
+      projectId,
+      userId,
+      role: "NONE",
+    });
+    expect(
+      (await accessOf(userId, orgId))("project:read", ProjectId(projectId)),
+    ).toBe(false);
+
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: ProjectId(projectId), role: "VIEWER" },
+    ]);
+    const can = await accessOf(userId, orgId);
+    expect(can("project:read", ProjectId(projectId))).toBe(true);
+    expect(can("datasets:CUD", ProjectId(projectId))).toBe(false);
+  });
+
+  it("unions two groups' roles on one project and grants nothing on another", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const other = await prisma.project.create({ data: { name: v4(), orgId } });
+    const { userId, orgMembershipId } = await createMember(orgId, "NONE");
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: ProjectId(projectId), role: "VIEWER" },
+    ]);
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: ProjectId(projectId), role: "ADMIN" },
+    ]);
+    const can = await accessOf(userId, orgId);
+    expect(can("apiKeys:CUD", ProjectId(projectId))).toBe(true);
+    expect(can("project:read", ProjectId(other.id))).toBe(false);
+  });
+
+  it("ignores a group of another organization", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const { orgId: otherOrgId } = await createOrgProjectAndApiKey();
+    const { userId } = await createMember(orgId, "NONE");
+    const otherMembership = await createOrgMembership(prisma, {
+      orgId: otherOrgId,
+      userId,
+      role: "NONE",
+    });
+    await createGroupOf(otherOrgId, otherMembership.id, [
+      { ownerId: OrganizationId(otherOrgId), role: "ADMIN" },
+    ]);
+    const can = await accessOf(userId, orgId);
+    expect(can("project:read", ProjectId(projectId))).toBe(false);
+    expect(can("organizationMembers:read", OrganizationId(orgId))).toBe(false);
+  });
+
+  it("drops a group's role once the user leaves the group", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const { userId, orgMembershipId } = await createMember(orgId, "NONE");
+    const group = await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: OrganizationId(orgId), role: "ADMIN" },
+    ]);
+    expect(
+      (await accessOf(userId, orgId))("project:read", ProjectId(projectId)),
+    ).toBe(true);
+
+    await prisma.groupMembership.deleteMany({ where: { groupId: group.id } });
+    expect(
+      (await accessOf(userId, orgId))("project:read", ProjectId(projectId)),
+    ).toBe(false);
+  });
+
+  it("lets a user-bound key use a group's role only within the key's own role", async () => {
+    const { orgId } = await createOrgProjectAndApiKey();
+    const { userId, orgMembershipId } = await createMember(orgId, "NONE");
+    const key = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: UserId(userId),
+      role: SystemRoleId("AI_GATEWAY"),
+      createdBy: UserId(userId),
+    });
+    const keyAccess = async () => {
+      const policies = await getPoliciesForApiKey(prisma, {
+        apiKeyId: key.id,
+        userId,
+        scope: "USER",
+      });
+      return (action: Action) =>
+        authorize(
+          { policies },
+          OrganizationId(orgId),
+          action,
+          OrganizationId(orgId),
+        ).success;
+    };
+    expect((await keyAccess())("gateway:invoke")).toBe(false);
+
+    await createGroupOf(orgId, orgMembershipId, [
+      { ownerId: OrganizationId(orgId), role: "ADMIN" },
+    ]);
+    const can = await keyAccess();
+    expect(can("gateway:invoke")).toBe(true);
+    expect(can("organizationMembers:CUD")).toBe(false);
   });
 });

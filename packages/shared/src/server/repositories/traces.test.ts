@@ -14,8 +14,9 @@ vi.mock("./clickhouse", () => ({
   clickhouseCompliantRandomCharacters: vi.fn(() => `x${++charCounter}`),
 }));
 
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: mockShouldSkipObservationsFinal,
+  shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
 import {

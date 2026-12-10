@@ -1,5 +1,5 @@
-/* eslint-disable @repo/no-null-render */
-import { useHasProjectAccess } from "@/src/features/rbac";
+/* eslint-disable @repo/no-null-render, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { Form } from "@/src/components/ui/form";
@@ -18,14 +18,14 @@ import {
   DialogBody,
   DialogFooter,
 } from "@/src/components/ui/dialog";
-import { Check, ChevronLeft, ChevronRight, CircleX } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleX } from "@langfuse/icons";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { useModelParams } from "@/src/features/playground";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useModelParams } from "@/src/features/playground/page/hooks/useModelParams";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useEvaluatorDefaults } from "@/src/features/experiments/hooks/useEvaluatorDefaults";
 import { useExperimentEvaluatorData } from "@/src/features/experiments/hooks/useExperimentEvaluatorData";
 import { useExperimentNameValidation } from "@/src/features/experiments/hooks/useExperimentNameValidation";
@@ -33,8 +33,7 @@ import { useExperimentPromptData } from "@/src/features/experiments/hooks/useExp
 import { getExistingEvaluators } from "@/src/features/experiments/hooks/useExperimentEvaluatorSelection";
 import { useExperimentV2EvaluatorSelection } from "@/src/features/experiments/hooks/useExperimentV2EvaluatorSelection";
 import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
-import { showErrorToast } from "@/src/features/notifications";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import {
   CreateExperimentData,
   type CreateExperiment,
@@ -465,7 +464,7 @@ export const MultiStepExperimentForm = ({
     }
 
     if (isStepValid(stepId)) {
-      return <Check className="icon-base mr-1.5 text-green-600" />;
+      return <Check size="base" __rawClassName="mr-1.5 text-green-600" />;
     }
 
     if (
@@ -475,7 +474,8 @@ export const MultiStepExperimentForm = ({
       return (
         <CircleX
           aria-label={`${stepLabel} has errors`}
-          className="icon-base mr-1.5 text-red-500"
+          size="base"
+          __rawClassName="mr-1.5 text-red-500"
         />
       );
     }
@@ -506,7 +506,7 @@ export const MultiStepExperimentForm = ({
         ? v2EvaluatorSelection.isPending
         : !!datasetId && !evaluators.data))
   ) {
-    return <Skeleton className="min-h-[70dvh] w-full" />;
+    return <div className="bg-skeleton min-h-[70dvh] w-full rounded-md" />;
   }
 
   // Prepare grouped props
@@ -710,7 +710,11 @@ export const MultiStepExperimentForm = ({
                 }}
                 disabled={activeStep === "prompt"}
               >
-                <ChevronLeft className="icon-base text-icon-foreground mr-2" />
+                <ChevronLeft
+                  size="base"
+                  color="default"
+                  __rawClassName="mr-2"
+                />
                 Previous
               </Button>
 
@@ -732,7 +736,7 @@ export const MultiStepExperimentForm = ({
                     }
                   >
                     Next
-                    <ChevronRight className="icon-base ml-2" />
+                    <ChevronRight size="base" __rawClassName="ml-2" />
                   </Button>
                 ) : (
                   <Button

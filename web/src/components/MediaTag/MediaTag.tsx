@@ -1,23 +1,23 @@
 /* eslint-disable no-nested-ternary */
-/* eslint-disable @repo/no-style-props */
 import * as React from "react";
 import {
-  ExternalLink,
+  SquareArrowOutUpRight,
   File,
   Image as ImageIcon,
   ImageOff,
   Paperclip,
   Video,
   Volume2,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+  type IconSize,
+} from "@langfuse/icons";
 import { cva } from "class-variance-authority";
 
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { getMappedMediaLabel } from "@/src/fns/getMappedMediaLabel";
+import { MEDIA_DOWNLOAD_UNAVAILABLE_MESSAGE } from "@/src/features/media/constants/mediaDownloadUnavailableMessage";
 
 /**
  * Resolution state of the previewable content. The collapsed chip renders the
@@ -25,7 +25,12 @@ import { getMappedMediaLabel } from "@/src/fns/getMappedMediaLabel";
  * peek popover body. Owned by the container that fetches the URL — `MediaTag`
  * itself never fetches, which keeps it pure and Storybook-able.
  */
-export type MediaTagStatus = "idle" | "loading" | "ready" | "error";
+export type MediaTagStatus =
+  | "idle"
+  | "loading"
+  | "ready"
+  | "error"
+  | "unavailable";
 type MediaTagIntent = "default" | "attachment";
 type MediaTagSize = "sm" | "md";
 
@@ -99,7 +104,7 @@ const MEDIA_KIND_ICON = {
   audio: Volume2,
   video: Video,
   file: File,
-} satisfies Record<MediaKind, LucideIcon>;
+} satisfies Record<MediaKind, IconComponent>;
 
 const mediaTagVariants = cva(
   "focus-visible:ring-ring inline-flex w-fit max-w-full items-center gap-1 rounded-sm border px-1 py-0 align-middle text-xs leading-4 transition-colors focus-visible:ring-2 focus-visible:outline-hidden",
@@ -122,15 +127,9 @@ const mediaTagVariants = cva(
   },
 );
 
-function KindIcon({
-  kind,
-  className,
-}: {
-  kind: MediaKind;
-  className?: string;
-}) {
+function KindIcon({ kind, size }: { kind: MediaKind; size: IconSize }) {
   const Icon = MEDIA_KIND_ICON[kind];
-  return <Icon className={className} />;
+  return <Icon size={size} />;
 }
 
 type PreviewRenderer = (params: {
@@ -140,7 +139,6 @@ type PreviewRenderer = (params: {
 
 const MEDIA_KIND_PREVIEW = {
   image: ({ url, onError }) => (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={url}
       alt=""
@@ -172,7 +170,7 @@ const MEDIA_KIND_PREVIEW = {
   ),
   file: () => (
     <div className="text-muted-foreground flex h-24 w-64 flex-col items-center justify-center gap-2">
-      <File className="icon-lg" />
+      <File size="lg" />
       <span className="text-xs">No inline preview</span>
     </div>
   ),
@@ -196,7 +194,7 @@ function PeekBody({
   if (status === "error") {
     return (
       <div className="text-muted-foreground flex min-h-24 w-64 flex-col items-center justify-center gap-2 p-2">
-        <ImageOff className="icon-lg" />
+        <ImageOff size="lg" />
         <span className="text-xs">Failed to load media</span>
         {errorDetail ? (
           <code className="max-w-full text-left text-[10px] leading-4 break-all select-text">
@@ -207,8 +205,17 @@ function PeekBody({
     );
   }
 
+  if (status === "unavailable") {
+    return (
+      <div className="text-muted-foreground flex min-h-24 w-64 flex-col items-center justify-center gap-2 p-2">
+        <ImageOff size="lg" />
+        <span className="text-xs">{MEDIA_DOWNLOAD_UNAVAILABLE_MESSAGE}</span>
+      </div>
+    );
+  }
+
   if (status !== "ready" || !url) {
-    return <Skeleton className="h-32 w-64" />;
+    return <div className="bg-skeleton h-32 w-64 rounded-md" />;
   }
 
   return MEDIA_KIND_PREVIEW[kind]({ url, onError: onPreviewError });
@@ -273,7 +280,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
           <div className="ph-no-capture flex w-auto max-w-sm flex-col gap-2 p-2">
             <div className="flex items-center justify-between gap-4">
               <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                <KindIcon kind={kind} className="icon-base shrink-0" />
+                <KindIcon kind={kind} size="base" />
                 <span
                   className="max-w-[20ch] truncate font-mono leading-4"
                   title={contentType}
@@ -299,7 +306,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                 >
                   <a href={url} target="_blank" rel="noopener noreferrer">
                     {openActionLabel ? <span>{openActionLabel}</span> : null}
-                    <ExternalLink className="icon-sm text-icon-foreground" />
+                    <SquareArrowOutUpRight size="base" color="default" />
                   </a>
                 </Button>
               ) : (
@@ -311,7 +318,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                   title="Open in new tab"
                 >
                   {openActionLabel ? <span>{openActionLabel}</span> : null}
-                  <ExternalLink className="icon-sm text-icon-foreground" />
+                  <SquareArrowOutUpRight size="base" color="default" />
                 </Button>
               )}
             </div>
@@ -349,9 +356,9 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
             })}
           >
             {intent === "attachment" ? (
-              <Paperclip className="icon-sm shrink-0" />
+              <Paperclip size="sm" />
             ) : (
-              <KindIcon kind={kind} className="icon-sm shrink-0" />
+              <KindIcon kind={kind} size="sm" />
             )}
             <span
               className={cn(

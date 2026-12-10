@@ -1,7 +1,9 @@
+// Export source form field of the blob storage integration settings.
+
 import { useWatch } from "react-hook-form";
-import { Info, ExternalLink } from "lucide-react";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Info } from "@langfuse/icons";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   FormControl,
   FormDescription,
@@ -10,11 +12,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { ExportSourceHelp } from "@/src/features/analytics-integrations/components/ExportSourceHelp/ExportSourceHelp";
 import {
   validateExportSource,
   type AnalyticsIntegrationExportSource,
@@ -24,7 +23,7 @@ import {
   getExportSourceOptions,
   getExportSourceUnavailableMessage,
   shouldHideExportSourceSelector,
-} from "@/src/features/analytics-integrations";
+} from "@/src/features/analytics-integrations/exportSource";
 import { type BlobStorageFormControl } from "@/src/features/blobstorage-integration/components/formValues";
 
 // Export source selector plus the blocked-save alert for a persisted source
@@ -61,38 +60,23 @@ export const ExportSourceField = ({
           name="exportSource"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="flex items-center gap-1.5 pt-2">
-                Export Source
-                <Tooltip>
-                  <TooltipTrigger>
-                    <Info className="text-muted-foreground icon-base" />
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className="max-w-[350px] space-y-2 p-3"
-                  >
-                    {exportSourceOptions.map((option) => (
-                      <div key={option.value} className="space-y-0.5">
-                        <div className="font-bold">{option.label}</div>
-                        <div className="text-muted-foreground text-xs">
-                          {option.description}
-                        </div>
-                      </div>
-                    ))}
-                    <div className="border-t pt-2">
-                      <a
-                        href="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#upgrade-path"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-muted-foreground hover:text-primary inline-flex items-center gap-1 text-xs hover:underline"
-                      >
-                        For further information see
-                        <ExternalLink className="icon-sm" />
-                      </a>
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
-              </FormLabel>
+              <div className="flex items-center gap-1.5 pt-2">
+                <FormLabel>Export Source</FormLabel>
+                <ExportSourceHelp
+                  options={exportSourceOptions}
+                  docsHref="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#upgrade-path"
+                >
+                  {({ getTriggerProps }) => (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={Info}
+                      label="About export sources"
+                      size="xsTouch"
+                      variant="plain"
+                    />
+                  )}
+                </ExportSourceHelp>
+              </div>
               <FormControl>
                 <SelectInput
                   onValueChange={field.onChange}
@@ -124,13 +108,13 @@ export const ExportSourceField = ({
       )}
 
       {!watchedValidation.ok && (
-        <Alert variant="destructive">
-          <Alert.Title>Saved export source is no longer available</Alert.Title>
-          <Alert.Description>
-            {/* Reason-specific body; texts live in the shared lookup. */}
-            {getExportSourceUnavailableMessage(watchedValidation.reason)}
-          </Alert.Description>
-        </Alert>
+        <Banner
+          variant="error"
+          title="Saved export source is no longer available"
+        >
+          {/* Reason-specific body; texts live in the shared lookup. */}
+          {getExportSourceUnavailableMessage(watchedValidation.reason)}
+        </Banner>
       )}
     </>
   );

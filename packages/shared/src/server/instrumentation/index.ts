@@ -1,10 +1,10 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import {
   CloudWatchClient,
   PutMetricDataCommand,
 } from "@aws-sdk/client-cloudwatch";
 import * as opentelemetry from "@opentelemetry/api";
-import * as dd from "dd-trace";
+import type * as DdTrace from "dd-trace";
 import { env } from "../../env";
 import { logger } from "../logger";
 import { getProjectSize } from "../projectSize";
@@ -81,9 +81,13 @@ const newTraceRootContext = () => {
       opentelemetry.propagation.createBaggage(),
   );
   const route = active.getValue(CLICKHOUSE_ROUTE_CONTEXT_KEY);
-  return route === undefined
-    ? root
-    : root.setValue(CLICKHOUSE_ROUTE_CONTEXT_KEY, route);
+  const withRoute =
+    route === undefined
+      ? root
+      : root.setValue(CLICKHOUSE_ROUTE_CONTEXT_KEY, route);
+  return active.getValue(SHADOW_RUN_CONTEXT_KEY) === true
+    ? withRoute.setValue(SHADOW_RUN_CONTEXT_KEY, true)
+    : withRoute;
 };
 
 type SyncCallbackFn<T> = (span: opentelemetry.Span) => T;
@@ -132,6 +136,14 @@ export function instrumentSync<T>(
 }
 
 export const getCurrentSpan = () => opentelemetry.trace.getActiveSpan();
+
+/** withoutBaggage runs fn with the active context's baggage removed. */
+export function withoutBaggage<T>(fn: () => T): T {
+  return opentelemetry.context.with(
+    opentelemetry.propagation.deleteBaggage(opentelemetry.context.active()),
+    fn,
+  );
+}
 
 export const getActiveTraceId = () => {
   const span = opentelemetry.trace.getActiveSpan();
@@ -319,9 +331,9 @@ export const flushMetricsToCloudWatch = () => {
 // CloudWatch metric name (excluding CW_UNFLATTENED_TAGS). Other metrics are
 // unaffected.
 const CW_TAG_FLATTENED_SUFFIXES = [".depth", ".rate", ".dlq_oldest_age"];
-// "reason" is a Datadog-only breakdown; flattening it would rename existing
-// CloudWatch series.
-const CW_UNFLATTENED_TAGS = new Set(["unit", "reason"]);
+// "reason" and "attempt" are Datadog-only breakdowns; flattening them would
+// rename existing CloudWatch series.
+const CW_UNFLATTENED_TAGS = new Set(["unit", "reason", "attempt"]);
 
 function buildCloudWatchKey(
   stat: string,
@@ -338,6 +350,48 @@ function buildCloudWatchKey(
   return suffix ? `${stat}.${suffix}` : stat;
 }
 
+const SHADOW_RUN_CONTEXT_KEY = opentelemetry.createContextKey(
+  "langfuse.shadow_run",
+);
+
+/**
+ * A context for work that repeats production processing for comparison.
+ * Metrics recorded under it are named `langfuse.shadow.*`, so production
+ * series do not include them. The name follows a context value, which request
+ * headers and queue jobs cannot set; the baggage entry only marks log lines
+ * and spans.
+ */
+export const shadowRunContext = (
+  name: string,
+  parent: opentelemetry.Context = opentelemetry.ROOT_CONTEXT,
+): opentelemetry.Context =>
+  opentelemetry.propagation
+    .setBaggage(
+      parent,
+      (
+        opentelemetry.propagation.getBaggage(parent) ??
+        opentelemetry.propagation.createBaggage()
+      ).setEntry("langfuse.shadow_run", { value: name }),
+    )
+    .setValue(SHADOW_RUN_CONTEXT_KEY, true);
+
+const metricName = (stat: string): string =>
+  opentelemetry.context.active().getValue(SHADOW_RUN_CONTEXT_KEY) === true
+    ? `langfuse.shadow.${stat.replace(/^langfuse\./, "")}`
+    : stat;
+
+// Loading dd-trace takes ~0.5s. Web and worker load it at startup anyway, but
+// every other importer of this barrel (e.g. each isolated test process) would
+// pay for it, so require it on first use. Keep the module, not `dogstatsd`:
+// `init()` replaces the noop client.
+let ddTrace: typeof DdTrace | undefined;
+const dogstatsd = () => {
+  if (!ddTrace) {
+    ddTrace = require("dd-trace") as typeof DdTrace;
+  }
+  return ddTrace.dogstatsd;
+};
+
 export const recordGauge = (
   stat: string,
   value?: number | undefined,
@@ -347,10 +401,11 @@ export const recordGauge = (
       }
     | undefined,
 ) => {
+  const name = metricName(stat);
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
-    sendCloudWatchMetric(buildCloudWatchKey(stat, tags), value ?? 0, true);
+    sendCloudWatchMetric(buildCloudWatchKey(name, tags), value ?? 0, true);
   }
-  dd.dogstatsd.gauge(stat, value, tags);
+  dogstatsd().gauge(name, value, tags);
 };
 
 export const recordIncrement = (
@@ -358,10 +413,11 @@ export const recordIncrement = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
+  const name = metricName(stat);
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
-    sendCloudWatchMetric(buildCloudWatchKey(stat, tags), value ?? 1, false);
+    sendCloudWatchMetric(buildCloudWatchKey(name, tags), value ?? 1, false);
   }
-  dd.dogstatsd.increment(stat, value, tags);
+  dogstatsd().increment(name, value, tags);
 };
 
 export const recordHistogram = (
@@ -369,7 +425,7 @@ export const recordHistogram = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.histogram(stat, value, tags);
+  dogstatsd().histogram(metricName(stat), value, tags);
 };
 
 export const recordDistribution = (
@@ -377,7 +433,7 @@ export const recordDistribution = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.distribution(stat, value, tags);
+  dogstatsd().distribution(metricName(stat), value, tags);
 };
 
 /**

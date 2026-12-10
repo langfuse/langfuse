@@ -16,6 +16,9 @@ export const projectScopes = [
   "automations:CUD",
   "automations:read",
 
+  "haloAutomations:CUD",
+  "haloAutomations:read",
+
   "batchExports:create",
   "batchExports:read",
 
@@ -76,6 +79,9 @@ export const projectScopes = [
 
   "projectAuditLogs:read",
 
+  "projectGroups:CUD",
+  "projectGroups:read",
+
   "projectMembers:CUD",
   "projectMembers:manageOwnership",
   "projectMembers:read",
@@ -96,6 +102,9 @@ export const projectScopes = [
   "scores:save",
 
   "sessions:read",
+
+  "SessionViews:CUD",
+  "SessionViews:read",
 
   "skills:CUD",
   "skills:read",
@@ -126,6 +135,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:read",
     "automations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -165,6 +176,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "project:read",
     "project:update",
     "projectAuditLogs:read",
+    "projectGroups:CUD",
+    "projectGroups:read",
     "projectMembers:CUD",
     "projectMembers:manageOwnership",
     "projectMembers:read",
@@ -182,6 +195,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
@@ -200,6 +215,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:read",
     "automations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -238,6 +255,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "project:read",
     "project:update",
     "projectAuditLogs:read",
+    "projectGroups:CUD",
+    "projectGroups:read",
     "projectMembers:CUD",
     "projectMembers:read",
     "promptExperiments:CUD",
@@ -254,6 +273,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
@@ -269,6 +290,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "annotationQueues:read",
     "apiKeys:read",
     "automations:read",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -284,16 +306,23 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "evaluationRule:read",
     "evaluator:CUD",
     "evaluator:read",
+    "experiments:read",
+    "feedback:create",
     "llmApiKeys:read",
     "llmSchemas:CUD",
     "llmSchemas:read",
     "llmTools:CUD",
     "llmTools:read",
+    "media:create",
+    "media:read",
+    "metrics:read",
+    "models:read",
     "objects:bookmark",
     "objects:publish",
     "objects:tag",
     "playground:execute",
     "project:read",
+    "projectGroups:read",
     "projectMembers:read",
     "promptExperiments:CUD",
     "promptExperiments:read",
@@ -302,18 +331,26 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "scoreConfigs:CUD",
     "scoreConfigs:read",
     "scores:delete",
+    "scores:read",
     "scores:save",
+    "sessions:read",
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
+    "traces:create",
+    "traces:read",
   ],
   VIEWER: [
+    "SessionViews:read",
     "alerts:read",
     "annotationQueues:read",
     "automations:read",
+    "haloAutomations:read",
     "comments:read",
     "dashboards:read",
     "datasets:read",
@@ -340,6 +377,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "traces:read",
   ],
   NONE: [],
+  AI_GATEWAY: [],
 };
 
 export const projectNoneRoleComment =
@@ -353,8 +391,6 @@ export const projectNoneRoleComment =
 export function hasProjectAccessByRole(p: {
   role: Role;
   scope: ProjectScope;
-  admin?: boolean;
 }): boolean {
-  if (p.admin) return true;
   return projectRoleAccessRights[p.role].includes(p.scope);
 }

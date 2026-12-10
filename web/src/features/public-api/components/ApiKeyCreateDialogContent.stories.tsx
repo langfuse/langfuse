@@ -1,8 +1,9 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import preview from "../../../../.storybook/preview";
 import { Dialog } from "@/src/components/ui/dialog";
 import { type Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
-import { fn } from "storybook/test";
+import { expect, fn, spyOn, userEvent, within } from "storybook/test";
 
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
@@ -69,12 +70,123 @@ export const WithoutRoleSelection = meta.story({
   ],
 });
 
+const SECRET_KEY = "sk-lf-4d164bc4-3275-43dd-8b18-150e006da4e7";
+const PROJECT_ID = "cm1demoproject00000000001";
+
 export const Created = meta.story({
+  name: "(Test) Created Masks Secret Key",
   args: {
     type: "detail",
     scope: "project",
-    secretKey: "sk-lf-1234567890abcdef",
-    publicKey: "pk-lf-1234567890abcdef",
+    secretKey: SECRET_KEY,
+    projectId: PROJECT_ID,
     baseUrl: "https://cloud.langfuse.com",
   },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    const screen = within(body);
+    const writeText = spyOn(
+      navigator.clipboard,
+      "writeText",
+    ).mockResolvedValue();
+    try {
+      await expect(body.textContent).toContain(
+        `LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`,
+      );
+      await expect(body.textContent).not.toContain("pk-lf-");
+      await expect(body.textContent).not.toContain(SECRET_KEY);
+
+      await userEvent.click(screen.getByRole("button", { name: "Copy key" }));
+      await expect(writeText).toHaveBeenLastCalledWith(SECRET_KEY);
+      await expect(body.textContent).not.toContain(SECRET_KEY);
+
+      await userEvent.click(
+        screen.getAllByRole("button", { name: "Show key" })[0]!,
+      );
+      await expect(screen.getByText(SECRET_KEY)).toBeVisible();
+    } finally {
+      writeText.mockRestore();
+    }
+  },
 });
+
+export const CreatedOrganizationKey = meta.story({
+  name: "(Test) Created Organization Key Uses Project Id Placeholder",
+  args: {
+    type: "detail",
+    scope: "organization",
+    secretKey: SECRET_KEY,
+    baseUrl: "https://cloud.langfuse.com",
+  },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    const screen = within(body);
+    await expect(body.textContent).toContain(
+      'LANGFUSE_PUBLIC_KEY="<your-project-id>"',
+    );
+    await expect(body.textContent).not.toContain("pk-lf-");
+    await expect(
+      screen.getByRole("link", { name: "follow the tracing quickstart" }),
+    ).toHaveAttribute(
+      "href",
+      "https://langfuse.com/docs/observability/get-started",
+    );
+    await expect(body.textContent).toContain(
+      'npx skills add langfuse/skills --skill "langfuse"',
+    );
+
+    await selectMcpClient(screen, "Claude");
+    await expect(body.textContent).toContain("Authorization: Bearer");
+    await expect(body.textContent).not.toContain("Authorization: Basic");
+
+    await expect(body.textContent).toContain("claude mcp add langfuse");
+    await selectMcpClient(screen, "Codex");
+    await expect(body.textContent).toContain(
+      "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
+    );
+    await expect(body.textContent).toContain(
+      "Add the export to your shell profile",
+    );
+    await expect(body.textContent).not.toContain("# Add");
+    await expect(body.textContent).not.toContain(SECRET_KEY);
+
+    await selectMcpClient(screen, "Cursor");
+    await expect(
+      screen.getByRole("button", { name: "Add to Cursor" }),
+    ).toBeInTheDocument();
+    // The install link carries the key, so it is built on click and never rendered.
+    await expect(body.innerHTML).not.toContain("cursor-deeplink");
+    await expect(body.innerHTML).not.toContain(SECRET_KEY);
+
+    await selectMcpClient(screen, "Pi");
+    await expect(body.textContent).toContain("pi mcp add langfuse");
+  },
+});
+
+export const CreatedWithRole = meta.story({
+  args: {
+    type: "detail",
+    scope: "project",
+    secretKey: SECRET_KEY,
+    projectId: PROJECT_ID,
+    baseUrl: "https://cloud.langfuse.com",
+    role: "MEMBER",
+  },
+});
+
+/** selectMcpClient picks an MCP client tab, opening the overflow menu when the tab does not fit. */
+async function selectMcpClient(
+  screen: ReturnType<typeof within>,
+  name: string,
+) {
+  const tab = screen.queryByRole("tab", { name });
+  if (tab) {
+    await userEvent.click(tab);
+    return;
+  }
+  await userEvent.click(screen.getByRole("button", { name: "More tabs" }));
+  // The open dialog marks the shared popover layer aria-hidden.
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name, hidden: true }),
+  );
+}

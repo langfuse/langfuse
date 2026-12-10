@@ -1,5 +1,4 @@
-/* eslint-disable @repo/storybook-play-no-implementation-detail-assertions */
-import { Keyboard, Play } from "lucide-react";
+import { Keyboard, Play } from "@langfuse/icons";
 import { expect, within } from "storybook/test";
 
 import { Button } from "@/src/components/ui/button";
@@ -68,12 +67,12 @@ export const BesideTextAndIcons = meta.story({
       </span>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="lg" className="gap-1.5 px-4">
-          <Keyboard className="icon-base text-icon-foreground" />
+          <Keyboard size="base" color="default" />
           Shortcuts
           <KeyboardShortcut keys={["?"]} />
         </Button>
         <Button size="lg" className="gap-1.5">
-          <Play className="icon-base" />
+          <Play size="base" />
           <span>Run All</span>
           <KeyboardShortcut variant="inverse" keys={["Mod", "Enter"]} />
         </Button>
@@ -83,6 +82,20 @@ export const BesideTextAndIcons = meta.story({
         inserts a new line — use{" "}
         <KeyboardShortcut size="sm" keys={["Mod", "Enter"]} /> to complete.
       </p>
+    </div>
+  ),
+});
+
+/** Shift and option symbols (Mac) stay letter size beside a letter-only hint. */
+export const ShiftAndOption = meta.story({
+  render: () => (
+    <div className="flex flex-col gap-3">
+      {(["default", "sm", "xs"] as const).map((size) => (
+        <div key={size} className="flex items-center gap-4">
+          <KeyboardShortcut size={size} keys={["Shift", "Alt", "F"]} />
+          <KeyboardShortcut size={size} keys={["F"]} />
+        </div>
+      ))}
     </div>
   ),
 });
@@ -98,8 +111,6 @@ export const TestRendersMultipleKeys = meta.story({
     const shortcut = canvas.getByText(modLabel).closest("kbd");
 
     await expect(shortcut).toBeInTheDocument();
-    await expect(shortcut).toHaveClass("inline-flex");
-    await expect(shortcut).not.toHaveClass("hidden");
     await expect(shortcut).toHaveTextContent(`${modLabel}↵`);
     await expect(shortcut?.querySelectorAll("span")).toHaveLength(2);
   },

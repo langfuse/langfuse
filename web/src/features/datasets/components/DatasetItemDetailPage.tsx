@@ -1,22 +1,23 @@
 /* eslint-disable no-nested-ternary */
-import { useHasProjectAccess } from "@/src/features/rbac";
-import Page from "@/src/components/layouts/page";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import Page from "@/src/components/layouts/Page";
 import { ActionButton } from "@/src/components/ActionButton";
 import { Button } from "@/src/components/ui/button";
 import { NewDatasetItemFromExistingObjectDialogController } from "@/src/features/datasets/components/NewDatasetItemFromExistingObjectDialogController";
-import { DetailPageNav } from "@/src/features/navigate-detail-pages";
+import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { api } from "@/src/utils/api";
-import { CopyIcon, ListTree, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import {
+  CopyIcon,
+  ListTree,
+  MoreVertical,
+  Pencil,
+  Trash2,
+} from "@langfuse/icons";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { DatasetStatus } from "@langfuse/shared";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import {
   Popover,
   PopoverContent,
@@ -27,9 +28,9 @@ import {
   getDatasetItemTabs,
   DATASET_ITEM_TABS,
   type DatasetItemTab,
-} from "@/src/features/navigation";
-import { useExperimentAccess } from "@/src/features/experiments";
-import { Skeleton } from "@/src/components/ui/skeleton";
+} from "@/src/features/navigation/utils/dataset-item-tabs";
+
+import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
 import { EditDatasetItemDialog } from "@/src/features/datasets/components/EditDatasetItemDialog";
 import { useDatasetVersion } from "@/src/features/datasets/hooks/useDatasetVersion";
 import { toDatasetSchema } from "@/src/features/datasets/utils/datasetItemUtils";
@@ -144,6 +145,15 @@ export const DatasetItemDetailPage = ({
       }
     : null;
 
+  const actionDisabledReason = (() => {
+    if (!hasAccess)
+      return "You do not have permission to modify dataset items.";
+    if (isViewingOldVersion)
+      return "Select the latest version to modify this item.";
+    if (!item.data) return "Dataset item is not available.";
+    return undefined;
+  })();
+
   return (
     <Page
       withPadding={withPadding}
@@ -217,7 +227,7 @@ export const DatasetItemDetailPage = ({
                   href={`/project/${projectId}/traces/${item.data.sourceTraceId}`}
                   title={`View source ${item.data.sourceObservationId ? "observation" : "trace"}`}
                 >
-                  <ListTree className="icon-sm text-icon-foreground" />
+                  <ListTree size="sm" color="default" />
                 </Link>
               </Button>
             )}
@@ -245,43 +255,54 @@ export const DatasetItemDetailPage = ({
                     aria-label="Copy item"
                     onClick={() => openDialog(datasetItemDialogPayload)}
                   >
-                    <CopyIcon className="icon-sm text-icon-foreground" />
+                    <CopyIcon size="sm" color="default" />
                   </ActionButton>
                 )}
               </NewDatasetItemFromExistingObjectDialogController>
             ) : (
               <Button variant="outline" size="icon" disabled>
-                <Skeleton className="h-5 w-5" />
+                <div className="bg-skeleton h-5 w-5 rounded-md" />
               </Button>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon">
-                  <MoreVertical className="icon-base text-icon-foreground" />
+            <DropdownMenu
+              items={[
+                {
+                  type: "item",
+                  id: "edit",
+                  title: "Edit",
+                  icon: Pencil,
+                  onClick: () => setEditDialogOpen(true),
+                  disabled: actionDisabledReason
+                    ? { reason: actionDisabledReason }
+                    : undefined,
+                },
+                {
+                  type: "item",
+                  id: "delete",
+                  title: mutDelete.isPending ? "Deleting..." : "Delete",
+                  icon: Trash2,
+                  variant: "destructive",
+                  onClick: handleDelete,
+                  disabled:
+                    actionDisabledReason || mutDelete.isPending
+                      ? {
+                          reason:
+                            actionDisabledReason ?? "Deletion in progress.",
+                        }
+                      : undefined,
+                },
+              ]}
+            >
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps()}
+                  variant="outline"
+                  size="icon"
+                  aria-label="Item actions"
+                >
+                  <MoreVertical size="base" color="default" />
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="flex flex-col *:w-full *:justify-start">
-                <DropdownMenuItem
-                  onClick={() => setEditDialogOpen(true)}
-                  disabled={!hasAccess || isViewingOldVersion || !item.data}
-                >
-                  <Pencil className="icon-base text-icon-foreground mr-2" />
-                  Edit
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={handleDelete}
-                  disabled={
-                    !hasAccess ||
-                    mutDelete.isPending ||
-                    isViewingOldVersion ||
-                    !item.data
-                  }
-                  className="text-destructive"
-                >
-                  <Trash2 className="icon-base text-icon-foreground mr-2" />
-                  {mutDelete.isPending ? "Deleting..." : "Delete"}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
+              )}
             </DropdownMenu>
           </>
         ),

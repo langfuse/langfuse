@@ -1,9 +1,11 @@
 /* eslint-disable no-nested-ternary */
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useSession } from "next-auth/react";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useReadPath, V4_PREVIEW_LABEL } from "@/src/features/events";
-import { featurePreviewLabels } from "@/src/features/feature-flags";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
+import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -29,6 +31,7 @@ export function ControlledFeaturePreviewModal({
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
@@ -52,35 +55,34 @@ export function ControlledFeaturePreviewModal({
     setFeaturePreviewEnabled.mutate({ flag, enabled });
 
   const isModernSessionEnabled =
-    authSession.data?.user?.featureFlags.sessionViewV2 === true ||
+    isV4 &&
+    (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
+      authSession.data?.environment.enableExperimentalFeatures === true);
+
+  const enableExperimentalFeatures =
     authSession.data?.environment.enableExperimentalFeatures === true;
+  const unifiedViewWarningReason = (() => {
+    if (!isV4) {
+      return `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`;
+    }
+    if (enableExperimentalFeatures) {
+      return "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it.";
+    }
+    return undefined;
+  })();
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
-    skillManagement: {
+    unifiedTraceSessionView: {
       enabled:
         isV4 &&
-        (authSession.data?.user?.featureFlags.skillManagement === true ||
-          authSession.data?.environment.enableExperimentalFeatures === true),
-      disabled:
-        !isV4 ||
-        authSession.data?.environment.enableExperimentalFeatures === true,
-      warningReason: !isV4
-        ? `Skill Management requires ${V4_PREVIEW_LABEL}. Turn it on to enable this preview.`
-        : authSession.data?.environment.enableExperimentalFeatures === true
-          ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
-          : undefined,
-      onToggle: onToggle("skillManagement"),
+        (authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
+          true ||
+          enableExperimentalFeatures),
+      disabled: !isV4 || enableExperimentalFeatures,
+      warningReason: unifiedViewWarningReason,
+      onToggle: onToggle("unifiedTraceSessionView"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
-    ...(authSession.data?.user?.admin === true
-      ? {
-          langfuseTopics: {
-            enabled: authSession.data.user.featureFlags.langfuseTopics === true,
-            onToggle: onToggle("langfuseTopics"),
-            isToggling: setFeaturePreviewEnabled.isPending,
-          },
-        }
-      : {}),
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:
@@ -96,10 +98,10 @@ export function ControlledFeaturePreviewModal({
     },
     sessionViewV2Timeline: {
       enabled:
-        authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
-        authSession.data?.environment.enableExperimentalFeatures === true,
+        isModernSessionEnabled &&
+        (authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
+          authSession.data?.environment.enableExperimentalFeatures === true),
       disabled:
-        !isV4 ||
         !isModernSessionEnabled ||
         authSession.data?.environment.enableExperimentalFeatures === true,
       warningReason: !isV4

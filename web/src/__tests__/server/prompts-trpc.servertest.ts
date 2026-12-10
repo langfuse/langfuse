@@ -1,4 +1,3 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { disconnectQueues } from "@/src/__tests__/test-utils";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -7,65 +6,40 @@ import {
   createOrgProjectAndApiKey,
   EntityChangeQueue,
 } from "@langfuse/shared/src/server";
-import { PromptType } from "@langfuse/shared";
+import {
+  PROMPT_LABELS_MAX_COUNT,
+  PromptType,
+  entitlementAccess,
+} from "@langfuse/shared";
 import type { Session } from "next-auth";
 import { v4 } from "uuid";
 import waitForExpect from "wait-for-expect";
-import { entitlementAccess } from "@/src/features/entitlements/constants/entitlements";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 function createCaller({
   projectId,
   orgId,
   projectName = "Test project",
   orgName = "Test organization",
-  admin = true,
   projectRole = "ADMIN",
 }: {
   projectId: string;
   orgId: string;
   projectName?: string;
   orgName?: string;
-  admin?: boolean;
   projectRole?: "ADMIN" | "MEMBER";
 }) {
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: orgId,
-          name: orgName,
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: projectId,
-              role: projectRole,
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              name: projectName,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-      admin,
-    },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: "cloud:hobby",
-    },
-  };
+  const session: Session = createSession({
+    organizations: [
+      {
+        id: orgId,
+        role: "OWNER",
+        name: orgName,
+        projects: [{ id: projectId, role: projectRole, name: projectName }],
+      },
+    ],
+    environment: { selfHostedInstancePlan: "cloud:hobby" },
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
@@ -148,7 +122,6 @@ describe("prompts trpc", () => {
         const { caller } = createCaller({
           projectId,
           orgId: v4(),
-          admin: false,
         });
 
         await expect(
@@ -214,7 +187,6 @@ describe("prompts trpc", () => {
         orgId: org.id,
         projectName: project.name,
         orgName: org.name,
-        admin: false,
       });
       const previousLimit =
         entitlementAccess["cloud:hobby"].entitlementLimits[
@@ -263,7 +235,6 @@ describe("prompts trpc", () => {
         orgId: org.id,
         projectName: project.name,
         orgName: org.name,
-        admin: false,
         projectRole: "MEMBER",
       });
 
@@ -550,6 +521,21 @@ describe("prompts trpc", () => {
       expect(updatedPrompt2?.labels).toEqual(
         expect.arrayContaining(["production", "latest"]),
       );
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          projectId: project.id,
+          resourceType: "prompt",
+          resourceId: prompt2.id,
+          action: "setLabel",
+        },
+      });
+      expect(JSON.parse(audit.before ?? "null")).toMatchObject({
+        labels: ["latest"],
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        labels: ["production", "latest"],
+      });
 
       await waitForExpect(async () => {
         const executions = await prisma.automationExecution.findMany({
@@ -1166,6 +1152,38 @@ describe("prompts trpc", () => {
   });
 
   describe("prompts.duplicatePrompt", () => {
+    it("rejects a single-version copy that the latest label would push past the label limit", async () => {
+      const { project, caller } = await prepare();
+      const source = await prisma.prompt.create({
+        data: {
+          projectId: project.id,
+          name: `label-limit-source-${v4()}`,
+          version: 1,
+          type: "text",
+          prompt: "Test",
+          createdBy: "test-user",
+          labels: Array.from(
+            { length: PROMPT_LABELS_MAX_COUNT },
+            (_, i) => `label-${i}`,
+          ),
+        },
+      });
+      const name = `label-limit-copy-${v4()}`;
+
+      await expect(
+        caller.prompts.duplicatePrompt({
+          projectId: project.id,
+          promptId: source.id,
+          name,
+          isSingleVersion: true,
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+      expect(
+        await prisma.prompt.count({ where: { projectId: project.id, name } }),
+      ).toBe(0);
+    });
+
     it("should duplicate a prompt and trigger webhook automation", async () => {
       const { project, caller } = await prepare();
 

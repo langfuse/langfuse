@@ -9,13 +9,22 @@ import {
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import {
   organizationRoleAccessRights,
   type OrganizationScope,
-} from "@/src/features/rbac";
-import { projectRoleAccessRights } from "@langfuse/shared";
-import { createProjectRoute } from "@/src/features/setup";
+} from "@langfuse/shared/rbac";
+
+import {
+  DEFAULT_STARTER_PROJECT_NAME,
+  getStarterOrganizationName,
+  isStarterOrganizationMetadata,
+  projectRoleAccessRights,
+  STARTER_ORGANIZATION_METADATA,
+} from "@langfuse/shared";
+import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
+import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { type BuildIntentId } from "@/src/features/onboarding/lib/buildIntent";
 import { getFallbackRedirectPath } from "@/src/features/onboarding/lib/fallbackRedirect";
 import {
@@ -23,38 +32,8 @@ import {
   type NewsletterOutcome,
 } from "@/src/features/onboarding/lib/newsletterSignup";
 
-const DEFAULT_STARTER_PROJECT_NAME = "My Project";
 const INSTALLER_NEWSLETTER_LISTS: NewsletterList[] = ["product", "oss"];
 const INVITED_NEWSLETTER_LISTS: NewsletterList[] = ["product"];
-const STARTER_ORGANIZATION_METADATA = {
-  langfuseOnboarding: {
-    starterOrganization: true,
-  },
-} as const;
-
-const isStarterOrganizationMetadata = (metadata: Prisma.JsonValue) => {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-    return false;
-  }
-
-  const onboardingMetadata = (metadata as Record<string, unknown>)[
-    "langfuseOnboarding"
-  ];
-
-  return (
-    typeof onboardingMetadata === "object" &&
-    onboardingMetadata !== null &&
-    !Array.isArray(onboardingMetadata) &&
-    (onboardingMetadata as Record<string, unknown>)["starterOrganization"] ===
-      true
-  );
-};
-
-const getStarterOrganizationName = (userName?: string | null) => {
-  const firstName = userName?.trim().split(/\s+/)[0];
-
-  return firstName ? `${firstName}'s Organization` : "My Organization";
-};
 
 const getRealOrganizationMembershipWhereClause = (
   userId: string,
@@ -150,16 +129,15 @@ const getFirstOrganizationWithProjectCreationAccess = (
     ),
   );
 
-export const resolveOnboardingRedirectTarget = async ({
-  prisma,
-  userId,
-}: {
-  prisma: Pick<PrismaClient, "organizationMembership">;
-  userId: string;
-}): Promise<OnboardingRedirectTarget | null> =>
-  getRedirectTargetForMemberships(
-    await getRealOrganizationMemberships({ prisma, userId }),
-  );
+/** Only reached without real memberships: any membership has its own target in getRedirectTargetForMemberships. */
+const getFallbackRedirectTarget = (
+  canCreateOrganizations: boolean,
+): OnboardingRedirectTarget => ({
+  redirectTo: getFallbackRedirectPath({
+    hasOrganizations: false,
+    canCreateOrganizations,
+  }),
+});
 
 const getRedirectTargetForMemberships = (
   organizationMemberships: RealOrganizationMembership[],
@@ -211,6 +189,18 @@ const getRedirectTargetForMemberships = (
     };
   }
 
+  // Gateway-only members land on the overview, which shows their gateway setup.
+  const gatewayOrganization = organizationMemberships.find(
+    (membership) => membership.role === Role.AI_GATEWAY,
+  );
+
+  if (gatewayOrganization) {
+    return {
+      redirectTo: "/",
+      orgId: gatewayOrganization.organization.id,
+    };
+  }
+
   const firstOrganization = organizationMemberships[0];
 
   if (firstOrganization) {
@@ -222,6 +212,18 @@ const getRedirectTargetForMemberships = (
 
   return null;
 };
+
+/** @internal */
+export const resolveOnboardingRedirectTarget = async ({
+  prisma,
+  userId,
+}: {
+  prisma: Pick<PrismaClient, "organizationMembership">;
+  userId: string;
+}): Promise<OnboardingRedirectTarget | null> =>
+  getRedirectTargetForMemberships(
+    await getRealOrganizationMemberships({ prisma, userId }),
+  );
 
 const resolveOnboardingRedirectTargetWithFallback = async ({
   prisma,
@@ -243,6 +245,43 @@ const resolveOnboardingRedirectTargetWithFallback = async ({
 export const isSignupOnboardingEnabled = () =>
   Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
   env.LANGFUSE_DISABLE_SIGNUP_ONBOARDING !== "true";
+
+const hasCompletedOnboardingSurvey = async ({
+  prisma,
+  userId,
+}: {
+  prisma: Pick<PrismaClient, "survey">;
+  userId: string;
+}) =>
+  (await prisma.survey.findFirst({
+    where: {
+      userId,
+      surveyName: SurveyName.USER_ONBOARDING,
+    },
+    select: {
+      id: true,
+    },
+  })) !== null;
+
+/** Installers (no membership yet, free to create an org) and org owners/admins also get the self-hosting list. */
+const getNewsletterLists = ({
+  organizationMemberships,
+  canCreateOrganizations,
+}: {
+  organizationMemberships: RealOrganizationMembership[];
+  canCreateOrganizations: boolean;
+}) => {
+  const isInstaller =
+    organizationMemberships.length === 0 && canCreateOrganizations;
+  const isOrganizationAdmin = organizationMemberships.some(
+    (membership) =>
+      membership.role === Role.OWNER || membership.role === Role.ADMIN,
+  );
+
+  return isInstaller || isOrganizationAdmin
+    ? INSTALLER_NEWSLETTER_LISTS
+    : INVITED_NEWSLETTER_LISTS;
+};
 
 export const getSignupOnboardingStatus = async ({
   prisma,
@@ -283,43 +322,6 @@ export const getSignupOnboardingStatus = async ({
           }),
         }),
   };
-};
-
-const hasCompletedOnboardingSurvey = async ({
-  prisma,
-  userId,
-}: {
-  prisma: Pick<PrismaClient, "survey">;
-  userId: string;
-}) =>
-  (await prisma.survey.findFirst({
-    where: {
-      userId,
-      surveyName: SurveyName.USER_ONBOARDING,
-    },
-    select: {
-      id: true,
-    },
-  })) !== null;
-
-/** Installers (no membership yet, free to create an org) and org owners/admins also get the self-hosting list. */
-const getNewsletterLists = ({
-  organizationMemberships,
-  canCreateOrganizations,
-}: {
-  organizationMemberships: RealOrganizationMembership[];
-  canCreateOrganizations: boolean;
-}) => {
-  const isInstaller =
-    organizationMemberships.length === 0 && canCreateOrganizations;
-  const isOrganizationAdmin = organizationMemberships.some(
-    (membership) =>
-      membership.role === Role.OWNER || membership.role === Role.ADMIN,
-  );
-
-  return isInstaller || isOrganizationAdmin
-    ? INSTALLER_NEWSLETTER_LISTS
-    : INVITED_NEWSLETTER_LISTS;
 };
 
 export const completeSignupOnboarding = async ({
@@ -470,13 +472,12 @@ export const provisionStarterOrganizationForNewUser = async ({
       data: {
         name: getStarterOrganizationName(userName),
         metadata: STARTER_ORGANIZATION_METADATA,
-        organizationMemberships: {
-          create: {
-            userId,
-            role: Role.OWNER,
-          },
-        },
       },
+    });
+    await createOrgMembership(tx, {
+      orgId: organization.id,
+      userId,
+      role: Role.OWNER,
     });
 
     const project = await tx.project.create({
@@ -492,6 +493,8 @@ export const provisionStarterOrganizationForNewUser = async ({
   if (!createdResources) {
     return null;
   }
+
+  await createDefaultScoreConfigs(createdResources.project.id);
 
   await auditLog(
     {
@@ -527,13 +530,3 @@ export const provisionStarterOrganizationForNewUser = async ({
 
   return createdResources;
 };
-
-/** Only reached without real memberships: any membership has its own target in getRedirectTargetForMemberships. */
-const getFallbackRedirectTarget = (
-  canCreateOrganizations: boolean,
-): OnboardingRedirectTarget => ({
-  redirectTo: getFallbackRedirectPath({
-    hasOrganizations: false,
-    canCreateOrganizations,
-  }),
-});

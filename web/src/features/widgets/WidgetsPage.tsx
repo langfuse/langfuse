@@ -1,17 +1,20 @@
 import { useRouter } from "next/router";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import Page from "@/src/components/layouts/page";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import Page from "@/src/components/layouts/Page";
 import { ActionButton } from "@/src/components/ActionButton";
-import { PlusIcon } from "lucide-react";
-import { ConnectedDashboardWidgetTable } from "@/src/features/widgets";
-import { getDashboardTabs, DASHBOARD_TABS } from "@/src/features/navigation";
+import { PlusIcon } from "@langfuse/icons";
+import { ConnectedDashboardWidgetTable } from "@/src/features/widgets/components/WidgetTable/ConnectedDashboardWidgetTable";
+import {
+  getDashboardTabs,
+  DASHBOARD_TABS,
+} from "@/src/features/navigation/utils/dashboard-tabs";
 
 export default function WidgetsPage() {
   const router = useRouter();
   const { projectId } = router.query as { projectId: string };
   const hasCUDAccess = useHasProjectAccess({
     projectId,
-    scope: "prompts:CUD",
+    scope: "dashboards:CUD",
   });
 
   return (
@@ -27,20 +30,27 @@ export default function WidgetsPage() {
           activeTab: DASHBOARD_TABS.WIDGETS,
         },
         actionButtonsRight: (
-          <ActionButton
-            icon={
-              <PlusIcon
-                className="icon-base text-icon-foreground"
-                aria-hidden="true"
-              />
-            }
-            hasAccess={hasCUDAccess}
-            href={`/project/${projectId}/widgets/new`}
-            trackingEventName="dashboard:new_widget_form_open"
-            variant="default"
-          >
-            New widget
-          </ActionButton>
+          <>
+            <ActionButton
+              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              hasAccess={hasCUDAccess}
+              href={`/project/${projectId}/widgets/new?kind=markdown`}
+              trackingEventName="dashboard:new_widget_form_open"
+              trackingProps={{ kind: "markdown" }}
+              variant="outline"
+            >
+              New text
+            </ActionButton>
+            <ActionButton
+              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              hasAccess={hasCUDAccess}
+              href={`/project/${projectId}/widgets/new`}
+              trackingEventName="dashboard:new_widget_form_open"
+              variant="default"
+            >
+              New chart
+            </ActionButton>
+          </>
         ),
       }}
     >

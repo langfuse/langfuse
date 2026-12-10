@@ -1,4 +1,5 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/no-length-as-boolean */
+/* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 "use client";
 
 import {
@@ -13,7 +14,6 @@ import {
 import {
   ArrowRight,
   ArrowDown,
-  ChevronRight,
   History,
   Info,
   Maximize2,
@@ -25,9 +25,8 @@ import {
   Square,
   Trash2,
   X,
-} from "lucide-react";
+} from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,16 +35,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { formatApproximateDuration } from "@/src/utils/dates";
 import {
-  InAppAgentMessage,
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
 } from "./InAppAgentMessage";
@@ -66,13 +60,12 @@ import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/use
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
-import { InAppAgentQuestionnaireSummary } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireSummary/InAppAgentQuestionnaireSummary";
+import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
 } from "@/src/features/in-app-agent/fns/buildConversationDisplayItems";
 import {
-  getInAppAgentActivityProgressLabel,
   type InAppAgentError,
   type InAppAgentToolCallContent,
   isInAppAgentRateLimited,
@@ -89,7 +82,7 @@ import {
   type InAppAgentQuickActionContext,
   type InAppAgentSubmitOptions,
 } from "@/src/features/in-app-agent/quickActions";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 
@@ -186,10 +179,7 @@ function InAppAgentQuickActionPicker({
               }}
             >
               <span className="bg-muted text-primary-accent flex size-7 shrink-0 items-center justify-center rounded-md">
-                <ActionIcon
-                  className="icon-base text-icon-foreground"
-                  aria-hidden="true"
-                />
+                <ActionIcon size="base" color="default" aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="text-foreground block text-xs leading-snug font-bold">
@@ -204,7 +194,9 @@ function InAppAgentQuickActionPicker({
               </span>
               <ArrowRight
                 aria-hidden="true"
-                className="icon-base text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5"
+                size="base"
+                color="muted"
+                __rawClassName="transition-transform group-hover:translate-x-0.5"
               />
             </Button>
           );
@@ -249,6 +241,10 @@ function formatScreenContextNotice(
     return "Current experiment run in context";
   }
 
+  if (description.type === "topics") {
+    return "Current topics view in context";
+  }
+
   if (
     description.type === "trace-list" ||
     description.type === "observations-list" ||
@@ -278,166 +274,6 @@ export type InAppAgentWindowMessage = {
   role: InAppAgentMessageRole;
   content: InAppAgentMessageContent;
 };
-
-function formatWorkedDuration(totalSeconds: number) {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    const parts = [`${hours}h`];
-    if (minutes > 0) {
-      parts.push(`${minutes}m`);
-    }
-    if (seconds > 0) {
-      parts.push(`${seconds}s`);
-    }
-    return parts.join(" ");
-  }
-
-  if (minutes > 0) {
-    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-  }
-
-  return `${totalSeconds}s`;
-}
-
-function getSettledActivityGroupLabel({
-  durationSeconds,
-  outcome,
-}: {
-  durationSeconds: number | null;
-  outcome: SettledActivityOutcome;
-}) {
-  const duration =
-    durationSeconds === null ? null : formatWorkedDuration(durationSeconds);
-
-  if (outcome === "stopped") {
-    return duration ? `Stopped after ${duration}` : "Stopped";
-  }
-
-  if (outcome === "failed") {
-    return duration ? `Failed after ${duration}` : "Failed";
-  }
-
-  return duration ? `Worked for ${duration}` : "Activity";
-}
-
-function getActivityGroupLabel({
-  durationSeconds,
-  hasDetails,
-  isAwaitingApproval,
-  isInProgress,
-  outcome,
-  toolNames,
-}: {
-  durationSeconds: number | null;
-  hasDetails: boolean;
-  isAwaitingApproval: boolean;
-  isInProgress: boolean;
-  outcome: SettledActivityOutcome;
-  toolNames: string[];
-}) {
-  if (!isInProgress) {
-    return getSettledActivityGroupLabel({ durationSeconds, outcome });
-  }
-
-  // The run has stopped and owes the user a decision, so it must not keep
-  // narrating the last thing it did.
-  if (isAwaitingApproval) {
-    return "Waiting for your approval…";
-  }
-
-  return hasDetails
-    ? getInAppAgentActivityProgressLabel(toolNames)
-    : "There for you in a second…";
-}
-
-function AssistantActivityGroup({
-  endTimestamp,
-  isAwaitingApproval,
-  isCompact,
-  isInProgress,
-  messages,
-  outcome,
-  startTimestamp,
-}: {
-  endTimestamp?: number;
-  isAwaitingApproval: boolean;
-  isCompact: boolean;
-  isInProgress: boolean;
-  messages: InAppAgentWindowMessage[];
-  outcome: SettledActivityOutcome;
-  startTimestamp?: number;
-}) {
-  const hasDetails = messages.length > 0;
-  const [isOpen, setIsOpen] = useState(false);
-  const durationSeconds =
-    startTimestamp !== undefined && endTimestamp !== undefined
-      ? Math.max(1, Math.round((endTimestamp - startTimestamp) / 1_000))
-      : null;
-  const toolNames = messages.flatMap((message) =>
-    message.content.type === "toolGroup"
-      ? message.content.tools.map((tool) => tool.name)
-      : [],
-  );
-  const label = getActivityGroupLabel({
-    durationSeconds,
-    hasDetails,
-    isAwaitingApproval,
-    isInProgress,
-    outcome,
-    toolNames,
-  });
-
-  return (
-    <div className="w-full">
-      <button
-        type="button"
-        aria-expanded={isOpen}
-        aria-label={label}
-        className={cn(
-          "text-muted-foreground focus-visible:ring-ring flex w-full items-center gap-1 py-1 text-left outline-none focus-visible:ring-2",
-          isCompact ? "text-[0.775rem]" : "text-sm",
-        )}
-        onClick={() => {
-          setIsOpen((open) => !open);
-        }}
-      >
-        {/* Nothing is happening while we wait on the user, so hold the shimmer. */}
-        <span
-          className={cn(
-            isInProgress &&
-              !isAwaitingApproval &&
-              textShimmerStyles.textShimmer,
-          )}
-        >
-          {label}
-        </span>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "text-foreground-tertiary icon-base translate-y-px transition-transform",
-            isOpen && "rotate-90",
-          )}
-        />
-      </button>
-      {isOpen && hasDetails ? (
-        <div className="flex flex-col gap-1 pt-2 pb-1">
-          {messages.map((message) => (
-            <InAppAgentMessage
-              key={message.id}
-              role={message.role}
-              content={message.content}
-              isCompact={isCompact}
-              isFinalAnswer={false}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 /**
  * Owns the conversation viewport and everything about following it: whether we
@@ -593,7 +429,7 @@ function ConversationScroller({
             );
           }}
         >
-          <ArrowDown className="icon-base text-icon-foreground" />
+          <ArrowDown size="base" color="default" />
           Latest
         </Button>
       ) : null}
@@ -716,7 +552,7 @@ function InAppAgentRateLimitError({
 
   return (
     <InAppAgentNotice
-      icon={<Info aria-hidden="true" className="icon-sm shrink-0" />}
+      icon={<Info aria-hidden="true" size="sm" />}
       isExpanded={isExpanded}
       role="alert"
       tone="neutral"
@@ -736,7 +572,7 @@ function InAppAgentRateLimitError({
 function InAppAgentIssueNotice({ isExpanded }: { isExpanded: boolean }) {
   return (
     <InAppAgentNotice
-      icon={<Info aria-hidden="true" className="icon-sm shrink-0" />}
+      icon={<Info aria-hidden="true" size="sm" />}
       isExpanded={isExpanded}
       role="alert"
       tone="danger"
@@ -830,16 +666,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const displayItems = useMemo(
     () => buildConversationDisplayItems(messages, isRunUnsettled),
     [messages, isRunUnsettled],
-  );
-  const lastUserIndex = displayItems.findLastIndex(
-    (item) => item.type === "user",
-  );
-  // activityOutcome is for the latest turn. If that turn never produced an
-  // activity group (failed or cancelled before the first assistant token),
-  // do not stamp the outcome onto an earlier turn.
-  const lastSettledActivityIndex = displayItems.findLastIndex(
-    (item, index) =>
-      item.type === "activity" && !item.isInProgress && index > lastUserIndex,
   );
   const hasSettledAssistantReply = displayItems.some(
     (item) => item.type === "assistant" && item.isFinalAnswer,
@@ -972,9 +798,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           className="flex shrink-0 items-center gap-0.5"
           data-movable-resizable-panel-ignore-drag="true"
         >
-          <Tooltip delayDuration={100} disableHoverableContent>
-            <TooltipTrigger asChild>
+          <Tooltip
+            label="Start new conversation"
+            delay={100}
+            hoverableContent={false}
+          >
+            {({ getTriggerProps }) => (
               <Button
+                {...getTriggerProps()}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -982,10 +813,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 onClick={onNewConversation}
                 aria-label="Start new conversation"
               >
-                <Plus className="icon-base text-icon-foreground" />
+                <Plus size="base" color="default" />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>Start new conversation</TooltipContent>
+            )}
           </Tooltip>
           <DropdownMenu
             open={isConversationHistoryOpen}
@@ -997,10 +827,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               }
             }}
           >
-            <Tooltip delayDuration={100} disableHoverableContent>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label="Conversation history"
+              delay={100}
+              hoverableContent={false}
+            >
+              {({ getTriggerProps }) => (
                 <DropdownMenuTrigger asChild>
                   <Button
+                    {...getTriggerProps()}
                     type="button"
                     variant="ghost"
                     size="icon"
@@ -1009,7 +844,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     // nested badge aria-label is ignored once the parent has one.
                     aria-label={`Conversation history${historyAttentionSuffix}`}
                   >
-                    <History className="icon-base text-icon-foreground" />
+                    <History size="base" color="default" />
                     {/* Launcher badge, scaled to the 24px trigger. Visual only —
                         accessible name is on the button. */}
                     {historyAttentionCount > 0 && (
@@ -1024,8 +859,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     )}
                   </Button>
                 </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>Conversation history</TooltipContent>
+              )}
             </Tooltip>
             <DropdownMenuContent
               align="end"
@@ -1082,7 +916,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                           onDeleteConversation(conversation);
                         }}
                       >
-                        <Trash2 className="icon-sm text-icon-foreground" />
+                        <Trash2 size="sm" color="default" />
                       </Button>
                     </DropdownMenuItem>
                   );
@@ -1103,9 +937,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           </DropdownMenu>
           {/* Mobile is always full-screen, so there is nothing to expand. */}
           {!isHandheld ? (
-            <Tooltip delayDuration={100} disableHoverableContent>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label={isExpanded ? "Collapse window" : "Expand window"}
+              delay={100}
+              hoverableContent={false}
+            >
+              {({ getTriggerProps }) => (
                 <Button
+                  {...getTriggerProps()}
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -1116,21 +955,23 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   }}
                 >
                   {isExpanded ? (
-                    <Minimize2 className="icon-base text-icon-foreground" />
+                    <Minimize2 size="base" color="default" />
                   ) : (
-                    <Maximize2 className="icon-base text-icon-foreground" />
+                    <Maximize2 size="base" color="default" />
                   )}
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {isExpanded ? "Collapse window" : "Expand window"}
-              </TooltipContent>
+              )}
             </Tooltip>
           ) : null}
           {props.showCloseButton !== false ? (
-            <Tooltip delayDuration={100} disableHoverableContent>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label={isHandheld ? "Close Halo" : "Minimize Halo"}
+              delay={100}
+              hoverableContent={false}
+            >
+              {({ getTriggerProps }) => (
                 <Button
+                  {...getTriggerProps()}
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -1141,15 +982,12 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   onClick={props.onClose}
                 >
                   {isHandheld ? (
-                    <X className="icon-base text-icon-foreground" />
+                    <X size="base" color="default" />
                   ) : (
-                    <Minus className="icon-base text-icon-foreground" />
+                    <Minus size="base" color="default" />
                   )}
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {isHandheld ? "Close Halo" : "Minimize Halo"}
-              </TooltipContent>
+              )}
             </Tooltip>
           ) : null}
         </div>
@@ -1193,93 +1031,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               </div>
             ) : null}
 
-            <ol className="flex w-full flex-col gap-1 pb-4">
-              {displayItems.map((item, index) => {
-                if (item.type === "user") {
-                  return (
-                    <li
-                      key={item.message.id}
-                      className={cn(
-                        "ml-auto w-fit max-w-[92%]",
-                        item.hasPreviousMessage && "mt-3",
-                      )}
-                    >
-                      <InAppAgentMessage
-                        role={item.message.role}
-                        content={item.message.content}
-                        isCompact={!isExpanded}
-                      />
-                    </li>
-                  );
-                }
-
-                if (item.type === "activity") {
-                  return (
-                    <li
-                      key={item.key}
-                      className={cn("w-full", item.followsUser && "mt-3")}
-                    >
-                      <AssistantActivityGroup
-                        messages={item.messages}
-                        startTimestamp={item.startTimestamp}
-                        endTimestamp={item.endTimestamp}
-                        isCompact={!isExpanded}
-                        isInProgress={item.isInProgress}
-                        isAwaitingApproval={
-                          item.isInProgress && isAwaitingApproval
-                        }
-                        outcome={
-                          index === lastSettledActivityIndex
-                            ? (executionUi.activityOutcome ?? "worked")
-                            : "worked"
-                        }
-                      />
-                    </li>
-                  );
-                }
-
-                if (item.type === "questionnaire") {
-                  return (
-                    <li key={item.key} className="w-full">
-                      <InAppAgentQuestionnaireSummary answers={item.answers} />
-                    </li>
-                  );
-                }
-
-                const message = item.message;
-                const feedbackRunId =
-                  message.content.type === "text" && item.isFinalAnswer
-                    ? message.runId
-                    : undefined;
-
-                return (
-                  <li
-                    key={message.id}
-                    className={cn("w-full", item.followsUser && "mt-3")}
-                  >
-                    <InAppAgentMessage
-                      role={message.role}
-                      content={message.content}
-                      isCompact={!isExpanded}
-                      isFeedbackDisabled={isConversationInteractionDisabled}
-                      isFinalAnswer={item.isFinalAnswer}
-                      timestamp={message.timestamp}
-                      onSubmitFeedback={
-                        feedbackRunId
-                          ? (params) =>
-                              onSubmitFeedback({
-                                messageId:
-                                  message.feedbackMessageId ?? message.id,
-                                runId: feedbackRunId,
-                                ...params,
-                              })
-                          : undefined
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </ol>
+            <InAppAgentConversationMessages
+              displayItems={displayItems}
+              isExpanded={isExpanded}
+              isAwaitingApproval={isAwaitingApproval}
+              isConversationInteractionDisabled={
+                isConversationInteractionDisabled
+              }
+              activityOutcome={executionUi.activityOutcome}
+              onSubmitFeedback={onSubmitFeedback}
+            />
           </div>
         </ConversationScroller>
         {pendingToolCalls.length > 0 ? (
@@ -1309,12 +1070,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           <InAppAgentNotice
             icon={
               backgroundNotice.tone === "warning" ? (
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="icon-sm shrink-0"
-                />
+                <TriangleAlert aria-hidden="true" size="sm" />
               ) : (
-                <Info aria-hidden="true" className="icon-sm shrink-0" />
+                <Info aria-hidden="true" size="sm" />
               )
             }
             isExpanded={isExpanded}
@@ -1369,7 +1127,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               rounded corners. */}
           <form
             className={cn(
-              "border-border bg-card focus-within:border-border-contrast relative flex w-full cursor-text flex-col overflow-hidden rounded-md border shadow-sm transition-colors",
+              "border-border bg-card focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3 relative flex w-full cursor-text flex-col overflow-hidden rounded-md border shadow-sm transition-colors",
               isExpanded && "mx-auto max-w-3xl",
             )}
             onClick={() => {
@@ -1411,7 +1169,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             />
             <div className="bg-muted flex min-h-9 w-full items-center justify-between gap-2 px-2 py-1.5">
               <p className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
-                <Info aria-hidden="true" className="icon-sm shrink-0" />
+                <Info aria-hidden="true" size="sm" />
                 <span className="truncate" title={screenContextNotice}>
                   {screenContextNotice}
                 </span>
@@ -1428,7 +1186,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     executionStop?.onStop();
                   }}
                 >
-                  <Square className="icon-base text-muted-foreground fill-current" />
+                  <Square
+                    size="base"
+                    color="muted"
+                    __rawClassName="fill-current"
+                  />
                 </Button>
               ) : (
                 <Button
@@ -1438,7 +1200,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   aria-label="Send message"
                   disabled={isSubmitDisabled || !input.trim()}
                 >
-                  <SendHorizontal className="icon-base" />
+                  <SendHorizontal size="base" />
                 </Button>
               )}
             </div>

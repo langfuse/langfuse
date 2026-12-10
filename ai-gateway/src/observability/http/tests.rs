@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    config::RequestLimits,
     inference::InferenceService,
     providers::{ProviderLimits, ProviderTransport},
     resolution::ControlPlaneConfig,
@@ -202,7 +203,7 @@ async fn provider_http_errors_are_traced_without_changing_the_response() {
         let recording = Recording::start();
         let response = provider
             .forward(
-                provider.try_admit().unwrap(),
+                provider.admit(None),
                 context,
                 &HeaderMap::new(),
                 Bytes::from_static(br#"{"model":"requested"}"#),
@@ -242,10 +243,11 @@ async fn provider_http_errors_are_traced_without_changing_the_response() {
 /// `error.origin`; only 5xx responses mark the span as an error.
 #[tokio::test]
 async fn failed_responses_name_their_origin_on_the_server_span() {
-    for (provider_status, capacity, origin, reason) in [
-        (429, 1, "provider", "provider_rate_limited"),
-        (401, 1, "provider", "provider_auth"),
-        (500, 1, "provider", "provider_5xx"),
+    let budget = RequestLimits::default().memory_budget_bytes;
+    for (provider_status, memory_budget_bytes, origin, reason) in [
+        (429, budget, "provider", "provider_rate_limited"),
+        (401, budget, "provider", "provider_auth"),
+        (500, budget, "provider", "provider_5xx"),
         (200, 0, "gateway", "capacity"),
     ] {
         let web = FakeServer::start(|_| async { resolution_response("provider-secret") }).await;
@@ -259,8 +261,11 @@ async fn failed_responses_name_their_origin_on_the_server_span() {
         let service = InferenceService::for_test(
             web.control_plane(),
             ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
-            capacity,
-        );
+        )
+        .with_request_limits(RequestLimits {
+            memory_budget_bytes,
+            ..RequestLimits::default()
+        });
         let recording = Recording::start();
         let lifecycle = GatewayLifecycleState::default();
         let app = instrument(crate::http::router(Some(service), lifecycle.clone()));
@@ -290,13 +295,67 @@ async fn failed_responses_name_their_origin_on_the_server_span() {
             status.is_server_error(),
             "{reason}"
         );
-        if capacity == 0 {
+        if memory_budget_bytes == 0 {
             assert_eq!(status, 503);
             assert_eq!(web.calls() + provider.calls(), 0);
         } else {
             assert_eq!(status.as_u16(), provider_status);
         }
     }
+}
+
+/// Langfuse's own rate limit is a caller error, kept apart from the provider's 429.
+#[tokio::test]
+async fn organization_rate_limits_are_tagged_on_the_server_and_resolution_spans() {
+    let web = FakeServer::start(|_| async {
+        Response::builder()
+            .status(429)
+            .header("retry-after", "5")
+            .header("langfuse-gateway-error-code", "rate_limit_exceeded")
+            .body(Body::from(
+                r#"{"error":"Langfuse AI Gateway rate limit exceeded","limit":"bytes","organizationId":"org-1"}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let service = InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    );
+    let recording = Recording::start();
+    let lifecycle = GatewayLifecycleState::default();
+    let app = instrument(crate::http::router(Some(service), lifecycle.clone()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut serving = Box::pin(crate::server::serve(
+        listener,
+        app.clone(),
+        lifecycle,
+        std::future::pending(),
+        Duration::from_secs(1),
+    ));
+    assert!(futures_util::poll!(serving.as_mut()).is_pending());
+    let response = app.oneshot(generation_request()).await.unwrap();
+    assert_eq!(response.status(), 429);
+    axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+
+    let spans = recording.exporter.get_finished_spans().unwrap();
+    let server = spans
+        .iter()
+        .find(|span| span.span_kind == SpanKind::Server)
+        .unwrap();
+    assert_attribute(server, "error.origin", "client");
+    assert_attribute(server, "error.type", "rate_limited_bytes");
+    assert_attribute(server, "langfuse.organization.id", "org-1");
+    assert!(!matches!(
+        server.status,
+        opentelemetry::trace::Status::Error { .. }
+    ));
+    let resolution = spans.iter().find(|span| span.name == "resolution").unwrap();
+    assert_attribute(resolution, "gateway.outcome", "rate_limited");
+    assert_eq!(provider.calls(), 0);
 }
 
 /// Token counting captures no generation, yet a body that breaks after the
@@ -326,7 +385,6 @@ async fn late_body_failures_fail_the_server_span_without_a_generation() {
     let service = InferenceService::for_test(
         web.control_plane(),
         ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
-        1,
     );
     let recording = Recording::start();
     let lifecycle = GatewayLifecycleState::default();
@@ -416,13 +474,13 @@ async fn generation_context_is_isolated_from_operational_spans_and_outbound_head
     let telemetry = Telemetry::new(
         &ControlPlaneConfig::new(&web.url, "test-service-key").unwrap(),
         crate::telemetry::DEFAULT_RETAINED_BYTES,
+        Duration::from_millis(crate::telemetry::DEFAULT_BATCH_LINGER_MS),
     )
     .unwrap();
     let service = InferenceService::for_test(
         web.control_plane(),
         ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default())
             .with_telemetry(telemetry.clone()),
-        1,
     );
     let recording = Recording::start();
     let lifecycle = GatewayLifecycleState::default();
@@ -486,10 +544,11 @@ fn outbound_span<'a>(spans: &'a [SpanData], name: &str) -> &'a SpanData {
 /// ingestion runs in its own trace, linked back to each request it carries.
 fn assert_phase_spans(spans: &[SpanData], server: &SpanData) {
     let named = |name: &str| spans.iter().find(|span| span.name == name).unwrap();
-    assert_eq!(spans.len(), 9);
+    assert_eq!(spans.len(), 10);
     for (name, parent) in [
         ("resolution", server),
         ("request.body", server),
+        ("request.parse", server),
         ("request.capture", server),
         ("provider.headers", server),
         ("provider.stream", server),
@@ -541,6 +600,7 @@ fn assert_phase_spans(spans: &[SpanData], server: &SpanData) {
     let request_bytes = i64::try_from(GENERATION_REQUEST.len()).unwrap();
     assert_attribute(server, "http.request.body.size", request_bytes);
     assert_attribute(server, "gateway.outcome", "eof");
+    assert_attribute(server, "gateway.has_guardrails", false);
     assert!(
         server
             .attributes
@@ -711,6 +771,10 @@ fn assert_request_correlation(
                 assert_eq!(event[key], expected, "{event}");
             }
         }
+        if event["message"] == "gateway execution finished" {
+            assert_eq!(event["outcome"], "complete", "{event}");
+            assert_eq!(event["output_complete"], true, "{event}");
+        }
     }
     for (name, headers, payload) in observed {
         assert_eq!(
@@ -769,4 +833,68 @@ fn assert_generation_context(payload: &Value) -> Value {
     assert_eq!(metadata["team"], "search");
     assert_eq!(metadata["source"], "python");
     metadata
+}
+
+#[tokio::test]
+async fn server_span_records_whether_guardrails_were_evaluated() {
+    let guardrail = serde_json::json!([{
+        "id": "g-log",
+        "name": "Log emails",
+        "action": "log",
+        "patterns": [r"\b[a-z]+@example\.com\b"],
+    }]);
+    for (field, expected) in [
+        (None, false),
+        (Some("guardrails"), true),
+        (Some("response_guardrails"), true),
+    ] {
+        let guardrail = guardrail.clone();
+        let web = FakeServer::start(move |_| {
+            let guardrail = guardrail.clone();
+            async move {
+                let body = resolution_response("provider-secret").into_body();
+                let bytes = axum::body::to_bytes(body, 4096).await.unwrap();
+                let mut body: Value = serde_json::from_slice(&bytes).unwrap();
+                if let Some(field) = field {
+                    body[field] = guardrail;
+                }
+                Response::new(Body::from(body.to_string()))
+            }
+        })
+        .await;
+        let provider = FakeServer::start(|_| async {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(PROVIDER_RESPONSE))
+                .unwrap()
+        })
+        .await;
+        let service = InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+        );
+        let recording = Recording::start();
+        let lifecycle = GatewayLifecycleState::default();
+        let app = instrument(crate::http::router(Some(service), lifecycle.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut serving = Box::pin(crate::server::serve(
+            listener,
+            app.clone(),
+            lifecycle,
+            std::future::pending(),
+            Duration::from_secs(1),
+        ));
+        assert!(futures_util::poll!(serving.as_mut()).is_pending());
+        let response = app.oneshot(generation_request()).await.unwrap();
+        assert_eq!(response.status(), 200);
+        axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let spans = recording.exporter.get_finished_spans().unwrap();
+        let server = spans
+            .iter()
+            .find(|span| span.span_kind == SpanKind::Server)
+            .unwrap();
+        assert_attribute(server, "gateway.has_guardrails", expected);
+    }
 }

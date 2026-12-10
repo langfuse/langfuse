@@ -3,11 +3,11 @@ import {
   type ToastErrorAnalytics,
   getToastErrorProperties,
 } from "@/src/features/notifications/toastAnalytics";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useSupportDrawer } from "@/src/features/support-chat";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
-import { AlertTriangle, Check, Copy, X } from "lucide-react";
+import { AlertTriangle, Check, Copy, X } from "@langfuse/icons";
 import { useRef } from "react";
 
 interface ErrorNotificationProps {
@@ -21,6 +21,23 @@ interface ErrorNotificationProps {
   traceId?: string;
   analytics: ToastErrorAnalytics;
 }
+
+const formatReportIssueMessage = (details: {
+  error: string;
+  description: string;
+  path?: string;
+  traceId?: string;
+}) => {
+  const lines = [
+    "I received the following error:",
+    "",
+    `Error: ${details.error}`,
+  ];
+  if (details.description) lines.push(`Description: ${details.description}`);
+  if (details.path) lines.push(`Path: ${details.path}`);
+  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
+  return `${lines.join("\n")}\n\n`;
+};
 
 export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
   error,
@@ -66,7 +83,7 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
     <div ref={captureShown} className="flex justify-between">
       <div className="flex min-w-[300px] flex-1 flex-col gap-2">
         <div className="flex items-center gap-2">
-          <AlertTriangle className={`icon-lg ${textColor}`} />
+          <AlertTriangle size="lg" __rawClassName={`${textColor}`} />
           <div className={`m-0 text-sm leading-tight font-bold ${textColor}`}>
             {error}
           </div>
@@ -97,11 +114,7 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
               aria-label="Copy error ID"
               title="Copy error ID"
             >
-              {isCopied ? (
-                <Check className="icon-base" />
-              ) : (
-                <Copy className="icon-base" />
-              )}
+              {isCopied ? <Check size="base" /> : <Copy size="base" />}
             </button>
           </div>
         )}
@@ -147,25 +160,8 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
         }}
         aria-label="Close"
       >
-        <X className="icon-base" />
+        <X size="base" />
       </button>
     </div>
   );
-};
-
-const formatReportIssueMessage = (details: {
-  error: string;
-  description: string;
-  path?: string;
-  traceId?: string;
-}) => {
-  const lines = [
-    "I received the following error:",
-    "",
-    `Error: ${details.error}`,
-  ];
-  if (details.description) lines.push(`Description: ${details.description}`);
-  if (details.path) lines.push(`Path: ${details.path}`);
-  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
-  return `${lines.join("\n")}\n\n`;
 };
