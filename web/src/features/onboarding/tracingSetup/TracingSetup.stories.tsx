@@ -243,8 +243,10 @@ export const ClaudeCodeWithSavedKey = meta.story({
       `--config LANGFUSE_PUBLIC_KEY=${PROJECT_ID}`,
     );
     await expect(canvasElement).toHaveTextContent(
-      "--config LANGFUSE_SECRET_KEY=<your-secret-key>",
+      "--config LANGFUSE_SECRET_KEY=sk-lf-YOUR_SECRET_KEY",
     );
+    // A shell reads < and > as redirection, so the placeholder holds neither.
+    await expect(canvasElement).not.toHaveTextContent("<your-secret-key>");
     // Step 1 offers the copy; step 2's block stays under its veil.
     await expect(
       canvas.getByRole("button", { name: "Copy command" }),
