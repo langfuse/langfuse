@@ -28,8 +28,8 @@ export class GroupMembersNotInOrgError extends InvalidRequestError {
 }
 
 /**
- * Which unique group column a write violated: the name (unique per org) or the
- * IdP's externalId. Null when the error is not a group uniqueness error.
+ * Which unique group column a write violated: the name (unique per org, ignoring
+ * case) or the IdP's externalId. Null when the error is not a group uniqueness error.
  */
 export function groupUniqueViolation(
   error: unknown,

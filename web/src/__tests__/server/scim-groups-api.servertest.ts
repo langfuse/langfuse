@@ -189,24 +189,16 @@ describe("SCIM Groups API", () => {
       expect(res.body.members).toEqual([]);
     });
 
-    it("returns 409 for a duplicate displayName (Entra requires unique names)", async () => {
+    it("returns 409 for a duplicate displayName, ignoring case (Entra requires unique names)", async () => {
       const displayName = uniqueName("dup");
       expect((await createGroup({ displayName })).status).toBe(201);
-      const res = await createGroup({ displayName });
+      const res = await createGroup({ displayName: displayName.toUpperCase() });
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({
         scimType: "uniqueness",
         detail:
           "A group with this displayName already exists in the organization",
       });
-    });
-
-    it("allows names that differ only in case", async () => {
-      const displayName = uniqueName("case");
-      expect((await createGroup({ displayName })).status).toBe(201);
-      expect(
-        (await createGroup({ displayName: displayName.toUpperCase() })).status,
-      ).toBe(201);
     });
 
     it("allows the same displayName in another organization", async () => {

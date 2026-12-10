@@ -940,7 +940,8 @@ model Group {
   id              String            @id @default(cuid())
   orgId           String            @map("org_id")
   organization    Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  // Unique per org (case-sensitive): Entra ID requires SCIM apps to keep group names unique.
+  // Unique per org, ignoring case (expression index in the migration): Entra ID
+  // requires unique group names and SCIM defines displayName as case-insensitive.
   displayName     String            @map("display_name")
   // Unique per org when set (partial index in the migration).
   externalId      String?           @map("external_id")
@@ -953,7 +954,7 @@ model Group {
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
 
-  @@unique([orgId, displayName])
+  @@index([orgId, displayName])
   @@map("groups")
 }
 

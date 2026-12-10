@@ -98,7 +98,7 @@ export async function listOrgMembersForGroups(db: Db, orgId: string) {
   return memberships.map(({ user }) => user);
 }
 
-// Group names are unique per org (case-sensitive).
+// Group names are unique per org, ignoring case (see the groups display_name index).
 function throwIfDuplicateName(error: unknown): never {
   if (groupUniqueViolation(error) === "displayName") {
     throw new LangfuseConflictError("A group with this name already exists");
