@@ -1,0 +1,11 @@
+{
+  "sourceHead": "75ab51a838a24f6039c29e9c2da5e7f788165e57",
+  "environment": "http://localhost:3019",
+  "data": "Fresh deterministic synthetic project, 28 days, activity-per-day160, mvp-cases; 3509 traces,14185 observations,17694 events",
+  "browser": "Chrome1366x768 light; browsers closed",
+  "result": "Fresh gallery/detail smoke: no page/API errors. Queued lower gallery cards intentionally retain loading slots. Wider fresh-project matrix deferred for handover. Earlier local10-check review documented separately.",
+  "files": [
+    "design-session-gallery.png",
+    "design-session-detail.png"
+  ]
+}
