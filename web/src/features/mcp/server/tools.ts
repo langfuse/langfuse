@@ -155,7 +155,9 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  const tools = enabled.flat();
+  const tools = enabled
+    .flat()
+    .filter(({ definition }) => definition.isAvailable?.(context) ?? true);
   const callable = automationCallableTools(tools, context);
   if (context.projectId) return callable;
   return callable.map(withProjectIdArgument);
@@ -180,6 +182,7 @@ export async function getEnabledTool(
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
     const tool = feature.tools.find((t) => t.definition.name === name);
     if (tool) {
+      if (tool.definition.isAvailable?.(context) === false) return undefined;
       return !feature.isEnabled || (await feature.isEnabled(context))
         ? tool
         : undefined;

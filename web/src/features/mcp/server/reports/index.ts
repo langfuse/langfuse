@@ -1,5 +1,4 @@
 import type { McpFeatureModule } from "../tools";
-import { haloUser } from "../../core/define-halo-only-tool";
 import { getReportTool, handleGetReport } from "./tools/getReport";
 import {
   getReportDocumentTool,
@@ -18,7 +17,6 @@ import {
 export const reportsFeature = {
   name: "reports",
   description: "Author and publish Halo reports.",
-  isEnabled: (context) => Boolean(haloUser(context)),
   tools: [
     { definition: getReportTool, handler: handleGetReport },
     { definition: getReportDocumentTool, handler: handleGetReportDocument },

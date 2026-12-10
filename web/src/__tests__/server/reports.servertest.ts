@@ -19,6 +19,7 @@ import { authenticator } from "@/src/features/apiKey/authenticator";
 import {
   canCallTool,
   getEnabledTool,
+  getEnabledTools,
   MCP_TOOLS,
 } from "@/src/features/mcp/server/tools";
 import { type ServerContext } from "@/src/features/mcp/types";
@@ -373,6 +374,9 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
       policies: [],
     },
   };
+  expect(
+    (await getEnabledTools(context)).map(({ definition }) => definition.name),
+  ).toContain("getReport");
   const display = [{ key: "status", label: "Status" }];
   const created = await handlePatchReportDraft(
     {
@@ -623,6 +627,9 @@ it("hides report tools from ordinary project credentials", async () => {
     accessAuditLogEnabled: false,
     auth: authenticated.context,
   };
+  const listedTools = (await getEnabledTools(context)).map(
+    ({ definition }) => definition.name,
+  );
   for (const name of [
     "getReport",
     "getReportDocument",
@@ -630,6 +637,7 @@ it("hides report tools from ordinary project credentials", async () => {
     "validateReport",
     "publishReport",
   ]) {
+    expect(listedTools).not.toContain(name);
     await expect(getEnabledTool(name, context)).resolves.toBeUndefined();
   }
 });

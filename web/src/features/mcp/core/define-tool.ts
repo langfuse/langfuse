@@ -19,7 +19,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { ProjectAction } from "@langfuse/shared/rbac";
 import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
-import type { AuthorizedServerContext } from "../types";
+import type { AuthorizedServerContext, ServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
@@ -102,6 +102,8 @@ export interface ToolDefinition<TName extends string = string> {
   name: TName;
   description: string;
   action: McpToolAction;
+  /** Server-only gate for discovery and call resolution. */
+  isAvailable?: (context: ServerContext) => boolean;
   inputSchema: Tool["inputSchema"];
   annotations?: ToolAnnotations;
   _meta?: ReturnType<typeof toMcpAppToolMeta>;

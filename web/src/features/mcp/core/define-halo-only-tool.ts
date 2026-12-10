@@ -8,10 +8,11 @@ import type { ServerContext } from "../types";
 import {
   defineTool,
   type DefineToolOptions,
+  type ToolDefinition,
   type ToolHandler,
 } from "./define-tool";
 
-export function haloUser(context: ServerContext) {
+function haloUser(context: ServerContext) {
   const principal = context.auth?.principal;
   if (
     principal?.kind === "apiKey" &&
@@ -38,8 +39,8 @@ export function defineHaloOnlyTool<Input, const Name extends string>(
       typeof __dangerouslySkipAuthz
     >;
   },
-) {
-  return defineTool<Input, Name>({
+): [ToolDefinition<Name>, ToolHandler<Input>] {
+  const [definition, handler] = defineTool<Input, Name>({
     ...options,
     handler: async (input, context, request) => {
       const userId = haloUser(context);
@@ -54,4 +55,8 @@ export function defineHaloOnlyTool<Input, const Name extends string>(
       return options.handler(input, { ...context, userId }, request);
     },
   });
+  return [
+    { ...definition, isAvailable: (context) => Boolean(haloUser(context)) },
+    handler,
+  ];
 }
