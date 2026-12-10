@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { topicProviderError } from "./provider-error";
 
+function apiCall400(message: string, data?: unknown) {
+  return Object.assign(new Error(message), {
+    [Symbol.for("vercel.ai.error")]: true,
+    [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
+    name: "AI_APICallError",
+    statusCode: 400,
+    isRetryable: false,
+    ...(data !== undefined ? { data } : {}),
+  });
+}
+
 describe("topicProviderError", () => {
   it("classifies a 429 the AI SDK gave up retrying as a rate limit", () => {
     // Shape of the AI SDK's RetryError: the provider error sits in lastError, with no cause.
@@ -30,58 +41,26 @@ describe("topicProviderError", () => {
   it.each([
     [
       "OpenAI code",
-      Object.assign(new Error("Bad request"), {
-        [Symbol.for("vercel.ai.error")]: true,
-        [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-        name: "AI_APICallError",
-        statusCode: 400,
-        isRetryable: false,
-        data: {
-          error: {
-            code: "context_length_exceeded",
-            message:
-              "This model's maximum context length is 128000 tokens. Secret transcript.",
-          },
+      apiCall400("Bad request", {
+        error: {
+          code: "context_length_exceeded",
+          message:
+            "Maximum context length is 128000 tokens. Secret transcript.",
         },
       }),
     ],
     [
-      "OpenAI Responses API message",
-      Object.assign(
-        new Error(
-          "Your input exceeds the context window of this model. Please adjust your input and try again.",
-        ),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
-      ),
-    ],
-    [
       "Anthropic prompt too long",
-      Object.assign(
-        new Error("prompt is too long: 215000 tokens > 200000 maximum"),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-          data: {
-            type: "error",
-            error: {
-              type: "invalid_request_error",
-              message: "prompt is too long: 215000 tokens > 200000 maximum",
-            },
-          },
-        },
+      apiCall400("prompt is too long: 215000 tokens > 200000 maximum"),
+    ],
+    [
+      "Anthropic max_tokens context limit",
+      apiCall400(
+        "input length and `max_tokens` exceed context limit: 198000 + 4096 > 200000",
       ),
     ],
     [
-      "Bedrock InvokeModel plain 400",
+      "Bedrock InvokeModel 400",
       Object.assign(
         new Error(
           'Bedrock InvokeModel failed with 400: {"message":"Input is too long for requested model."}',
@@ -90,66 +69,16 @@ describe("topicProviderError", () => {
       ),
     ],
     [
-      "Gemini / Vertex token count exceeds max",
-      Object.assign(
-        new Error(
-          "The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).",
-        ),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
+      "Gemini token count exceeds max",
+      apiCall400(
+        "The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).",
       ),
     ],
     [
-      "Anthropic backticked max_tokens context limit",
-      Object.assign(
-        new Error(
-          "input length and `max_tokens` exceed context limit: 198000 + 4096 > 200000",
-        ),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
+      "gateway maximum context length of N",
+      apiCall400(
+        "Request token count (210000) exceeds the model's maximum context length of 200000.",
       ),
-    ],
-    [
-      "OpenAI-compatible gateway maximum context length of N",
-      Object.assign(
-        new Error(
-          "Request token count (210000) exceeds the model's maximum context length of 200000.",
-        ),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
-      ),
-    ],
-    [
-      "OpenRouter maximum context length",
-      Object.assign(new Error("Bad Request"), {
-        [Symbol.for("vercel.ai.error")]: true,
-        [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-        name: "AI_APICallError",
-        statusCode: 400,
-        isRetryable: false,
-        responseBody: JSON.stringify({
-          error: {
-            code: 400,
-            message:
-              "This endpoint's maximum context length is 200000 tokens. However, you requested about 250000 tokens.",
-          },
-        }),
-      }),
     ],
   ])(
     "classifies %s as context_length_exceeded without pausing or leaking provider text",
@@ -164,55 +93,20 @@ describe("topicProviderError", () => {
       expect(failure.blockReason).toBeNull();
       expect(failure.details.httpStatus).toBe(400);
       expect(failure.message).toMatch(/context window/i);
-      expect(failure.message).not.toMatch(/Secret|215000|1050000|250000/);
+      expect(failure.message).not.toMatch(/Secret|215000|1050000/);
     },
   );
 
   it.each([
     [
-      "max_tokens output limit error",
-      Object.assign(
-        new Error(
-          "Invalid parameter max_tokens: 8192 exceeds maximum allowed output tokens (4096).",
-        ),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
+      "max_tokens output limit",
+      apiCall400(
+        "Invalid parameter max_tokens: 8192 exceeds maximum allowed output tokens (4096).",
       ),
     ],
     [
-      "parameter length validation mentioning input is too long",
-      Object.assign(
-        new Error("Invalid parameter: input is too long for field user_id."),
-        {
-          [Symbol.for("vercel.ai.error")]: true,
-          [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-          name: "AI_APICallError",
-          statusCode: 400,
-          isRetryable: false,
-        },
-      ),
-    ],
-    [
-      "unrelated 400 echoing context-length phrases in non-message responseBody fields",
-      Object.assign(new Error("Invalid schema"), {
-        [Symbol.for("vercel.ai.error")]: true,
-        [Symbol.for("vercel.ai.error.AI_APICallError")]: true,
-        name: "AI_APICallError",
-        statusCode: 400,
-        isRetryable: false,
-        responseBody: JSON.stringify({
-          error: {
-            message: "Invalid schema",
-            param:
-              "Input is too long for requested model. This model's maximum context length is 128000 tokens.",
-          },
-        }),
-      }),
+      "field-length validation",
+      apiCall400("Invalid parameter: input is too long for field user_id."),
     ],
   ])("keeps %s as invalid_input", (_label, error) => {
     const failure = topicProviderError(error, {

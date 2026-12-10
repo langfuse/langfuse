@@ -144,6 +144,16 @@ const contentFilterErrorSchema = z.object({
   error: z.object({ code: z.literal("content_filter") }),
 });
 
+const providerErrorDataSchema = z.object({
+  error: z
+    .object({
+      code: z.unknown().optional(),
+      message: z.string().optional(),
+    })
+    .optional(),
+  message: z.string().optional(),
+});
+
 const CONTEXT_LENGTH_ERROR_CODES = new Set([
   "context_length_exceeded",
   "context_window_exceeded",
@@ -152,97 +162,35 @@ const CONTEXT_LENGTH_ERROR_CODES = new Set([
 ]);
 
 const CONTEXT_LENGTH_ERROR_PATTERNS = [
-  /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded(?:error)?\b/i,
-  /\b(?:model|endpoint)'?s maximum (?:context|prompt) length (?:is|of) \d+/i,
-  /\bmaximum context length (?:is|of) \d+ tokens\b/i,
-  /\btoo large for model with \d+ maximum context length\b/i,
+  /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded\b/i,
+  /\bmaximum (?:context|prompt) length (?:is|of) \d+/i,
   /\bexceeds? (?:the )?(?:(?:model|endpoint)'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
   /\binput length and [`'"]?max_tokens[`'"]? exceed context limit\b/i,
-  /\bprompt is too long:\s*\d+\s+tokens\b/i,
-  /\binput is too long for requested model\b/i,
-  /\b(?:prompt|input)\s+tokens?\s+limit\s+exceeded\b/i,
-  /\b(?:input|prompt)\s+token(?:s|\s+count)\b[^.\n]{0,30}\bexceeds?\b[^.\n]{0,30}\b(?:max(?:imum)?|limit)\b/i,
-  /\bprompt exceeds the maximum number of tokens\b/i,
-  /\btoo many input tokens\b/i,
+  /\b(?:prompt is too long:\s*\d+\s+tokens|input is too long for requested model|too many input tokens)\b/i,
+  /\b(?:input|prompt) token(?:s| count)[^.\n]{0,30}exceeds?[^.\n]{0,30}(?:max(?:imum)?|limit)\b/i,
 ];
 
-function toRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function parseJsonRecord(text: string): Record<string, unknown> | undefined {
-  try {
-    return toRecord(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
-}
-
-function hasContextLengthSignal(codes: string[], messages: string[]): boolean {
-  if (codes.some((code) => CONTEXT_LENGTH_ERROR_CODES.has(code.toLowerCase())))
-    return true;
-  return messages.some((text) =>
-    CONTEXT_LENGTH_ERROR_PATTERNS.some((pattern) => pattern.test(text)),
-  );
-}
-
-function collectDataSignals(
-  value: unknown,
-  codes: string[],
-  messages: string[],
-): void {
-  const data = toRecord(value);
-  if (!data) return;
-  const nestedError = toRecord(data.error);
-  for (const candidate of [data, nestedError]) {
-    if (!candidate) continue;
-    for (const key of ["code", "type"]) {
-      const field = candidate[key];
-      if (typeof field === "string") codes.push(field);
-    }
-    if (typeof candidate.message === "string") messages.push(candidate.message);
-  }
-}
-
-function collectResponseBodySignals(
-  responseBody: unknown,
-  codes: string[],
-  messages: string[],
-): void {
-  if (typeof responseBody !== "string") return;
-  // Parse structured JSON fields rather than scanning raw responseBody text, which may echo request parameters.
-  collectDataSignals(parseJsonRecord(responseBody), codes, messages);
-}
-
 function isContextLengthExceededError(error: unknown): boolean {
-  const codes: string[] = [];
-  const messages: string[] = [];
-
   const providerError = getLLMErrorInfo(error)?.providerError;
-  if (providerError) {
-    if (typeof providerError.message === "string")
-      messages.push(providerError.message);
-    collectDataSignals(providerError.data, codes, messages);
-    collectResponseBodySignals(providerError.responseBody, codes, messages);
-  }
-
-  let current = error;
-  for (
-    let depth = 0;
-    depth < 4 && current && typeof current === "object";
-    depth++
-  ) {
-    const record = current as Record<string, unknown>;
-    if (typeof record.code === "string") codes.push(record.code);
-    if (typeof record.message === "string") messages.push(record.message);
-    collectDataSignals(record.data, codes, messages);
-    collectResponseBodySignals(record.responseBody, codes, messages);
-    current = record.cause ?? record.lastError;
-  }
-
-  return hasContextLengthSignal(codes, messages);
+  const parsed = providerErrorDataSchema.safeParse(providerError?.data);
+  const data = parsed.success ? parsed.data : undefined;
+  const code = data?.error?.code;
+  if (
+    typeof code === "string" &&
+    CONTEXT_LENGTH_ERROR_CODES.has(code.toLowerCase())
+  )
+    return true;
+  const messages = [
+    providerError?.message,
+    data?.error?.message,
+    data?.message,
+    error instanceof Error ? error.message : undefined,
+  ];
+  return messages.some(
+    (text) =>
+      typeof text === "string" &&
+      CONTEXT_LENGTH_ERROR_PATTERNS.some((pattern) => pattern.test(text)),
+  );
 }
 
 /** Provider error strings can echo request/response content; retain only status. */
