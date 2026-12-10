@@ -8,7 +8,7 @@ import {
   BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
-} from "@/src/components/design-system/charts/constants";
+} from "@/src/components/design-system/charts/constants.pure";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
