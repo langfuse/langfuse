@@ -66,6 +66,7 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { useSession } from "next-auth/react";
 import { ObservationPreview } from "./ObservationPreview";
 import type { IOPreviewPretty } from "../IOPreview/IOPreviewPretty";
+import { AppPlacements } from "@/src/features/apps/components/AppPlacements";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { DetailAttributesTab } from "../DetailAttributesTab";
 import { buildModelParameters } from "@/src/features/traces/fns/buildModelParameters";
@@ -496,6 +497,17 @@ export function ConnectedObservationDetailView({
             />
 
             <Tabs.Content value="preview" layout="fill">
+              {observation.type === "TOOL" && observation.name ? (
+                <AppPlacements
+                  projectId={projectId}
+                  target={{ surface: "tool_call", toolName: observation.name }}
+                  resource={{
+                    type: "observation",
+                    id: observation.id,
+                    traceId,
+                  }}
+                />
+              ) : null}
               <ObservationPreview
                 currentView={currentView}
                 previewKey={observation.id}

@@ -116,6 +116,13 @@ export function useFilteredNavigation(
 
   const routerProjectId = router.query.projectId as string | undefined;
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
+  const { data: appsEnabled } = api.apps.enabled.useQuery(
+    { projectId: routerProjectId ?? "" },
+    {
+      enabled: internalFeaturesEnabled && isLangfuseCloud && !!routerProjectId,
+      staleTime: 60_000,
+    },
+  );
   const forceV3Experience = useForceV3Experience(routerProjectId);
   const routerOrganizationId = router.query.organizationId as
     | string
@@ -158,6 +165,7 @@ export function useFilteredNavigation(
   const filteredRoutes = useMemo(() => {
     return applyNavigationFilters(ROUTES, filterContext, organization).filter(
       (route) =>
+        (route.id !== "apps" || appsEnabled === true) &&
         (route.id !== "v4-migration" || migrationProject !== null) &&
         (route.id !== "gateway-ingestion-project" ||
           gatewayIngestionProjectId !== null) &&
@@ -165,6 +173,7 @@ export function useFilteredNavigation(
     );
   }, [
     filterContext,
+    appsEnabled,
     organization,
     migrationProject,
     gatewayIngestionProjectId,

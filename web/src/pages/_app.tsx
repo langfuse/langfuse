@@ -8,7 +8,11 @@ import { type AppType } from "next/app";
 import Head from "next/head";
 import { type Session } from "next-auth";
 import { SessionProvider, useSession } from "next-auth/react";
-import { setUser } from "@sentry/nextjs";
+import { getReplay, setUser } from "@sentry/nextjs";
+import {
+  isAppsTelemetryLocation,
+  scrubAppQueryTelemetry,
+} from "@/src/utils/appQueryTelemetry";
 import {
   clearV4BetaEnabledSentryTag,
   setV4BetaEnabledSentryTag,
@@ -109,7 +113,11 @@ import {
 // a compliance-sensitive flag.
 const isPostHogSessionRecordingEnabled =
   env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined &&
-  isProductAnalyticsAvailable();
+  isProductAnalyticsAvailable() &&
+  !(
+    typeof window !== "undefined" &&
+    isAppsTelemetryLocation(window.location.href)
+  );
 
 // Check that PostHog is client-side (used to handle Next.js SSR), that env vars
 // are set, and that the deployment region runs product analytics at all.
@@ -123,6 +131,7 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       if (process.env.NODE_ENV === "development") posthog.debug();
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
+    before_send: (event) => scrubAppQueryTelemetry(event),
     session_recording: {
       maskAllInputs: true,
       // Custom editors and the trace search composer render customer text in
@@ -132,9 +141,10 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       // the surrounding UI without capturing customer input/output values.
       blockClass: "ph-no-capture",
       maskCapturedNetworkRequestFn(request) {
-        request.requestBody = request.requestBody ? "REDACTED" : undefined;
-        request.responseBody = request.responseBody ? "REDACTED" : undefined;
-        return request;
+        const clean = scrubAppQueryTelemetry(request);
+        clean.requestBody = request.requestBody ? "REDACTED" : undefined;
+        clean.responseBody = request.responseBody ? "REDACTED" : undefined;
+        return clean;
       },
     },
     autocapture: false,
@@ -154,19 +164,28 @@ const MyApp: AppType<{ session: Session | null }> = ({
   const authBasePath = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/auth`;
 
   useEffect(() => {
-    // PostHog (cloud.langfuse.com)
-    if (isPostHogClientEnabled()) {
-      const handleRouteChange = () => {
+    const handleRouteStart = (url: string) => {
+      if (isAppsTelemetryLocation(url)) {
+        // Both SDKs stop synchronously before their asynchronous teardown.
+        // Discard the pending Sentry segment rather than flushing app state.
+        getReplay()
+          ?.stop({ flush: false })
+          .catch(() => undefined);
+        if (isPostHogClientEnabled()) posthog.stopSessionRecording();
+      }
+    };
+    const handleRouteChange = () => {
+      if (isPostHogClientEnabled()) {
         posthog.capture("$pageview");
-      };
-      router.events.on("routeChangeComplete", handleRouteChange);
-
-      return () => {
-        router.events.off("routeChangeComplete", handleRouteChange);
-      };
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      }
+    };
+    router.events.on("routeChangeStart", handleRouteStart);
+    router.events.on("routeChangeComplete", handleRouteChange);
+    return () => {
+      router.events.off("routeChangeStart", handleRouteStart);
+      router.events.off("routeChangeComplete", handleRouteChange);
+    };
+  }, [router.events]);
 
   const page = (
     <>

@@ -7,6 +7,7 @@ import {
 import type { AnnotationCommentFlush } from "@/src/features/scores/types";
 import { AnnotationDrawerSection } from "../shared/AnnotationDrawerSection";
 import { AnnotationProcessingLayout } from "../shared/AnnotationProcessingLayout";
+import { AppPlacements } from "@/src/features/apps/components/AppPlacements";
 
 interface TraceAnnotationProcessorProps {
   item: AnnotationQueueItem & {
@@ -61,7 +62,24 @@ export const TraceAnnotationProcessor: React.FC<
 
   return (
     <AnnotationProcessingLayout
-      leftPanel={leftPanel}
+      leftPanel={
+        <>
+          <AppPlacements
+            projectId={projectId}
+            target={{ surface: "annotation_queue", queueId: item.queueId }}
+            resource={
+              item.parentTraceId
+                ? {
+                    type: "observation",
+                    id: item.objectId,
+                    traceId: item.parentTraceId,
+                  }
+                : { type: "trace", id: item.objectId }
+            }
+          />
+          {leftPanel}
+        </>
+      }
       rightPanel={rightPanel}
       projectId={projectId}
     />

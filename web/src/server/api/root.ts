@@ -1,4 +1,5 @@
 import { createTRPCRouter } from "@/src/server/api/trpc";
+import { appsRouter } from "@/src/features/apps/server/router";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
 import { eventsRouter } from "@/src/features/events/server/eventsRouter";
@@ -80,6 +81,7 @@ import { featureEnablementRequestsRouter } from "@/src/features/feature-enableme
  * All routers added in /api/routers should be manually added here.
  */
 export const appRouter = createTRPCRouter({
+  apps: appsRouter,
   featureEnablementRequests: featureEnablementRequestsRouter,
   topics: topicsRouter,
   annotationQueues: queueRouter,

@@ -6,6 +6,7 @@ import {
 import type { AnnotationCommentFlush } from "@/src/features/scores/types";
 import { AnnotationDrawerSection } from "../shared/AnnotationDrawerSection";
 import { AnnotationProcessingLayout } from "../shared/AnnotationProcessingLayout";
+import { AppPlacements } from "@/src/features/apps/components/AppPlacements";
 import { SessionIO } from "@/src/features/sessions/SessionPages";
 import { LazyTraceEventsRow } from "@/src/features/sessions/TraceEventsRow";
 import {
@@ -427,7 +428,16 @@ export const SessionAnnotationProcessor: React.FC<
 
   return (
     <AnnotationProcessingLayout
-      leftPanel={leftPanel}
+      leftPanel={
+        <>
+          <AppPlacements
+            projectId={projectId}
+            target={{ surface: "annotation_queue", queueId: item.queueId }}
+            resource={{ type: "session", id: item.objectId }}
+          />
+          {leftPanel}
+        </>
+      }
       rightPanel={rightPanel}
       projectId={projectId}
     />

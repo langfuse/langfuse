@@ -14,6 +14,10 @@ import {
   STALE_CHUNK_PARSE_FINGERPRINT,
 } from "@/src/utils/sentryFilters";
 import { applyCachedV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
+import {
+  isAppsTelemetryLocation,
+  scrubAppQueryTelemetry,
+} from "@/src/utils/appQueryTelemetry";
 
 const sensitiveFieldNames = [
   "forwarded",
@@ -128,7 +132,7 @@ Sentry.init({
     }
 
     scrubUserEmailFromEvent(event);
-    return event;
+    return scrubAppQueryTelemetry(event);
   },
 
   // Pageload/navigation use traceLifecycle: "static", so wrap for SpanJSON.data.
@@ -136,11 +140,13 @@ Sentry.init({
   // email-named span attributes before they leave the browser.
   beforeSendSpan: Sentry.withStaticSpan((span) => {
     scrubEmailFromSpanAttributes(span.data);
-    return span;
+    return scrubAppQueryTelemetry(span);
   }),
 
   integrations: [
-    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA"
+    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA" ||
+    (typeof window !== "undefined" &&
+      isAppsTelemetryLocation(window.location?.href ?? ""))
       ? []
       : [
           Sentry.replayIntegration({

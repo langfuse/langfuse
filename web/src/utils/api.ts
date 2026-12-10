@@ -824,10 +824,16 @@ export const api = createTRPCNext<AppRouter>({
         buildIdLink(),
         requestTooLargeDiagnosticsLink(),
         loggerLink({
+          // App inputs and mount results contain source and context, so they
+          // never enter console logging or its telemetry integrations.
           // Only enable in development - production logs would be captured by Sentry
           // in an unreadable format. We handle 5xx errors via reportError in
           // handleTrpcError and use DataDog for additional server-side logging.
-          enabled: () => process.env.NODE_ENV === "development",
+          enabled: (opts) =>
+            process.env.NODE_ENV === "development" &&
+            "path" in opts &&
+            typeof opts.path === "string" &&
+            !opts.path.startsWith("apps."),
         }),
         splitLink({
           condition(op) {

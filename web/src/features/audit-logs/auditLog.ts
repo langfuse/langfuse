@@ -26,6 +26,9 @@ import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
 type AuditableResource =
+  | "app"
+  | "appVersion"
+  | "appPlacement"
   | "annotationQueue"
   | "annotationQueueItem"
   | "annotationQueueAssignment"

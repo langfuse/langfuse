@@ -107,6 +107,7 @@ import { type PresetSelection } from "@/src/features/dashboard/components/home-p
 import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
 import { DashboardBlocksAddMenu } from "@/src/features/dashboard-blocks/DashboardBlocksAddMenu";
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
+import { AppPlacements } from "@/src/features/apps/components/AppPlacements";
 
 // Position for a tile inserted "next to" an anchor tile: same size,
 // immediately to the right when that fits the 12-column grid, otherwise
@@ -1725,15 +1726,22 @@ function DashboardDetailView({
                       </div>
                     )}
                     {showEmptyState && (
-                      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-24">
-                        <p className="text-muted-foreground text-sm">
-                          No widgets yet
-                        </p>
-                        <DashboardBlocksAddMenu
-                          text="Add your first widget"
-                          onExistingWidget={handleAddWidget}
+                      <>
+                        <AppPlacements
+                          projectId={projectId}
+                          target={{ surface: "dashboard_widget", dashboardId }}
+                          resource={null}
                         />
-                      </div>
+                        <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-24">
+                          <p className="text-muted-foreground text-sm">
+                            No widgets yet
+                          </p>
+                          <DashboardBlocksAddMenu
+                            text="Add your first widget"
+                            onExistingWidget={handleAddWidget}
+                          />
+                        </div>
+                      </>
                     )}
                     {!dashboard.isPending &&
                       dashboardDefinition &&
