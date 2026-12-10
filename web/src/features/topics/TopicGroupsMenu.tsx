@@ -45,7 +45,7 @@ export function TopicGroupsMenu({
   ).length;
   const openGroup = groups.find((group) => group.id === controls.openGroupId);
   return (
-    <span className="flex shrink-0 items-center gap-1">
+    <span className="ph-no-capture flex shrink-0 items-center gap-1">
       <FloatingController
         open={open}
         onOpenChange={setOpen}
@@ -125,7 +125,15 @@ export function TopicGroupsMenu({
                 <MenuRow
                   name={unassigned.name}
                   color={unassigned.color}
-                  value={value(unassigned.count)}
+                  // Hidden, shares count assigned traces only; Unassigned stays a share of all traces.
+                  value={
+                    topicValue(
+                      unassigned.count,
+                      controls.showUnassigned
+                        ? total
+                        : total + unassigned.count,
+                    ).primary
+                  }
                   shown={controls.showUnassigned}
                   onShownChange={controls.setShowUnassigned}
                 />

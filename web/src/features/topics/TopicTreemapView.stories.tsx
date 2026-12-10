@@ -450,7 +450,7 @@ export const GroupedParents = meta.story({
 
 /** An open group is one frame: its header switches groups, its close button returns to all. */
 export const OpenGroup = meta.story({
-  name: "(Test) An open group lists its traces, switches from its header and closes back to all groups",
+  name: "(Test) An open group lists its traces, switches from its header dropping the pick, and closes back to all groups",
   ...groupedStory(outcomeGroupsStory),
   play: async ({ canvas }) => {
     await userEvent.click(
@@ -486,6 +486,12 @@ export const OpenGroup = meta.story({
     await expect(
       await canvas.findByRole("button", {
         name: /^Empty completion returned, 40 traces/,
+      }),
+    ).toBeVisible();
+    // The topic picked in the previous group no longer drives the list.
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /Generation ended without output/,
       }),
     ).toBeVisible();
     await userEvent.click(

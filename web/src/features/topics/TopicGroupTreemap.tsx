@@ -174,6 +174,7 @@ function OpenGroupFrame({
             onClick={showAll}
           />
           <DropdownMenu
+            noCapture
             ariaLabel={`Switch ${noun.slice(0, -1)}`}
             items={groups.map((group) => ({
               id: group.id,

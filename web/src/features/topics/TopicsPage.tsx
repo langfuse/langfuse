@@ -1,5 +1,9 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
+import {
+  partitionTopicTraceFilters,
+  pickedTopicId,
+} from "./topic-trace-filters";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
@@ -589,6 +593,18 @@ function TopicsWorkspaceContent({
           groupKind: groupKind(groupId),
         });
       groupView.openGroup(groupId);
+      // A topic picked in the scatter's search bar must not outlive a group switch.
+      const { activeFacetFilters, otherFacetFilters, traceFieldFilters } =
+        partitionTopicTraceFilters(
+          traceFilters.filters,
+          groupFacet,
+          shownResults.data?.facets,
+        );
+      if (
+        groupFacet &&
+        pickedTopicId(activeFacetFilters, groupFacet, traceFilters.searchQuery)
+      )
+        traceFilters.setFilters([...otherFacetFilters, ...traceFieldFilters]);
     },
     setGroupShown: (groupId, shown) => {
       capture("topics:group_visibility_changed", {
@@ -718,9 +734,9 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
-        // Grouped facets move the Unassigned switch into the groups menu.
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
         const viewOptions =
-          facetGroups.groups.length > 0 && groupFacet ? (
+          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
               total={

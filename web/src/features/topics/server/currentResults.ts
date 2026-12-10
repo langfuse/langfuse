@@ -201,11 +201,14 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
   );
   return maps.map(({ facet, run, window, membersOnly, outcome }) => {
     const count = countsByFacet.get(facet.id)!;
-    const current = new Map(run?.topics.map((topic) => [topic.topicId, topic]));
     const grouping = topicGrouping(
       run?.topics ?? [],
       new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
       hiddenLabels.get(facet.id) ?? [],
+    );
+    // Parents group topics and never get a tile, even if a trace was assigned to one.
+    const current = new Map(
+      grouping.leaves.map((topic) => [topic.topicId, topic]),
     );
     const topics = count.topics.flatMap((topic) => {
       const definition = current.get(topic.topicId);
@@ -271,9 +274,10 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
   });
 }
 
-const displaySettingsSchema = z.object({
-  hiddenLabels: z.array(z.string()).catch([]).default([]),
-});
+// A malformed settings row only loses its hidden labels.
+const displaySettingsSchema = z
+  .object({ hiddenLabels: z.array(z.string()).catch([]).default([]) })
+  .catch({ hiddenLabels: [] });
 
 /** Each facet's categories hidden by default, from its unversioned display settings. */
 async function facetHiddenLabels(projectId: string, facetIds: string[]) {

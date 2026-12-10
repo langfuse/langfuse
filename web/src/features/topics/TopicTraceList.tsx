@@ -284,8 +284,7 @@ export function TopicTraceList({
             ) : (
               totalCount !== null && (
                 <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                  · {shareOf ? `${shareLabel(totalCount, shareOf)} · ` : ""}
-                  {traceCountLabel(totalCount)}
+                  · {countLabel(totalCount, shareOf)}
                 </span>
               )
             )}
@@ -382,6 +381,11 @@ type TopicTraceListProps = {
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
 };
+
+function countLabel(count: number, shareOf: number | undefined) {
+  const traces = traceCountLabel(count);
+  return shareOf ? `${shareLabel(count, shareOf)} · ${traces}` : traces;
+}
 
 function traceCountLabel(count: number) {
   return `${count.toLocaleString()} traces`;

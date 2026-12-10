@@ -76,8 +76,16 @@ export function ScatterTopicsView({
   const peekTraceId =
     typeof router.query.peek === "string" ? router.query.peek : null;
   // The rows are the map's legend, so they take the scatter's colors.
-  const { topics: flatTopics, total } = prepareTopicDisplay(facet, "treemap");
-  const groups = groupControls ? prepareTopicGroups(facet, flatTopics) : [];
+  // Stable groups keep the grouped map's model, so re-renders don't rebuild the scene.
+  const grouped = groupControls !== undefined;
+  const { flatTopics, total, groups } = useMemo(() => {
+    const display = prepareTopicDisplay(facet, "treemap");
+    return {
+      flatTopics: display.topics,
+      total: display.total,
+      groups: grouped ? prepareTopicGroups(facet, display.topics) : [],
+    };
+  }, [facet, grouped]);
   const unassignedTopic = flatTopics.find(
     (topic) => topic.id === UNASSIGNED_TOPIC_ID,
   );

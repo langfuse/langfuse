@@ -54,7 +54,14 @@ export function TopicTreemapView({
   groupControls,
 }: TopicTreemapViewProps) {
   const capture = useTopicsCapture();
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  // A pick belongs to the group view it was made in, so switching groups drops it.
+  const openGroupId = groupControls?.openGroupId ?? null;
+  const [pick, setPick] = useState<{
+    topicId: string;
+    openGroupId: string | null;
+  } | null>(null);
+  const selectedTopicId =
+    pick?.openGroupId === openGroupId ? pick.topicId : null;
   const { topics: flatTopics, total } = prepareTopicDisplay(facet, "treemap");
   const groups = groupControls ? prepareTopicGroups(facet, flatTopics) : [];
   const unassigned = flatTopics.find(
@@ -91,7 +98,7 @@ export function TopicTreemapView({
         surface: "tile",
         isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
       });
-    setSelectedTopicId(topicId === selectedTopicId ? null : topicId);
+    setPick(topicId === selectedTopicId ? null : { topicId, openGroupId });
   }
   const horizontal = sideBySide && isWide;
   if (facet.topics.length === 0) {

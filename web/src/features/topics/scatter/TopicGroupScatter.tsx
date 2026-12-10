@@ -44,7 +44,7 @@ export function TopicGroupScatter({
   const visible = open
     ? [open]
     : groups.filter((group) => controls.shownGroupIds.has(group.id));
-  const visibleKey = visible.map((group) => group.id).join(",");
+  const visibleKey = JSON.stringify(visible.map((group) => group.id));
   const showUnassigned = !open && controls.showUnassigned;
   const { data, topics } = useMemo(() => {
     const groupOfTopic = new Map(
@@ -52,7 +52,7 @@ export function TopicGroupScatter({
         group.topics.map((topic) => [topic.id, group.id] as const),
       ),
     );
-    const visibleIds = new Set(visibleKey.split(","));
+    const visibleIds = new Set(JSON.parse(visibleKey) as string[]);
     const source = query.data;
     if (source?.status !== "ready") return { data: source, topics: [] };
     const points = source.points.flatMap((point) => {
