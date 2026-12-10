@@ -1,5 +1,4 @@
 /* eslint-disable @repo/no-length-as-boolean */
-import { type Control } from "react-hook-form";
 import { type z } from "zod";
 import {
   BlobStorageIntegrationType,
@@ -14,10 +13,7 @@ import {
   GCS_USE_DEFAULT_CREDENTIALS,
   StorageIntegrationAuthType,
 } from "@langfuse/shared";
-import type {
-  blobStorageIntegrationFormSchema,
-  BlobStorageIntegrationFormSchema,
-} from "@/src/features/blobstorage-integration/types";
+import type { blobStorageIntegrationFormSchema } from "@/src/features/blobstorage-integration/types";
 import { getExportSourceFormValue } from "@/src/features/analytics-integrations/exportSource";
 
 // Pre-parse (input) shape of the form; zod defaults make some fields optional.
@@ -25,11 +21,13 @@ export type BlobStorageFormValues = z.input<
   typeof blobStorageIntegrationFormSchema
 >;
 
-// Control handle shared by the form's field-group components.
-export type BlobStorageFormControl = Control<
-  BlobStorageFormValues,
-  unknown,
-  BlobStorageIntegrationFormSchema
+export type BlobStorageFieldChange = <K extends keyof BlobStorageFormValues>(
+  name: K,
+  value: BlobStorageFormValues[K],
+) => void;
+
+export type BlobStorageFieldErrors = Partial<
+  Record<keyof BlobStorageFormValues, string>
 >;
 
 // Without a stored trace group the traces export is full, so show every trace

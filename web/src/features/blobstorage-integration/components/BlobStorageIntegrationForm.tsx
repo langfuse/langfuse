@@ -1,20 +1,13 @@
 import { useMemo, type ReactNode } from "react";
-import { useForm, useWatch } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/src/components/ui/button";
 import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/src/components/ui/form";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
+  type FieldErrors,
+  useForm,
+  useFormState,
+  useWatch,
+} from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   type AnalyticsIntegrationExportSource,
-  BlobStorageIntegrationFileType,
   type ExportSourceContext,
 } from "@langfuse/shared";
 import {
@@ -22,12 +15,24 @@ import {
   type BlobStorageIntegrationFormSchema,
 } from "@/src/features/blobstorage-integration/types";
 import { isExportSourceSelectable } from "@/src/features/analytics-integrations/exportSource";
-import { type BlobStorageFormValues } from "@/src/features/blobstorage-integration/components/formValues";
-import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
-import { ExportScheduleFields } from "@/src/features/blobstorage-integration/components/ExportScheduleFields";
-import { ExportSourceField } from "@/src/features/blobstorage-integration/components/ExportSourceField";
-import { ExportFieldGroupsField } from "@/src/features/blobstorage-integration/components/ExportFieldGroupsField";
+import {
+  type BlobStorageFieldErrors,
+  type BlobStorageFormValues,
+} from "@/src/features/blobstorage-integration/components/formValues";
+import { BlobStorageIntegrationFormView } from "@/src/features/blobstorage-integration/components/BlobStorageIntegrationFormView";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
+
+function toFieldErrors(
+  errors: FieldErrors<BlobStorageFormValues>,
+): BlobStorageFieldErrors {
+  const messages: BlobStorageFieldErrors = {};
+  for (const key of Object.keys(errors) as (keyof BlobStorageFormValues)[]) {
+    const message = errors[key]?.message;
+    if (typeof message === "string") messages[key] = message;
+  }
+  return messages;
+}
 
 // Disposable draft layer. The container mounts one instance per entity
 // identity (project + config existence, via React key) after all async
@@ -66,10 +71,7 @@ export const BlobStorageIntegrationForm = ({
   // unsaved edits that the persisted entity does not reflect.
   children?: (state: { isDirty: boolean }) => ReactNode;
 }) => {
-  // Block the save when the persisted source is no longer selectable rather
-  // than silently rewriting it (LFE-10296). The policy context is fixed for
-  // the lifetime of this mount: it derives from the project and config
-  // identity, and any identity change remounts the form via the container key.
+  const { isLangfuseCloud } = useLangfuseCloudRegion();
   const formSchema = useMemo(
     () =>
       blobStorageIntegrationFormSchema.superRefine((data, ctx) => {
@@ -85,23 +87,23 @@ export const BlobStorageIntegrationForm = ({
     [exportSourceCtx],
   );
 
-  const blobStorageForm = useForm({
+  const blobStorageForm = useForm<
+    BlobStorageFormValues,
+    unknown,
+    BlobStorageIntegrationFormSchema
+  >({
     resolver: zodResolver(formSchema),
     defaultValues: initialValues,
   });
 
-  const control = blobStorageForm.control;
-  const fileType = useWatch({ control, name: "fileType" });
-  const { isDirty } = blobStorageForm.formState;
+  const values = useWatch({ control: blobStorageForm.control });
+  const { errors, isDirty } = useFormState({
+    control: blobStorageForm.control,
+  });
 
-  // After a successful save, the submitted values become the clean baseline.
-  // Same-entity saves do not remount (see container key), so without this the
-  // draft would stay dirty. keepValues preserves anything typed mid-save. The
-  // server can store the export disabled (a new IAM role external ID), so the
-  // switch follows the stored value.
-  const submit = blobStorageForm.handleSubmit((values) => {
+  const submit = blobStorageForm.handleSubmit((submittedValues) => {
     const submitted = blobStorageForm.getValues();
-    onSubmit(values, (saved) => {
+    onSubmit(submittedValues, (saved) => {
       blobStorageForm.reset(
         { ...submitted, enabled: saved.enabled },
         { keepValues: true },
@@ -113,72 +115,37 @@ export const BlobStorageIntegrationForm = ({
   });
 
   return (
-    <Form {...blobStorageForm}>
-      <form className="space-y-3" onSubmit={submit}>
-        <StorageProviderFields
-          control={control}
-          setValue={blobStorageForm.setValue}
-          crossAccountRoleArn={crossAccountRoleArn}
-          roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
-          externalId={externalId}
-        />
-        <ExportScheduleFields control={control} />
-        <ExportSourceField
-          control={control}
-          persistedExportSource={persistedExportSource}
-          exportSourceCtx={exportSourceCtx}
-        />
-        <ExportFieldGroupsField control={control} />
-        {/* Parquet compresses internally — gzip does not apply. */}
-        {fileType !== BlobStorageIntegrationFileType.PARQUET && (
-          <FormField
-            control={control}
-            name="compressed"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Gzip Compression</FormLabel>
-                <FormControl>
-                  <div className="mt-1 ml-4">
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
-                  </div>
-                </FormControl>
-                <FormDescription>
-                  Compress exported files with gzip (.csv.gz, .json.gz,
-                  .jsonl.gz)
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        )}
-        <FormField
-          control={control}
-          name="enabled"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Export enabled</FormLabel>
-              <FormControl>
-                <div className="mt-1 ml-4">
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </div>
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </form>
-      <div className="mt-8 flex gap-2">
-        <Button loading={isSaving} onClick={submit}>
-          Save
-        </Button>
-        {children?.({ isDirty })}
-      </div>
-    </Form>
+    <BlobStorageIntegrationFormView
+      values={{ ...initialValues, ...values }}
+      errors={toFieldErrors(errors)}
+      isSelfHosted={!isLangfuseCloud}
+      exportSourceCtx={exportSourceCtx}
+      persistedExportSource={persistedExportSource}
+      crossAccountRoleArn={crossAccountRoleArn}
+      roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
+      externalId={externalId}
+      isSaving={isSaving}
+      onSubmit={submit}
+      onFieldChange={(name, value) => {
+        if (name === "type") {
+          const nextIsGcs = value === "GOOGLE_CLOUD_STORAGE";
+          const currentIsGcs =
+            blobStorageForm.getValues("type") === "GOOGLE_CLOUD_STORAGE";
+          if (nextIsGcs !== currentIsGcs) {
+            blobStorageForm.setValue("secretAccessKey", "", {
+              shouldDirty: true,
+            });
+          }
+          if (value !== "S3") {
+            blobStorageForm.setValue("authType", "ACCESS_KEYS", {
+              shouldDirty: true,
+            });
+          }
+        }
+        blobStorageForm.setValue(name, value as never, { shouldDirty: true });
+      }}
+    >
+      {children?.({ isDirty })}
+    </BlobStorageIntegrationFormView>
   );
 };

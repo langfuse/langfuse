@@ -139,7 +139,7 @@ feature components below.
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BlobStorageIntegrationContainer.tsx` | State layer: export-source policy context assembly, the four mutations, entity-action buttons (Validate / Run Now / Reset), loading gate, identity key |
 | `BlobStorageIntegrationForm.tsx`      | Disposable draft layer: `useForm` + schema, fields, Save; no tRPC                                                                                      |
-| `formValues.ts`                       | Pure `buildBlobStorageFormValues()` + shared `BlobStorageFormControl` type                                                                             |
+| `formValues.ts`                       | Pure `buildBlobStorageFormValues()` and the presentational field change types                                                                          |
 | `StorageProviderFields.tsx`           | Provider select + provider-dependent connection fields                                                                                                 |
 | `ExportScheduleFields.tsx`            | Frequency, file type, export mode, custom start date                                                                                                   |
 | `ExportSourceField.tsx`               | Source selector + blocked-save alert (LFE-10296)                                                                                                       |
