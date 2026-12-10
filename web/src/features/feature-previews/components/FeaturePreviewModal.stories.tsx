@@ -1,6 +1,6 @@
 import preview from "../../../../.storybook/preview";
 import { useArgs } from "storybook/preview-api";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import {
   FeaturePreviewModal,
@@ -17,18 +17,25 @@ function StatefulFeaturePreviewModal(args: FeaturePreviewModalProps) {
         updateArgs({ open });
         args.onOpenChange(open);
       }}
-      inAppAgent={{
-        ...args.inAppAgent,
-        onToggle: (enabled) => {
-          updateArgs({
-            inAppAgent: {
-              ...args.inAppAgent,
-              enabled,
-            },
-          });
-          args.inAppAgent.onToggle(enabled);
-        },
-      }}
+      state={Object.fromEntries(
+        Object.entries(args.state).map(([flag, item]) => [
+          flag,
+          item
+            ? {
+                ...item,
+                onToggle: (enabled: boolean) => {
+                  updateArgs({
+                    state: {
+                      ...args.state,
+                      [flag]: { ...item, enabled },
+                    },
+                  });
+                  item.onToggle(enabled);
+                },
+              }
+            : item,
+        ]),
+      )}
     />
   );
 }
@@ -48,10 +55,10 @@ const meta = preview.meta({
   args: {
     open: true,
     onOpenChange: fn(),
-    inAppAgent: {
-      enabled: true,
-      onToggle: fn(),
-      isToggling: false,
+    state: {
+      sessionViewV2: { enabled: false, onToggle: fn(), isToggling: false },
+      sessionViewV2Timeline: { enabled: false, disabled: true, onToggle: fn() },
+      unifiedTraceSessionView: { enabled: false, onToggle: fn() },
     },
   },
   render: StatefulFeaturePreviewModal,
@@ -61,21 +68,57 @@ export const Default = meta.story({});
 
 export const Warning = meta.story({
   args: {
-    inAppAgent: {
-      enabled: false,
-      warningReason:
-        "The Assistant button is only shown inside a project. Open a project to use it after enabling the preview.",
-      onToggle: fn(),
+    state: {
+      sessionViewV2: {
+        enabled: false,
+        warningReason:
+          "This preview is enabled globally, so a per-user opt-out does not disable it.",
+        onToggle: fn(),
+      },
     },
   },
 });
 
 export const Loading = meta.story({
   args: {
-    inAppAgent: {
-      enabled: true,
-      onToggle: fn(),
-      isToggling: true,
+    state: {
+      sessionViewV2: { enabled: false, onToggle: fn(), isToggling: true },
     },
+  },
+});
+
+export const SessionTimelineToggle = meta.story({
+  name: "(Test) Session timeline toggle",
+  render: FeaturePreviewModal,
+  args: {
+    open: true,
+    onOpenChange: fn(),
+    state: {
+      sessionViewV2: { enabled: true, onToggle: fn() },
+      sessionViewV2Timeline: { enabled: false, onToggle: fn() },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const onTimelineToggle = args.state.sessionViewV2Timeline?.onToggle;
+    if (!onTimelineToggle) {
+      throw new Error("Expected sessionViewV2Timeline onToggle");
+    }
+
+    const timelineToggle = body.getByRole("switch", {
+      name: "Toggle Session Timeline",
+    });
+    await expect(
+      body.getByRole("link", { name: "Give feedback" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/orgs/langfuse/discussions/18687",
+    );
+    await userEvent.click(timelineToggle);
+
+    await expect(onTimelineToggle).toHaveBeenCalledWith(true);
+    await expect(
+      body.queryByRole("button", { name: /Session Timeline/ }),
+    ).not.toBeInTheDocument();
   },
 });

@@ -1,23 +1,41 @@
 import z from "zod";
-import { ApiAccessScope } from "../server";
+import { ApiAccessScopeWithOptionalApiKeyId } from "../server";
 
 export const RateLimitResource = z.enum([
   "ingestion",
+  "media-upload",
   "public-api",
+  "public-api-legacy",
   "public-api-metrics",
+  "public-api-v2-metrics",
   "public-api-daily-metrics-legacy",
   "prompts",
   "legacy-ingestion",
   "datasets",
+  "annotation-queues",
   "trace-delete",
   "score-delete",
+  "in-app-agent-run",
+  "feedback",
+  "ai-gateway-requests",
+  // Points are request body bytes, not requests.
+  "ai-gateway-request-bytes",
+  // Coupon code checks on the self-serve redemption page, per organization.
+  "coupon-redemption",
 ]);
+
+/** RateLimitScope is what a rate limit check reads of the caller: its organization, plan and overrides. */
+export type RateLimitScope = Pick<
+  ApiAccessScopeWithOptionalApiKeyId,
+  "orgId" | "plan" | "rateLimitOverrides"
+> &
+  Partial<ApiAccessScopeWithOptionalApiKeyId>;
 
 // result of the rate limit check.
 export type RateLimitResult = {
   resource: z.infer<typeof RateLimitResource>;
   points: number;
-  scope: ApiAccessScope;
+  scope: RateLimitScope;
 
   // from rate-limiter-flexible
   remainingPoints: number;

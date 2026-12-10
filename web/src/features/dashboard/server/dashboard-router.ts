@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { z } from "zod";
 import {
   createTRPCRouter,
@@ -6,9 +7,11 @@ import {
 import {
   filterInterface,
   sqlInterface,
+  type DatabaseRow,
 } from "@/src/server/api/services/sqlInterface";
 import { createHistogramData } from "@/src/features/dashboard/lib/score-analytics-utils";
 import { TRPCError } from "@trpc/server";
+import { env } from "@/src/env.mjs";
 import {
   getScoreAggregate,
   getNumericScoreHistogram,
@@ -17,15 +20,15 @@ import {
   getObservationCostByTypeByTime,
   getObservationUsageByTypeByTime,
   DashboardService,
+  resolveCuratedDashboard,
   DashboardDefinitionSchema,
 } from "@langfuse/shared/src/server";
-import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
-  query as customQuery,
   validateQuery,
   viewVersions,
-  type QueryType,
+  type SharedQueryParts,
+  type TypedQuery,
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import {
@@ -33,16 +36,29 @@ import {
   orderBy,
   StringNoHTML,
   InvalidRequestError,
-  singleFilter,
+  singleFilterList,
+  LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
 } from "@langfuse/shared";
-import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { executeQueryInput } from "./executeQueryInput";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
   projectId: z.string(),
   ...paginationZod,
-  orderBy: orderBy,
+  // The Home-dashboard picker and clone detection fetch the whole list in one
+  // page, so allow a higher ceiling than the default table pagination.
+  limit: z.coerce.number().int().positive().lte(500).default(50),
+  orderBy: orderBy.refine(
+    (value) =>
+      value === null ||
+      ["name", "createdAt", "updatedAt"].includes(value.column),
+    { message: "Invalid dashboard sort column", path: ["column"] },
+  ),
 });
 
 // Get dashboard by ID input schema
@@ -51,10 +67,7 @@ const GetDashboardInput = z.object({
   dashboardId: z.string(),
 });
 
-// Update dashboard definition input schema
-const UpdateDashboardDefinitionInput = z.object({
-  projectId: z.string(),
-  dashboardId: z.string(),
+const UpdateDashboardDefinitionInput = GetDashboardInput.extend({
   definition: DashboardDefinitionSchema,
 });
 
@@ -77,13 +90,25 @@ const CreateDashboardInput = z.object({
 const CloneDashboardInput = z.object({
   projectId: z.string(),
   dashboardId: z.string(),
+  // Optional definition override so an edit attempted on a read-only
+  // dashboard (e.g. a tile moved on the curated Home) carries into the clone.
+  definition: DashboardDefinitionSchema.optional(),
+  // Set the clone as the project's home dashboard in the same gesture.
+  setAsHome: z.boolean().optional(),
+});
+
+// Set home dashboard input schema
+const SetHomeDashboardInput = z.object({
+  projectId: z.string(),
+  // null resets to the Langfuse-curated default
+  dashboardId: z.string().min(1).nullable(),
 });
 
 // Update dashboard filters input schema
 const UpdateDashboardFiltersInput = z.object({
   projectId: z.string(),
   dashboardId: z.string(),
-  filters: z.array(singleFilter),
+  filters: singleFilterList,
 });
 
 // Map camelCase legacy column names (used by scoreHistogram component)
@@ -101,9 +126,8 @@ const LEGACY_CAMEL_CASE_MAP: Record<string, string> = {
  */
 function prepareScoresNumericV2Params(filter: FilterState) {
   const [from, to] = extractFromAndToTimestampsFromFilter(filter);
-  // Fallback to 2000-01-01 instead of epoch 0 — ClickHouse DateTimeFilter
-  // passes new Date(value).getTime() as the parameter, and the value 0
-  // (epoch) is rejected by ClickHouse's DateTime64(3) parameter parser.
+  // Preserve the existing default range. DateTimeFilter now accepts epoch as a
+  // lower bound, but widening dashboard queries is a separate behavior change.
   const fromIso = from?.value
     ? new Date(from.value as Date).toISOString()
     : new Date("2000-01-01T00:00:00.000Z").toISOString();
@@ -127,7 +151,7 @@ function prepareScoresNumericV2Params(filter: FilterState) {
 
 /**
  * Converts ClickHouse histogram(N)(...) output to the { chartData, chartLabels }
- * shape returned by createHistogramData (used by the NumericScoreHistogram component).
+ * shape returned by createHistogramData (used by the NumericScoreHistogramCard component).
  *
  * ClickHouse histogram() returns an Array(Tuple(Float64, Float64, Float64))
  * where each tuple is (lower_bound, upper_bound, count).
@@ -160,12 +184,14 @@ function clickhouseHistogramToChartData(
   };
 }
 
-async function getScoreAggregateV2({
+export async function getScoreAggregateV2({
   projectId,
   filter,
+  executionOptions,
 }: {
   projectId: string;
   filter: FilterState;
+  executionOptions?: Parameters<typeof executeQuery>[4];
 }): Promise<DatabaseRow[]> {
   // prepareScoresNumericV2Params also applies LEGACY_CAMEL_CASE_MAP for
   // scoreHistogram callers. For score-aggregate calls, the only camelCase
@@ -186,9 +212,12 @@ async function getScoreAggregateV2({
     fromTimestamp: fromIso,
     toTimestamp: toIso,
     orderBy: [{ field: "sum_count", direction: "desc" as const }],
-  };
+  } satisfies SharedQueryParts<
+    TypedQuery<"scores-numeric", "v2">,
+    TypedQuery<"scores-categorical", "v2">
+  >;
 
-  const numericQuery: QueryType = {
+  const numericQuery: TypedQuery<"scores-numeric", "v2"> = {
     ...baseQuery,
     view: "scores-numeric",
     metrics: [
@@ -208,7 +237,7 @@ async function getScoreAggregateV2({
     valueFilter && "value" in valueFilter && valueFilter.value !== 0;
   const categoricalFilters = nonTimeFilters.filter((f) => f.column !== "value");
 
-  const categoricalQuery: QueryType = {
+  const categoricalQuery: TypedQuery<"scores-categorical", "v2"> = {
     ...baseQuery,
     view: "scores-categorical",
     metrics: [{ measure: "count", aggregation: "sum" }],
@@ -219,10 +248,16 @@ async function getScoreAggregateV2({
   };
 
   const [numericResults, categoricalResults] = await Promise.all([
-    executeQuery(projectId, numericQuery, "v2"),
+    executeQuery(projectId, numericQuery, "v2", false, executionOptions),
     skipCategorical
       ? Promise.resolve([])
-      : executeQuery(projectId, categoricalQuery, "v2"),
+      : executeQuery(
+          projectId,
+          categoricalQuery,
+          "v2",
+          false,
+          executionOptions,
+        ),
   ]);
 
   const merged = [
@@ -271,7 +306,7 @@ async function getObservationsByTypeV2(params: {
     nonDatetimeFilters,
   );
 
-  const q: QueryType = {
+  const q: TypedQuery<"observations", "v2"> = {
     view: "observations",
     dimensions: [{ field: dimensionField }],
     metrics: [{ measure: metricMeasure, aggregation: "sum" }],
@@ -389,7 +424,7 @@ export const dashboardRouter = createTRPCRouter({
         const { fromIso, toIso, mappedFilters } = prepareScoresNumericV2Params(
           input.filter ?? [],
         );
-        const histogramQuery: QueryType = {
+        const histogramQuery: TypedQuery<"scores-numeric", "v2"> = {
           view: "scores-numeric",
           dimensions: [],
           metrics: [{ measure: "value", aggregation: "histogram" }],
@@ -416,14 +451,22 @@ export const dashboardRouter = createTRPCRouter({
       return createHistogramData(data);
     }),
   executeQuery: protectedProjectProcedure
-    .input(
-      z.object({
-        projectId: z.string(),
-        query: customQuery,
-        version: viewVersions.optional().default("v1"),
-      }),
-    )
+    .input(executeQueryInput)
     .query(async ({ input }) => {
+      // Deployment-level guard, not a per-user one: v2 reads the events
+      // views, which exist whenever the deployment writes them. Monitors
+      // previews and shared v2-widgets legitimately query v2 for users whose
+      // own read path is still v3; only a legacy deployment has nothing for
+      // v2 to read. v1 stays open (saved v1 widgets render for v4 users).
+      if (
+        input.version === "v2" &&
+        env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
+      ) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "v2 queries are not available on this deployment",
+        });
+      }
       try {
         const validation = validateQuery(input.query, input.version);
         if (!validation.valid) {
@@ -435,6 +478,7 @@ export const dashboardRouter = createTRPCRouter({
           input.query,
           input.version,
           input.version === "v2",
+          { agentScope: input.agentScope },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {
@@ -461,14 +505,12 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:read",
       });
 
-      const result = await DashboardService.listDashboards({
+      return DashboardService.listDashboardSummaries({
         projectId: input.projectId,
         limit: input.limit,
         page: input.page,
         orderBy: input.orderBy,
       });
-
-      return result;
     }),
 
   getDashboard: protectedProjectProcedure
@@ -492,7 +534,26 @@ export const dashboardRouter = createTRPCRouter({
         });
       }
 
-      return dashboard;
+      return resolveCuratedDashboard(
+        dashboard,
+        ctx.session.user.v4BetaEnabled === true,
+      );
+    }),
+
+  getDashboardBlockCapabilities: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:read",
+      });
+      const enabled = hasProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      return { multiQuery: enabled, markdown: enabled };
     }),
 
   createDashboard: protectedProjectProcedure
@@ -523,14 +584,12 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
-      const dashboard = await DashboardService.updateDashboardDefinition(
+      return DashboardService.updateDashboardDefinition(
         input.dashboardId,
         input.projectId,
         input.definition,
         ctx.session.user.id,
       );
-
-      return dashboard;
     }),
 
   updateDashboardMetadata: protectedProjectProcedure
@@ -562,29 +621,96 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
-      // Get the source dashboard
-      const sourceDashboard = await DashboardService.getDashboard(
+      const source = await DashboardService.getDashboard(
         input.dashboardId,
         input.projectId,
       );
+      const viewedSource =
+        source &&
+        (await resolveCuratedDashboard(
+          source,
+          ctx.session.user.v4BetaEnabled === true,
+        ));
+      return DashboardService.cloneDashboard({
+        ...input,
+        definition: input.definition ?? viewedSource?.definition,
+        userId: ctx.session.user.id,
+      });
+    }),
 
-      if (!sourceDashboard) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Source dashboard not found",
-        });
+  getHomeDashboard: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:read",
+      });
+
+      const project = await ctx.prisma.project.findUnique({
+        where: { id: input.projectId },
+        select: { homeDashboardId: true },
+      });
+
+      // Resolve the pointer; a missing/foreign target silently falls back to
+      // the Langfuse-curated default (like an unset pointer).
+      const pointedDashboard = project?.homeDashboardId
+        ? await DashboardService.getDashboard(
+            project.homeDashboardId,
+            input.projectId,
+          )
+        : null;
+
+      const dashboard =
+        pointedDashboard ??
+        (await DashboardService.getDashboard(
+          LANGFUSE_HOME_DASHBOARD_ID,
+          input.projectId,
+        ));
+
+      return {
+        // null only when the curated row is also absent — the client then
+        // renders from the shared constant.
+        dashboard: dashboard
+          ? await resolveCuratedDashboard(
+              dashboard,
+              ctx.session.user.v4BetaEnabled === true,
+            )
+          : null,
+        homeDashboardId: pointedDashboard
+          ? (project?.homeDashboardId ?? null)
+          : null,
+      };
+    }),
+
+  setHomeDashboard: protectedProjectProcedure
+    .input(SetHomeDashboardInput)
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+
+      if (input.dashboardId) {
+        const dashboard = await DashboardService.getDashboard(
+          input.dashboardId,
+          input.projectId,
+        );
+        if (!dashboard) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Dashboard not found",
+          });
+        }
       }
 
-      // Create a new dashboard with the same data but modified name
-      const clonedDashboard = await DashboardService.createDashboard(
-        input.projectId,
-        `${sourceDashboard.name} (Clone)`,
-        sourceDashboard.description,
-        ctx.session.user.id,
-        sourceDashboard.definition,
-      );
+      await ctx.prisma.project.update({
+        where: { id: input.projectId },
+        data: { homeDashboardId: input.dashboardId },
+      });
 
-      return clonedDashboard;
+      return { success: true };
     }),
 
   updateDashboardFilters: protectedProjectProcedure

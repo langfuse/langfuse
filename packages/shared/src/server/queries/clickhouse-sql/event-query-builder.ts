@@ -1,21 +1,22 @@
-import {
-  OBSERVATION_FIELD_GROUPS_PUBLIC_API,
-  ObservationFieldGroupPublicApi,
-} from "../../../domain/observation-field-groups";
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "../../repositories/constants";
-import { FilterList, StringFilter } from "./clickhouse-filter";
-
-/**
- * Extract the output column alias from a field expression (unquoted).
- * E.g. "e.span_id as id" → "id", 'e.trace_id as "trace_id"' → "trace_id"
- */
-function extractAlias(expr: string): string {
-  const asMatch = expr.match(/\bas\s+"?([\w]+)"?\s*$/i);
-  if (asMatch) return asMatch[1];
-  // No alias: use the expression after the last dot (e.g. "e.input" → "input")
-  const dotIdx = expr.lastIndexOf(".");
-  return dotIdx >= 0 ? expr.slice(dotIdx + 1) : expr;
-}
+import {
+  FIELD_SETS,
+  isEventsFieldKey,
+  orderedFieldKeys,
+  type FieldSetName,
+} from "../../repositories/events-field-sets";
+import {
+  eventsFieldSelect,
+  EXPERIMENT_AGGREGATION_SQL,
+  SESSION_AGGREGATION_SQL,
+  TRACE_AGGREGATION_SQL,
+  type SessionEventsField,
+} from "../../repositories/events-selects";
+import {
+  FilterList,
+  StringFilter,
+  type ClickhouseFilter,
+} from "./clickhouse-filter";
 
 /**
  * Any query builder that can produce a final query string with parameters.
@@ -41,7 +42,10 @@ export interface SplitQueryBuilder extends QueryWithParams {
   leftJoin(cteName: string, alias: string, onClause: string): SplitQueryBuilder;
   select(...expressions: string[]): SplitQueryBuilder;
   orderBy(clause: string): SplitQueryBuilder;
-  orderByColumns(entries: OrderByEntry[]): SplitQueryBuilder;
+  orderByColumns(
+    entries: OrderByEntry[],
+    options?: OrderByColumnsOptions,
+  ): SplitQueryBuilder;
 }
 
 /**
@@ -49,446 +53,64 @@ export interface SplitQueryBuilder extends QueryWithParams {
  */
 export type OrderByDirection = "ASC" | "DESC";
 export type OrderByEntry = { column: string; direction: OrderByDirection };
-
-/**
- * Field mapping: each field defined once with its full SELECT expression
- * All queries use `FROM events_<type> e` with alias, so all fields use `e.` prefix
- */
-const EVENTS_FIELDS = {
-  // Aggregates
-  count: "count(*) as count",
-
-  // Identity & basic fields
-  id: "e.span_id as id",
-  traceId: 'e.trace_id as "trace_id"',
-  projectId: 'e.project_id as "project_id"',
-  environment: 'e.environment as "environment"',
-  type: "e.type as type",
-  parentObservationId: 'e.parent_span_id as "parent_observation_id"',
-  name: "e.name as name",
-  level: "e.level as level",
-  statusMessage: 'e.status_message as "status_message"',
-  version: "e.version as version",
-  bookmarked: "e.bookmarked as bookmarked",
-  public: "e.public as public",
-  userId: 'e.user_id as "user_id"',
-  sessionId: 'e.session_id as "session_id"',
-  traceName: 'e.trace_name as "trace_name"',
-
-  // Time fields
-  startTime: 'e.start_time as "start_time"',
-  endTime: 'e.end_time as "end_time"',
-  completionStartTime: 'e.completion_start_time as "completion_start_time"',
-  createdAt: 'e.created_at as "created_at"',
-  updatedAt: 'e.updated_at as "updated_at"',
-  eventTs: "e.event_ts",
-
-  // Model fields
-  providedModelName: 'e.provided_model_name as "provided_model_name"',
-  internalModelId: 'e.model_id as "internal_model_id"',
-  modelParameters: 'e."model_parameters" as model_parameters',
-
-  // Usage & cost fields
-  providedUsageDetails: 'e.provided_usage_details as "provided_usage_details"',
-  usageDetails: 'e.usage_details as "usage_details"',
-  providedCostDetails: 'e.provided_cost_details as "provided_cost_details"',
-  costDetails: 'e.cost_details as "cost_details"',
-  totalCost: 'e.total_cost as "total_cost"',
-
-  // Prompt fields
-  promptId: 'e.prompt_id as "prompt_id"',
-  promptName: 'e.prompt_name as "prompt_name"',
-  promptVersion: 'e.prompt_version as "prompt_version"',
-
-  // Tool fields
-  toolDefinitions: 'e.tool_definitions as "tool_definitions"',
-  toolCalls: 'e.tool_calls as "tool_calls"',
-  toolCallNames: 'e.tool_call_names as "tool_call_names"',
-
-  // Pricing tier
-  usagePricingTierId: 'e.usage_pricing_tier_id as "usage_pricing_tier_id"',
-  usagePricingTierName:
-    'e.usage_pricing_tier_name as "usage_pricing_tier_name"',
-
-  // I/O & metadata fields
-  input: "e.input",
-  output: "e.output",
-  metadata:
-    "mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) as metadata",
-  // Trace-level denormalized fields
-  tags: "e.tags as tags",
-  release: "e.release as release",
-
-  // Model ID with different alias for exports
-  modelId: 'e.model_id as "model_id"',
-
-  // Experiment fields (denormalized on events table)
-  experimentId: 'e.experiment_id as "experiment_id"',
-  experimentName: 'e.experiment_name as "experiment_name"',
-  experimentDatasetId: 'e.experiment_dataset_id as "experiment_dataset_id"',
-
-  // Experiment item fields
-  experimentItemId: 'e.experiment_item_id as "experiment_item_id"',
-  experimentItemRootSpanId:
-    'e.experiment_item_root_span_id as "experiment_item_root_span_id"',
-  experimentItemExpectedOutput:
-    'e.experiment_item_expected_output as "experiment_item_expected_output"',
-  experimentItemMetadata:
-    "mapFromArrays(e.experiment_item_metadata_names, e.experiment_item_metadata_values) as experiment_item_metadata",
-  experimentItemVersion:
-    'e.experiment_item_version as "experiment_item_version"',
-
-  // Calculated fields
-  latency:
-    "if(isNull(e.end_time), NULL, date_diff('millisecond', e.start_time, e.end_time)) as latency",
-  timeToFirstToken:
-    "if(isNull(e.completion_start_time), NULL, date_diff('millisecond', e.start_time, e.completion_start_time)) as \"time_to_first_token\"",
-} as const;
-
-/**
- * Predefined field sets for common query patterns
- * Maps set names to arrays of field keys from EVENTS_FIELDS
- */
-const FIELD_SETS = {
-  // Aggregates
-  count: ["count"],
-
-  // List query field sets (for getObservationsWithModelDataFromEventsTable)
-  base: [
-    "id",
-    "type",
-    "projectId",
-    "name",
-    "modelParameters",
-    "startTime",
-    "endTime",
-    "traceId",
-    "completionStartTime",
-    "providedUsageDetails",
-    "usageDetails",
-    "providedCostDetails",
-    "costDetails",
-    "level",
-    "environment",
-    "bookmarked",
-    "public",
-    "statusMessage",
-    "version",
-    "parentObservationId",
-    "createdAt",
-    "updatedAt",
-    "providedModelName",
-    "totalCost",
-    "usagePricingTierId",
-    "usagePricingTierName",
-    "promptId",
-    "promptName",
-    "promptVersion",
-    "internalModelId",
-    "userId",
-    "sessionId",
-    "traceName",
-    "release",
-    "tags",
-    "toolDefinitions",
-    "toolCalls",
-    "toolCallNames",
-  ],
-  baseWithoutTools: [
-    "id",
-    "type",
-    "projectId",
-    "name",
-    "modelParameters",
-    "startTime",
-    "endTime",
-    "traceId",
-    "completionStartTime",
-    "providedUsageDetails",
-    "usageDetails",
-    "providedCostDetails",
-    "costDetails",
-    "level",
-    "environment",
-    "bookmarked",
-    "public",
-    "statusMessage",
-    "version",
-    "parentObservationId",
-    "createdAt",
-    "updatedAt",
-    "providedModelName",
-    "totalCost",
-    "usagePricingTierId",
-    "usagePricingTierName",
-    "promptId",
-    "promptName",
-    "promptVersion",
-    "internalModelId",
-    "userId",
-    "sessionId",
-    "traceName",
-    "release",
-    "tags",
-    // Keep lightweight tool names available even when heavy tool payloads are omitted.
-    "toolCallNames",
-  ],
-  calculated: ["latency", "timeToFirstToken"],
-  io: ["input", "output"],
-  metadata: ["metadata"],
-  tools: ["toolDefinitions", "toolCalls", "toolCallNames"],
-  trace_context: ["tags", "release", "traceName"],
-  model_export: ["providedModelName", "modelId", "modelParameters"],
-  eventTs: ["eventTs"],
-
-  // getById field sets (reuse the same fields - all queries use `FROM events_<type> e`)
-  byIdBase: [
-    "id",
-    "traceId",
-    "projectId",
-    "environment",
-    "type",
-    "parentObservationId",
-    "startTime",
-    "endTime",
-    "name",
-    "metadata",
-    "level",
-    "statusMessage",
-    "version",
-    "release",
-    "userId",
-    "sessionId",
-    "traceName",
-    "tags",
-    "bookmarked",
-    "public",
-    "toolDefinitions",
-    "toolCalls",
-    "toolCallNames",
-  ],
-  byIdModel: [
-    "providedModelName",
-    "internalModelId",
-    "modelParameters",
-    "providedUsageDetails",
-    "usageDetails",
-    "providedCostDetails",
-    "costDetails",
-    "totalCost",
-    "usagePricingTierId",
-    "usagePricingTierName",
-    "completionStartTime",
-  ],
-  byIdPrompt: ["promptId", "promptName", "promptVersion"],
-  byIdTimestamps: ["createdAt", "updatedAt", "eventTs"],
-
-  // Public API v2 field sets (field groups for selective fetching)
-  core: [
-    "id",
-    "traceId",
-    "startTime",
-    "endTime",
-    "projectId",
-    "parentObservationId",
-    "type",
-  ],
-  basic: [
-    "name",
-    "level",
-    "statusMessage",
-    "version",
-    "environment",
-    "bookmarked",
-    "public",
-    "userId",
-    "sessionId",
-  ],
-  time: ["completionStartTime", "createdAt", "updatedAt"],
-  model: ["providedModelName", "internalModelId", "modelParameters"],
-  usage: [
-    "usageDetails",
-    "costDetails",
-    "totalCost",
-    "usagePricingTierId",
-    "usagePricingTierName",
-  ],
-  prompt: ["promptId", "promptName", "promptVersion"],
-  metrics: ["latency", "timeToFirstToken"],
-
-  // Batch export field set (all fields needed for CSV/JSON exports)
-  export: [
-    "id",
-    "traceId",
-    "projectId",
-    "startTime",
-    "endTime",
-    "name",
-    "type",
-    "environment",
-    "version",
-    "userId",
-    "sessionId",
-    "level",
-    "statusMessage",
-    "promptName",
-    "promptId",
-    "promptVersion",
-    "modelId",
-    "providedModelName",
-    "modelParameters",
-    "usageDetails",
-    "costDetails",
-    "totalCost",
-    "completionStartTime",
-    "latency",
-    "timeToFirstToken",
-    "tags",
-    "release",
-    "traceName",
-    "parentObservationId",
-    "bookmarked",
-    "public",
-    "createdAt",
-    "updatedAt",
-    "toolDefinitions",
-    "toolCalls",
-    "toolCallNames",
-    "usagePricingTierId",
-    "usagePricingTierName",
-  ],
-
-  eval: [
-    "id",
-    "traceId",
-    "projectId",
-    "parentObservationId",
-    "type",
-    "name",
-    "environment",
-    "version",
-    "level",
-    "statusMessage",
-    "traceName",
-    "userId",
-    "sessionId",
-    "tags",
-    "release",
-    "providedModelName",
-    "modelParameters",
-    "promptId",
-    "promptName",
-    "promptVersion",
-    "providedUsageDetails",
-    "usageDetails",
-    "providedCostDetails",
-    "costDetails",
-    "toolDefinitions",
-    "toolCalls",
-    "toolCallNames",
-    "experimentId",
-    "experimentItemRootSpanId",
-    "experimentItemExpectedOutput",
-    "experimentItemMetadata",
-  ],
-
-  // Experiment items field set
-  experimentItems: [
-    "id", // span_id (observation_id)
-    "traceId",
-    "input",
-    "output",
-    "startTime",
-    "level",
-
-    // Experiment metadata
-    "experimentId",
-    "experimentName",
-    "experimentDatasetId",
-
-    // Experiment item metadata
-    "experimentItemId",
-    "experimentItemRootSpanId",
-    "experimentItemVersion",
-    "experimentItemExpectedOutput",
-    "experimentItemMetadata",
-
-    // Event metadata
-    "metadata",
-  ],
-} as const;
-
-export type FieldSetName = keyof typeof FIELD_SETS;
-
-export const OBSERVATION_FIELD_GROUP_FIELD_NAMES = Object.fromEntries(
-  OBSERVATION_FIELD_GROUPS_PUBLIC_API.map((group) => [
-    group,
-    FIELD_SETS[group],
-  ]),
-) as {
-  [K in ObservationFieldGroupPublicApi]: (typeof FIELD_SETS)[K];
+type OrderByColumnsOptions = {
+  eventTableAlias?: string;
+  /**
+   * Prepend `<alias>.project_id, toStartOfMinute(<alias>.start_time)` so the
+   * sort matches the events table PRIMARY KEY (project_id,
+   * toStartOfMinute(start_time), xxHash32(trace_id)) for read-in-order.
+   * Callers should set this when the sort order leads with start_time.
+   */
+  matchTablePrimaryKey?: boolean;
 };
 
-/**
- * Aggregation fields for trace-level queries
- * These fields use ClickHouse aggregation functions and require GROUP BY
- */
-const EVENTS_AGGREGATION_FIELDS = {
-  // Grouping keys (must be in GROUP BY)
-  id: "trace_id AS id",
-  projectId: "project_id",
+const findStartTimeOrderClause = (
+  entries: OrderByEntry[],
+  eventTableAlias: string,
+) =>
+  entries.find(
+    (e) => e.column.replace(/"/g, "") === `${eventTableAlias}.start_time`,
+  );
 
-  // Aggregated fields
-  name: "argMaxIf(trace_name, event_ts, trace_name <> '') AS name",
-  timestamp: "min(start_time) as timestamp",
-  environment:
-    "argMaxIf(environment, event_ts, environment <> '') AS environment",
-  version: "argMaxIf(version, event_ts, version <> '') AS version",
-  session_id: "argMaxIf(session_id, event_ts, session_id <> '') AS session_id",
-  user_id: "argMaxIf(user_id, event_ts, user_id <> '') AS user_id",
-  input: "argMaxIf(input, event_ts, parent_span_id = '') AS input",
-  output: "argMaxIf(output, event_ts, parent_span_id = '') AS output",
-  // Note: events_core/events_full tables don't have input_truncated/output_truncated columns.
-  // Truncation is handled by the materialized view for events_core, or by leftUTF8() at query time.
-  metadata:
-    "argMaxIf(mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)), event_ts, parent_span_id = '') AS metadata",
-  created_at: "min(created_at) AS created_at",
-  updated_at: "max(updated_at) AS updated_at",
-  total_cost: "sum(total_cost) AS total_cost",
-  latency_milliseconds:
-    "date_diff('millisecond', min(start_time), greatest(max(start_time), max(end_time))) AS latency_milliseconds",
-  observation_ids:
-    "groupUniqArrayIf(span_id, span_id <> '') AS observation_ids",
+const buildOrderByClause = (
+  entries: OrderByEntry[],
+  options: OrderByColumnsOptions = {},
+) => {
+  if (entries.length === 0) {
+    return undefined;
+  }
 
-  bookmarked:
-    "argMaxIf(bookmarked, event_ts, parent_span_id = '') AS bookmarked",
-  public: "max(public) AS public",
-  experiment_item_id:
-    "argMaxIf(experiment_item_id, event_ts, experiment_item_id <> '') AS experiment_item_id",
+  const columns: string[] = [];
+  const { eventTableAlias, matchTablePrimaryKey } = options;
 
-  // Observation-level aggregations for filtering support
-  usage_details: "sumMap(usage_details) as usage_details",
-  cost_details: "sumMap(cost_details) as cost_details",
-  aggregated_level:
-    "multiIf(arrayExists(x -> x = 'ERROR', groupArray(level)), 'ERROR', arrayExists(x -> x = 'WARNING', groupArray(level)), 'WARNING', arrayExists(x -> x = 'DEFAULT', groupArray(level)), 'DEFAULT', 'DEBUG') AS aggregated_level",
-  warning_count: "countIf(level = 'WARNING') as warning_count",
-  error_count: "countIf(level = 'ERROR') as error_count",
-  default_count: "countIf(level = 'DEFAULT') as default_count",
-  debug_count: "countIf(level = 'DEBUG') as debug_count",
+  if (matchTablePrimaryKey && eventTableAlias) {
+    // The prefix reuses the direction the caller chose for start_time so the
+    // combined order stays equivalent (toStartOfMinute is monotone).
+    const direction =
+      findStartTimeOrderClause(entries, eventTableAlias)?.direction ?? "DESC";
+    columns.push(
+      `${eventTableAlias}.project_id ${direction}`,
+      `toStartOfMinute(${eventTableAlias}.start_time) ${direction}`,
+    );
+  }
 
-  tags: "argMaxIf(tags, event_ts, notEmpty(tags)) AS tags",
-  release: "argMaxIf(release, event_ts, release <> '') AS release",
+  columns.push(...entries.map((e) => `${e.column} ${e.direction}`));
 
-  // experiment fields
-  experiment_id: "any(experiment_id) as experiment_id",
-} as const;
+  return `ORDER BY ${columns.join(", ")}`;
+};
+
+function eventsFieldSelectExpressions(fieldKeys: readonly string[]): string[] {
+  return orderedFieldKeys(fieldKeys.filter(isEventsFieldKey)).map(
+    (fieldKey) => eventsFieldSelect(fieldKey).sql,
+  );
+}
 
 /**
  * Field sets for aggregation queries
  */
 const AGGREGATION_FIELD_SETS = {
-  all: Object.keys(EVENTS_AGGREGATION_FIELDS) as Array<
-    keyof typeof EVENTS_AGGREGATION_FIELDS
+  all: Object.keys(TRACE_AGGREGATION_SQL) as Array<
+    keyof typeof TRACE_AGGREGATION_SQL
   >,
 } as const;
 
@@ -509,9 +131,9 @@ export type NoProjectIdType = typeof NoProjectId;
 abstract class AbstractQueryBuilder {
   protected whereClauses: string[] = [];
   protected havingClauses: string[] = [];
-  protected orderByClause: string = "";
-  protected limitByClause: string = "";
-  protected limitClause: string = "";
+  protected orderByClause = "";
+  protected limitByClause = "";
+  protected limitClause = "";
   protected params: Record<string, any> = {};
 
   /**
@@ -591,13 +213,14 @@ abstract class AbstractQueryBuilder {
   /**
    * Add ORDER BY using OrderByEntry array for structured API
    */
-  orderByColumns(entries: OrderByEntry[]): this {
-    if (!entries.length) {
-      return this;
+  orderByColumns(
+    entries: OrderByEntry[],
+    options?: OrderByColumnsOptions,
+  ): this {
+    const orderByClause = buildOrderByClause(entries, options);
+    if (orderByClause) {
+      this.orderByClause = orderByClause;
     }
-
-    const columns: string[] = entries.map((e) => `${e.column} ${e.direction}`);
-    this.orderByClause = `ORDER BY ${columns.join(", ")}`;
     return this;
   }
 
@@ -629,6 +252,18 @@ abstract class AbstractQueryBuilder {
   limitBy(...columns: string[]): this {
     if (columns.length > 0) {
       this.limitByClause = `LIMIT 1 BY ${columns.join(", ")}`;
+    }
+
+    return this;
+  }
+
+  /**
+   * Keep up to `limit` rows per unique combination of columns.
+   */
+  limitByCount(limit: number, ...columns: string[]): this {
+    if (columns.length > 0) {
+      this.limitByClause = `LIMIT {limitByCount: Int32} BY ${columns.join(", ")}`;
+      this.params.limitByCount = limit;
     }
 
     return this;
@@ -692,6 +327,19 @@ abstract class AbstractQueryBuilder {
 abstract class AbstractCTEQueryBuilder extends AbstractQueryBuilder {
   protected ctes: string[] = [];
   protected joins: string[] = [];
+  protected sampleRowCount: number | null = null;
+
+  /** sampleRows caps the base table read at `rows` events via ClickHouse SAMPLE. */
+  sampleRows(rows: number): this {
+    if (rows > 0) {
+      this.sampleRowCount = Math.floor(rows);
+    }
+    return this;
+  }
+
+  protected buildSampleSection(): string {
+    return this.sampleRowCount === null ? "" : ` SAMPLE ${this.sampleRowCount}`;
+  }
 
   /**
    * Add a CTE (Common Table Expression) to the query
@@ -756,53 +404,35 @@ abstract class AbstractCTEQueryBuilder extends AbstractQueryBuilder {
  * Base class for events table query builders.
  * Contains shared logic for building SQL queries against the events table.
  */
-abstract class BaseEventsQueryBuilder<
-  TFields extends Record<string, string>,
-> extends AbstractCTEQueryBuilder {
+abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
   protected selectFields: Set<string> = new Set();
   protected projectId: string | NoProjectIdType;
 
-  constructor(
-    protected fields: TFields,
-    options: { projectId: string | NoProjectIdType },
-  ) {
+  constructor(options: { projectId: string | NoProjectIdType }) {
     super();
     this.projectId = options.projectId;
   }
 
   /**
-   * Set ORDER BY clause with automatic project_id prepending for optimal ClickHouse performance.
-   * The events table has ORDER BY (project_id, start_time, ...) so queries should match.
+   * Set ORDER BY clause. When the sort order includes e.start_time, the
+   * PRIMARY KEY prefix (project_id, toStartOfMinute(start_time)) is prepended
+   * for optimal ClickHouse performance.
    *
    * @example
    * builder.orderByColumns([
    *   { column: "e.start_time", direction: "DESC" },
    *   { column: "e.event_ts", direction: "DESC" },
    * ])
-   * // Produces: ORDER BY e.project_id DESC, e.start_time DESC, e.event_ts DESC
+   * // Produces: ORDER BY e.project_id DESC, toStartOfMinute(e.start_time) DESC, e.start_time DESC, e.event_ts DESC
    */
   orderByColumns(entries: OrderByEntry[]): this {
-    if (!entries.length) {
-      return this;
+    const orderByClause = buildOrderByClause(entries, {
+      eventTableAlias: "e",
+      matchTablePrimaryKey: Boolean(findStartTimeOrderClause(entries, "e")),
+    });
+    if (orderByClause) {
+      this.orderByClause = orderByClause;
     }
-
-    // When ordering by start_time, prepend project_id and toStartOfMinute(e.start_time)
-    // to match the table PRIMARY KEY: (project_id, toStartOfMinute(start_time), xxHash32(trace_id))
-    const startTimeEntry = entries.find((e) =>
-      e.column.replace(/"/g, "").endsWith("start_time"),
-    );
-
-    const columns: string[] = [];
-    if (startTimeEntry) {
-      columns.push(
-        `e.project_id ${startTimeEntry.direction}`,
-        `toStartOfMinute(e.start_time) ${startTimeEntry.direction}`,
-      );
-    }
-
-    columns.push(...entries.map((e) => `${e.column} ${e.direction}`));
-
-    this.orderByClause = `ORDER BY ${columns.join(", ")}`;
     return this;
   }
 
@@ -871,7 +501,7 @@ abstract class BaseEventsQueryBuilder<
 
     // FROM - choose table based on data requirements
     const tableName = this.getTableName();
-    parts.push(`FROM ${tableName} e`);
+    parts.push(`FROM ${tableName} e${this.buildSampleSection()}`);
 
     // JOINs
     const joinSection = this.buildJoinSection();
@@ -933,13 +563,17 @@ abstract class BaseEventsQueryBuilder<
  *   .limit(100, 0);
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `getClickhouseKysely().selectFrom("events as e")` with `eventsRowFieldSelects` and `compileClickhouseQuery`.
  */
-export class EventsQueryBuilder extends BaseEventsQueryBuilder<
-  typeof EVENTS_FIELDS
-> {
-  private ioFields: { truncated: boolean; charLimit?: number } | null = null;
-  // Metadata expansion config: null = use truncated (default), string[] = expand specific keys, empty array = expand all
-  private metadataExpansionKeys: string[] | null = null;
+export class EventsQueryBuilder extends BaseEventsQueryBuilder {
+  private ioFields:
+    | { mode: "full" }
+    | { mode: "truncated"; charLimit?: number }
+    | { mode: "sizeCapped"; inlineChars: number; previewChars: number }
+    | null = null;
+  // Full (non-truncated) metadata values from events_full
+  private metadataExpanded = false;
   private shouldForceFullTable = false;
   // Raw SELECT expressions for custom columns (e.g., from CTEs)
   private rawSelectExpressions: string[] = [];
@@ -956,20 +590,14 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
    * // No project_id filter will be added
    */
   constructor(options: { projectId: string | NoProjectIdType }) {
-    super(EVENTS_FIELDS, options);
+    super(options);
   }
 
   /**
    * Select metadata with expanded (non-truncated) values from events_full.
-   *
-   * @param keys - Keys to expand. Empty array = expand all keys.
-   *
-   * @example
-   * builder.selectMetadataExpanded(['transcript', 'transitions']) // specific keys
-   * builder.selectMetadataExpanded([]) // all keys
    */
-  selectMetadataExpanded(keys: string[] = []): this {
-    this.metadataExpansionKeys = keys;
+  selectMetadataExpanded(): this {
+    this.metadataExpanded = true;
     this.selectFields.add("metadata");
     return this;
   }
@@ -1005,8 +633,23 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
   /**
    * Add IO fields with optional truncation
    */
-  selectIO(truncated: boolean = false, charLimit?: number): this {
-    this.ioFields = { truncated, charLimit };
+  selectIO(truncated = false, charLimit?: number): this {
+    this.ioFields = truncated
+      ? { mode: "truncated", charLimit }
+      : { mode: "full" };
+    return this;
+  }
+
+  /**
+   * Add IO fields with a per-field size cap: fields whose full length is
+   * within `inlineChars` come back whole; larger fields come back as a
+   * `previewChars` head. True lengths are exposed as `input_length` /
+   * `output_length` so callers can tell a preview from full content.
+   * Metadata values are capped with the same policy. Reads events_full
+   * (true lengths + full under-cap values).
+   */
+  selectIOWithSizeCap(inlineChars: number, previewChars: number): this {
+    this.ioFields = { mode: "sizeCapped", inlineChars, previewChars };
     return this;
   }
 
@@ -1024,51 +667,66 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
   protected buildSelectClause(): string {
     // Build field expressions from field keys
     // Exclude fields that have custom handling (IO, metadata)
-    let fieldsToExclude: string[] = [];
+    const fieldsToExclude: string[] = [];
     if (this.ioFields) {
       fieldsToExclude.push("input", "output");
     }
-    // Exclude default metadata when specific expansion keys are provided (custom SELECT expression is added below)
-    if (
-      this.metadataExpansionKeys !== null &&
-      this.metadataExpansionKeys.length > 0
-    ) {
+    // Size-capped I/O caps metadata values too (custom SELECT expression below)
+    if (this.ioFields?.mode === "sizeCapped") {
       fieldsToExclude.push("metadata");
     }
 
-    const fieldsToProcess = [...this.selectFields].filter(
-      (f) => !fieldsToExclude.includes(f),
+    const fieldExpressions = eventsFieldSelectExpressions(
+      [...this.selectFields].filter((f) => !fieldsToExclude.includes(f)),
     );
-
-    const fieldExpressions: string[] = fieldsToProcess.flatMap((fieldKey) => {
-      const fieldExpr = EVENTS_FIELDS[fieldKey as keyof typeof EVENTS_FIELDS];
-      return fieldExpr ? [fieldExpr] : [];
-    });
 
     // Add I/O fields if configured
     // Note: needsFullTable() is responsible for choosing events_core/events_full (truncated vs full I/O)
     if (this.ioFields) {
-      if (this.ioFields.truncated && this.ioFields.charLimit !== undefined) {
+      if (
+        this.ioFields.mode === "truncated" &&
+        this.ioFields.charLimit !== undefined
+      ) {
         fieldExpressions.push(
           `leftUTF8(input, ${this.ioFields.charLimit}) as input, leftUTF8(output, ${this.ioFields.charLimit}) as output`,
+        );
+      } else if (this.ioFields.mode === "sizeCapped") {
+        const { inlineChars, previewChars } = this.ioFields;
+        // lengthUTF8() is computed inline instead of reading the materialized
+        // input_length/output_length columns: the full value is read by this
+        // select anyway, and not every deployment's events_full is guaranteed
+        // to carry the materialized columns.
+        fieldExpressions.push(
+          `if(lengthUTF8(e.input) <= ${inlineChars}, e.input, leftUTF8(e.input, ${previewChars})) as input`,
+          `if(lengthUTF8(e.output) <= ${inlineChars}, e.output, leftUTF8(e.output, ${previewChars})) as output`,
+          `lengthUTF8(e.input) as input_length`,
+          `lengthUTF8(e.output) as output_length`,
         );
       } else {
         fieldExpressions.push("input, output");
       }
     }
 
-    // Add metadata field with expansion if configured
-    // Note: needsFullTable() is responsible for choosing events_core/events_full
-    // Metadata expansion is handled by querying events_full directly for full values.
+    // Size-capped metadata: same per-value policy as I/O, plus a truncation
+    // flag and the shipped size so callers can budget and surface capping.
+    // Mirrors the arrayReverse shape of the default metadata expression.
     if (
-      this.metadataExpansionKeys !== null &&
-      this.metadataExpansionKeys.length > 0 &&
+      this.ioFields?.mode === "sizeCapped" &&
       this.selectFields.has("metadata")
     ) {
-      // For events_core/events_full, just use mapFromArrays with metadata_values directly
-      // The caller should use events_full table if full metadata is needed
+      const { inlineChars, previewChars } = this.ioFields;
       fieldExpressions.push(
-        `mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) as metadata`,
+        `mapFromArrays(arrayReverse(e.metadata_names), arrayMap(v -> if(lengthUTF8(v) <= ${inlineChars}, v, leftUTF8(v, ${previewChars})), arrayReverse(e.metadata_values))) as metadata`,
+        // The flag checks only each key's WINNING value. A duplicate key ships
+        // both entries in the Map's JSON, and the client's JSON.parse keeps the
+        // last textual duplicate — with the arrayReverse above that resolves to
+        // the FIRST occurrence in the original arrays. A capped value that is
+        // shadowed by a small winner must not raise the flag (verified against
+        // ClickHouse + JSON.parse semantics).
+        `arrayExists((v, i) -> lengthUTF8(v) > ${inlineChars} AND arrayFirstIndex(n -> n = e.metadata_names[i], e.metadata_names) = i, e.metadata_values, arrayEnumerate(e.metadata_values)) as metadata_truncated`,
+        // Shipped metadata weight: every (capped) value counts, duplicates
+        // included, because duplicates are physically in the response.
+        `arraySum(arrayMap(v -> if(lengthUTF8(v) <= ${inlineChars}, lengthUTF8(v), ${previewChars}), e.metadata_values)) as metadata_length`,
       );
     }
 
@@ -1093,12 +751,13 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
    * - events_full: full I/O and metadata (when full data is needed)
    */
   private needsFullTable(): boolean {
-    // Need full I/O? (truncated = false means we need full data)
-    const needsFullIO = this.ioFields !== null && !this.ioFields.truncated;
+    // Need full I/O? (anything but the truncated mode needs full data;
+    // sizeCapped needs true lengths + full under-cap values)
+    const needsFullIO =
+      this.ioFields !== null && this.ioFields.mode !== "truncated";
 
-    // Need full metadata? (any expansion requested — specific keys or all)
     const needsFullMetadata =
-      this.metadataExpansionKeys !== null && this.selectFields.has("metadata");
+      this.metadataExpanded && this.selectFields.has("metadata");
 
     return needsFullIO || needsFullMetadata || this.shouldForceFullTable;
   }
@@ -1110,11 +769,9 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
    * joined CTEs have overlapping column names).
    */
   getSelectedAliases(): string[] {
-    return [...this.selectFields].flatMap((fieldKey) => {
-      const expr = EVENTS_FIELDS[fieldKey as keyof typeof EVENTS_FIELDS];
-      if (!expr) return [];
-      return [extractAlias(expr)];
-    });
+    return [...this.selectFields]
+      .filter(isEventsFieldKey)
+      .map((fieldKey) => eventsFieldSelect(fieldKey).name);
   }
 
   /**
@@ -1154,7 +811,9 @@ type AliasedColumns<
   RegisteredCTEs extends Record<string, string[]>,
   Aliases extends Record<string, keyof RegisteredCTEs>,
 > = {
-  [Alias in keyof Aliases]: `${Alias & string}.${RegisteredCTEs[Aliases[Alias]][number]}`;
+  [
+    Alias in keyof Aliases
+  ]: `${Alias & string}.${RegisteredCTEs[Aliases[Alias]][number]}`;
 }[keyof Aliases];
 
 /**
@@ -1170,14 +829,14 @@ type AliasedColumns<
  *   .orderBy("ORDER BY timestamp DESC");
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `traceAggregationSelects` on the query AST.
  */
-export class EventsAggregationQueryBuilder extends BaseEventsQueryBuilder<
-  typeof EVENTS_AGGREGATION_FIELDS
-> {
-  private truncated: boolean = true;
+export class EventsAggregationQueryBuilder extends BaseEventsQueryBuilder {
+  private truncated = true;
 
   constructor(options: { projectId: string }) {
-    super(EVENTS_AGGREGATION_FIELDS, options);
+    super(options);
   }
 
   /**
@@ -1236,7 +895,7 @@ export class EventsAggregationQueryBuilder extends BaseEventsQueryBuilder<
   protected buildSelectClause(): string {
     const fieldExpressions = [...this.selectFields]
       .map((key) => {
-        return this.fields[key as keyof typeof EVENTS_AGGREGATION_FIELDS];
+        return TRACE_AGGREGATION_SQL[key as keyof typeof TRACE_AGGREGATION_SQL];
       })
       .filter(Boolean);
     return `SELECT\n  ${fieldExpressions.join(",\n  ")}`;
@@ -1267,71 +926,40 @@ export class EventsAggregationQueryBuilder extends BaseEventsQueryBuilder<
 }
 
 /**
- * ClickHouse row type for session-level metrics queries from the events table.
- * Matches the columns produced by EVENTS_SESSION_AGGREGATION_FIELDS below.
+ * Callers list the session fields they read, so no aggregate is computed and
+ * shipped only to be dropped.
  */
-export type SessionEventsMetricsRow = {
-  session_id: string;
-  max_timestamp: string;
-  min_timestamp: string;
-  trace_ids: string[];
-  user_ids: string[];
-  trace_count: number;
-  trace_tags: string[];
-  environment?: string;
-  total_observations: number;
-  duration: number;
-  session_usage_details: Record<string, number>;
-  session_cost_details: Record<string, number>;
-  session_input_cost: string;
-  session_output_cost: string;
-  session_total_cost: string;
-  session_input_usage: string;
-  session_output_usage: string;
-  session_total_usage: string;
-};
-
-/**
- * Aggregation fields for session-level queries.
- * These fields use ClickHouse aggregation functions and require GROUP BY session_id.
- */
-const EVENTS_SESSION_AGGREGATION_FIELDS = {
-  session_id: "session_id",
-  max_timestamp: "max(start_time) AS max_timestamp",
-  min_timestamp: "min(start_time) AS min_timestamp",
-  trace_ids: "groupUniqArray(trace_id) AS trace_ids",
-  user_ids:
-    "groupUniqArrayIf(user_id, user_id IS NOT NULL AND user_id != '') AS user_ids",
-  trace_count: "uniq(trace_id) AS trace_count",
-  trace_tags: "groupUniqArrayArrayIf(tags, notEmpty(tags)) AS trace_tags",
-  environment:
-    "argMaxIf(environment, event_ts, environment <> '') AS environment",
-  total_observations:
-    "uniqIf(span_id, parent_span_id != '') AS total_observations",
-  duration:
-    "date_diff('second', min(start_time), max(if(isNull(end_time), start_time, end_time))) AS duration",
-  session_usage_details: "sumMap(usage_details) AS session_usage_details",
-  session_cost_details: "sumMap(cost_details) AS session_cost_details",
-  session_input_cost:
-    "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sumMap(cost_details)))) AS session_input_cost",
-  session_output_cost:
-    "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sumMap(cost_details)))) AS session_output_cost",
-  session_total_cost: "sumMap(cost_details)['total'] AS session_total_cost",
-  session_input_usage:
-    "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sumMap(usage_details)))) AS session_input_usage",
-  session_output_usage:
-    "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sumMap(usage_details)))) AS session_output_usage",
-  session_total_usage: "sumMap(usage_details)['total'] AS session_total_usage",
-} as const;
+export type SessionEventsFields<F extends SessionEventsField> = readonly [
+  F,
+  ...F[],
+];
 
 /**
  * Field sets for session aggregation queries
  */
-const SESSION_AGGREGATION_FIELD_SETS = {
-  all: Object.keys(EVENTS_SESSION_AGGREGATION_FIELDS) as Array<
-    keyof typeof EVENTS_SESSION_AGGREGATION_FIELDS
+export const SESSION_AGGREGATION_FIELD_SETS = {
+  all: Object.keys(SESSION_AGGREGATION_SQL) as Array<
+    keyof typeof SESSION_AGGREGATION_SQL
   >,
-} as const;
+  base: Object.keys(SESSION_AGGREGATION_SQL).filter(
+    (field) =>
+      field !== "metadata_names" &&
+      field !== "metadata_values" &&
+      !["tool_names", "called_tool_names", "tool_calls_count"].includes(field),
+  ) as Array<keyof typeof SESSION_AGGREGATION_SQL>,
+  metadata: ["metadata_names", "metadata_values"],
+  tools: ["tool_names", "called_tool_names", "tool_calls_count"],
+} as const satisfies Record<
+  string,
+  ReadonlyArray<keyof typeof SESSION_AGGREGATION_SQL>
+>;
+
+/**
+ * Every session field. Only for a CTE whose outer SELECT picks the columns;
+ * ClickHouse drops the aggregates the outer query does not read.
+ */
+export const ALL_SESSION_EVENTS_FIELDS =
+  SESSION_AGGREGATION_FIELD_SETS.base as unknown as SessionEventsFields<SessionEventsField>;
 
 /**
  * EventsSessionAggregationQueryBuilder - A fluent query builder for session-level
@@ -1347,12 +975,27 @@ const SESSION_AGGREGATION_FIELD_SETS = {
  *   .withStartTimeFrom(startTimeFrom);
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `sessionAggregationSelects` on the query AST.
  */
-export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder<
-  typeof EVENTS_SESSION_AGGREGATION_FIELDS
-> {
+export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder {
+  private fullTable = false;
+
   constructor(options: { projectId: string }) {
-    super(EVENTS_SESSION_AGGREGATION_FIELDS, options);
+    super(options);
+  }
+
+  /**
+   * Read events_full instead of events_core, e.g. when an outer filter is
+   * sensitive to events_core's truncated metadata values.
+   */
+  withFullTable(fullTable: boolean): this {
+    this.fullTable = fullTable;
+    return this;
+  }
+
+  protected override getTableName(): string {
+    return this.fullTable ? "events_full" : "events_core";
   }
 
   /**
@@ -1364,6 +1007,13 @@ export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder
     setNames
       .flatMap((s) => SESSION_AGGREGATION_FIELD_SETS[s])
       .forEach((field) => this.selectFields.add(field));
+    return this;
+  }
+
+  selectSessionFields(
+    fields: ReadonlyArray<keyof typeof SESSION_AGGREGATION_SQL>,
+  ): this {
+    fields.forEach((field) => this.selectFields.add(field));
     return this;
   }
 
@@ -1389,13 +1039,40 @@ export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder
   }
 
   /**
+   * Restricts the aggregation to sessions with at least one event matching a
+   * row-level metadata condition over alias `m`. Sound for any condition the
+   * caller re-applies to the aggregated metadata: that metadata comes from one
+   * of the session's events in the same range, so a passing session always has
+   * a matching event. Lets the metadata skip indices prune the subquery and the
+   * session_id bloom filter prune the aggregation scan.
+   */
+  withMetadataSessionPrefilter(
+    condition: ClickhouseFilter | null,
+    startTimeFrom?: string | null,
+  ): this {
+    return this.when(Boolean(condition?.query.trim()), (b) =>
+      b.whereRaw(
+        `session_id IN (
+          SELECT m.session_id
+          FROM ${this.getTableName()} m
+          WHERE m.project_id = {projectId: String}
+            ${startTimeFrom ? `AND m.start_time >= {startTimeFrom: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+            AND m.session_id != ''
+            AND (${condition!.query})
+        )`,
+        { ...condition!.params, ...(startTimeFrom ? { startTimeFrom } : {}) },
+      ),
+    );
+  }
+
+  /**
    * Build the SELECT clause for session aggregation queries
    */
   protected buildSelectClause(): string {
     const fieldExpressions = [...this.selectFields]
       .map((key) => {
-        return this.fields[
-          key as keyof typeof EVENTS_SESSION_AGGREGATION_FIELDS
+        return SESSION_AGGREGATION_SQL[
+          key as keyof typeof SESSION_AGGREGATION_SQL
         ];
       })
       .filter(Boolean);
@@ -1437,6 +1114,8 @@ export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder
  *   .selectColumns('t.id', 't.name', 's.score')       // Type-safe column references
  *   .select('COUNT(*) as total')                      // Raw SQL expression
  *   .from('nonexistent', 'x');                        // Compile error - CTE not registered
+ *
+ * @deprecated Use Kysely `.with()`, or `defineView` + `fromView`.
  */
 export class CTEQueryBuilder<
   RegisteredCTEs extends Record<string, CTESchema> = {},
@@ -1446,9 +1125,9 @@ export class CTEQueryBuilder<
   private cteSchemas: Map<string, CTESchema> = new Map();
   private joins: string[] = [];
   private selectExpressions: string[] = [];
-  private fromClause: string = "";
-  private fromAlias: string = "";
-  private groupByClause: string = "";
+  private fromClause = "";
+  private fromAlias = "";
+  private groupByClause = "";
 
   /**
    * Register a CTE with its schema
@@ -1457,6 +1136,7 @@ export class CTEQueryBuilder<
   withCTE<Name extends string, Schema extends CTESchema>(
     name: Name,
     cteWithSchema: CTEWithSchema & { schema: Schema },
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs & Record<Name, Schema>, Aliases> {
     this.ctes.push(`${name} AS (${cteWithSchema.query})`);
     this.params = { ...this.params, ...cteWithSchema.params };
@@ -1471,6 +1151,7 @@ export class CTEQueryBuilder<
   withCTEFromBuilder<Name extends string>(
     name: Name,
     builder: { buildWithSchema(): CTEWithSchema },
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<
     RegisteredCTEs &
       Record<Name, ReturnType<typeof builder.buildWithSchema>["schema"]>,
@@ -1486,6 +1167,7 @@ export class CTEQueryBuilder<
   from<Name extends keyof RegisteredCTEs & string, Alias extends string>(
     cteName: Name,
     alias: Alias,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     if (!this.cteSchemas.has(cteName)) {
       throw new Error(
@@ -1506,10 +1188,11 @@ export class CTEQueryBuilder<
     Name extends keyof RegisteredCTEs & string,
     Alias extends string,
   >(
-    kind: "LEFT" | "INNER",
+    kind: "LEFT" | "LEFT ANY" | "INNER",
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     if (!this.cteSchemas.has(cteName)) {
       throw new Error(
@@ -1529,8 +1212,25 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     this.join("LEFT", cteName, alias, onClause);
+    return this as any;
+  }
+
+  /**
+   * LEFT ANY join another CTE. `ANY` takes exactly one matching row from the
+   * right side, avoiding the row fan-out a plain LEFT JOIN produces when the
+   * right side has un-merged ReplacingMergeTree duplicates.
+   * Only accepts CTE names that have been registered via withCTE().
+   */
+  leftAnyJoin<Name extends keyof RegisteredCTEs & string, Alias extends string>(
+    cteName: Name,
+    alias: Alias,
+    onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+  ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
+    this.join("LEFT ANY", cteName, alias, onClause);
     return this as any;
   }
 
@@ -1542,6 +1242,7 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     this.join("INNER", cteName, alias, onClause);
     return this as any;
@@ -1670,6 +1371,8 @@ export class CTEQueryBuilder<
  *   .whereRaw("e.type = 'GENERATION'")
  *   .orderBy("ORDER BY count() DESC")
  *   .limit(1000, 0);
+ *
+ * @deprecated Use `.groupBy()` on `getClickhouseKysely().selectFrom("events as e")`.
  */
 export class EventsAggQueryBuilder extends AbstractCTEQueryBuilder {
   private projectId: string;
@@ -1704,7 +1407,7 @@ export class EventsAggQueryBuilder extends AbstractCTEQueryBuilder {
     parts.push(`SELECT ${this.selectExpression}`);
 
     // FROM - use events_core for reads (lightweight table with truncated I/O)
-    parts.push("FROM events_core e");
+    parts.push(`FROM events_core e${this.buildSampleSection()}`);
 
     // JOINs
     const joinSection = this.buildJoinSection();
@@ -1748,68 +1451,52 @@ export class EventsAggQueryBuilder extends AbstractCTEQueryBuilder {
 // ============================================================
 
 /**
- * Aggregation fields for experiment-level queries.
- * These fields use ClickHouse aggregation functions and require GROUP BY experiment_id, project_id.
- */
-const EXPERIMENTS_AGGREGATION_FIELDS = {
-  // Base aggregated fields
-  experimentId: "e.experiment_id AS experiment_id",
-  experimentName: "any(e.experiment_name) AS experiment_name",
-  experimentDescription:
-    "any(e.experiment_description) AS experiment_description",
-  experimentDatasetId: "any(e.experiment_dataset_id) AS experiment_dataset_id",
-  startTime: "min(e.start_time) AS start_time",
-  itemCount: "uniq(e.experiment_item_id) AS item_count",
-  errorCount: "countIf(e.level = 'ERROR') AS error_count",
-  prompts:
-    "groupUniqArrayIf(tuple(e.prompt_name, e.prompt_version), e.prompt_name != '') AS prompts",
-  experimentMetadata:
-    "any(mapFromArrays(e.experiment_metadata_names, e.experiment_metadata_values)) AS experiment_metadata",
-
-  // Metrics fields
-  totalCost: "SUM(e.total_cost) AS total_cost",
-  latencyAvg:
-    "avgIf(date_diff('millisecond', e.start_time, e.end_time), e.span_id = e.experiment_item_root_span_id AND e.end_time IS NOT NULL) AS latency_avg",
-} as const;
-
-/**
  * Field sets for experiment aggregation queries.
  */
 const EXPERIMENTS_AGGREGATION_FIELD_SETS = {
-  count: ["experimentId"] as const,
+  count: ["experiment_id"] as const,
   base: [
-    "experimentId",
-    "experimentName",
-    "experimentDescription",
-    "experimentDatasetId",
-    "startTime",
-    "itemCount",
-    "errorCount",
+    "experiment_id",
+    "experiment_name",
+    "experiment_description",
+    "experiment_dataset_id",
+    "start_time",
+    "item_count",
+    "error_count",
     "prompts",
-    "experimentMetadata",
+    "experiment_metadata",
   ] as const,
-  metrics: ["experimentId", "totalCost", "latencyAvg"] as const,
-} as const;
+  publicApiSummary: [
+    "experiment_id",
+    "experiment_name",
+    "experiment_description",
+    "experiment_dataset_id",
+    "start_time",
+  ] as const,
+  publicApiSummaryMetadata: ["experiment_metadata"] as const,
+  datasetMetrics: [
+    "experiment_id",
+    "experiment_dataset_id",
+    "start_time",
+  ] as const,
+} as const satisfies Record<
+  string,
+  ReadonlyArray<keyof typeof EXPERIMENT_AGGREGATION_SQL>
+>;
 
 export type ExperimentsAggregationFieldSetName =
   keyof typeof EXPERIMENTS_AGGREGATION_FIELD_SETS;
 
 /**
  * ExperimentsAggregationQueryBuilder - Aggregates events by (experiment_id, project_id).
- *
- * Use the "metrics" field set for cost and latency aggregations:
- * - Cost: SUM of all event costs for the experiment
- * - Latency: AVG of root span duration (where span_id = experiment_item_root_span_id)
  */
-export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
-  typeof EXPERIMENTS_AGGREGATION_FIELDS
-> {
+export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder {
   private selectedFieldSets: Set<ExperimentsAggregationFieldSetName> =
     new Set();
   private rawSelectExpressions: string[] = [];
 
   constructor(opts: { projectId: string }) {
-    super(EXPERIMENTS_AGGREGATION_FIELDS, { projectId: opts.projectId });
+    super({ projectId: opts.projectId });
   }
 
   /**
@@ -1824,7 +1511,7 @@ export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
   }
 
   /**
-   * Add start time filter with OBSERVATIONS_TO_TRACE_INTERVAL
+   * Add start time filter with OBSERVATIONS_TO_TRACE_INTERVAL.
    */
   withStartTimeFrom(startTimeFrom?: string | null): this {
     return this.when(Boolean(startTimeFrom), (b) =>
@@ -1863,10 +1550,7 @@ export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
     for (const setName of this.selectedFieldSets) {
       const fieldKeys = EXPERIMENTS_AGGREGATION_FIELD_SETS[setName];
       for (const key of fieldKeys) {
-        const fieldExpr =
-          EXPERIMENTS_AGGREGATION_FIELDS[
-            key as keyof typeof EXPERIMENTS_AGGREGATION_FIELDS
-          ];
+        const fieldExpr = EXPERIMENT_AGGREGATION_SQL[key];
         if (fieldExpr) {
           fields.push(fieldExpr);
         }
@@ -1900,16 +1584,15 @@ export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
  *   .leftJoin("scores_agg", "s", "ON s.trace_id = b.trace_id AND s.observation_id = b.id")
  *   .select("s.scores_avg as scores_avg", "s.score_categories as score_categories")
  *   .orderBy("ORDER BY b.start_time DESC");
+ *
+ * @deprecated Select from the logical `events` table; the query AST routes it to `events_core` or `events_full`.
  */
 export function buildEventsFullTableSplitQuery(opts: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   baseBuilder: EventsQueryBuilder;
   includeIO: boolean;
   includeMetadata: boolean;
-  externalCTEs?: Array<{
-    name: string;
-    queryWithParams: { query: string; params: Record<string, any> };
-  }>;
 }): SplitQueryBuilder {
   const { query: baseQuery, params: baseParams } =
     opts.baseBuilder.buildWithParams();
@@ -1926,30 +1609,31 @@ export function buildEventsFullTableSplitQuery(opts: {
     ioSelectParts.push("e.input", "e.output");
   }
   if (opts.includeMetadata) {
-    ioSelectParts.push(
-      "mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) as metadata",
-    );
+    ioSelectParts.push(eventsFieldSelect("metadata").sql);
   }
+  // The tuple semi-join alone cannot prune events_full's primary key (raw
+  // start_time/trace_id vs the toStartOfMinute/xxHash32 key expressions), so
+  // bound start_time to base's own matched range. Derived from base (not the
+  // request filter) so it also tightens lookups that arrive without a time
+  // filter, and the values are never re-serialized as params.
+  //
+  // Both bounds read one byte-identical (min, max) scalar subquery over base,
+  // with .1/.2 applied outside. ClickHouse's scalar cache keys on subquery
+  // text, so the identical text is evaluated once and base is scanned once for
+  // both bounds.
+  const ioBounds = "(SELECT (min(start_time), max(start_time)) FROM base)";
   const ioQuery = [
     `SELECT ${ioSelectParts.join(", ")}`,
     "FROM events_full e",
     "WHERE e.project_id = {projectId: String}",
+    `AND e.start_time >= ${ioBounds}.1`,
+    `AND e.start_time <= ${ioBounds}.2`,
     'AND (e.start_time, e.trace_id, e.span_id) IN (SELECT "start_time", "trace_id", id FROM base)',
   ].join("\n");
 
   // Compose final query using CTEQueryBuilder
-  let cteBuilder = new CTEQueryBuilder();
-
-  // Register external CTEs (referenced inside base query via JOINs)
-  for (const cte of opts.externalCTEs ?? []) {
-    cteBuilder = cteBuilder.withCTE(cte.name, {
-      ...cte.queryWithParams,
-      schema: [] as string[],
-    });
-  }
-
-  // Register base and io CTEs, set up FROM and JOIN
-  cteBuilder = cteBuilder
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+  const cteBuilder = new CTEQueryBuilder()
     .withCTE("base", {
       query: baseQuery,
       params: baseParams,
@@ -1961,7 +1645,10 @@ export function buildEventsFullTableSplitQuery(opts: {
       schema: [] as string[],
     })
     .from("base", "b")
-    .leftJoin(
+    // LEFT ANY JOIN (not LEFT JOIN): the io CTE reads events_full, which can
+    // hold un-merged ReplacingMergeTree duplicates. A plain LEFT JOIN would
+    // fan out to N_base × N_io rows; ANY takes one matching io row per base row.
+    .leftAnyJoin(
       "io",
       "i",
       'ON b."start_time" = i."_io_start_time" AND b."trace_id" = i."_io_trace_id" AND b.id = i._io_id',

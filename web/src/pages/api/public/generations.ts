@@ -6,7 +6,9 @@ import {
 } from "@/src/features/public-api/types/generations";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { LEGACY_WRITES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import {
+  createIngestionAttribution,
   eventTypes,
   logger,
   processEventBatch,
@@ -16,13 +18,16 @@ import { v4 } from "uuid";
 export default withMiddlewares({
   POST: createAuthedProjectAPIRoute({
     name: "Create Generation (Legacy)",
+    action: "traces:create",
     bodySchema: PostGenerationsV1Body,
     responseSchema: PostGenerationsV1Response,
     rateLimitResource: "legacy-ingestion",
     // Writes an observation-create event that lands in the legacy observations
     // ClickHouse table; events_only deployments expect OTel ingestion.
     rejectInEventsOnlyMode: true,
-    fn: async ({ body, auth, res }) => {
+    isLegacyTraceWrite: true,
+    deprecation: LEGACY_WRITES_DEPRECATION,
+    fn: async ({ body, auth, req, res }) => {
       const { prompt, completion, ...rest } = body;
       const event = {
         id: v4(),
@@ -38,7 +43,12 @@ export default withMiddlewares({
       if (!event.body.id) {
         event.body.id = v4();
       }
-      const result = await processEventBatch([event], auth);
+      const result = await processEventBatch([event], auth, {
+        attribution: createIngestionAttribution({
+          headers: req.headers,
+          authCheck: auth,
+        }),
+      });
       if (result.errors.length > 0) {
         const error = result.errors[0];
         res
@@ -55,11 +65,14 @@ export default withMiddlewares({
   }),
   PATCH: createAuthedProjectAPIRoute({
     name: "Patch Generation (Legacy)",
+    action: "traces:create",
     bodySchema: PatchGenerationsV1Body,
     responseSchema: PatchGenerationsV1Response,
     rateLimitResource: "legacy-ingestion",
     rejectInEventsOnlyMode: true,
-    fn: async ({ body, auth, res }) => {
+    isLegacyTraceWrite: true,
+    deprecation: LEGACY_WRITES_DEPRECATION,
+    fn: async ({ body, auth, req, res }) => {
       const { generationId, prompt, completion, ...rest } = body;
       const event = {
         id: v4(),
@@ -73,7 +86,12 @@ export default withMiddlewares({
           output: completion,
         },
       };
-      const result = await processEventBatch([event], auth);
+      const result = await processEventBatch([event], auth, {
+        attribution: createIngestionAttribution({
+          headers: req.headers,
+          authCheck: auth,
+        }),
+      });
       if (result.errors.length > 0) {
         const error = result.errors[0];
         res

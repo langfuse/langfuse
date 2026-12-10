@@ -1,11 +1,20 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { FilterState } from "../../types";
-import { DateTimeFilter, FilterList } from "../queries";
-import { dashboardColumnDefinitions } from "../tableMappings";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+} from "../queries/clickhouse-sql/clickhouse-filter";
+import { dashboardColumnDefinitions } from "../../tableDefinitions/mapDashboards";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
@@ -64,7 +73,7 @@ export const getScoreAggregate = async (
       avg(s.value) as avg_value,
       s.source,
       s.data_type
-    FROM scores s FINAL 
+    FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"} 
      ${hasTraceFilter ? "JOIN traces t FINAL ON t.id = s.trace_id AND t.project_id = s.project_id" : ""}
     WHERE s.project_id = {projectId: String}
     AND ${chFilterApplied.query}
@@ -90,12 +99,8 @@ export const getScoreAggregate = async (
         ? { tracesTimestamp: convertDateToClickhouseDateTime(timeFilter.value) }
         : {}),
     },
-    tags: {
-      feature: "dashboard",
-      type: "scoreAggregate",
-      kind: "analytic",
-      projectId,
-    },
+    tags: { projectId },
+    preferredClickhouseService: "ReadOnly",
   });
 
   return result;
@@ -173,12 +178,7 @@ export const getObservationCostByTypeByTime = async (
         ? { traceTimestamp: convertDateToClickhouseDateTime(timeFilter.value) }
         : {}),
     },
-    tags: {
-      feature: "dashboard",
-      type: "observationCostByTypeByTime",
-      kind: "analytic",
-      projectId,
-    },
+    tags: { projectId },
   });
 
   const types = result.flatMap((row) => {
@@ -271,12 +271,7 @@ export const getObservationUsageByTypeByTime = async (
         ? { traceTimestamp: convertDateToClickhouseDateTime(timeFilter.value) }
         : {}),
     },
-    tags: {
-      feature: "dashboard",
-      type: "observationUsageByTime",
-      kind: "analytic",
-      projectId,
-    },
+    tags: { projectId },
   });
 
   const types = result.flatMap((row) => {

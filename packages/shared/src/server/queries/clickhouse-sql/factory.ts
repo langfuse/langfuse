@@ -1,14 +1,17 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { FTS_MATCH_OPERATOR } from "../../../interfaces/filters";
 import { type EventsTableFilterState } from "../../../types";
-import { InvalidRequestError } from "../../../errors";
+import { eventsTableCols } from "../../../eventsTable";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { isValidTableName } from "../../clickhouse/schemaUtils";
 import { logger } from "../../logger";
 import {
   findUiColumnMapping,
   type ColumnDefinition,
   type UiColumnMappings,
-} from "../../../tableDefinitions";
-import { COMPATIBLE_FILTER_TYPES } from "./filterTypeCompatibility";
+} from "../../../tableDefinitions/types";
+
+import { COMPATIBLE_FILTER_TYPES } from "../../clickhouse/filterTypeCompatibility";
 import {
   StringFilter,
   DateTimeFilter,
@@ -18,13 +21,16 @@ import {
   NumberFilter,
   ArrayOptionsFilter,
   BooleanFilter,
+  BooleanObjectFilter,
   NumberObjectFilter,
   StringObjectFilter,
   NullFilter,
 } from "./clickhouse-filter";
-import { assertValidFtsMatchFilter } from "./fts";
+import { assertValidFtsMatchFilter, isFtsEventsTable } from "./fts";
+import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
+import { resolveLegacyScoreFilterColumn } from "../../repositories/events-row-selection";
 
-export class QueryBuilderError extends Error {
+class QueryBuilderError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "QueryBuilderError";
@@ -44,8 +50,16 @@ export const createFilterFromFilterState = (
   );
 
   return applicableFilters.map((frontEndFilter) => {
+    const filterColumn = resolveLegacyScoreFilterColumn(
+      frontEndFilter,
+      columnMapping,
+    );
     // checks if the column exists in the clickhouse schema
-    const column = matchAndVerifyTracesUiColumn(frontEndFilter, columnMapping);
+    const column = matchAndVerifyTracesUiColumn(
+      frontEndFilter,
+      columnMapping,
+      filterColumn,
+    );
 
     if (columnDefinitions && frontEndFilter.type !== "null") {
       const colDef = columnDefinitions.find((c) => c.id === column.uiTableId);
@@ -131,6 +145,15 @@ export const createFilterFromFilterState = (
           value: frontEndFilter.value,
           tablePrefix: column.queryPrefix,
         });
+      case "booleanObject":
+        return new BooleanObjectFilter({
+          clickhouseTable: column.clickhouseTableName,
+          field: column.clickhouseSelect,
+          key: frontEndFilter.key,
+          operator: frontEndFilter.operator,
+          value: frontEndFilter.value,
+          tablePrefix: column.queryPrefix,
+        });
       case "stringObject":
         return new StringObjectFilter({
           clickhouseTable: column.clickhouseTableName,
@@ -146,7 +169,7 @@ export const createFilterFromFilterState = (
           field: column.clickhouseSelect,
           operator: frontEndFilter.operator,
           tablePrefix: column.queryPrefix,
-          emptyEqualsNull: column.emptyEqualsNull,
+          ...resolveNullFilterEmptiness(column, columnDefinitions),
         });
       default:
         // eslint-disable-next-line no-case-declarations
@@ -155,6 +178,39 @@ export const createFilterFromFilterState = (
         throw new QueryBuilderError(`Invalid filter type`);
     }
   });
+};
+
+// A column with an `eventsFieldId` follows that field's predicate lowering
+// (`lowerNull`): a missing array is empty and a missing string is ''. Other
+// columns (e.g. dashboard expressions) only read array emptiness from their
+// definition.
+const resolveNullFilterEmptiness = (
+  column: UiColumnMappings[number],
+  columnDefinitions?: ColumnDefinition[],
+) => {
+  const lowering =
+    column.eventsFieldId === undefined
+      ? undefined
+      : eventsFieldLowering(column.eventsFieldId);
+  if (lowering && lowering.kind !== "metadata") {
+    return {
+      emptyEqualsNull:
+        column.emptyEqualsNull ||
+        lowering.emptyEqualsNull ||
+        lowering.kind === "string",
+      emptyArrayEqualsNull: lowering.kind === "array",
+    };
+  }
+  const columnType = (
+    columnDefinitions?.find((c) => c.id === column.uiTableId) ??
+    (isFtsEventsTable(column.clickhouseTableName)
+      ? eventsTableCols.find((c) => c.id === column.uiTableId)
+      : undefined)
+  )?.type;
+  return {
+    emptyEqualsNull: column.emptyEqualsNull,
+    emptyArrayEqualsNull: columnType === "arrayOptions",
+  };
 };
 
 const validateEventsTableMatchesFilter = (
@@ -189,14 +245,15 @@ const validateEventsTableMatchesFilter = (
 const matchAndVerifyTracesUiColumn = (
   filter: EventsTableFilterState[number],
   uiTableDefinitions: UiColumnMappings,
+  filterColumn = filter.column,
 ) => {
   // tries to match the column name to the clickhouse table name
-  const uiTable = findUiColumnMapping(uiTableDefinitions, filter.column);
+  const uiTable = findUiColumnMapping(uiTableDefinitions, filterColumn);
 
   if (!uiTable) {
-    const errorMessage = `Column ${filter.column} does not match a UI / CH table mapping.`;
+    const errorMessage = `Column ${filterColumn} does not match a UI / CH table mapping.`;
     logger.error(errorMessage, {
-      filterColumn: filter.column,
+      filterColumn,
       filterType: filter.type,
       availableColumns: uiTableDefinitions.map(
         (col) => col.uiTableId ?? col.uiTableName,

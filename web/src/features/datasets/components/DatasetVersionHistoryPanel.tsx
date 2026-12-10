@@ -1,20 +1,14 @@
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/src/components/ui/accordion";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
 import { Button } from "@/src/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { api } from "@/src/utils/api";
 import { useDatasetVersion } from "../hooks/useDatasetVersion";
-import { Clock, MoreVertical, Copy, ExternalLink } from "lucide-react";
+import {
+  Clock,
+  MoreVertical,
+  Copy,
+  SquareArrowOutUpRight,
+} from "@langfuse/icons";
 import {
   format,
   isToday,
@@ -83,6 +77,7 @@ export function DatasetVersionHistoryPanel({
     const isoTimestamp = version.toISOString();
     navigator.clipboard.writeText(isoTimestamp);
     showSuccessToast({
+      operation: "dataset_version_timestamp.copy",
       title: "Copied!",
       description: `Version timestamp: ${isoTimestamp}`,
     });
@@ -90,7 +85,7 @@ export function DatasetVersionHistoryPanel({
 
   const openDocumentation = () => {
     window.open(
-      "https://langfuse.com/docs/datasets/dataset-versioning",
+      "https://langfuse.com/docs/evaluation/experiments/datasets#run-experiments-on-versioned-datasets",
       "_blank",
     );
   };
@@ -98,9 +93,9 @@ export function DatasetVersionHistoryPanel({
   if (isLoading) {
     return (
       <div className="flex h-full flex-col gap-2 p-4">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
       </div>
     );
   }
@@ -109,7 +104,7 @@ export function DatasetVersionHistoryPanel({
     return (
       <div className="flex h-full items-center justify-center p-4">
         <div className="text-muted-foreground text-center text-sm">
-          <Clock className="mx-auto mb-2 h-8 w-8" />
+          <Clock size="xl" __rawClassName="mx-auto mb-2" />
           <p>No versions found</p>
         </div>
       </div>
@@ -130,6 +125,8 @@ export function DatasetVersionHistoryPanel({
       (iv) => iv.getTime() === version.getTime(),
     );
 
+    const dateLabel = format(version, "MMM d, yyyy 'at' h:mm a");
+
     return (
       <div
         key={version.toISOString()}
@@ -146,7 +143,7 @@ export function DatasetVersionHistoryPanel({
           variant="ghost"
           className={cn(
             "hover:bg-muted/50 flex h-auto flex-1 flex-col items-start gap-1 rounded-md px-3 py-2.5 text-left text-sm transition-colors",
-            isSelected && "bg-muted hover:bg-muted font-medium",
+            isSelected && "bg-muted hover:bg-muted font-bold",
           )}
         >
           <div className="flex w-full items-center justify-between gap-2">
@@ -157,12 +154,15 @@ export function DatasetVersionHistoryPanel({
                   title="Item modified in this version"
                 />
               )}
-              <span className={cn("truncate", isSelected && "text-foreground")}>
-                {format(version, "MMM d, yyyy 'at' h:mm a")}
+              <span
+                className={cn("truncate", isSelected && "text-foreground")}
+                title={dateLabel}
+              >
+                {dateLabel}
               </span>
             </div>
             {isLatest && (
-              <span className="bg-accent-light-green text-accent-dark-green dark:bg-accent-dark-green dark:text-accent-light-green shrink-0 rounded-md px-2 py-0.5 text-xs font-medium">
+              <span className="bg-accent-light-green text-accent-dark-green dark:bg-accent-dark-green dark:text-accent-light-green shrink-0 rounded-md px-2 py-0.5 text-xs font-bold">
                 Latest
               </span>
             )}
@@ -176,39 +176,39 @@ export function DatasetVersionHistoryPanel({
             {formatDistanceToNow(version, { addSuffix: true })}
           </span>
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <MoreVertical className="h-4 w-4" />
-              <span className="sr-only">Version actions</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                copyVersionTimestamp(version);
-              }}
-            >
-              <Copy className="mr-2 h-4 w-4" />
-              Copy version timestamp (UTC)
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                openDocumentation();
-              }}
-            >
-              <ExternalLink className="mr-2 h-4 w-4" />
-              How to use in experiments
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div onClick={(event) => event.stopPropagation()}>
+          <DropdownMenu
+            placement="bottom-end"
+            items={[
+              {
+                type: "item",
+                id: "copy-timestamp",
+                title: "Copy version timestamp (UTC)",
+                icon: Copy,
+                onClick: () => copyVersionTimestamp(version),
+              },
+              {
+                type: "item",
+                id: "documentation",
+                title: "How to use in experiments",
+                icon: SquareArrowOutUpRight,
+                onClick: openDocumentation,
+              },
+            ]}
+          >
+            {({ getTriggerProps }) => (
+              <Button
+                {...getTriggerProps()}
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <MoreVertical size="base" color="default" />
+                <span className="sr-only">Version actions</span>
+              </Button>
+            )}
+          </DropdownMenu>
+        </div>
       </div>
     );
   };
@@ -217,7 +217,7 @@ export function DatasetVersionHistoryPanel({
     <div className="flex h-full w-full flex-col">
       {/* Header */}
       <div className="border-b p-4">
-        <h3 className="text-lg font-semibold">Version History</h3>
+        <h3 className="text-lg font-bold">Version History</h3>
         <p className="text-muted-foreground text-sm">
           {versions.length} version{versions.length !== 1 ? "s" : ""}
         </p>
@@ -228,80 +228,92 @@ export function DatasetVersionHistoryPanel({
         <Accordion type="multiple" defaultValue={["today"]}>
           {/* Today */}
           {groupedVersions.today.length > 0 && (
-            <AccordionItem value="today" className="px-2">
-              <AccordionTrigger className="text-sm font-medium">
-                Today ({groupedVersions.today.length})
-              </AccordionTrigger>
-              <AccordionContent>
-                <div className="flex flex-col gap-1">
-                  {groupedVersions.today.map((v, i) => renderVersionItem(v, i))}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+            <Accordion.Item value="today">
+              <div className="px-2">
+                <Accordion.Trigger size="sm">
+                  Today ({groupedVersions.today.length})
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  <div className="flex flex-col gap-1 pb-4">
+                    {groupedVersions.today.map((v, i) =>
+                      renderVersionItem(v, i),
+                    )}
+                  </div>
+                </Accordion.Content>
+              </div>
+            </Accordion.Item>
           )}
 
           {/* Yesterday */}
           {groupedVersions.yesterday.length > 0 && (
-            <AccordionItem value="yesterday" className="px-2">
-              <AccordionTrigger className="text-sm font-medium">
-                Yesterday ({groupedVersions.yesterday.length})
-              </AccordionTrigger>
-              <AccordionContent>
-                <div className="flex flex-col gap-1">
-                  {groupedVersions.yesterday.map((v) =>
-                    renderVersionItem(v, versions.indexOf(v)),
-                  )}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+            <Accordion.Item value="yesterday">
+              <div className="px-2">
+                <Accordion.Trigger size="sm">
+                  Yesterday ({groupedVersions.yesterday.length})
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  <div className="flex flex-col gap-1 pb-4">
+                    {groupedVersions.yesterday.map((v) =>
+                      renderVersionItem(v, versions.indexOf(v)),
+                    )}
+                  </div>
+                </Accordion.Content>
+              </div>
+            </Accordion.Item>
           )}
 
           {/* Last 7 Days */}
           {groupedVersions.last7Days.length > 0 && (
-            <AccordionItem value="last7days" className="px-2">
-              <AccordionTrigger className="text-sm font-medium">
-                Last 7 Days ({groupedVersions.last7Days.length})
-              </AccordionTrigger>
-              <AccordionContent>
-                <div className="flex flex-col gap-1">
-                  {groupedVersions.last7Days.map((v) =>
-                    renderVersionItem(v, versions.indexOf(v)),
-                  )}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+            <Accordion.Item value="last7days">
+              <div className="px-2">
+                <Accordion.Trigger size="sm">
+                  Last 7 Days ({groupedVersions.last7Days.length})
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  <div className="flex flex-col gap-1 pb-4">
+                    {groupedVersions.last7Days.map((v) =>
+                      renderVersionItem(v, versions.indexOf(v)),
+                    )}
+                  </div>
+                </Accordion.Content>
+              </div>
+            </Accordion.Item>
           )}
 
           {/* Last 30 Days */}
           {groupedVersions.last30Days.length > 0 && (
-            <AccordionItem value="last30days" className="px-2">
-              <AccordionTrigger className="text-sm font-medium">
-                Last 30 Days ({groupedVersions.last30Days.length})
-              </AccordionTrigger>
-              <AccordionContent>
-                <div className="flex flex-col gap-1">
-                  {groupedVersions.last30Days.map((v) =>
-                    renderVersionItem(v, versions.indexOf(v)),
-                  )}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+            <Accordion.Item value="last30days">
+              <div className="px-2">
+                <Accordion.Trigger size="sm">
+                  Last 30 Days ({groupedVersions.last30Days.length})
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  <div className="flex flex-col gap-1 pb-4">
+                    {groupedVersions.last30Days.map((v) =>
+                      renderVersionItem(v, versions.indexOf(v)),
+                    )}
+                  </div>
+                </Accordion.Content>
+              </div>
+            </Accordion.Item>
           )}
 
           {/* Older */}
           {groupedVersions.older.length > 0 && (
-            <AccordionItem value="older" className="px-2">
-              <AccordionTrigger className="text-sm font-medium">
-                Older ({groupedVersions.older.length})
-              </AccordionTrigger>
-              <AccordionContent>
-                <div className="flex flex-col gap-1">
-                  {groupedVersions.older.map((v) =>
-                    renderVersionItem(v, versions.indexOf(v)),
-                  )}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+            <Accordion.Item value="older">
+              <div className="px-2">
+                <Accordion.Trigger size="sm">
+                  Older ({groupedVersions.older.length})
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  <div className="flex flex-col gap-1 pb-4">
+                    {groupedVersions.older.map((v) =>
+                      renderVersionItem(v, versions.indexOf(v)),
+                    )}
+                  </div>
+                </Accordion.Content>
+              </div>
+            </Accordion.Item>
           )}
         </Accordion>
       </div>

@@ -6,7 +6,7 @@ import {
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
-import { VERSION } from "@/src/constants";
+import { VERSION } from "@/src/constants/VERSION";
 import { nanoid } from "nanoid";
 import { logger } from "@langfuse/shared/src/server";
 
@@ -15,14 +15,13 @@ import {
   SeveritySchema,
   TopicSchema,
   TopicGroups,
-  isHighTierSupportPlan,
 } from "../formConstants";
 
 import {
   createPylonIssue,
   buildPylonIssueBodyHtml,
   buildPylonMetadataString,
-  mapSeverityToPylonPriority,
+  mapCaseSeverityToPylonPriority,
   updatePylonAccountCustomFields,
   mapPlanToPylonCustomerTier,
   mapToPylonCaseSeverity,
@@ -35,8 +34,6 @@ import {
 const CreateSupportThreadInput = z.object({
   messageType: MessageTypeSchema,
   severity: SeveritySchema,
-  /** Manual Sev-1 escalation; only honored for high-tier plans (enforced below). */
-  isHighPriority: z.boolean().optional(),
   topic: TopicSchema,
   message: z.string().trim().min(1),
   url: z.url().optional(),
@@ -151,11 +148,18 @@ export const supportRouter = createTRPCRouter({
         currentSupportRequestContext.organizationId = organization.id;
       }
 
-      // Only honor a manual high-priority request for high-tier plans; ignore
-      // the client-supplied flag otherwise so it cannot be used to force Sev-1.
-      const honorHighPriority =
-        input.isHighPriority === true &&
-        isHighTierSupportPlan(currentSupportRequestContext.plan);
+      // When no specific org/project is in context (the support form is
+      // reachable from pages without org/project in the URL), the plan stays
+      // undefined and the request is capped to Sev-3. This mirrors the
+      // client-side gating.
+
+      // Resolve the Pylon case severity (Sev-1/2/3). Sev-1 and Sev-2 are
+      // gated to Enterprise plans inside mapToPylonCaseSeverity, so a
+      // selection from a non-Enterprise plan is safely downgraded server-side.
+      const caseSeverity = mapToPylonCaseSeverity({
+        severity: input.severity,
+        plan: currentSupportRequestContext.plan,
+      });
 
       const { topLevel, subtype } = splitTopic(input.topic);
 
@@ -199,9 +203,7 @@ export const supportRouter = createTRPCRouter({
             requesterEmail: email,
             requesterName: fullName,
             tags: ["Langfuse"],
-            priority: honorHighPriority
-              ? "urgent"
-              : mapSeverityToPylonPriority(input.severity),
+            priority: mapCaseSeverityToPylonPriority(caseSeverity),
             attachmentUrls: input.pylonAttachmentUrls,
             customFields: [
               ...(input.url
@@ -221,14 +223,11 @@ export const supportRouter = createTRPCRouter({
                   ]
                 : []),
               { slug: "langfuse_metadata", value: pylonMetadata },
-              {
-                slug: "case_severity",
-                value: mapToPylonCaseSeverity({
-                  severity: input.severity,
-                  plan: currentSupportRequestContext.plan,
-                  isHighPriority: honorHighPriority,
-                }),
-              },
+              // Hobby/Core requests carry no case severity (undefined) — omit
+              // the field entirely instead of writing a default.
+              ...(caseSeverity
+                ? [{ slug: "case_severity", value: caseSeverity }]
+                : []),
             ],
           });
 

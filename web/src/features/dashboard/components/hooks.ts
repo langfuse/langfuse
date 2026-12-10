@@ -1,17 +1,29 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
+import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
+import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 
 export type TimeSeriesChartDataPoint = {
   ts: number;
   values: { label: string; value?: number }[];
 };
-import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
-import { type ViewVersion } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { useScheduledDashboardExecuteQuery } from "@/src/hooks/useDashboardQueryScheduler";
 
 type UseAllModelsOptions = {
   enabled?: boolean;
   queryId: string;
+};
+
+const extractAllModels = (
+  data: Record<string, unknown>[],
+): { model: string; count: number }[] => {
+  return data
+    .filter((item) => item.providedModelName !== null)
+    .map((item) => ({
+      model: item.providedModelName as string,
+      count: item.count as number,
+    }));
 };
 
 export const useAllModels = (
@@ -19,15 +31,14 @@ export const useAllModels = (
   globalFilterState: FilterState,
   fromTimestamp: Date,
   toTimestamp: Date,
-  metricsVersion?: ViewVersion,
+  metricsVersion: ViewVersion,
   options?: UseAllModelsOptions,
 ) => {
   const allModels = useScheduledDashboardExecuteQuery(
     {
       projectId,
       version: metricsVersion,
-      query: {
-        view: "observations",
+      query: dashboardQuery(metricsVersion, "observations", {
         dimensions: [{ field: "providedModelName" }],
         metrics: [],
         filters: [
@@ -43,7 +54,7 @@ export const useAllModels = (
         fromTimestamp: fromTimestamp.toISOString(),
         toTimestamp: toTimestamp.toISOString(),
         orderBy: null,
-      },
+      }),
     },
     {
       trpc: {
@@ -56,18 +67,10 @@ export const useAllModels = (
     },
   );
 
-  return allModels.data ? extractAllModels(allModels.data) : [];
-};
-
-const extractAllModels = (
-  data: Record<string, unknown>[],
-): { model: string; count: number }[] => {
-  return data
-    .filter((item) => item.providedModelName !== null)
-    .map((item) => ({
-      model: item.providedModelName as string,
-      count: item.count as number,
-    }));
+  return {
+    data: allModels.data ? extractAllModels(allModels.data) : [],
+    isPending: allModels.isPending,
+  };
 };
 
 type ChartData = {
@@ -146,16 +149,22 @@ export function extractTimeSeriesData(
 export function fillMissingValuesAndTransform(
   inputMap: Map<number, ChartData[]>,
   labelsToAdd: string[] = [],
+  missingValue: MissingBucketValue = "zero",
 ): TimeSeriesChartDataPoint[] {
   const result: TimeSeriesChartDataPoint[] = [];
 
   inputMap.forEach((chartDataArray, timestamp) => {
     const existingLabels = chartDataArray.map((value) => value.label);
 
-    // For each label in labelsToAdd, add a default value of 0
+    // For each missing label, add the metric's honest no-data value: a real 0
+    // for additive metrics ("zero"), no value at all for non-additive ones
+    // ("gap") — an average over zero events has no honest value, and a
+    // fabricated 0 draws a fake drop to zero. (LFE-10694)
     labelsToAdd.forEach((label) => {
       if (!existingLabels.includes(label)) {
-        chartDataArray.push({ label: label, value: 0 });
+        chartDataArray.push(
+          missingValue === "zero" ? { label, value: 0 } : { label },
+        );
       }
     });
 
@@ -167,6 +176,7 @@ export function fillMissingValuesAndTransform(
   return result;
 }
 
+/** @internal */
 export const isEmptyTimeSeries = ({
   data,
   isNullValueAllowed = false,
@@ -181,7 +191,10 @@ export const isEmptyTimeSeries = ({
         item.values.length === 0 ||
         (isNullValueAllowed
           ? false
-          : item.values.every((value) => value.value === 0)),
+          : // A gap-filled entry (no value) is as empty as a zero-filled one.
+            item.values.every(
+              (value) => value.value === 0 || value.value == null,
+            )),
     )
   );
 };

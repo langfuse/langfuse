@@ -1,7 +1,12 @@
+// @vitest-environment node
+
 import {
+  buildWidgetExport,
   buildWidgetImportAllowedValues,
-  importWidgetFile,
+  parseImportedWidgetJson,
   parseAndNormalizeImportedWidget,
+  parsePastedWidget,
+  WIDGET_FILE_FORMAT_VERSION,
 } from "./import-export-utils";
 
 describe("parseAndNormalizeImportedWidget", () => {
@@ -129,23 +134,213 @@ describe("parseAndNormalizeImportedWidget", () => {
     expect(result.removedFilters).toBe(true);
   });
 
-  it("normalizes imported traces widgets with minVersion 2 back to v1", async () => {
-    const result = await importWidgetFile({
-      file: {
-        text: async () =>
-          JSON.stringify({
-            ...baseWidget,
-            filters: [],
-            minVersion: 2,
-          }),
-      } as File,
+  it("normalizes imported traces widgets with minVersion 2 back to v1", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: {
+        ...baseWidget,
+        filters: [],
+        minVersion: 2,
+      },
       optionSets: {
         observationLevels: [],
       },
-      isBetaEnabled: true,
+      isV4: true,
     });
 
-    expect(result.snapshot.selectedView).toBe("traces");
-    expect(result.snapshot.widgetMinVersion).toBe(1);
+    expect(result.widget.view).toBe("traces");
+    expect(result.widget.minVersion).toBe(1);
+  });
+
+  it("accepts v2-only imported fields without rewriting the version hint", () => {
+    const rootFilter = {
+      column: "isRootObservation",
+      type: "boolean" as const,
+      operator: "=" as const,
+      value: true,
+    };
+    const result = parseImportedWidgetJson({
+      parsedJson: {
+        ...baseWidget,
+        view: "observations",
+        dimensions: [{ field: "experimentName" }],
+        chartType: "VERTICAL_BAR",
+        chartConfig: { type: "VERTICAL_BAR" },
+        filters: [rootFilter],
+      },
+      isV4: false,
+    });
+
+    expect(result.widget.minVersion).toBe(1);
+    expect(result.widget.filters).toEqual([rootFilter]);
+  });
+
+  it("imports boolean score widgets with boolean filters intact", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: {
+        ...baseWidget,
+        view: "scores-boolean",
+        dimensions: [{ field: "booleanValue" }],
+        metrics: [{ measure: "value", agg: "avg" }],
+        filters: [
+          {
+            column: "booleanValue",
+            type: "boolean",
+            operator: "=",
+            value: true,
+          },
+        ],
+        minVersion: 2,
+      },
+      optionSets: { observationLevels: [] },
+      isV4: true,
+    });
+
+    expect(result.widget).toMatchObject({
+      view: "scores-boolean",
+      dimensions: [{ field: "booleanValue" }],
+      metrics: [{ measure: "value", agg: "avg" }],
+      filters: [
+        {
+          column: "booleanValue",
+          type: "boolean",
+          operator: "=",
+          value: true,
+        },
+      ],
+    });
+  });
+
+  it("accepts an enveloped export file (round-trip)", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: buildWidgetExport({ ...baseWidget, filters: [] }),
+      optionSets: {
+        observationLevels: [],
+      },
+      isV4: false,
+    });
+
+    expect(result.widget.name).toBe("Imported widget");
+  });
+
+  it("rejects an enveloped file with a newer format version", () => {
+    expect(() =>
+      parseImportedWidgetJson({
+        parsedJson: {
+          ...buildWidgetExport({ ...baseWidget, filters: [] }),
+          version: WIDGET_FILE_FORMAT_VERSION + 1,
+        },
+        optionSets: {
+          observationLevels: [],
+        },
+        isV4: false,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("buildWidgetExport", () => {
+  it("wraps the widget config in the Langfuse widget envelope", () => {
+    const exported = buildWidgetExport({
+      name: "My widget",
+      description: "",
+      view: "traces",
+      dimensions: [],
+      metrics: [{ measure: "count", agg: "count" }],
+      filters: [],
+      chartType: "NUMBER",
+      chartConfig: { type: "NUMBER" },
+      minVersion: 1,
+    });
+
+    expect(exported.$langfuseWidget).toBe(true);
+    expect(exported.version).toBe(1);
+    expect(exported.name).toBe("My widget");
+  });
+});
+
+describe("parsePastedWidget", () => {
+  const baseWidget = {
+    name: "Pasted widget",
+    description: "",
+    view: "traces" as const,
+    dimensions: [],
+    metrics: [{ measure: "count", agg: "count" as const }],
+    filters: [],
+    chartType: "NUMBER" as const,
+    chartConfig: { type: "NUMBER" as const },
+    minVersion: 1,
+  };
+
+  it("ignores non-JSON text", () => {
+    expect(parsePastedWidget("hello world", { isV4: false })).toEqual({
+      status: "not-widget",
+    });
+  });
+
+  it("retains a saved Markdown definition through export and clipboard import", () => {
+    const definition = {
+      schemaVersion: 1 as const,
+      kind: "markdown" as const,
+      config: {
+        title: "Context",
+        content: "## Weekly report",
+      },
+    };
+    const exported = buildWidgetExport({ ...baseWidget, definition });
+    expect(exported.definition).toEqual(definition);
+    expect(exported.version).toBe(2);
+    const imported = parsePastedWidget(JSON.stringify(exported), {
+      isV4: false,
+    });
+    expect(imported.status).toBe("widget");
+    if (imported.status === "widget")
+      expect(imported.widget.definition).toEqual(definition);
+  });
+
+  it("ignores JSON without the widget envelope", () => {
+    expect(
+      parsePastedWidget(JSON.stringify(baseWidget), { isV4: false }),
+    ).toEqual({ status: "not-widget" });
+  });
+
+  it("parses an enveloped widget export", () => {
+    const result = parsePastedWidget(
+      JSON.stringify(buildWidgetExport(baseWidget)),
+      { isV4: false },
+    );
+
+    expect(result.status).toBe("widget");
+    if (result.status === "widget") {
+      expect(result.widget.name).toBe("Pasted widget");
+      expect(result.widget.chartType).toBe("NUMBER");
+    }
+  });
+
+  it("rejects a newer format version with a reason", () => {
+    const result = parsePastedWidget(
+      JSON.stringify({
+        ...buildWidgetExport(baseWidget),
+        version: WIDGET_FILE_FORMAT_VERSION + 1,
+      }),
+      { isV4: false },
+    );
+
+    expect(result.status).toBe("invalid");
+    if (result.status === "invalid") {
+      expect(result.reason).toContain("format version");
+    }
+  });
+
+  it("rejects an enveloped payload with a malformed config", () => {
+    const result = parsePastedWidget(
+      JSON.stringify({
+        ...buildWidgetExport(baseWidget),
+        // chartConfig.type no longer matches chartType
+        chartConfig: { type: "PIE" },
+      }),
+      { isV4: false },
+    );
+
+    expect(result.status).toBe("invalid");
   });
 });

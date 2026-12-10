@@ -11,16 +11,14 @@ import {
 } from "@/src/features/media/validation";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
-import { ForbiddenError } from "@langfuse/shared";
 
 export default withMiddlewares({
   GET: createAuthedProjectAPIRoute({
     name: "Get Media data",
+    action: "media:read",
     querySchema: GetMediaQuerySchema,
     responseSchema: GetMediaResponseSchema,
     fn: async ({ query, auth }) => {
-      if (auth.scope.accessLevel !== "project") throw new ForbiddenError();
-
       const { projectId } = auth.scope;
       const { mediaId } = query;
 
@@ -30,15 +28,14 @@ export default withMiddlewares({
 
   PATCH: createAuthedProjectAPIRoute({
     name: "Update Media Uploaded At",
+    action: "media:create",
     querySchema: z.object({
       mediaId: z.string(),
     }),
     bodySchema: PatchMediaBodySchema,
     responseSchema: z.void(),
-    rateLimitResource: "ingestion",
+    rateLimitResource: "media-upload",
     fn: async ({ query, body, auth }) => {
-      if (auth.scope.accessLevel !== "project") throw new ForbiddenError();
-
       const { projectId } = auth.scope;
       const { mediaId } = query;
 

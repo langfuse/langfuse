@@ -1,11 +1,16 @@
 import {
   type Observation,
+  commaSeparatedEnumArray,
+  deprecationResponseZod,
   type EventsObservation,
+  OBSERVATION_FIELD_GROUPS_PUBLIC_API,
   ObservationLevel,
-  eventsTableSingleFilter,
+  eventsTableSingleFilterList,
+  optionalCommaSeparatedStringArray,
+  optionalJsonParam,
   paginationMetaResponseZod,
   publicApiPaginationZod,
-  singleFilter,
+  singleFilterList,
   InvalidRequestError,
 } from "@langfuse/shared";
 import {
@@ -13,19 +18,10 @@ import {
   stringDateTime,
   type ObservationPriceFields,
 } from "@langfuse/shared/src/server";
-import {
-  OBSERVATION_FIELD_GROUPS_PUBLIC_API,
-  type ObservationFieldGroupPublicApi,
-} from "@langfuse/shared";
 import { z } from "zod";
 import { useEventsTableSchema } from "@langfuse/shared/query";
 
 // Re-export for convenience
-export {
-  OBSERVATION_FIELD_GROUPS_PUBLIC_API,
-  type ObservationFieldGroupPublicApi,
-};
-
 /**
  * Objects
  */
@@ -172,11 +168,18 @@ export const transformDbToApiObservation = (
 
     toolCallNames,
 
+    // Exclude skill data from the legacy public API.
+    skillsAvailable,
+    skillsResourceLoaded,
+
     // Exclude publish/bookmark flags from V1 public observations API.
     // V2 observations already exposes these on the events-based contract.
     bookmarked,
 
     public: _public,
+
+    // Exclude the V2-only logical root flag from V1 responses.
+    isRootObservation: _isRootObservation,
     ...rest
   } = observation as EventsObservation &
     ObservationPriceFields & {
@@ -227,41 +230,37 @@ export const GetObservationsV1Query = z.object({
   fromStartTime: stringDateTime,
   toStartTime: stringDateTime,
   useEventsTable: useEventsTableSchema,
-  filter: z
-    .string()
-    .optional()
-    .transform((str) => {
-      if (!str) return undefined;
-      try {
-        const parsed = JSON.parse(str);
-        return parsed;
-      } catch (e) {
-        if (e instanceof InvalidRequestError) throw e;
-        throw new InvalidRequestError("Invalid JSON in filter parameter");
-      }
-    })
-    .pipe(z.array(singleFilter).optional()),
+  filter: optionalJsonParam(singleFilterList, "filter"),
 });
 export const GetObservationsV1Response = z
   .object({
     data: z.array(APIObservation),
     meta: paginationMetaResponseZod,
+    _deprecation: deprecationResponseZod.optional(),
   })
   .strict();
 
 // GET /observations/{observationId}
 export const GetObservationV1Query = z.object({
   observationId: z.string(),
+  // Optional timestamp on the observation's start (ISO 8601 with offset).
+  // When provided, it bounds the lookup to that UTC day, making the query
+  // dramatically cheaper. Omit it for the default full lookup.
+  startTime: stringDateTime,
   useEventsTable: useEventsTableSchema,
 });
-export const GetObservationV1Response = APIObservation;
+// `_deprecation` at the response level, not on the shared `APIObservation`
+// (which is also the list element type).
+export const GetObservationV1Response = APIObservation.extend({
+  _deprecation: deprecationResponseZod.optional(),
+});
 
 /**
  * Cursor schema for v2 observations pagination
  * Encodes the position in the result set using the table's ordering:
  * (start_time, xxHash32(trace_id), span_id)
  */
-export const ObservationsCursorV2 = z.object({
+const ObservationsCursorV2 = z.object({
   lastStartTimeTo: z.coerce.date(),
   lastTraceId: z.string(),
   lastId: z.string(),
@@ -316,37 +315,22 @@ export const encodeCursor = (
 export const GetObservationsV2Query = z.object({
   // Field groups parameter (optional - defaults to all groups)
   // Comma-separated list of field groups: fields=basic,metadata,io
-  fields: z
-    .string()
-    .nullish()
-    .transform((v) => {
-      if (!v) return null;
-      return v
-        .split(",")
-        .map((f) => f.trim())
-        .filter((f): f is ObservationFieldGroupPublicApi =>
-          OBSERVATION_FIELD_GROUPS_PUBLIC_API.includes(
-            f as ObservationFieldGroupPublicApi,
-          ),
-        );
-    })
-    .pipe(z.array(z.enum(OBSERVATION_FIELD_GROUPS_PUBLIC_API)).nullable()),
+  // A list left empty after dropping unknown groups falls back to the default.
+  fields: commaSeparatedEnumArray(OBSERVATION_FIELD_GROUPS_PUBLIC_API, null, {
+    unknownValues: "filter",
+  }).transform((groups) =>
+    groups !== null && groups.length > 0 ? groups : null,
+  ),
   // Metadata expansion keys (optional)
   // Comma-separated list of metadata keys to return non-truncated: expandMetadata=transcript,steps
-  expandMetadata: z
-    .string()
-    .nullish()
-    .transform((v) => {
-      if (!v) return null;
-      const keys = v
-        .split(",")
-        .map((k) => k.trim())
-        .filter((k) => k.length > 0);
-      return keys.length > 0 ? keys : null;
-    })
-    .pipe(z.array(z.string()).nullable()),
+  expandMetadata: optionalCommaSeparatedStringArray.transform(
+    (keys) => keys ?? null,
+  ),
   // Pagination
-  limit: z.coerce.number().nonnegative().lte(1000).default(50),
+  limit: z.preprocess(
+    (x) => (x === "" ? undefined : x),
+    z.coerce.number().int().nonnegative().lte(1000).default(50),
+  ),
   cursor: EncodedObservationsCursorV2.optional(),
   // Parsing behavior - parseIoAsJson=true is retired, IO is always returned as raw strings
   parseIoAsJson: z
@@ -360,27 +344,19 @@ export const GetObservationsV2Query = z.object({
   type: ObservationType.nullish(),
   name: z.string().nullish(),
   userId: z.string().nullish(),
+  sessionId: z.string().nullish(),
   level: z.enum(ObservationLevel).nullish(),
   traceId: z.string().nullish(),
   version: z.string().nullish(),
   parentObservationId: z.string().nullish(),
+  isRootObservation: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   environment: z.union([z.array(z.string()), z.string()]).nullish(),
   fromStartTime: stringDateTime.optional(),
   toStartTime: stringDateTime.optional(),
-  filter: z
-    .string()
-    .optional()
-    .transform((str) => {
-      if (!str) return undefined;
-      try {
-        const parsed = JSON.parse(str);
-        return parsed;
-      } catch (e) {
-        if (e instanceof InvalidRequestError) throw e;
-        throw new InvalidRequestError("Invalid JSON in filter parameter");
-      }
-    })
-    .pipe(z.array(eventsTableSingleFilter).optional()),
+  filter: optionalJsonParam(eventsTableSingleFilterList, "filter"),
 });
 
 /**
@@ -400,6 +376,7 @@ const APIObservationV2 = z
     type: z.string(),
 
     // Basic fields (field group: basic)
+    isRootObservation: z.boolean().optional(),
     name: z.string().nullable().optional(),
     level: z.enum(["DEBUG", "DEFAULT", "WARNING", "ERROR"]).optional(),
     statusMessage: z.string().nullable().optional(),
@@ -423,7 +400,7 @@ const APIObservationV2 = z
     metadata: z.any().optional(),
 
     // Model fields (field group: model)
-    providedModelName: z.string().nullable().optional(),
+    model: z.string().nullable().optional(),
     internalModelId: z.string().nullable().optional(),
     modelParameters: z.any().optional(),
 
@@ -463,6 +440,7 @@ export const GetObservationsV2Response = z
     data: z.array(APIObservationV2),
     meta: z.object({
       cursor: EncodedObservationsCursorV2String.optional(),
+      comment: z.string().optional(),
     }),
   })
   .strict();

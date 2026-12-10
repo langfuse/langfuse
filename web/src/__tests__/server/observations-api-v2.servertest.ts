@@ -1,20 +1,33 @@
 import {
-  createEvent,
+  createEvent as createEventBase,
   createEventsCh,
   createOrgProjectAndApiKey,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
+import { EventsQueryBuilder } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
 } from "@/src/__tests__/test-utils";
-import { GetObservationsV2Response } from "@/src/features/public-api/types/observations";
+import {
+  GetObservationsV2Response,
+  encodeCursor,
+} from "@/src/features/public-api/types/observations";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import waitForExpect from "wait-for-expect";
 
 let projectId: string;
 let auth: string;
+
+// The events tables carry metadata as flattened `metadata_names` /
+// `metadata_values` arrays. The fixtures below also pass the nested object
+// form for readability; it is not a column and is ignored by the insert.
+const createEvent = (
+  event: Parameters<typeof createEventBase>[0] & {
+    metadata?: Record<string, unknown>;
+  },
+) => createEventBase(event);
 
 const getObservations = (url: string) =>
   makeZodVerifiedAPICall(
@@ -39,11 +52,6 @@ describe("/api/public/v2/observations API Endpoint", () => {
     auth = fixture.auth;
   });
 
-  it("should kill redis connection", () => {
-    // we need at least one test case to avoid hanging
-    // redis connection when everything else is skipped.
-  });
-
   it("rejects matches filters on v1 observations", async () => {
     const filterParam = JSON.stringify([
       {
@@ -62,6 +70,43 @@ describe("/api/public/v2/observations API Endpoint", () => {
   });
 
   maybe("GET /api/public/v2/observations", () => {
+    it("clamps Hobby observation access to the last 30 days", async () => {
+      const fixture = await createOrgProjectAndApiKey({ plan: "Hobby" });
+      const oldId = randomUUID();
+      const recentId = randomUUID();
+      const createObservationAt = (id: string, timestamp: number) =>
+        createEvent({
+          id,
+          span_id: id,
+          trace_id: randomUUID(),
+          project_id: fixture.projectId,
+          name: `data-access-${id}`,
+          type: "SPAN",
+          level: "DEFAULT",
+          start_time: timestamp * 1000,
+          end_time: timestamp * 1000 + 1_000,
+        });
+      await createEventsCh([
+        createObservationAt(oldId, Date.now() - 100 * 24 * 60 * 60 * 1000),
+        createObservationAt(recentId, Date.now() - 24 * 60 * 60 * 1000),
+      ]);
+
+      const response = await makeZodVerifiedAPICall(
+        GetObservationsV2Response,
+        "GET",
+        "/api/public/v2/observations",
+        undefined,
+        fixture.auth,
+      );
+
+      expect(response.body.data.map((observation) => observation.id)).toContain(
+        recentId,
+      );
+      expect(
+        response.body.data.map((observation) => observation.id),
+      ).not.toContain(oldId);
+    });
+
     it("allows legacy v1 contains filters on IO", async () => {
       const filterParam = JSON.stringify([
         {
@@ -91,6 +136,8 @@ describe("/api/public/v2/observations API Endpoint", () => {
         span_id: observationId,
         trace_id: traceId,
         project_id: projectId,
+        parent_span_id: "external-parent",
+        is_app_root: true,
         name: "test-observation",
         type: "GENERATION",
         level: "DEFAULT",
@@ -106,9 +153,9 @@ describe("/api/public/v2/observations API Endpoint", () => {
 
       await createEventsCh([observation]);
 
-      // Request only basic field group (core is always included)
+      // Request only basic and trace context field groups (core is always included)
       const response = await getObservations(
-        `/api/public/v2/observations?fields=basic&traceId=${traceId}`,
+        `/api/public/v2/observations?fields=basic,trace_context&traceId=${traceId}`,
       );
 
       expect(response.status).toBe(200);
@@ -133,6 +180,7 @@ describe("/api/public/v2/observations API Endpoint", () => {
       // Verify basic fields are present
       expect(createdObs?.name).toBe("test-observation");
       expect(createdObs?.level).toBe("DEFAULT");
+      expect(createdObs?.traceName).toBe("test-observation");
 
       // Verify fields from non-requested groups are not present
       expect(createdObs?.input).toBeUndefined();
@@ -191,6 +239,65 @@ describe("/api/public/v2/observations API Endpoint", () => {
       expect(response.status).toBe(400);
       expect(response.body).toHaveProperty("error");
       expect(JSON.stringify(response.body)).toContain("parseIoAsJson");
+    });
+
+    it.each([
+      [
+        "positionInTrace",
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "root",
+        },
+      ],
+      [
+        "ill-typed",
+        {
+          column: "parentObservationId",
+          type: "number",
+          operator: ">",
+          value: 1,
+        },
+      ],
+    ])("returns 400 for a %s advanced filter", async (_name, filter) => {
+      const response = await getRaw(
+        `/api/public/v2/observations?fields=basic&filter=${encodeURIComponent(JSON.stringify([filter]))}`,
+      );
+
+      expect(response.status).toBe(400);
+    });
+
+    it("returns core and basic fields when fields is omitted", async () => {
+      const traceId = randomUUID();
+      const observationId = randomUUID();
+
+      await createEventsCh([
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          trace_id: traceId,
+          project_id: projectId,
+          name: "default-fields-observation",
+          type: "GENERATION",
+          level: "DEFAULT",
+          start_time: Date.now() * 1000,
+        }),
+      ]);
+
+      const response = await getObservations(
+        `/api/public/v2/observations?traceId=${traceId}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toContainEqual(
+        expect.objectContaining({
+          id: observationId,
+          name: "default-fields-observation",
+          level: "DEFAULT",
+          isRootObservation: true,
+        }),
+      );
     });
 
     it("should respect limit parameter with default of 50", async () => {
@@ -259,14 +366,234 @@ describe("/api/public/v2/observations API Endpoint", () => {
       expect(obs?.level).toBe("WARNING");
     });
 
+    it("should filter observations by sessionId and prefer advanced filters", async () => {
+      const sessionId = `session-${randomUUID()}`;
+      const otherSessionId = `session-${randomUUID()}`;
+      const userId = `user-${randomUUID()}`;
+      const otherUserId = `user-${randomUUID()}`;
+      const environment = `environment-${randomUUID()}`;
+      const otherEnvironment = `environment-${randomUUID()}`;
+      const observations = [
+        [sessionId, userId, environment],
+        [otherSessionId, otherUserId, otherEnvironment],
+      ].map(([value, observationUserId, observationEnvironment]) => {
+        const observationId = randomUUID();
+        return createEvent({
+          id: observationId,
+          span_id: observationId,
+          trace_id: randomUUID(),
+          project_id: projectId,
+          name: `session-filter-${value}`,
+          type: "GENERATION",
+          level: "DEFAULT",
+          session_id: value,
+          user_id: observationUserId,
+          environment: observationEnvironment,
+          start_time: Date.now() * 1000,
+        });
+      });
+      const otherProject = await createOrgProjectAndApiKey();
+      const crossProjectObservationId = randomUUID();
+      const crossProjectObservation = createEvent({
+        id: crossProjectObservationId,
+        span_id: crossProjectObservationId,
+        trace_id: randomUUID(),
+        project_id: otherProject.projectId,
+        name: "cross-project-session-filter",
+        type: "GENERATION",
+        level: "DEFAULT",
+        session_id: sessionId,
+        start_time: Date.now() * 1000,
+      });
+
+      await createEventsCh([...observations, crossProjectObservation]);
+
+      await waitForExpect(
+        async () => {
+          const result = await queryClickhouse<{ count: string }>({
+            query: `SELECT count() as count FROM events_core WHERE span_id IN ({ids: Array(String)})`,
+            params: {
+              ids: [
+                ...observations.map((observation) => observation.span_id),
+                crossProjectObservation.span_id,
+              ],
+            },
+          });
+          expect(Number(result[0]?.count)).toBeGreaterThanOrEqual(3);
+        },
+        5000,
+        10,
+      );
+
+      const matchingResponse = await getObservations(
+        `/api/public/v2/observations?fields=basic&sessionId=${encodeURIComponent(sessionId)}`,
+      );
+
+      expect(matchingResponse.status).toBe(200);
+      expect(matchingResponse.body.data).toHaveLength(1);
+      expect(matchingResponse.body.data[0]?.sessionId).toBe(sessionId);
+
+      const missingResponse = await getObservations(
+        "/api/public/v2/observations?fields=basic&sessionId=missing-session",
+      );
+
+      expect(missingResponse.status).toBe(200);
+      expect(missingResponse.body.data).toHaveLength(0);
+
+      const advancedFilter = JSON.stringify([
+        {
+          type: "string",
+          column: "sessionId",
+          operator: "=",
+          value: otherSessionId,
+        },
+      ]);
+      const advancedFilterResponse = await getObservations(
+        `/api/public/v2/observations?fields=basic&sessionId=${encodeURIComponent(sessionId)}&filter=${encodeURIComponent(advancedFilter)}`,
+      );
+
+      expect(advancedFilterResponse.status).toBe(200);
+      expect(advancedFilterResponse.body.data).toHaveLength(1);
+      expect(advancedFilterResponse.body.data[0]?.sessionId).toBe(
+        otherSessionId,
+      );
+
+      const userAdvancedFilter = JSON.stringify([
+        {
+          type: "string",
+          column: "userId",
+          operator: "=",
+          value: otherUserId,
+        },
+      ]);
+      const userFilterResponse = await getObservations(
+        `/api/public/v2/observations?fields=basic&userId=${encodeURIComponent(userId)}&filter=${encodeURIComponent(userAdvancedFilter)}`,
+      );
+
+      expect(userFilterResponse.status).toBe(200);
+      expect(userFilterResponse.body.data).toHaveLength(1);
+      expect(userFilterResponse.body.data[0]?.id).toBe(
+        observations[1]?.span_id,
+      );
+
+      const nameAdvancedFilter = JSON.stringify([
+        {
+          type: "string",
+          column: "name",
+          operator: "=",
+          value: observations[1]!.name,
+        },
+      ]);
+      const nameFilterResponse = await getObservations(
+        `/api/public/v2/observations?fields=basic&name=${encodeURIComponent(observations[0]!.name)}&filter=${encodeURIComponent(nameAdvancedFilter)}`,
+      );
+
+      expect(nameFilterResponse.status).toBe(200);
+      expect(nameFilterResponse.body.data).toHaveLength(1);
+      expect(nameFilterResponse.body.data[0]?.id).toBe(
+        observations[1]?.span_id,
+      );
+
+      const environmentAdvancedFilter = JSON.stringify([
+        {
+          type: "string",
+          column: "traceEnvironment",
+          operator: "=",
+          value: otherEnvironment,
+        },
+      ]);
+      const environmentFilterResponse = await getObservations(
+        `/api/public/v2/observations?fields=basic&environment=${encodeURIComponent(environment)}&filter=${encodeURIComponent(environmentAdvancedFilter)}`,
+      );
+
+      expect(environmentFilterResponse.status).toBe(200);
+      expect(environmentFilterResponse.body.data).toHaveLength(1);
+      expect(environmentFilterResponse.body.data[0]?.id).toBe(
+        observations[1]?.span_id,
+      );
+    });
+
+    it("should filter semantic roots while preserving their physical parent", async () => {
+      const traceId = randomUUID();
+      const physicalRootId = randomUUID();
+      const appRootId = randomUUID();
+      const childId = randomUUID();
+      const externalParentId = randomUUID();
+      const timeValue = Date.now() * 1000;
+
+      await createEventsCh(
+        (
+          [
+            [physicalRootId, "", false],
+            [appRootId, externalParentId, true],
+            [childId, physicalRootId, false],
+          ] as const
+        ).map(([id, parentSpanId, isAppRoot], offset) =>
+          createEvent({
+            id,
+            span_id: id,
+            parent_span_id: parentSpanId,
+            is_app_root: isAppRoot,
+            trace_id: traceId,
+            project_id: projectId,
+            type: "SPAN",
+            level: "DEFAULT",
+            start_time: timeValue + offset,
+          }),
+        ),
+      );
+
+      const fetchTopology = async (filter: string) =>
+        Object.fromEntries(
+          (
+            await getObservations(
+              `/api/public/v2/observations?fields=basic&traceId=${traceId}&${filter}`,
+            )
+          ).body.data.map(({ id, isRootObservation, parentObservationId }) => [
+            id,
+            [isRootObservation, parentObservationId],
+          ]),
+        );
+      const structuredFilter = encodeURIComponent(
+        JSON.stringify([
+          {
+            type: "boolean",
+            column: "isRootObservation",
+            operator: "=",
+            value: true,
+          },
+        ]),
+      );
+      const expectedRoots = {
+        [physicalRootId]: [true, null],
+        [appRootId]: [true, externalParentId],
+      };
+
+      expect(
+        await Promise.all(
+          [
+            "isRootObservation=true",
+            `filter=${structuredFilter}`,
+            "parentObservationId=",
+            "isRootObservation=false",
+          ].map(fetchTopology),
+        ),
+      ).toEqual([
+        expectedRoots,
+        expectedRoots,
+        { [physicalRootId]: [true, null] },
+        { [childId]: [false, physicalRootId] },
+      ]);
+    });
+
     it("should filter by multiple environment query params (any-of semantics)", async () => {
       const traceId = randomUUID();
       const envA = `env-a-${randomUUID()}`;
       const envB = `env-b-${randomUUID()}`;
       const envC = `env-c-${randomUUID()}`;
-      const observationIdA = randomUUID();
-      const observationIdB = randomUUID();
-      const observationIdC = randomUUID();
+      const observationIdA: string = randomUUID();
+      const observationIdB: string = randomUUID();
+      const observationIdC: string = randomUUID();
       const timestamp = new Date();
       const timeValue = timestamp.getTime() * 1000;
 
@@ -608,6 +935,63 @@ describe("/api/public/v2/observations API Endpoint", () => {
       );
       expect(matchedObs).toBeDefined();
       expect(matchedObs?.name).toBe("nested-metadata-obs-1");
+    });
+
+    it("filters metadata by numeric comparison with numberObject", async () => {
+      const traceId = randomUUID();
+      const timeValue = Date.now() * 1000;
+      const attempts = { "20": randomUUID(), "20.0": randomUUID() };
+      const belowId = randomUUID();
+      const nonNumericId = randomUUID();
+      const event = (id: string, attempt: string, offset: number) =>
+        createEvent({
+          id,
+          span_id: id,
+          trace_id: traceId,
+          project_id: projectId,
+          name: `attempt-${attempt}`,
+          type: "SPAN",
+          level: "DEFAULT",
+          start_time: timeValue + offset * 1000,
+          metadata_names: ["attempt"],
+          metadata_values: [attempt],
+        });
+
+      await createEventsCh([
+        event(attempts["20"], "20", 0),
+        event(attempts["20.0"], "20.0", 1),
+        event(belowId, "3", 2),
+        event(nonNumericId, "many", 3),
+      ]);
+      await waitForExpect(
+        async () => {
+          const result = await queryClickhouse<{ count: string }>({
+            query: `SELECT count() as count FROM events_core WHERE project_id = {projectId: String} AND trace_id = {traceId: String}`,
+            params: { projectId, traceId },
+          });
+          expect(Number(result[0]?.count)).toBeGreaterThanOrEqual(4);
+        },
+        5000,
+        10,
+      );
+
+      const filterParam = JSON.stringify([
+        {
+          type: "numberObject",
+          column: "metadata",
+          key: "attempt",
+          operator: ">",
+          value: 10,
+        },
+      ]);
+      const response = await getObservations(
+        `/api/public/v2/observations?traceId=${traceId}&filter=${encodeURIComponent(filterParam)}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.map((obs) => obs.id).sort()).toEqual(
+        Object.values(attempts).sort(),
+      );
     });
 
     it("supports indexed literal matches filters for IO and metadata", async () => {
@@ -1040,9 +1424,6 @@ describe("/api/public/v2/observations API Endpoint", () => {
     ] as const;
 
     // All non-core fields across all groups — used to assert absence.
-    // Note: latency is computed from start_time/end_time (both in core). timeToFirstToken is computed from start_time
-    // and completion_start_time, but the converter spreads it when EITHER is defined; since start_time is in core and
-    // always selected, timeToFirstToken is always present (as null when completion_start_time is not selected).
     const ALL_NON_CORE_FIELDS = [
       // basic
       "name",
@@ -1054,6 +1435,7 @@ describe("/api/public/v2/observations API Endpoint", () => {
       "public",
       "userId",
       "sessionId",
+      "isRootObservation",
       // time
       "completionStartTime",
       "createdAt",
@@ -1077,6 +1459,9 @@ describe("/api/public/v2/observations API Endpoint", () => {
       "promptId",
       "promptName",
       "promptVersion",
+      // metrics
+      "latency",
+      "timeToFirstToken",
       // trace_context
       "traceName",
       "tags",
@@ -1167,6 +1552,7 @@ describe("/api/public/v2/observations API Endpoint", () => {
         "public",
         "userId",
         "sessionId",
+        "isRootObservation",
       ],
       time: ["completionStartTime", "createdAt", "updatedAt"],
       io: ["input", "output"],
@@ -1180,9 +1566,6 @@ describe("/api/public/v2/observations API Endpoint", () => {
         "usagePricingTierName",
       ],
       prompt: ["promptId", "promptName", "promptVersion"],
-      // latency and timeToFirstToken are always returned (computed from core start_time, completion_start_time,
-      // end_time), but the metrics group is still defined for documentation and to verify these fields are indeed
-      // present
       metrics: ["latency", "timeToFirstToken"],
       trace_context: ["traceName", "tags", "release"],
     };
@@ -1231,6 +1614,40 @@ describe("/api/public/v2/observations API Endpoint", () => {
         }
       });
     }
+  });
+
+  maybe("trace_context group: unresolvable trace name", () => {
+    // The events table ships "no resolvable trace name" as '' on the wire
+    // (eventsTableTraceNameSelectSql, LFE-14924). The API contract is null, so
+    // the partial (field-group) converter must map it back.
+    it("returns null traceName for a child span without a stored trace name", async () => {
+      const traceId = randomUUID();
+      const observationId = randomUUID();
+
+      await createEventsCh([
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          parent_span_id: randomUUID(),
+          trace_id: traceId,
+          project_id: projectId,
+          type: "SPAN",
+          name: "child-without-trace-name",
+          trace_name: "",
+        }),
+      ]);
+
+      const response = await getObservations(
+        `/api/public/v2/observations?fields=trace_context&traceId=${traceId}`,
+      );
+
+      expect(response.status).toBe(200);
+      const observation = response.body.data.find(
+        (candidate: { id: string }) => candidate.id === observationId,
+      );
+      expect(observation).toBeDefined();
+      expect(observation?.traceName).toBeNull();
+    });
   });
 
   maybe("Metadata expansion with expandMetadata parameter", () => {
@@ -1408,6 +1825,112 @@ describe("/api/public/v2/observations API Endpoint", () => {
   });
 
   maybe("Cursor-based pagination", () => {
+    it("paginates across empty scan windows without repeating boundary rows", async () => {
+      const traceId = randomUUID();
+      const ids = [randomUUID(), randomUUID(), randomUUID()];
+      const upper = new Date();
+      upper.setUTCHours(0, 0, 0, 0);
+      const daysBefore = (days: number) =>
+        new Date(upper.getTime() - days * 24 * 60 * 60 * 1000);
+      const timestamps = [7, 15, 17].map(daysBefore);
+      await createEventsCh(
+        ids.map((id, index) =>
+          createEvent({
+            id,
+            span_id: id,
+            project_id: projectId,
+            trace_id: traceId,
+            type: "SPAN",
+            start_time: timestamps[index].getTime() * 1000,
+          }),
+        ),
+      );
+
+      const url = `/api/public/v2/observations?traceId=${traceId}&fields=core&limit=2&fromStartTime=${daysBefore(18).toISOString()}&toStartTime=${upper.toISOString()}`;
+      const first = await getObservations(url);
+      expect(first.status).toBe(200);
+      expect(first.body.data.map((row) => row.id)).toEqual(ids.slice(0, 2));
+      expect(first.body.meta.cursor).toBeDefined();
+      const second = await getObservations(
+        `${url}&cursor=${encodeURIComponent(first.body.meta.cursor!)}`,
+      );
+      expect(second.body.data.map((row) => row.id)).toEqual(ids.slice(2));
+      expect(second.body.meta.cursor).toBeUndefined();
+
+      const boundaryCursor = encodeCursor({
+        lastStartTimeTo: timestamps[0],
+        lastTraceId: "CUR00254FG5s",
+        lastId: "",
+      });
+      const afterEmptyWindow = await getObservations(
+        `${url}&cursor=${encodeURIComponent(boundaryCursor)}`,
+      );
+      expect(afterEmptyWindow.body.data.map((row) => row.id)).toEqual(
+        ids.slice(1),
+      );
+      expect(afterEmptyWindow.body.meta.cursor).toBeUndefined();
+
+      const [{ hash }] = await queryClickhouse<{ hash: number }>({
+        query: "SELECT xxHash32({traceId: String}) AS hash",
+        params: { traceId: "CUR00254FG5s" },
+      });
+      expect(hash).toBe(0);
+    });
+
+    it("scans sparse future windows without clamping customer timestamps", async () => {
+      const traceId = randomUUID();
+      const olderId = randomUUID();
+      const futureId = randomUUID();
+      const from = new Date("2026-10-01T00:00:00.000Z");
+      const to = new Date("2100-02-01T00:00:00.000Z");
+      const older = new Date("2026-10-15T00:00:00.000Z");
+      const future = new Date("2099-12-15T00:00:00.000Z");
+
+      await createEventsCh([
+        createEvent({
+          id: olderId,
+          span_id: olderId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "SPAN",
+          start_time: older.getTime() * 1000,
+        }),
+        createEvent({
+          id: futureId,
+          span_id: futureId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "SPAN",
+          start_time: future.getTime() * 1000,
+        }),
+      ]);
+
+      const countQuery = new EventsQueryBuilder({ projectId })
+        .selectRaw("count() AS count")
+        .whereRaw("e.trace_id = {traceId: String}", { traceId })
+        .buildWithParams();
+
+      await waitForExpect(
+        async () => {
+          const result = await queryClickhouse<{ count: string }>(countQuery);
+          expect(Number(result[0]?.count)).toBeGreaterThanOrEqual(2);
+        },
+        5000,
+        10,
+      );
+
+      const response = await getObservations(
+        `/api/public/v2/observations?traceId=${traceId}&fields=core&limit=10&fromStartTime=${from.toISOString()}&toStartTime=${to.toISOString()}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.map((row) => row.id)).toEqual([
+        futureId,
+        olderId,
+      ]);
+      expect(response.body.meta.cursor).toBeUndefined();
+    });
+
     it("should apply LIMIT to query even on first request (no cursor)", async () => {
       // This test verifies the bug fix - the v2 API should respect limit
       // even on the first request without a cursor
@@ -1735,9 +2258,9 @@ describe("/api/public/v2/observations API Endpoint", () => {
       // Should fail validation
       expect(response.status).toBe(400);
       expect(response.body).toHaveProperty("message");
-      expect((response.body as { message: string }).message).toContain(
-        "Invalid cursor format",
-      );
+      expect(
+        (response.body as unknown as { message: string }).message,
+      ).toContain("Invalid cursor format");
     });
   });
 });

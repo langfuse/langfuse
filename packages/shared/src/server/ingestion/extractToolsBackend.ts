@@ -1,6 +1,28 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { z } from "zod";
+import { defineOwnValue } from "../../utils/objects";
 
 type IngestionJsonValue = string | object | number | boolean | null | undefined;
+
+/**
+ * Parse input that might be a JSON string or already an object.
+ *
+ * Deliberately native JSON.parse, not the shared parseJsonIfString: this runs
+ * over full observation input/output for every ingested span, and the shared
+ * helper's precision-preserving path (triggered by any digit followed by e/E
+ * — most UUIDs — or 13+ consecutive digits — ms timestamps) pays a per-value
+ * reviver callback that ingestion does not need.
+ */
+function parseIfString(data: unknown): unknown {
+  if (typeof data === "string") {
+    try {
+      return JSON.parse(data);
+    } catch {
+      return data; // Return original if not valid JSON
+    }
+  }
+  return data;
+}
 
 /**
  * ClickHouse storage schema for tool definitions.
@@ -91,7 +113,7 @@ function flattenToolCall(call: unknown): {
     typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs ?? {});
 
   return {
-    id: (c.id ?? c.toolCallId ?? c.call_id) as string | undefined,
+    id: (c.call_id ?? c.id ?? c.toolCallId) as string | undefined,
     name,
     arguments: args,
     type: (c.type ?? (func ? "function" : undefined)) as string | undefined,
@@ -307,6 +329,16 @@ function extractToolCallsFromRawOutput(
   if (typeof output !== "object") return;
   const obj = output as Record<string, unknown>;
 
+  if (isToolCallLike(obj) && !isMessageLike(obj)) {
+    addToolArgument(args, obj);
+    return;
+  }
+
+  // OpenAI Responses response object: {output: [{type: "function_call", ...}]}
+  if (Array.isArray(obj.output)) {
+    extractToolCallsFromRawOutput(obj.output, args);
+  }
+
   // Direct tool_calls at top level
   const directToolCalls =
     parseArrayIfString(obj.tool_calls) ?? parseArrayIfString(obj.toolCalls);
@@ -374,20 +406,6 @@ function extractToolCallsFromMessage(
       }
     }
   }
-}
-
-/**
- * Parse input that might be a JSON string or already an object.
- */
-function parseIfString(data: unknown): unknown {
-  if (typeof data === "string") {
-    try {
-      return JSON.parse(data);
-    } catch {
-      return data; // Return original if not valid JSON
-    }
-  }
-  return data;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -766,6 +784,15 @@ function extractToolsFromParsedObservation(
   const toolArguments: ClickhouseToolArgument[] = [];
 
   extractToolsFromRawInput(parsedInput, toolDefinitions);
+  // Fallback to tools echoed in an OpenAI Responses object (`output` array check targets only those)
+  if (
+    toolDefinitions.length === 0 &&
+    isPlainRecord(parsedOutput) &&
+    Array.isArray(parsedOutput.output) &&
+    Array.isArray(parsedOutput.tools)
+  ) {
+    extractToolsFromRawInput({ tools: parsedOutput.tools }, toolDefinitions);
+  }
   extractToolCallsFromRawOutput(parsedOutput, toolArguments);
 
   // Deduplicate tool arguments by id
@@ -836,11 +863,16 @@ export function convertDefinitionsToMap(
 ): Record<string, string> {
   const map: Record<string, string> = {};
   for (const def of definitions) {
-    // Last definition wins if duplicate names (shouldn't happen after dedup)
-    map[def.name] = JSON.stringify({
-      description: def.description ?? "",
-      parameters: def.parameters ?? "",
-    });
+    // Last definition wins if duplicate names (shouldn't happen after dedup).
+    // Bracket assignment drops a tool named `__proto__`.
+    defineOwnValue(
+      map,
+      def.name,
+      JSON.stringify({
+        description: def.description ?? "",
+        parameters: def.parameters ?? "",
+      }),
+    );
   }
   return map;
 }
@@ -863,7 +895,11 @@ export function convertCallsToArrays(args: ClickhouseToolArgument[]): {
   const tool_call_names: string[] = [];
 
   for (const arg of args) {
-    tool_call_names.push(arg.name);
+    // A name can be any truthy JSON value. ClickHouse stores one that is not a
+    // string as its JSON text, so readers of this array get the same text.
+    tool_call_names.push(
+      typeof arg.name === "string" ? arg.name : JSON.stringify(arg.name),
+    );
     tool_calls.push(
       JSON.stringify({
         id: arg.id,

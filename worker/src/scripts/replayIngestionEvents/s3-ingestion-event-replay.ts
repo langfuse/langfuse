@@ -17,10 +17,12 @@ import { parse } from "csv-parse";
 import { randomUUID } from "crypto";
 import {
   OtelIngestionQueue,
+  parseEventKey,
   QueueJobs,
   QueueName,
   SecondaryIngestionQueue,
   TQueueJobTypes,
+  UNKNOWN_INGESTION_SDK_VALUE,
 } from "@langfuse/shared/src/server";
 
 const INPUT_FILE = "events.csv";
@@ -48,13 +50,16 @@ interface JsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "all";
     };
   };
   data: {
     eventBodyId: string;
     fileKey: string;
     type: string;
+    bucketPrefix: string;
+    ingestionApiKey: string;
+    ingestionSdkName: string;
+    ingestionSdkVersion: string;
   };
 }
 
@@ -63,12 +68,14 @@ interface OTelJsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "project";
     };
   };
   data: {
     fileKey: string;
+    publicKey?: string;
   };
+  sdkName: string;
+  sdkVersion: string;
 }
 
 async function filterCsvFile(
@@ -330,40 +337,34 @@ async function convertCsvToJsonl(
         return;
       }
 
-      // Handle two S3 key path formats:
-      // 1. projectId/type/eventBodyId/eventId.json (original)
-      // 2. otel/projectId/yyyy/mm/dd/hh/mm/eventId.json (OTEL-style)
+      // Handle three S3 key path formats:
+      // 1. projectId/entityType/eventBodyId/eventId.json (original)
+      // 2. evals/score/hash/projectId/scoreId/eventId.json (eval scores)
+      // 3. otel/projectId/yyyy/mm/dd/hh/mm/eventId.json (OTEL-style)
+      const parsed = parseEventKey(keyValue);
 
-      // Match OTEL-style: otel/projectId/yyyy/mm/dd/hh/mm/eventId.json
-      const otelMatch = keyValue.match(
-        /^otel\/([^/]+)\/(\d{4})\/(\d{2})\/(\d{2})\/(\d{2})\/(\d{2})\/([^.]+)\.json$/,
-      );
-
-      // Match original format
-      const regularMatch = keyValue.match(
-        /^([^/]+)\/([^/]+)\/(.+)\/([^/]+)\.json$/,
-      );
-
-      if (otelMatch) {
-        const [, projectId] = otelMatch;
+      if (parsed?.kind === "otel") {
         const otelJsonObject: OTelJsonOutputItem = {
           authCheck: {
             validKey: true,
             scope: {
-              projectId,
-              accessLevel: "project",
+              projectId: parsed.projectId,
             },
           },
           data: {
             fileKey: keyValue,
+            publicKey: "",
           },
+          sdkName: UNKNOWN_INGESTION_SDK_VALUE,
+          sdkVersion: UNKNOWN_INGESTION_SDK_VALUE,
         };
 
         // Write each OTEL JSON object as a single line (JSONL format)
         otelOutputStream.write(JSON.stringify(otelJsonObject) + "\n");
         writtenOtelObjects++;
-      } else if (regularMatch) {
-        const [, projectId, type, eventBodyId, eventId] = regularMatch;
+      } else if (parsed?.kind === "standard") {
+        const { projectId, entityType, eventBodyId, eventId, bucketPrefix } =
+          parsed;
 
         const jsonObject: JsonOutputItem = {
           useS3EventStore: true,
@@ -371,13 +372,16 @@ async function convertCsvToJsonl(
             validKey: true,
             scope: {
               projectId,
-              accessLevel: "all",
             },
           },
           data: {
             eventBodyId,
             fileKey: eventId,
-            type: `${type}-create`,
+            type: `${entityType}-create`,
+            bucketPrefix,
+            ingestionApiKey: "",
+            ingestionSdkName: UNKNOWN_INGESTION_SDK_VALUE,
+            ingestionSdkVersion: UNKNOWN_INGESTION_SDK_VALUE,
           },
         };
 

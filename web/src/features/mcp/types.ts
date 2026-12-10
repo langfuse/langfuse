@@ -1,3 +1,9 @@
+import type { AuditRequestContext } from "@langfuse/shared";
+import type { ApiAccessScope } from "@langfuse/shared/src/server";
+
+import type { AuthorizationContext } from "@/src/features/auth/policy/types";
+import type { McpToolName } from "./server/tools";
+
 /**
  * MCP (Model Context Protocol) Server Types
  *
@@ -16,7 +22,7 @@
  *
  * PII Protection: userId is PII - use sanitized logging
  *
- * RBAC: Check accessLevel and scope before operations
+ * RBAC: Each tool authorizes its action against `auth` before operating
  *
  * Rate Limiting: Use RateLimitService from public API
  *
@@ -25,11 +31,8 @@
  * @see /web/src/features/rbac/README.md - RBAC patterns
  */
 export interface ServerContext {
-  /**
-   * Project ID from authenticated API key
-   * MCP requires project-scoped access only (never null)
-   */
-  projectId: string;
+  /** Project ID the API key is bound to; absent for organization keys until a tool call names one */
+  projectId?: string;
 
   /** Organization ID from authenticated API key */
   orgId: string;
@@ -40,15 +43,47 @@ export interface ServerContext {
   /** API Key ID for audit logging */
   apiKeyId: string;
 
-  /**
-   * Access level from API key
-   * MCP enforces "project" level access only
-   */
-  accessLevel: "project";
-
   /** Public key used for authentication */
   publicKey: string;
 
-  /** Whether the authenticated API key is scoped to the in-app agent. */
-  isInAppAgentKey?: boolean;
+  /** Billing plan of the organization, for plan-based rate limiting */
+  plan: ApiAccessScope["plan"];
+
+  /** Org-level rate limit overrides from the cloud config */
+  rateLimitOverrides: ApiAccessScope["rateLimitOverrides"];
+
+  /** The org's opt-in for read-access audit events */
+  accessAuditLogEnabled: ApiAccessScope["accessAuditLogEnabled"];
+
+  /** User agent from the MCP client's HTTP request */
+  userAgent?: string;
+
+  /** Client IP, User-Agent and request id stored on access audit events */
+  auditRequest?: AuditRequestContext;
+
+  /** In-app-agent-specific MCP authorization state. */
+  inAppAgent?: InAppAgentContext;
+
+  /** The API key's policy-core context that every tool call is authorized against */
+  auth: AuthorizationContext;
 }
+
+/** AuthorizedServerContext is a ServerContext whose tool call was authorized in projectId. */
+export type AuthorizedServerContext = ServerContext & { projectId: string };
+
+/** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */
+type InAppAgentContext =
+  | {
+      permissions: "automation";
+      automationId: string;
+      owner: { id: string; v4BetaEnabled: boolean } | null;
+      assertToolAccess: (name: string) => Promise<void>;
+      allowedToolNames: ReadonlySet<McpToolName>;
+    }
+  | {
+      permissions: "read";
+    }
+  | {
+      permissions: "tool-allowlist";
+      allowedToolNames: McpToolName[];
+    };

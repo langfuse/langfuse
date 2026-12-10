@@ -3,11 +3,12 @@ import { z } from "zod";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  requireFeatureFlag,
-  requireLangfuseCloud,
+  requireV4Writes,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { throwIfExceedsLimit } from "@/src/features/entitlements/server/hasEntitlementLimit";
+import { createWithinEntitlementLimit } from "@/src/features/entitlements/server/createWithinEntitlementLimit";
+import { listLinkedEvaluatorAlerts } from "@/src/features/monitors/server/listLinkedEvaluatorAlerts";
+import { suggestMonitorName } from "@/src/features/monitors/server/suggestMonitorName";
 import {
   CreateMonitorSchema,
   DeleteMonitorSchema,
@@ -19,10 +20,8 @@ import {
   UpdateMonitorSchema,
 } from "@langfuse/shared/monitors/server";
 
-/** monitorsProcedure protects every monitors route behind a Langfuse Cloud check and the `monitors` flag. */
-const monitorsProcedure = protectedProjectProcedure
-  .use(requireLangfuseCloud)
-  .use(requireFeatureFlag("monitors"));
+/** monitorsProcedure protects monitor routes behind a v4Writes check. */
+const monitorsProcedure = protectedProjectProcedure.use(requireV4Writes);
 
 /** sessionContextFromCtx adapts a tRPC session into a MonitorService SessionContext. */
 const sessionContextFromCtx = (ctx: {
@@ -36,20 +35,21 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:CUD",
+        scope: "alerts:CUD",
       });
 
-      const currentCount = await ctx.prisma.monitor.count({
-        where: { project: { orgId: ctx.session.orgId, deletedAt: null } },
-      });
-      throwIfExceedsLimit({
+      return createWithinEntitlementLimit({
+        prisma: ctx.prisma,
+        orgId: ctx.session.orgId,
         entitlementLimit: "monitor-count",
         sessionUser: ctx.session.user,
-        orgId: ctx.session.orgId,
-        currentUsage: currentCount,
+        countCurrentUsage: (tx) =>
+          tx.monitor.count({
+            where: { project: { orgId: ctx.session.orgId, deletedAt: null } },
+          }),
+        create: (tx) =>
+          MonitorService.create(sessionContextFromCtx(ctx), input, tx),
       });
-
-      return MonitorService.create(sessionContextFromCtx(ctx), input);
     }),
 
   update: monitorsProcedure
@@ -58,7 +58,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:CUD",
+        scope: "alerts:CUD",
       });
       return MonitorService.update(sessionContextFromCtx(ctx), input);
     }),
@@ -69,7 +69,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:CUD",
+        scope: "alerts:CUD",
       });
       await MonitorService.delete(sessionContextFromCtx(ctx), input);
       return { success: true as const };
@@ -81,7 +81,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:read",
+        scope: "alerts:read",
       });
       return MonitorService.getById(sessionContextFromCtx(ctx), input);
     }),
@@ -92,7 +92,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:read",
+        scope: "alerts:read",
       });
       return MonitorService.list(sessionContextFromCtx(ctx), input);
     }),
@@ -103,12 +103,61 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:read",
+        scope: "alerts:read",
       });
       const count = await ctx.prisma.monitor.count({
         where: { project: { orgId: ctx.session.orgId, deletedAt: null } },
       });
       return { count };
+    }),
+
+  suggestName: monitorsProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        description: z.string().min(1).max(500),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "alerts:CUD",
+      });
+      return suggestMonitorName({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        description: input.description,
+      });
+    }),
+
+  linkedEvaluatorAlerts: monitorsProcedure
+    .input(z.object({ projectId: z.string(), evaluatorId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "alerts:read",
+      });
+      return listLinkedEvaluatorAlerts(ctx.prisma, {
+        scope: "evaluator",
+        projectId: input.projectId,
+        evaluatorId: input.evaluatorId,
+      });
+    }),
+
+  linkedAllEvaluatorSpendAlerts: monitorsProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "alerts:read",
+      });
+      return listLinkedEvaluatorAlerts(ctx.prisma, {
+        scope: "allEvaluators",
+        projectId: input.projectId,
+      });
     }),
 
   /** hasAny reports whether the project owns at least one monitor; drives the list-page onboarding splash. */
@@ -118,7 +167,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:read",
+        scope: "alerts:read",
       });
       const monitor = await ctx.prisma.monitor.findFirst({
         where: { projectId: input.projectId },
@@ -133,7 +182,7 @@ export const monitorsRouter = createTRPCRouter({
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
-        scope: "monitors:read",
+        scope: "alerts:read",
       });
       return MonitorService.getFilterOptions(sessionContextFromCtx(ctx), input);
     }),

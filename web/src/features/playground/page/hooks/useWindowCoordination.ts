@@ -127,7 +127,19 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
       return;
     }
 
-    // Dispatch execute-all event first
+    if (!registeredWindows.some((handle) => handle.hasContent())) {
+      showErrorToast(
+        "No content to execute",
+        "Please add at least one message with content to any window.",
+        {
+          operation: "playground.execute",
+          errorOrigin: "frontend",
+          errorCategory: "user_input",
+        },
+      );
+      return;
+    }
+
     playgroundEventBus.dispatchEvent(
       new CustomEvent(PLAYGROUND_EVENTS.EXECUTE_ALL),
     );
@@ -139,11 +151,6 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
       );
 
       if (!anyExecuting) {
-        // No windows are executing - they must all be empty
-        showErrorToast(
-          "No content to execute",
-          "Please add at least one message with content to any window.",
-        );
         setIsExecutingAll(false);
       } else {
         // At least one window is executing, set global state
@@ -263,19 +270,6 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
 };
 
 /**
- * Utility function to get the current playground window registry
- * Useful for debugging and testing purposes
- *
- * @returns Map of windowId to PlaygroundHandle
- */
-export const getPlaygroundWindowRegistry = (): Map<
-  string,
-  PlaygroundHandle
-> => {
-  return playgroundWindowRegistry;
-};
-
-/**
  * Utility function to get the playground event bus
  * Useful for advanced coordination scenarios and testing
  *
@@ -283,14 +277,4 @@ export const getPlaygroundWindowRegistry = (): Map<
  */
 export const getPlaygroundEventBus = (): EventTarget => {
   return playgroundEventBus;
-};
-
-/**
- * Utility function to get the current window count
- * Useful for UI components that need to display window statistics
- *
- * @returns Number of currently registered windows
- */
-export const getWindowCount = (): number => {
-  return playgroundWindowRegistry.size;
 };

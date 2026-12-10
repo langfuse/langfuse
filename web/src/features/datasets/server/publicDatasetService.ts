@@ -1,47 +1,16 @@
 import type { NextApiResponse } from "next";
+import { createHash } from "node:crypto";
 import { v4 } from "uuid";
+import { omit } from "lodash";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { addDatasetRunItemsToEvalQueue } from "@/src/features/evals/server/addDatasetRunItemsToEvalQueue";
-import { createOrFetchDatasetRun } from "@/src/features/public-api/server/dataset-runs";
 import {
-  generateDatasetRunItemsForPublicApi,
-  getDatasetRunItemsCountForPublicApi,
-} from "@/src/features/public-api/server/dataset-run-items";
-import type {
-  APIDatasetRunItem,
-  GetDatasetsV1Query,
-  GetDatasetV1Query,
-  GetDatasetItemV1Query,
-  GetDatasetItemsV1Query,
-  GetDatasetRunV1Query,
-  GetDatasetRunsV1Query,
-  GetDatasetsV2Query,
-  GetDatasetV2Query,
-  PostDatasetRunItemsV1Body,
-  PostDatasetsV1Body,
-  PostDatasetsV2Body,
-  PostDatasetItemsV1Body,
-} from "@/src/features/public-api/types/datasets";
-import {
-  PostDatasetRunItemsV1Response,
-  transformDbDatasetItemDomainToAPIDatasetItem,
-  transformDbDatasetRunToAPIDatasetRun,
-  transformDbDatasetToAPIDataset,
-} from "@/src/features/public-api/types/datasets";
-import {
-  ApiError,
-  type JSONValue,
-  LangfuseConflictError,
-  LangfuseNotFoundError,
-  Prisma,
-  UnauthorizedError,
-} from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
-import { upsertDataset } from "./actions/createDataset";
-import {
+  createOrFetchDatasetRun,
   addToDeleteDatasetQueue,
   createDatasetItemFilterState,
+  createUnknownSdkIngestionAttribution,
   deleteDatasetItem,
+  escapeSqlLikePattern,
   eventTypes,
   getDatasetItemById,
   getDatasetItems,
@@ -52,6 +21,46 @@ import {
   type AuthHeaderValidVerificationResultIngestion,
   upsertDatasetItem,
 } from "@langfuse/shared/src/server";
+import {
+  generateDatasetRunItemsForPublicApi,
+  getDatasetRunItemsCountForPublicApi,
+} from "@/src/features/public-api/server/dataset-run-items";
+import {
+  type APIDatasetRunItem,
+  type GetDatasetsV1Query,
+  type GetDatasetV1Query,
+  type GetDatasetItemV1Query,
+  type GetDatasetItemsV1Query,
+  type GetDatasetRunV1Query,
+  type GetDatasetRunsV1Query,
+  type GetDatasetsV2Query,
+  type PostDatasetRunItemsV1Body,
+  type PostDatasetsV1Body,
+  type PostDatasetsV2Body,
+  type PostDatasetItemsV1Body,
+  PostDatasetRunItemsV1Response,
+  transformDbDatasetItemDomainToAPIDatasetItem,
+  transformDbDatasetRunToAPIDatasetRun,
+  transformDbDatasetToAPIDataset,
+} from "@/src/features/public-api/types/datasets";
+
+import {
+  ApiError,
+  InvalidRequestError,
+  type JSONValue,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+  Prisma,
+  UnauthorizedError,
+} from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
+import { env } from "@/src/env.mjs";
+import {
+  datasetItemMediaReferenceKey,
+  resolveDatasetItemMediaReferences,
+} from "@/src/features/media/server/datasetItemMediaReferences";
+import { upsertDataset } from "./actions/createDataset";
+
 import type { z } from "zod";
 
 type DatasetAuditScope = {
@@ -66,10 +75,6 @@ type ListDatasetsInput = z.infer<typeof GetDatasetsV2Query> & {
 };
 
 type ListDatasetsV1Input = z.infer<typeof GetDatasetsV1Query> & {
-  projectId: string;
-};
-
-type GetDatasetInput = z.infer<typeof GetDatasetV2Query> & {
   projectId: string;
 };
 
@@ -145,6 +150,10 @@ type DeleteDatasetRunByIdInput = DatasetAuditScope & {
 
 type DeleteDatasetItemInput = DatasetAuditScope &
   z.infer<typeof GetDatasetItemV1Query>;
+
+// This deprecated endpoint embeds items without pagination. Keep its response
+// bounded while giving existing users room to migrate to GET /dataset-items.
+const LEGACY_DATASET_ITEM_LIMIT = 1_000;
 
 const resolveMetadata = (metadata: JSONValue): Record<string, unknown> => {
   if (Array.isArray(metadata)) {
@@ -328,7 +337,9 @@ export const listDatasetsForApi = async ({
 }: ListDatasetsInput) => {
   const where: Prisma.DatasetWhereInput = {
     projectId,
-    ...(name ? { name: { contains: name, mode: "insensitive" } } : {}),
+    ...(name
+      ? { name: { contains: escapeSqlLikePattern(name), mode: "insensitive" } }
+      : {}),
   };
 
   const [datasets, totalItems] = await Promise.all([
@@ -363,14 +374,6 @@ export const listDatasetsForApi = async ({
   };
 };
 
-export const getDatasetForApi = async ({
-  projectId,
-  datasetName,
-}: GetDatasetInput) => {
-  const dataset = await getDatasetByNameOrThrow({ projectId, datasetName });
-  return transformDbDatasetToAPIDataset(dataset);
-};
-
 export const getDatasetByIdForApi = async ({
   projectId,
   datasetId,
@@ -387,6 +390,8 @@ export const listDatasetsByProjectForApi = async ({
   page,
   limit,
 }: ListDatasetsV1Input) => {
+  const shouldReadLegacyDatasetRuns =
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "events_only";
   const datasets = await prisma.dataset.findMany({
     select: {
       name: true,
@@ -398,12 +403,16 @@ export const listDatasetsByProjectForApi = async ({
       createdAt: true,
       updatedAt: true,
       id: true,
-      datasetRuns: {
-        select: {
-          name: true,
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      },
+      ...(shouldReadLegacyDatasetRuns
+        ? {
+            datasetRuns: {
+              select: {
+                name: true,
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+            },
+          }
+        : {}),
     },
     where: { projectId },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -434,7 +443,7 @@ export const listDatasetsByProjectForApi = async ({
   });
 
   return {
-    data: datasets.map(({ datasetRuns, ...rest }) => ({
+    data: datasets.map(({ datasetRuns = [], ...rest }) => ({
       ...rest,
       items: datasetItemIdsMap.get(rest.id) || [],
       runs: datasetRuns.map(({ name }) => name),
@@ -452,17 +461,23 @@ export const getDatasetByNameForApi = async ({
   projectId,
   name,
 }: GetDatasetV1Input) => {
+  const shouldReadLegacyDatasetRuns =
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "events_only";
   const dataset = await prisma.dataset.findFirst({
     where: {
       name,
       projectId,
     },
     include: {
-      datasetRuns: {
-        select: {
-          name: true,
-        },
-      },
+      ...(shouldReadLegacyDatasetRuns
+        ? {
+            datasetRuns: {
+              select: {
+                name: true,
+              },
+            },
+          }
+        : {}),
     },
   });
 
@@ -477,14 +492,16 @@ export const getDatasetByNameForApi = async ({
       status: "ACTIVE",
     }),
     includeDatasetName: true,
+    limit: LEGACY_DATASET_ITEM_LIMIT,
+    page: 0,
   });
 
-  const { datasetRuns, ...params } = dataset;
+  const { datasetRuns = [], ...params } = dataset;
 
   return {
     ...transformDbDatasetToAPIDataset(params),
     items: datasetItems.map(transformDbDatasetItemDomainToAPIDatasetItem),
-    runs: datasetRuns.map((run) => run.name),
+    runs: datasetRuns.map(({ name }) => name),
   };
 };
 
@@ -530,8 +547,17 @@ export const listDatasetItemsForApi = async ({
     }),
   ]);
 
+  const mediaReferences = await resolveDatasetItemMediaReferences({
+    projectId,
+    items,
+  });
+
   return {
-    data: items.map(transformDbDatasetItemDomainToAPIDatasetItem),
+    data: items.map((item) => ({
+      ...transformDbDatasetItemDomainToAPIDatasetItem(item),
+      mediaReferences:
+        mediaReferences.get(datasetItemMediaReferenceKey(item)) ?? [],
+    })),
     meta: {
       page,
       limit,
@@ -569,18 +595,45 @@ export const getDatasetItemForApi = async ({
     throw new LangfuseNotFoundError("Dataset not found");
   }
 
-  return transformDbDatasetItemDomainToAPIDatasetItem({
-    ...datasetItem,
-    status: datasetItem.status ?? "ACTIVE",
-    datasetName: dataset.name,
+  const mediaReferences = await resolveDatasetItemMediaReferences({
+    projectId,
+    items: [datasetItem],
   });
+
+  return {
+    ...transformDbDatasetItemDomainToAPIDatasetItem({
+      ...datasetItem,
+      status: datasetItem.status ?? "ACTIVE",
+      datasetName: dataset.name,
+    }),
+    mediaReferences:
+      mediaReferences.get(datasetItemMediaReferenceKey(datasetItem)) ?? [],
+  };
 };
+
+function assertNoNulInDatasetItemIdentifiers(
+  input: CreateDatasetItemInput["input"],
+): void {
+  for (const [field, value] of Object.entries({
+    id: input.id,
+    datasetName: "datasetName" in input ? input.datasetName : undefined,
+    datasetId: "datasetId" in input ? input.datasetId : undefined,
+    sourceTraceId: input.sourceTraceId,
+    sourceObservationId: input.sourceObservationId,
+  })) {
+    if (value?.includes("\u0000")) {
+      throw new InvalidRequestError(field + " cannot contain NUL characters");
+    }
+  }
+}
 
 export const createDatasetItemForApi = async ({
   input,
   projectId,
   auditScope,
 }: CreateDatasetItemInput) => {
+  assertNoNulInDatasetItemIdentifiers(input);
+
   const datasetIdentifierForLog =
     "datasetId" in input ? input.datasetId : input.datasetName;
 
@@ -608,7 +661,7 @@ export const createDatasetItemForApi = async ({
       sourceObservationId: input.sourceObservationId ?? undefined,
       status: input.status ?? undefined,
       normalizeOpts: { sanitizeControlChars: true },
-      validateOpts: { normalizeUndefinedToNull: !!input.id ? false : true },
+      validateOpts: { normalizeUndefinedToNull: !input.id },
     });
 
     if (auditScope) {
@@ -619,16 +672,27 @@ export const createDatasetItemForApi = async ({
         projectId,
         orgId: auditScope.orgId,
         apiKeyId: auditScope.apiKeyId,
-        before: existingDatasetItem ?? undefined,
-        after: datasetItem,
+        before: existingDatasetItem
+          ? omit(existingDatasetItem, ["input", "expectedOutput", "metadata"])
+          : undefined,
+        after: omit(datasetItem, ["input", "expectedOutput", "metadata"]),
       });
     }
 
-    return transformDbDatasetItemDomainToAPIDatasetItem({
-      ...datasetItem,
-      datasetName: datasetItem.datasetName,
-      status: datasetItem.status ?? "ACTIVE",
+    const mediaReferences = await resolveDatasetItemMediaReferences({
+      projectId,
+      items: [datasetItem],
     });
+
+    return {
+      ...transformDbDatasetItemDomainToAPIDatasetItem({
+        ...datasetItem,
+        datasetName: datasetItem.datasetName,
+        status: datasetItem.status ?? "ACTIVE",
+      }),
+      mediaReferences:
+        mediaReferences.get(datasetItemMediaReferenceKey(datasetItem)) ?? [],
+    };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === "P2025") {
@@ -679,12 +743,103 @@ export const deleteDatasetItemForApi = async ({
     projectId,
     orgId,
     apiKeyId,
-    before: result.deletedItem,
+    before: omit(result.deletedItem, ["input", "expectedOutput", "metadata"]),
   });
 
   return {
     message: "Dataset item successfully deleted" as const,
   };
+};
+
+/**
+ * Deterministic, stable experiment id (== dataset run id) for a
+ * (projectId, datasetId, runName) triple.
+ *
+ * The Langfuse experiment runner calls POST /dataset-run-items once per dataset
+ * item and uses the returned dataset run id as the experiment id shared by every
+ * item of the run (see langfuse-python client.py: `experiment_id = dataset_run_id
+ * or fallback`). So the value MUST be identical across the separate, stateless
+ * POST requests that make up one run — hashing the run's identity gives us that
+ * without persisting anything.
+ *
+ * We take the first 8 bytes of a sha256 digest (16 hex chars), matching the
+ * shape of the SDK's own seeded id helper (`sha256(seed).digest()[:8].hex()`).
+ * @internal
+ */
+export const createStableExperimentId = ({
+  projectId,
+  datasetId,
+  runName,
+}: {
+  projectId: string;
+  datasetId: string;
+  runName: string;
+}): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify(["langfuse-experiment-v1", projectId, datasetId, runName]),
+      "utf8",
+    )
+    .digest("hex")
+    .slice(0, 16);
+
+/**
+ * events_only deployments no longer write dataset run items into the legacy
+ * dataset_run_items ClickHouse table, so the full createDatasetRunItemForApi
+ * flow has nothing to persist. The experiment runner still calls POST
+ * /dataset-run-items per item and expects a dataset run id it can reuse as the
+ * experiment id across the whole run, so we resolve the item's dataset and
+ * return a stable experiment id derived from (projectId, datasetId, runName).
+ *
+ * In v4 the trace ↔ experiment link is established through OTel experiment span
+ * attributes instead, so beyond the dataset-item lookup (needed for datasetId
+ * and to 404 on genuinely missing items) we skip every legacy side effect:
+ * the observation→trace lookup, ClickHouse ingestion, and the eval enqueue.
+ */
+export const buildStableDatasetRunItemResponseEventsOnly = async ({
+  body,
+  auth,
+}: Pick<CreateDatasetRunItemInput, "body" | "auth">) => {
+  const projectId = auth.scope.projectId;
+
+  if (!projectId) {
+    throw new UnauthorizedError(
+      "Missing projectId in scope. Are you using an organization key?",
+    );
+  }
+
+  const datasetItem = await getDatasetItemById({
+    projectId,
+    datasetItemId: body.datasetItemId,
+    status: "ACTIVE",
+    version: body.datasetVersion ?? undefined,
+  });
+
+  if (!datasetItem) {
+    throw new LangfuseNotFoundError("Dataset item not found");
+  }
+
+  const experimentId = createStableExperimentId({
+    projectId,
+    datasetId: datasetItem.datasetId,
+    runName: body.runName,
+  });
+  const createdAt = body.createdAt ? new Date(body.createdAt) : new Date();
+
+  const datasetRunItem: APIDatasetRunItem = {
+    id: v4(),
+    datasetRunId: experimentId,
+    datasetRunName: body.runName,
+    datasetItemId: datasetItem.id,
+    // events_only skips the observation→trace lookup; echo whatever the caller
+    // provided (the body schema requires traceId or observationId).
+    traceId: body.traceId ?? "",
+    observationId: body.observationId ?? null,
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  return datasetRunItem;
 };
 
 export const createDatasetRunItemForApi = async ({
@@ -771,6 +926,7 @@ export const createDatasetRunItemForApi = async ({
 
   // Note: currently we do not accept user defined ids for dataset run items.
   const ingestionResult = await processEventBatch([event], auth, {
+    attribution: createUnknownSdkIngestionAttribution({ authCheck: auth }),
     isLangfuseInternal: true,
   });
 

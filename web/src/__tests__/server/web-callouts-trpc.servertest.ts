@@ -1,20 +1,27 @@
 import type { Session } from "next-auth";
 import type { Mock } from "vitest";
+import { TRPCError } from "@trpc/server";
 
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import {
+  enforceWebCalloutRateLimit,
+  recordWebCalloutInvokeMetric,
+  withWebCalloutInFlightLimit,
+} from "@/src/features/web-callouts/server/rateLimit";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   fetchWithSecureRedirects,
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTraceByIdFromEventsTable,
   getTracesIdentifierForSession,
   getTracesIdentifierForSessionFromEvents,
   validateWebhookURL,
 } from "@langfuse/shared/src/server";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 vi.mock("@langfuse/shared/encryption", async () => {
   const actual = await vi.importActual("@langfuse/shared/encryption");
@@ -27,13 +34,21 @@ vi.mock("@langfuse/shared/encryption", async () => {
   };
 });
 
+vi.mock("@/src/features/web-callouts/server/rateLimit", () => ({
+  enforceWebCalloutRateLimit: vi.fn(),
+  recordWebCalloutInvokeMetric: vi.fn(),
+  withWebCalloutInFlightLimit: vi.fn(
+    async (_context: unknown, fn: () => Promise<unknown>) => fn(),
+  ),
+}));
+
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
   return {
     ...actual,
     fetchWithSecureRedirects: vi.fn(),
     getObservationById: vi.fn(),
-    getObservationByIdFromEventsTable: vi.fn(),
+    getObservationIdentityByIdFromEventsTable: vi.fn(),
     getTraceById: vi.fn(),
     getTraceByIdFromEventsTable: vi.fn(),
     getTracesIdentifierForSession: vi.fn(),
@@ -46,45 +61,23 @@ const buildSession = ({
   orgId,
   projectId,
   projectRole = "ADMIN",
+  v4BetaEnabled = false,
 }: {
   orgId: string;
   projectId: string;
   projectRole?: "ADMIN" | "MEMBER" | "NONE" | "OWNER" | "VIEWER";
-}): Session => ({
-  expires: "1",
-  user: {
-    id: "user-1",
-    name: "Demo User",
-    canCreateOrganizations: true,
+  v4BetaEnabled?: boolean;
+}): Session =>
+  createSession({
+    user: { v4BetaEnabled },
     organizations: [
       {
         id: orgId,
-        name: "Test Organization",
         role: "OWNER",
-        plan: "cloud:hobby",
-        cloudConfig: undefined,
-        metadata: {},
-        projects: [
-          {
-            id: projectId,
-            role: projectRole,
-            name: "Test Project",
-            deletedAt: null,
-            retentionDays: null,
-            metadata: {},
-          },
-        ],
+        projects: [{ id: projectId, role: projectRole, retentionDays: null }],
       },
     ],
-    featureFlags: {
-      templateFlag: true,
-      excludeClickhouseRead: false,
-    },
-    admin: false,
-    v4BetaEnabled: false,
-  },
-  environment: {} as any,
-});
+  });
 
 type StoredEndpoint = {
   id: string;
@@ -246,15 +239,17 @@ const createPrismaStub = () => {
 
 const prepare = async ({
   projectRole = "ADMIN",
+  v4BetaEnabled = false,
 }: {
   projectRole?: "ADMIN" | "MEMBER" | "NONE" | "OWNER" | "VIEWER";
+  v4BetaEnabled?: boolean;
 } = {}) => {
   const orgId = "org-1";
   const projectId = "project-1";
   const prismaStub = createPrismaStub();
 
   const ctx = createInnerTRPCContext({
-    session: buildSession({ orgId, projectId, projectRole }),
+    session: buildSession({ orgId, projectId, projectRole, v4BetaEnabled }),
     headers: {},
   });
 
@@ -305,11 +300,14 @@ const mockSuccessfulTargetValidation = ({
 describe("webCallouts router", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const originalNodeEnv = env.NODE_ENV;
-  const originalWebCalloutsEnabled = env.LANGFUSE_ENABLE_WEB_CALLOUTS;
 
   beforeEach(() => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    (env as any).LANGFUSE_ENABLE_WEB_CALLOUTS = "true";
+    (enforceWebCalloutRateLimit as Mock).mockResolvedValue(undefined);
+    (recordWebCalloutInvokeMetric as Mock).mockReturnValue(undefined);
+    (withWebCalloutInFlightLimit as Mock).mockImplementation(
+      async (_context: unknown, fn: () => Promise<unknown>) => fn(),
+    );
     (validateWebhookURL as Mock).mockResolvedValue(undefined);
     (fetchWithSecureRedirects as Mock).mockResolvedValue({
       response: { ok: true, status: 204 },
@@ -318,14 +316,15 @@ describe("webCallouts router", () => {
     });
     mockSuccessfulTargetValidation();
     (getTraceByIdFromEventsTable as Mock).mockResolvedValue(undefined);
-    (getObservationByIdFromEventsTable as Mock).mockResolvedValue(undefined);
+    (getObservationIdentityByIdFromEventsTable as Mock).mockResolvedValue(
+      undefined,
+    );
     (getTracesIdentifierForSession as Mock).mockResolvedValue([]);
     (getTracesIdentifierForSessionFromEvents as Mock).mockResolvedValue([]);
   });
 
   afterEach(() => {
     (env as any).NODE_ENV = originalNodeEnv;
-    (env as any).LANGFUSE_ENABLE_WEB_CALLOUTS = originalWebCalloutsEnabled;
     vi.useRealTimers();
     vi.clearAllMocks();
   });
@@ -370,40 +369,6 @@ describe("webCallouts router", () => {
     expect(enabled).not.toHaveProperty("url");
     expect(enabled).not.toHaveProperty("requestHeaders");
     expect(enabled).not.toHaveProperty("requestHeaderKeys");
-  });
-
-  it("hides metadata and blocks backend work when disabled by environment", async () => {
-    const { caller, projectId } = await prepare();
-
-    await createEndpoint(caller, projectId);
-    vi.clearAllMocks();
-    (env as any).LANGFUSE_ENABLE_WEB_CALLOUTS = "false";
-
-    await expect(
-      caller.webCallouts.availability({ projectId }),
-    ).resolves.toEqual({ enabled: false });
-    await expect(caller.webCallouts.enabled({ projectId })).resolves.toEqual({
-      enabled: false,
-      id: null,
-      name: null,
-      toastMessage: null,
-    });
-    await expect(caller.webCallouts.all({ projectId })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-      message: "Web callouts are not enabled.",
-    });
-    await expect(
-      caller.webCallouts.invoke({
-        projectId,
-        traceId: "trace-1",
-        observationId: null,
-        sessionId: null,
-      }),
-    ).rejects.toMatchObject({
-      code: "NOT_FOUND",
-      message: "Web callouts are not enabled.",
-    });
-    expect(fetchWithSecureRedirects).not.toHaveBeenCalled();
   });
 
   it("allows callout URLs on custom ports", async () => {
@@ -571,6 +536,12 @@ describe("webCallouts router", () => {
         sessionId: null,
       }),
     ).resolves.toEqual({ success: true, status: 204 });
+    expect(enforceWebCalloutRateLimit).toHaveBeenCalledWith({
+      orgId,
+      projectId,
+      endpointId: endpoint.id,
+      userId: "user-1",
+    });
   });
 
   it("rejects callout metadata and invoke access for project none role", async () => {
@@ -660,6 +631,204 @@ describe("webCallouts router", () => {
     expect(redirectOptions.redirectValidation.validateUrl).toEqual(
       expect.any(Function),
     );
+    expect(recordWebCalloutInvokeMetric).toHaveBeenCalledWith("attempted", {
+      orgId: "org-1",
+      projectId,
+      endpointId: "endpoint-1",
+      userId: "user-1",
+    });
+    expect(enforceWebCalloutRateLimit).toHaveBeenCalledWith({
+      orgId: "org-1",
+      projectId,
+      endpointId: "endpoint-1",
+      userId: "user-1",
+    });
+    expect(withWebCalloutInFlightLimit).toHaveBeenCalledWith(
+      {
+        orgId: "org-1",
+        projectId,
+        endpointId: "endpoint-1",
+        userId: "user-1",
+      },
+      expect.any(Function),
+    );
+  });
+
+  it("widens the observation lookup bound when the trace timestamp misses it", async () => {
+    const { caller, projectId } = await prepare();
+    const traceTimestamp = new Date("2099-01-01T00:00:00.000Z");
+    (getTraceById as Mock).mockResolvedValue({
+      id: "trace-1",
+      sessionId: null,
+      timestamp: traceTimestamp,
+    });
+    // A trace whose timestamp sits far after the observation's start_time: the
+    // first lookup, bounded by that timestamp, misses; the widened retry finds
+    // it, so validation must succeed rather than 404.
+    (getObservationById as Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue({
+        id: "observation-1",
+        traceId: "trace-1",
+        sessionId: null,
+      });
+    await createEndpoint(caller, projectId);
+
+    await expect(
+      caller.webCallouts.invoke({
+        projectId,
+        traceId: "trace-1",
+        observationId: "observation-1",
+        sessionId: null,
+      }),
+    ).resolves.toEqual({ success: true, status: 204 });
+
+    expect(getObservationById).toHaveBeenCalledTimes(2);
+    const calls = (getObservationById as Mock).mock.calls;
+    expect(calls[0][0].startTimeLowerBound).toEqual(traceTimestamp);
+    // No safe lower bound exists on a miss (legitimate backfills predate any
+    // project-derived floor), so the retry is unbounded.
+    expect(calls[1][0].startTimeLowerBound).toBeUndefined();
+  });
+
+  it("does not widen the observation lookup bound when the bounded lookup errors", async () => {
+    const { caller, projectId } = await prepare();
+    const traceTimestamp = new Date("2099-01-01T00:00:00.000Z");
+    (getTraceById as Mock).mockResolvedValue({
+      id: "trace-1",
+      sessionId: null,
+      timestamp: traceTimestamp,
+    });
+    // A transient failure (e.g. a ClickHouse timeout) must not be mistaken for a
+    // genuine miss: retrying unbounded would issue a second expensive scan while
+    // the backend is already struggling. Validation fails fast to a 404 instead.
+    (getObservationById as Mock).mockRejectedValue(
+      new Error("ClickHouse timeout"),
+    );
+    await createEndpoint(caller, projectId);
+
+    await expect(
+      caller.webCallouts.invoke({
+        projectId,
+        traceId: "trace-1",
+        observationId: "observation-1",
+        sessionId: null,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    expect(getObservationById).toHaveBeenCalledTimes(1);
+    expect(
+      (getObservationById as Mock).mock.calls[0][0].startTimeLowerBound,
+    ).toEqual(traceTimestamp);
+  });
+
+  it("still widens the bound when an earlier source in the chain transient-errors but a later one cleanly misses", async () => {
+    const { caller, projectId } = await prepare({ v4BetaEnabled: true });
+    const traceTimestamp = new Date("2099-01-01T00:00:00.000Z");
+    (getTraceByIdFromEventsTable as Mock).mockResolvedValue({
+      id: "trace-1",
+      sessionId: null,
+      timestamp: traceTimestamp,
+    });
+    // Bounded pass: the events-table lookup transient-errors, then the legacy
+    // lookup cleanly misses. The transient error on the earlier source must not
+    // suppress the unbounded retry, which finds the backfilled observation.
+    (getObservationIdentityByIdFromEventsTable as Mock)
+      .mockRejectedValueOnce(new Error("ClickHouse timeout"))
+      .mockResolvedValue({
+        id: "observation-1",
+        traceId: "trace-1",
+        sessionId: null,
+      });
+    (getObservationById as Mock).mockResolvedValue(undefined);
+    await createEndpoint(caller, projectId);
+
+    await expect(
+      caller.webCallouts.invoke({
+        projectId,
+        traceId: "trace-1",
+        observationId: "observation-1",
+        sessionId: null,
+      }),
+    ).resolves.toEqual({ success: true, status: 204 });
+
+    expect(getObservationIdentityByIdFromEventsTable).toHaveBeenCalledTimes(2);
+    const eventsCalls = (getObservationIdentityByIdFromEventsTable as Mock).mock
+      .calls;
+    expect(eventsCalls[0][0].startTimeLowerBound).toEqual(traceTimestamp);
+    expect(eventsCalls[1][0].startTimeLowerBound).toBeUndefined();
+  });
+
+  it("still widens the bound when an earlier source cleanly misses but a later one transient-errors", async () => {
+    const { caller, projectId } = await prepare({ v4BetaEnabled: true });
+    const traceTimestamp = new Date("2099-01-01T00:00:00.000Z");
+    (getTraceByIdFromEventsTable as Mock).mockResolvedValue({
+      id: "trace-1",
+      sessionId: null,
+      timestamp: traceTimestamp,
+    });
+    // Bounded pass: the events-table lookup cleanly misses, then the legacy
+    // lookup transient-errors. The later transient error must not discard the
+    // earlier clean-miss signal — the unbounded retry still runs and finds the
+    // backfilled observation via the events table.
+    (getObservationIdentityByIdFromEventsTable as Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue({
+        id: "observation-1",
+        traceId: "trace-1",
+        sessionId: null,
+      });
+    (getObservationById as Mock).mockRejectedValue(
+      new Error("ClickHouse timeout"),
+    );
+    await createEndpoint(caller, projectId);
+
+    await expect(
+      caller.webCallouts.invoke({
+        projectId,
+        traceId: "trace-1",
+        observationId: "observation-1",
+        sessionId: null,
+      }),
+    ).resolves.toEqual({ success: true, status: 204 });
+
+    expect(getObservationIdentityByIdFromEventsTable).toHaveBeenCalledTimes(2);
+    const eventsCalls = (getObservationIdentityByIdFromEventsTable as Mock).mock
+      .calls;
+    expect(eventsCalls[0][0].startTimeLowerBound).toEqual(traceTimestamp);
+    expect(eventsCalls[1][0].startTimeLowerBound).toBeUndefined();
+  });
+
+  it("rate limits before target validation and outbound delivery", async () => {
+    const { caller, projectId } = await prepare();
+    await createEndpoint(caller, projectId);
+    vi.clearAllMocks();
+    (enforceWebCalloutRateLimit as Mock).mockRejectedValueOnce(
+      new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: "Web callout invocation rate limit exceeded.",
+      }),
+    );
+
+    await expect(
+      caller.webCallouts.invoke({
+        projectId,
+        traceId: "trace-1",
+        observationId: null,
+        sessionId: null,
+      }),
+    ).rejects.toMatchObject({
+      code: "TOO_MANY_REQUESTS",
+      message: "Web callout invocation rate limit exceeded.",
+    });
+
+    expect(getTraceById).not.toHaveBeenCalled();
+    expect(validateWebhookURL).not.toHaveBeenCalledWith(
+      "https://example.com/callout",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(fetchWithSecureRedirects).not.toHaveBeenCalled();
   });
 
   it("preserves blank existing request header values on update", async () => {
@@ -691,6 +860,52 @@ describe("webCallouts router", () => {
       'encrypted:{"Authorization":"Bearer secret-token","X-New":"new-value"}',
     );
     expect(stored?.requestHeaderKeys).toEqual(["Authorization", "X-New"]);
+  });
+
+  it("requires request header values again when the URL changes", async () => {
+    const { caller, prismaStub, projectId } = await prepare();
+    const endpoint = await createEndpoint(caller, projectId, {
+      requestHeaders: {
+        Authorization: "Bearer secret-token",
+      },
+    });
+    const update = {
+      projectId,
+      id: endpoint.id,
+      name: "Default",
+      url: "https://other.example.com/collect",
+      enabled: true,
+      toastMessage: "Sent to app",
+    };
+
+    await expect(
+      caller.webCallouts.upsert({
+        ...update,
+        requestHeaders: { Authorization: "" },
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message:
+        'Header "Authorization" value must be re-entered when changing the endpoint URL.',
+    });
+    expect(decrypt).not.toHaveBeenCalled();
+
+    const stored = prismaStub.endpoints.find(
+      (candidate) => candidate.id === endpoint.id,
+    );
+    expect(stored?.url).toBe("https://example.com/callout");
+    expect(stored?.requestHeaders).toBe(
+      'encrypted:{"Authorization":"Bearer secret-token"}',
+    );
+
+    await caller.webCallouts.upsert({
+      ...update,
+      requestHeaders: { Authorization: "Bearer new-token" },
+    });
+    expect(stored?.url).toBe("https://other.example.com/collect");
+    expect(stored?.requestHeaders).toBe(
+      'encrypted:{"Authorization":"Bearer new-token"}',
+    );
   });
 
   it("rejects blank values for new or renamed request headers", async () => {

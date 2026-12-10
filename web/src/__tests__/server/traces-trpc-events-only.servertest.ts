@@ -30,7 +30,6 @@ const eventsTableAvailable = vi.hoisted(() => {
   return enabled;
 });
 
-import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -43,6 +42,7 @@ import {
 import { env } from "@langfuse/shared/src/env";
 import waitForExpect from "wait-for-expect";
 import { randomUUID } from "crypto";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 // Skip on environments without the events_full dev table (azure / redis-cluster
 // CI). Mirrors the gating used across the other events-table server tests.
@@ -58,40 +58,17 @@ describe("traces trpc (events_only write mode) liveness", () => {
 maybe("traces trpc (events_only write mode)", () => {
   const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: "seed-org-id",
-          name: "Test Organization",
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          projects: [
-            {
-              id: projectId,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              name: "Test Project",
-            },
-          ],
-        },
-      ],
-      featureFlags: {
-        excludeClickhouseRead: false,
-        templateFlag: true,
+  const session = createSession({
+    organizations: [
+      {
+        id: "seed-org-id",
+        role: "OWNER",
+        projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
       },
-      admin: true,
-    },
-    environment: {} as any,
-  };
+    ],
+  });
 
-  const ctx = createInnerTRPCContext({ session });
+  const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
 
   // Sanity check that the forced write mode reached the parsed shared env that
@@ -99,6 +76,155 @@ maybe("traces trpc (events_only write mode)", () => {
   // silently fall back to reading the (empty) legacy table.
   it("forces events_only write mode", () => {
     expect(env.LANGFUSE_MIGRATION_V4_WRITE_MODE).toBe("events_only");
+  });
+
+  it("loads a cross-midnight trace from a clicked observation timestamp", async () => {
+    const traceId = randomUUID();
+    const rootId = randomUUID();
+    const clickedId = randomUUID();
+    const rootTimestamp = new Date("2026-07-14T21:42:12.184Z");
+    const clickedTimestamp = new Date("2026-07-15T00:27:13.935Z");
+
+    await createEventsCh([
+      createEvent({
+        id: rootId,
+        span_id: rootId,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_span_id: "",
+        start_time: rootTimestamp.getTime() * 1000,
+      }),
+      createEvent({
+        id: clickedId,
+        span_id: clickedId,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_span_id: rootId,
+        start_time: clickedTimestamp.getTime() * 1000,
+        is_app_root: true,
+      }),
+    ]);
+    await waitForExpect(async () => {
+      const trace = await getTraceByIdFromEventsTable({ projectId, traceId });
+      expect(trace?.id).toBe(traceId);
+    });
+
+    const result = await caller.events.byTraceId({
+      projectId,
+      traceId,
+      timestamp: clickedTimestamp,
+    });
+
+    expect(result.observations.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([rootId, clickedId]),
+    );
+    expect(result.observations).toHaveLength(2);
+  });
+
+  it("rejects invalid agent graph timestamps as a bad request", async () => {
+    const traceId = randomUUID();
+
+    await createEventsCh([
+      createEvent({
+        id: traceId,
+        span_id: traceId,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_span_id: null,
+      }),
+    ]);
+    await waitForExpect(async () => {
+      const trace = await getTraceByIdFromEventsTable({ projectId, traceId });
+      expect(trace?.id).toBe(traceId);
+    });
+
+    await expect(
+      caller.events.getAgentGraphData({
+        projectId,
+        traceId,
+        minStartTime: "'",
+        maxStartTime: "2026-08-08T22:25:00.000Z",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  // On a fresh events_only deployment tracing data is written ONLY to the
+  // events tables; the legacy `traces` table stays intentionally empty. The
+  // onboarding gate must detect data in the events table, otherwise the
+  // Traces UI is stuck on the "Set up tracing" screen forever (#14827).
+  it("should clear the tracing onboarding gate from events-table data", async () => {
+    // Fresh project: `hasTraces` flag unset, no legacy rows, no retention.
+    const freshProjectId = randomUUID();
+    await prisma.project.create({
+      data: {
+        id: freshProjectId,
+        name: "events-only-onboarding",
+        orgId: "seed-org-id",
+      },
+    });
+
+    const freshSession = createSession({
+      organizations: [
+        {
+          id: "seed-org-id",
+          role: "OWNER",
+          projects: [
+            {
+              id: freshProjectId,
+              role: "ADMIN",
+              retentionDays: null,
+              name: "events-only-onboarding",
+            },
+          ],
+        },
+      ],
+    });
+    const freshCtx = createInnerTRPCContext({
+      session: freshSession,
+      headers: {},
+    });
+    const freshCaller = appRouter.createCaller({ ...freshCtx, prisma });
+
+    try {
+      // Gate stays closed before any data is ingested.
+      await expect(
+        freshCaller.traces.hasTracingConfigured({
+          projectId: freshProjectId,
+        }),
+      ).resolves.toBe(false);
+
+      // Trace is written to the events table only - NOT the legacy table.
+      const traceId = randomUUID();
+      await createEventsCh([
+        createEvent({
+          id: traceId,
+          span_id: traceId,
+          trace_id: traceId,
+          project_id: freshProjectId,
+          parent_span_id: null,
+        }),
+      ]);
+
+      // Gate must open from events-table data alone (ClickHouse insert
+      // visibility can lag).
+      await waitForExpect(async () => {
+        expect(
+          await freshCaller.traces.hasTracingConfigured({
+            projectId: freshProjectId,
+          }),
+        ).toBe(true);
+      });
+
+      // A positive detection persists to the project's hasTraces flag so the
+      // UI can stop polling ClickHouse.
+      const project = await prisma.project.findUnique({
+        where: { id: freshProjectId },
+        select: { hasTraces: true },
+      });
+      expect(project?.hasTraces).toBe(true);
+    } finally {
+      await prisma.project.delete({ where: { id: freshProjectId } });
+    }
   });
 
   // A trace ingested after the legacy->events cutover lives ONLY in the events
@@ -124,7 +250,6 @@ maybe("traces trpc (events_only write mode)", () => {
     const legacyTrace = await getTraceByIdFromTracesTable({
       traceId,
       projectId,
-      clickhouseFeatureTag: "tracing-test",
     });
     expect(legacyTrace).toBeUndefined();
 
@@ -163,9 +288,8 @@ maybe("traces trpc (events_only write mode)", () => {
     });
   });
 
-  // Same routing as the bookmark case, but publish throws NOT_FOUND (rewrapped
-  // as INTERNAL_SERVER_ERROR) instead of silently no-opping when the read is
-  // misrouted to the empty legacy table.
+  // Same routing as the bookmark case, but publish throws NOT_FOUND instead of
+  // silently no-opping when the read is misrouted to the empty legacy table.
   it("should make a trace public that only exists in the events table", async () => {
     const traceId = randomUUID();
 
@@ -185,7 +309,6 @@ maybe("traces trpc (events_only write mode)", () => {
     const legacyTrace = await getTraceByIdFromTracesTable({
       traceId,
       projectId,
-      clickhouseFeatureTag: "tracing-test",
     });
     expect(legacyTrace).toBeUndefined();
 

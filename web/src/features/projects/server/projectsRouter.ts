@@ -1,24 +1,27 @@
+import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
+import { ProjectService } from "@/src/features/projects/server/projectService";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
+import {
+  hasOrganizationAccess,
+  throwIfNoOrganizationAccess,
+} from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { TRPCError } from "@trpc/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
-  QueueJobs,
-  redis,
-  ProjectDeleteQueue,
   getEnvironmentsForProject,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
-import { randomUUID } from "crypto";
 import { StringNoHTMLNonEmpty } from "@langfuse/shared";
+import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
+import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
 
 export const projectsRouter = createTRPCRouter({
   create: protectedOrganizationProcedure
@@ -57,12 +60,23 @@ export const projectsRouter = createTRPCRouter({
           orgId: input.orgId,
         },
       });
+      await createDefaultScoreConfigs(project.id);
       await auditLog({
         session: ctx.session,
         resourceType: "project",
         resourceId: project.id,
         action: "create",
         after: project,
+      });
+
+      // Refresh org-scoped keys' baked projectIds now that a project exists.
+      await invalidateCachedOrgApiKeys(input.orgId);
+
+      // Best-effort CHB metering signal; no-op unless the org is CHB-billed
+      emitChbProjectEvent({
+        type: "LANGFUSE_PROJECT_CREATED",
+        orgId: input.orgId,
+        projectId: project.id,
       });
 
       return {
@@ -105,21 +119,11 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      const project = await ctx.prisma.project.update({
-        where: {
-          id: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        data: {
-          name: input.newName,
-        },
-      });
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        action: "update",
-        after: project,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
+        projectId: input.projectId,
+        data: { name: input.newName },
+        actor: { session: ctx.session },
       });
       return true;
     }),
@@ -145,23 +149,31 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      const project = await ctx.prisma.project.update({
-        where: {
-          id: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        data: {
-          retentionDays: input.retention,
-        },
-      });
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        action: "update",
-        after: project,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
+        projectId: input.projectId,
+        data: { retentionDays: input.retention },
+        actor: { session: ctx.session },
       });
       return true;
+    }),
+
+  deletionProtection: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "project:delete",
+      });
+      return {
+        isGatewayIngestionProject: await new GatewayConfigService(
+          ctx.prisma,
+        ).isIngestionProject({
+          organizationId: ctx.session.orgId,
+          projectId: input.projectId,
+        }),
+      };
     }),
 
   delete: protectedProjectProcedure
@@ -176,56 +188,16 @@ export const projectsRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "project:delete",
       });
-
-      // API keys need to be deleted from cache. Otherwise, they will still be valid.
-      await new ApiAuthService(
-        ctx.prisma,
-        redis,
-      ).invalidateCachedProjectApiKeys(input.projectId);
-
-      // Delete API keys from DB
-      await ctx.prisma.apiKey.deleteMany({
-        where: {
-          projectId: input.projectId,
-          scope: "PROJECT",
-        },
-      });
-
-      const project = await ctx.prisma.project.update({
-        where: {
-          id: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        data: {
-          deletedAt: new Date(),
-        },
-      });
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        before: project,
-        action: "delete",
-      });
-
-      const projectDeleteQueue = ProjectDeleteQueue.getInstance();
-      if (!projectDeleteQueue) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message:
-            "ProjectDeleteQueue is not available. Please try again later.",
-        });
-      }
-
-      await projectDeleteQueue.add(QueueJobs.ProjectDelete, {
-        timestamp: new Date(),
-        id: randomUUID(),
-        payload: {
-          projectId: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        name: QueueJobs.ProjectDelete,
+      await new ProjectService(ctx.prisma).delete({
+        organizationId: ctx.session.orgId,
+        projectId: input.projectId,
+        actor: { session: ctx.session },
+        context: ctx.session,
+        canManageGateway: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: ctx.session.orgId,
+          scope: "gateway:manage",
+        }),
       });
 
       return true;
@@ -265,38 +237,12 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        action: "transfer",
-        before: { orgId: ctx.session.orgId },
-        after: { orgId: input.targetOrgId },
+      await new ProjectService(ctx.prisma).transfer({
+        organizationId: ctx.session.orgId,
+        targetOrganizationId: input.targetOrgId,
+        projectId: input.projectId,
+        actor: { session: ctx.session },
       });
-
-      await ctx.prisma.$transaction([
-        ctx.prisma.projectMembership.deleteMany({
-          where: {
-            projectId: input.projectId,
-          },
-        }),
-        ctx.prisma.project.update({
-          where: {
-            id: input.projectId,
-            orgId: ctx.session.orgId,
-          },
-          data: {
-            orgId: input.targetOrgId,
-          },
-        }),
-      ]);
-
-      // API keys need to be deleted from cache. Otherwise, they will still be valid.
-      // It has to be called after the db is done to prevent new API keys from being cached.
-      await new ApiAuthService(
-        ctx.prisma,
-        redis,
-      ).invalidateCachedProjectApiKeys(input.projectId);
     }),
 
   environmentFilterOptions: protectedProjectProcedure

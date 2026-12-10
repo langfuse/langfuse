@@ -1,8 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { SlackMessageBuilder } from "../features/slack/slackMessageBuilder";
 import type { WebhookInput } from "@langfuse/shared/src/server";
+import { env } from "../env";
 
 describe("SlackMessageBuilder", () => {
+  const originalNextAuthUrl = env.NEXTAUTH_URL;
+  const originalBasePath = env.NEXT_PUBLIC_BASE_PATH;
+
+  afterEach(() => {
+    (env as any).NEXTAUTH_URL = originalNextAuthUrl;
+    (env as any).NEXT_PUBLIC_BASE_PATH = originalBasePath;
+  });
+
   const mockPromptPayload: WebhookInput["payload"] = {
     action: "created",
     type: "prompt-version",
@@ -29,12 +38,42 @@ describe("SlackMessageBuilder", () => {
     },
   };
 
+  it("renders skill version notifications with a version-specific skill link", () => {
+    const payload: WebhookInput["payload"] = {
+      type: "skill-version",
+      action: "created",
+      skill: {
+        id: "skill-id",
+        projectId: "project-456",
+        name: "test-skill",
+        version: 2,
+        description: "Test skill",
+        frontmatter: {},
+        tags: [],
+        labels: ["latest"],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: "test-user",
+        commitMessage: null,
+        files: [],
+      },
+    };
+    const message = SlackMessageBuilder.buildMessage(payload);
+    expect(message.blocks[2]).toMatchObject({
+      text: {
+        text: expect.stringContaining(
+          "/project/project-456/skills/test-skill?version=2",
+        ),
+      },
+    });
+  });
+
   describe("buildPromptVersionMessage", () => {
     it("should build complete prompt-version message with all fields", () => {
       const blocks =
         SlackMessageBuilder.buildPromptVersionMessage(mockPromptPayload);
 
-      expect(blocks).toHaveLength(5); // header, main, details, commit, actions
+      expect(blocks).toHaveLength(5); // header, main, details, commit, link
 
       // Check header block
       expect(blocks[0]).toMatchObject({
@@ -91,23 +130,14 @@ describe("SlackMessageBuilder", () => {
         },
       });
 
-      // Check action buttons
       expect(blocks[4]).toMatchObject({
-        type: "actions",
-        elements: [
-          {
-            type: "button",
-            text: {
-              type: "plain_text",
-              text: "View Prompt",
-              emoji: true,
-            },
-            url: expect.stringContaining(
-              "/project/project-456/prompts/test-prompt?version=2",
-            ),
-            style: "primary",
-          },
-        ],
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: expect.stringMatching(
+            /<[^|]*\/project\/project-456\/prompts\/test-prompt\?version=2\|View Prompt>/,
+          ),
+        },
       });
     });
 
@@ -233,10 +263,33 @@ describe("SlackMessageBuilder", () => {
     });
 
     it("should generate correct URLs for different environments", () => {
-      let blocks =
+      const blocks =
         SlackMessageBuilder.buildPromptVersionMessage(mockPromptPayload);
-      expect(blocks[4].elements[0].url).toContain(
+      expect(blocks[4].text.text).toContain(
         "http://localhost:3000/project/project-456/prompts/test-prompt?version=2",
+      );
+    });
+
+    it("should strip the auth route from prompt URLs", () => {
+      (env as any).NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+
+      const blocks =
+        SlackMessageBuilder.buildPromptVersionMessage(mockPromptPayload);
+
+      expect(blocks[4].text.text).toContain(
+        "<https://example.com/langfuse/project/project-456/prompts/test-prompt?version=2|",
+      );
+    });
+
+    it("should include the configured base path in prompt URLs", () => {
+      (env as any).NEXTAUTH_URL = "https://example.com";
+      (env as any).NEXT_PUBLIC_BASE_PATH = "/langfuse";
+
+      const blocks =
+        SlackMessageBuilder.buildPromptVersionMessage(mockPromptPayload);
+
+      expect(blocks[4].text.text).toContain(
+        "<https://example.com/langfuse/project/project-456/prompts/test-prompt?version=2|",
       );
     });
   });

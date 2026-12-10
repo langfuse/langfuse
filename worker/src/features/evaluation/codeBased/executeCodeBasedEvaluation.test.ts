@@ -9,7 +9,8 @@ import {
   parseDispatchResult,
 } from "../../../../../packages/shared/src/server/evals/codeEvalDispatcherTypes";
 import { CodeEvalExecutionError } from "../../../../../packages/shared/src/server/evals/codeEvalExecution";
-import { UnrecoverableError } from "../../../errors/UnrecoverableError";
+import { getTraceCodeEvalVariableMapping } from "../../../../../packages/shared/src/features/evals/observationForEval";
+import { extractTranscriptEvalVariables } from "../../../../../packages/shared/src/features/evals/traceTranscriptEval";
 
 const mocks = vi.hoisted(() => ({
   dispatcher: {
@@ -39,14 +40,29 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     createW3CTraceId: mocks.createW3CTraceId,
     runCodeBasedEvaluationDispatch,
     resolveConfiguredCodeEvalDispatcher: vi.fn(() => mocks.dispatcher),
+    writeInternalTraceViaOtelIngestion: mocks.writeInternalTrace,
   };
 });
 
-vi.mock("../../internal-tracing/createInternalEventsWriter", () => ({
-  createInternalEventsWriter: () => ({ write: mocks.writeInternalTrace }),
-}));
-
 import { executeCodeBasedEvaluation } from "./executeCodeBasedEvaluation";
+
+const evaluationContext = {
+  evaluatorId: "evaluator-1",
+  evaluationRuleId: "config-1",
+  evaluatorExecutionIsTest: false,
+};
+
+type ExecuteParams = Parameters<typeof executeCodeBasedEvaluation>[0];
+
+const executeCodeBasedEvaluationWithContext = (
+  params: Omit<ExecuteParams, "evaluationContext" | "targetType"> &
+    Partial<Pick<ExecuteParams, "targetType">>,
+) =>
+  executeCodeBasedEvaluation({
+    targetType: "observation",
+    ...params,
+    evaluationContext,
+  });
 
 describe("executeCodeBasedEvaluation", () => {
   beforeEach(() => {
@@ -67,9 +83,10 @@ describe("executeCodeBasedEvaluation", () => {
       ],
     });
 
-    const result = await executeCodeBasedEvaluation({
+    const result = await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
+      evaluatorId: "evaluator-1",
       job: {
         id: "job-1",
         jobConfigurationId: "config-1",
@@ -95,6 +112,20 @@ describe("executeCodeBasedEvaluation", () => {
         { var: "input", value: { question: "2+2" } },
         { var: "output", value: "4" },
         { var: "experimentItemExpectedOutput", value: "4" },
+        // Zipped shape produced by extractObservationVariables for the
+        // "toolCalls" entry of the code eval mapping.
+        {
+          var: "toolCalls",
+          value: [
+            {
+              id: "call_1",
+              name: "search",
+              arguments: { query: "weather" },
+              type: "function",
+              index: 0,
+            },
+          ],
+        },
       ],
       hasExperimentContext: true,
       executionMetadata: { job_execution_id: "job-1" },
@@ -115,6 +146,15 @@ describe("executeCodeBasedEvaluation", () => {
         input: { question: "2+2" },
         output: "4",
         metadata: null,
+        toolCalls: [
+          {
+            id: "call_1",
+            name: "search",
+            arguments: { query: "weather" },
+            type: "function",
+            index: 0,
+          },
+        ],
       },
       experiment: {
         itemExpectedOutput: "4",
@@ -123,7 +163,10 @@ describe("executeCodeBasedEvaluation", () => {
     });
     expect(mocks.dispatcher.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        scope: expect.objectContaining({ organizationId: "org-1" }),
+        scope: expect.objectContaining({
+          organizationId: "org-1",
+          evaluatorId: "evaluator-1",
+        }),
         payload: expectedPayload,
       }),
     );
@@ -154,7 +197,7 @@ describe("executeCodeBasedEvaluation", () => {
       ],
     });
 
-    const result = await executeCodeBasedEvaluation({
+    const result = await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -187,8 +230,15 @@ describe("executeCodeBasedEvaluation", () => {
     ]);
     expect(mocks.dispatcher.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
+        scope: expect.objectContaining({ evaluatorId: "template-1" }),
         payload: {
-          observation: { input: null, output: null, metadata: null },
+          targetType: "observation",
+          observation: {
+            input: null,
+            output: null,
+            metadata: null,
+            toolCalls: [],
+          },
         },
       }),
     );
@@ -199,7 +249,7 @@ describe("executeCodeBasedEvaluation", () => {
       scores: [{ name: "score", value: 1, dataType: "BOOLEAN" }],
     });
 
-    await executeCodeBasedEvaluation({
+    await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -227,7 +277,13 @@ describe("executeCodeBasedEvaluation", () => {
     expect(mocks.dispatcher.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: {
-          observation: { input: null, output: null, metadata: null },
+          targetType: "observation",
+          observation: {
+            input: null,
+            output: null,
+            metadata: null,
+            toolCalls: [],
+          },
           experiment: {
             itemExpectedOutput: null,
             itemMetadata: null,
@@ -242,7 +298,7 @@ describe("executeCodeBasedEvaluation", () => {
       scores: [{ name: "score", value: 1, dataType: "BOOLEAN" }],
     });
 
-    await executeCodeBasedEvaluation({
+    await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -270,7 +326,13 @@ describe("executeCodeBasedEvaluation", () => {
     expect(mocks.dispatcher.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: {
-          observation: { input: null, output: null, metadata: null },
+          targetType: "observation",
+          observation: {
+            input: null,
+            output: null,
+            metadata: null,
+            toolCalls: [],
+          },
         },
       }),
     );
@@ -281,7 +343,7 @@ describe("executeCodeBasedEvaluation", () => {
       scores: [{ name: "score", value: 1, dataType: "BOOLEAN" }],
     });
 
-    await executeCodeBasedEvaluation({
+    await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -317,6 +379,7 @@ describe("executeCodeBasedEvaluation", () => {
             input: null,
             output: "true",
             metadata: "42",
+            toolCalls: [],
           },
           experiment: {
             itemExpectedOutput: "null",
@@ -332,7 +395,7 @@ describe("executeCodeBasedEvaluation", () => {
       scores: [{ name: "score", value: 1, dataType: "BOOLEAN" }],
     });
 
-    await executeCodeBasedEvaluation({
+    await executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -369,6 +432,7 @@ describe("executeCodeBasedEvaluation", () => {
             input: null,
             output: null,
             metadata: null,
+            toolCalls: [],
           },
           experiment: {
             itemExpectedOutput: null,
@@ -379,6 +443,100 @@ describe("executeCodeBasedEvaluation", () => {
     );
   });
 
+  it("passes trace threads with only role and parts per message", async () => {
+    mocks.dispatcher.dispatch.mockResolvedValue({
+      scores: [{ name: "score", value: 1, dataType: "NUMERIC" }],
+    });
+    const toolCall = {
+      type: "tool-call" as const,
+      toolCallId: "call-1",
+      toolName: "get_weather",
+      input: { city: "Zurich" },
+      providerMetadata: { openai: { index: 0 } },
+    };
+    const extracted = extractTranscriptEvalVariables(
+      [
+        {
+          conversationHistory: [
+            {
+              id: "message-0",
+              role: "user",
+              senderName: "alice",
+              parts: [{ type: "text", text: "Weather in Zurich?" }],
+              source: "input",
+            },
+          ],
+          currentTurn: {
+            nestingLevel: 0,
+            observations: [{ id: "observation-1", traceId: "trace-1" }],
+            messages: [
+              {
+                role: "assistant",
+                parts: [toolCall],
+                finishReason: { type: "tool-calls", raw: "tool_calls" },
+                source: "output",
+                observationId: "observation-1",
+                traceId: "trace-1",
+                startTime: new Date("2026-11-26T09:00:00.000Z"),
+                endTime: null,
+              },
+            ],
+          },
+        },
+      ],
+      getTraceCodeEvalVariableMapping(),
+    );
+    if (!extracted.ok) throw new Error(extracted.error);
+
+    await executeCodeBasedEvaluationWithContext({
+      projectId: "project-1",
+      organizationId: "org-1",
+      job: {
+        id: "job-1",
+        jobConfigurationId: "config-1",
+        jobInputTraceId: "trace-1",
+        jobInputObservationId: null,
+        jobInputDatasetItemId: null,
+      } as any,
+      config: { id: "config-1", scoreName: "default-score" } as any,
+      template: {
+        id: "template-1",
+        type: EvalTemplateType.CODE,
+        version: 1,
+        sourceCode: "function evaluate() {}",
+        sourceCodeLanguage: EvalTemplateSourceCodeLanguage.TYPESCRIPT,
+        prompt: null,
+        outputDefinition: null,
+      } as any,
+      targetType: "trace",
+      extractedVariables: extracted.variables,
+      executionMetadata: { job_execution_id: "job-1" },
+    });
+
+    const expectedPayload = JSON.stringify({
+      targetType: "trace",
+      trace: {
+        threads: [
+          {
+            messages: [
+              {
+                role: "user",
+                parts: [{ type: "text", text: "Weather in Zurich?" }],
+              },
+              { role: "assistant", parts: [toolCall] },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      JSON.stringify(mocks.dispatcher.dispatch.mock.calls[0]?.[0].payload),
+    ).toBe(expectedPayload);
+    expect(
+      mocks.writeInternalTrace.mock.calls[0]?.[0].eventInputs[0].input,
+    ).toBe(expectedPayload);
+  });
+
   it("continues successful execution when writing the internal trace fails", async () => {
     mocks.dispatcher.dispatch.mockResolvedValue({
       scores: [{ name: "score", value: 1, dataType: "NUMERIC" }],
@@ -386,7 +544,7 @@ describe("executeCodeBasedEvaluation", () => {
     mocks.writeInternalTrace.mockRejectedValue(new Error("trace write failed"));
 
     await expect(
-      executeCodeBasedEvaluation({
+      executeCodeBasedEvaluationWithContext({
         projectId: "project-1",
         organizationId: "org-1",
         job: {
@@ -423,7 +581,7 @@ describe("executeCodeBasedEvaluation", () => {
     });
     mocks.dispatcher.dispatch.mockRejectedValue(error);
 
-    const promise = executeCodeBasedEvaluation({
+    const promise = executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -448,7 +606,11 @@ describe("executeCodeBasedEvaluation", () => {
       executionMetadata: { job_execution_id: "job-1" },
     });
 
-    await expect(promise).rejects.toThrow(UnrecoverableError);
+    await expect(promise).rejects.toBeInstanceOf(CodeEvalExecutionError);
+    await expect(promise).rejects.toMatchObject({
+      code: CodeEvalDispatcherErrorCodes.USER_CODE_ERROR,
+      retryable: false,
+    });
     await expect(promise).rejects.toThrow("runner exploded");
 
     expect(mocks.writeInternalTrace).toHaveBeenCalledTimes(1);
@@ -464,7 +626,13 @@ describe("executeCodeBasedEvaluation", () => {
             level: "ERROR",
             statusMessage: "Code eval execution failed: runner exploded",
             input: JSON.stringify({
-              observation: { input: "prompt", output: null, metadata: null },
+              targetType: "observation",
+              observation: {
+                input: "prompt",
+                output: null,
+                metadata: null,
+                toolCalls: [],
+              },
             }),
             output: expect.stringContaining("runner exploded"),
             metadata: expect.objectContaining({
@@ -488,7 +656,7 @@ describe("executeCodeBasedEvaluation", () => {
       parseDispatchResult({ score: 1 }),
     );
 
-    const promise = executeCodeBasedEvaluation({
+    const promise = executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -513,7 +681,11 @@ describe("executeCodeBasedEvaluation", () => {
       executionMetadata: { job_execution_id: "job-1" },
     });
 
-    await expect(promise).rejects.toThrow(UnrecoverableError);
+    await expect(promise).rejects.toBeInstanceOf(CodeEvalExecutionError);
+    await expect(promise).rejects.toMatchObject({
+      code: CodeEvalDispatcherErrorCodes.INVALID_RESULT,
+      retryable: false,
+    });
     await expect(promise).rejects.toThrow(
       "The evaluator returned an invalid result.",
     );
@@ -542,11 +714,11 @@ describe("executeCodeBasedEvaluation", () => {
       "Function.TimedOut: Task timed out after 2 seconds";
     const error = new CodeEvalDispatcherError(rawTimeoutMessage, {
       code: CodeEvalDispatcherErrorCodes.TIMEOUT,
-      retryable: true,
+      retryable: false,
     });
     mocks.dispatcher.dispatch.mockRejectedValue(error);
 
-    const promise = executeCodeBasedEvaluation({
+    const promise = executeCodeBasedEvaluationWithContext({
       projectId: "project-1",
       organizationId: "org-1",
       job: {
@@ -574,7 +746,7 @@ describe("executeCodeBasedEvaluation", () => {
     await expect(promise).rejects.toThrow(CodeEvalExecutionError);
     await expect(promise).rejects.toMatchObject({
       code: CodeEvalDispatcherErrorCodes.TIMEOUT,
-      retryable: true,
+      retryable: false,
     });
     await expect(promise).rejects.toThrow("Evaluator timed out.");
 
@@ -587,11 +759,11 @@ describe("executeCodeBasedEvaluation", () => {
     expect(trace).not.toContain(rawTimeoutMessage);
   });
 
-  it("masks internal dispatcher errors in the internal trace", async () => {
+  it("shows a user-visible error when evaluator code exceeds available memory", async () => {
     const error = new CodeEvalDispatcherError(
-      "Failed to invoke code eval Lambda code-based-eval-executor-node: ResourceNotFoundException: Function not found",
+      "Runtime.OutOfMemory: Runtime exited with error: signal: killed",
       {
-        code: CodeEvalDispatcherErrorCodes.LAMBDA_CONFIGURATION_ERROR,
+        code: CodeEvalDispatcherErrorCodes.OUT_OF_MEMORY,
         retryable: false,
       },
     );
@@ -622,7 +794,61 @@ describe("executeCodeBasedEvaluation", () => {
       executionMetadata: { job_execution_id: "job-1" },
     });
 
-    await expect(promise).rejects.toThrow(UnrecoverableError);
+    await expect(promise).rejects.toMatchObject({
+      code: "OUT_OF_MEMORY",
+      retryable: false,
+    });
+    await expect(promise).rejects.toThrow(
+      "Evaluator exceeded the available memory limit. Reduce memory usage in your evaluator code to stay within the limit, then try again.",
+    );
+
+    const trace = JSON.stringify(mocks.writeInternalTrace.mock.calls[0]?.[0]);
+    expect(trace).toContain(
+      "Evaluator exceeded the available memory limit. Reduce memory usage in your evaluator code to stay within the limit, then try again.",
+    );
+    expect(trace).not.toContain("Runtime.OutOfMemory");
+  });
+
+  it("masks internal dispatcher errors in the internal trace", async () => {
+    const error = new CodeEvalDispatcherError(
+      "Failed to invoke code eval Lambda code-based-eval-executor-node: ResourceNotFoundException: Function not found",
+      {
+        code: CodeEvalDispatcherErrorCodes.LAMBDA_CONFIGURATION_ERROR,
+        retryable: false,
+      },
+    );
+    mocks.dispatcher.dispatch.mockRejectedValue(error);
+
+    const promise = executeCodeBasedEvaluationWithContext({
+      projectId: "project-1",
+      organizationId: "org-1",
+      job: {
+        id: "job-1",
+        jobConfigurationId: "config-1",
+        jobInputTraceId: "trace-1",
+        jobInputObservationId: "obs-1",
+        jobInputDatasetItemId: null,
+      } as any,
+      config: { id: "config-1", scoreName: "default-score" } as any,
+      template: {
+        id: "template-1",
+        name: "Code evaluator",
+        type: EvalTemplateType.CODE,
+        version: 1,
+        sourceCode: "function evaluate() {}",
+        sourceCodeLanguage: EvalTemplateSourceCodeLanguage.TYPESCRIPT,
+        prompt: null,
+        outputDefinition: null,
+      } as any,
+      extractedVariables: [{ var: "input", value: "prompt" }],
+      executionMetadata: { job_execution_id: "job-1" },
+    });
+
+    await expect(promise).rejects.toBeInstanceOf(CodeEvalExecutionError);
+    await expect(promise).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      retryable: false,
+    });
     await expect(promise).rejects.toThrow("An internal error occurred");
 
     expect(mocks.writeInternalTrace).toHaveBeenCalledTimes(1);
