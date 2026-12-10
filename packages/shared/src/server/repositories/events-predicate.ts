@@ -319,7 +319,7 @@ function lowerAgentCondition(
   if ("name" in filter) return lowerNode(eb, agentScopePredicate(filter));
   const run = agentRunCondition(eb);
   return filter.run
-    ? [...lowerNode(eb, agentRunMarkerPredicate()), run]
+    ? [...lowerNode(eb, agentRunMarkerPredicate), run]
     : [eb.not(eb.parens(run))];
 }
 

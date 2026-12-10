@@ -33,20 +33,23 @@ export const agentScopePredicate = ({ name }: AgentScope): PredicateOr => ({
   })),
 });
 
+/** One source for the run condition and its prefilter, so the prefilter stays necessary. */
+const AGENT_RUN_MARKERS = {
+  genAi: { key: "attributes.gen_ai.operation.name", value: "invoke_agent" },
+  openInference: { key: "attributes.openinference.span.kind", value: "AGENT" },
+} as const;
+
 /** Necessary marker equality, lowered canonically to retain metadata index prefilters. */
-export const agentRunMarkerPredicate = (): PredicateOr => ({
+export const agentRunMarkerPredicate: PredicateOr = {
   kind: "or",
-  children: [
-    ["attributes.gen_ai.operation.name", "invoke_agent"],
-    ["attributes.openinference.span.kind", "AGENT"],
-  ].map(([key, value]) => ({
+  children: Object.values(AGENT_RUN_MARKERS).map(({ key, value }) => ({
     kind: "condition",
     type: "stringObject",
     field: { id: "metadata", key },
     op: "=",
     value,
   })),
-});
+};
 
 /** A uniquely named execution with a producer-specific boundary marker. */
 export function agentRunCondition(eb: EventsExpressionBuilder) {
@@ -56,6 +59,8 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
       eb.ref("e.metadata_values"),
       literal(key),
     );
+  const marked = (marker: { key: string; value: string }) =>
+    eb(value(marker.key), "=", literal(marker.value));
   const empty = literal("");
   const names = arrayFilter(
     (name) => eb(name, "!=", empty),
@@ -75,11 +80,7 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
     eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
     eb.or([
       eb.and([
-        eb(
-          value("attributes.gen_ai.operation.name"),
-          "=",
-          literal("invoke_agent"),
-        ),
+        marked(AGENT_RUN_MARKERS.genAi),
         eb(
           eb.ref("e.scope_name"),
           "in",
@@ -92,7 +93,7 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
         ),
       ]),
       eb.and([
-        eb(value("attributes.openinference.span.kind"), "=", literal("AGENT")),
+        marked(AGENT_RUN_MARKERS.openInference),
         eb(value("attributes.agent.name"), "!=", empty),
       ]),
     ]),
