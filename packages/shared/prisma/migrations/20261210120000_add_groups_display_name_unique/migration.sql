@@ -4,7 +4,8 @@
 -- (RFC 7643 §8.7.1 "caseExact": false), so the uniqueness ignores case too.
 
 -- Existing duplicates would block the index. Keep the most recently updated group
--- under its name and suffix the others with their id, so no group or membership is lost.
+-- under its name and number the others (engineering-1, engineering-2, ...), so no group
+-- or membership is lost.
 WITH ranked AS (
     SELECT
         "id",
@@ -15,7 +16,7 @@ WITH ranked AS (
     FROM "groups"
 )
 UPDATE "groups" AS g
-SET "display_name" = g."display_name" || ' (' || g."id" || ')'
+SET "display_name" = g."display_name" || '-' || (ranked.rank - 1)
 FROM ranked
 WHERE ranked."id" = g."id" AND ranked.rank > 1;
 
