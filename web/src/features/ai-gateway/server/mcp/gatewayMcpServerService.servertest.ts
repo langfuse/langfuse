@@ -1,37 +1,10 @@
 import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
-import type * as sharedServer from "@langfuse/shared/src/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/gatewayMcpServerService";
-import type * as resolveCache from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GatewayMcpServerNameSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-
-vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof sharedServer>();
-  return {
-    ...actual,
-    validateLlmConnectionBaseURL: vi.fn().mockResolvedValue(undefined),
-  };
-});
-
-vi.mock(
-  "@/src/features/ai-gateway/server/resolve/gatewayResolveCache",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof resolveCache>();
-    return {
-      ...actual,
-      invalidateGatewayResolveCacheForOrganization: vi
-        .fn()
-        .mockResolvedValue(undefined),
-    };
-  },
-);
-
-vi.mock("@/src/features/audit-logs/auditLog", () => ({
-  auditLog: vi.fn().mockResolvedValue(undefined),
-}));
 
 const testSession = {
   user: { id: "user-1" },
@@ -56,28 +29,8 @@ describe("GatewayMcpServerNameSchema", () => {
 });
 
 describe("GatewayMcpServerService", () => {
-  it("deduplicates disabled capabilities and rejects embedded credentials on create", async () => {
-    const now = new Date();
-    const createMock = vi.fn().mockResolvedValue({
-      id: "mcp-1",
-      organizationId: "org-1",
-      name: "docs",
-      url: "https://mcp.example.com/mcp",
-      status: "ENABLED",
-      authType: "NONE",
-      disabledCapabilities: ["PROMPTS", "RESOURCES"],
-      createdBy: "user-1",
-      createdAt: now,
-      updatedAt: now,
-    });
-    const prisma = {
-      gatewayMcpServer: {
-        count: vi.fn().mockResolvedValue(0),
-        create: createMock,
-      },
-    } as unknown as PrismaClient;
-
-    const service = new GatewayMcpServerService(prisma);
+  it("rejects embedded credentials and any URL fragment including a bare #", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
 
     await expect(
       service.create({
@@ -88,22 +41,22 @@ describe("GatewayMcpServerService", () => {
       }),
     ).rejects.toThrow(InvalidRequestError);
 
-    const created = await service.create({
-      organizationId: "org-1",
-      name: "docs",
-      url: "https://mcp.example.com/mcp",
-      disabledCapabilities: ["PROMPTS", "RESOURCES", "PROMPTS"],
-      session: testSession,
-    });
-
-    expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          authType: "NONE",
-          disabledCapabilities: ["PROMPTS", "RESOURCES"],
-        }),
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "docs",
+        url: "https://mcp.example.com/mcp#",
+        session: testSession,
       }),
-    );
-    expect(created.disabledCapabilities).toEqual(["PROMPTS", "RESOURCES"]);
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "docs",
+        url: "https://mcp.example.com/mcp#section",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
   });
 });

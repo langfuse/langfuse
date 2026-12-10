@@ -498,7 +498,7 @@ fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
 /// what it actually sent. The router's body deadline bounds the read. The wait is mostly
 /// the caller's upload, so it gets its own span and the measured size lands on the server
 /// span for aggregation.
-async fn read_request_body(
+pub(crate) async fn read_request_body(
     body: Body,
     headers: &HeaderMap,
     max_bytes: usize,
@@ -565,6 +565,13 @@ fn byte_count(len: usize) -> i64 {
 }
 
 fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, InferenceHttpError> {
+    extract_gateway_key(headers, api_format == ApiFormat::AnthropicMessages)
+}
+
+pub(crate) fn extract_gateway_key(
+    headers: &HeaderMap,
+    allow_x_api_key: bool,
+) -> Result<&str, InferenceHttpError> {
     let bearer = single_header(headers, header::AUTHORIZATION.as_str())?
         .map(|value| {
             value
@@ -574,12 +581,10 @@ fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, Infer
                 .ok_or(InferenceHttpError::Credential)
         })
         .transpose()?;
-    let api_key = match api_format {
-        ApiFormat::OpenAiResponses
-        | ApiFormat::OpenAiChatCompletions
-        | ApiFormat::OpenAiDecisions
-        | ApiFormat::OpenAiEmbeddings => None,
-        ApiFormat::AnthropicMessages => single_header(headers, "x-api-key")?,
+    let api_key = if allow_x_api_key {
+        single_header(headers, "x-api-key")?
+    } else {
+        None
     };
     let key = match (api_key, bearer) {
         (Some(api_key), Some(bearer)) if api_key != bearer => {
@@ -616,7 +621,7 @@ fn single_header<'a>(
         .map_err(|_| InferenceHttpError::Credential)
 }
 
-enum InferenceHttpError {
+pub(crate) enum InferenceHttpError {
     Unavailable,
     Credential,
     AmbiguousCredential,
@@ -704,7 +709,7 @@ impl InferenceHttpError {
         }
     }
 
-    fn classify(&self) -> Classification {
+    pub(crate) fn classify(&self) -> Classification {
         match self {
             Self::Credential => (
                 StatusCode::UNAUTHORIZED,
@@ -764,7 +769,7 @@ impl InferenceHttpError {
         }
     }
 
-    fn origin(&self) -> (ErrorOrigin, &'static str) {
+    pub(crate) fn origin(&self) -> (ErrorOrigin, &'static str) {
         match self {
             Self::Unavailable => (ErrorOrigin::Gateway, "unavailable"),
             Self::Credential => (ErrorOrigin::Client, "invalid_credential"),

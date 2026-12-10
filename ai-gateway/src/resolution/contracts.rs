@@ -1052,7 +1052,7 @@ pub(crate) enum McpAuthType {
     None,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct McpServerTarget {
     id: String,
     name: String,

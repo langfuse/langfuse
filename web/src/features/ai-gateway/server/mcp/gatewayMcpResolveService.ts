@@ -96,8 +96,16 @@ export class GatewayMcpResolveService {
     }
 
     const ingestionMode = getEffectiveIngestionMode(context);
+    const deliversToLangfuse = ingestionMode !== "NONE";
+    if (!ingestionMode || (deliversToLangfuse && !context.ingestionProjectId)) {
+      throw new GatewayControlPlaneError(
+        "Gateway ingestion project is unavailable",
+        403,
+      );
+    }
+
     const ingestion =
-      ingestionMode !== "NONE" && context.ingestionProjectId
+      deliversToLangfuse && context.ingestionProjectId
         ? createGatewayIngestionGrant({
             mode: ingestionMode,
             organizationId: context.organizationId,
@@ -168,7 +176,8 @@ export class GatewayMcpResolveService {
 function getEffectiveIngestionMode(
   context: Pick<CachedResolveContext, "ingestionMode">,
 ) {
-  return context.ingestionMode
-    ? getEffectiveGatewayIngestionMode(context.ingestionMode)
-    : "NONE";
+  return (
+    context.ingestionMode &&
+    getEffectiveGatewayIngestionMode(context.ingestionMode)
+  );
 }

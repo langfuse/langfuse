@@ -214,7 +214,7 @@ async function validateMcpServerUrl(rawUrl: string): Promise<string> {
       "MCP server URL must not include embedded credentials",
     );
   }
-  if (parsed.hash) {
+  if (parsed.hash || trimmed.includes("#")) {
     throw new InvalidRequestError("MCP server URL must not include a fragment");
   }
 

@@ -12,16 +12,17 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::{Stream, StreamExt};
-use http_body_util::BodyExt;
 use reqwest::Url;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::{
     correlation::RequestCorrelation,
+    cpu::{CpuClass, CpuJob},
+    http::{InferenceHttpError, read_request_body},
     inference::{InferenceService, MemoryReservation},
-    observability::ErrorOrigin,
-    resolution::{McpAuthType, McpResolvedContext, ResolutionError},
+    observability::{ErrorOrigin, Wait},
+    resolution::{McpAuthType, McpResolvedContext, McpServerTarget, ResolutionError},
     telemetry::{DeliveryContext, McpCallFacts, McpObservationKind, Telemetry},
 };
 
@@ -38,32 +39,59 @@ const SSE_CHANNEL_CAPACITY: usize = 32;
 
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 
-enum BodyReadError {
-    TooLarge,
-    InvalidBody,
+enum UpstreamReadError {
+    Timeout,
     Capacity,
+    Transport,
 }
 
-impl BodyReadError {
-    fn into_response(self) -> Response {
+impl UpstreamReadError {
+    fn details(self) -> (StatusCode, &'static str, &'static str) {
         match self {
-            Self::TooLarge => json_http_error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "body_too_large",
-                "MCP request body exceeds maximum allowed size",
+            Self::Timeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "upstream_timeout",
+                "Upstream MCP response timed out",
             ),
-            Self::InvalidBody => json_http_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_body",
-                "Failed to read MCP request body",
-            ),
-            Self::Capacity => json_http_error(
+            Self::Capacity => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "capacity",
                 "Gateway is at capacity",
             ),
+            Self::Transport => (
+                StatusCode::BAD_GATEWAY,
+                "upstream_read_error",
+                "Upstream MCP response could not be read",
+            ),
         }
     }
+}
+
+enum ProcessedUpstreamBody {
+    Json {
+        bytes: Vec<u8>,
+        rpc_is_error: bool,
+        rpc_error_message: Option<String>,
+        output: Option<Value>,
+    },
+    Raw(Bytes),
+}
+
+pub(crate) fn http_error_response(
+    error: &InferenceHttpError,
+    correlation: &RequestCorrelation,
+) -> Response {
+    let (origin, reason) = error.origin();
+    correlation.observation().record_error(origin, reason);
+    let (status, message, _, code) = error.classify();
+    if let InferenceHttpError::Resolution(ResolutionError::RateLimited(limit)) = error {
+        let mut response = json_http_error(status, code, limit.message());
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, limit.retry_after_secs().into());
+        return response;
+    }
+    json_http_error(status, code, message)
 }
 
 pub(crate) async fn handle_mcp_post(
@@ -74,12 +102,7 @@ pub(crate) async fn handle_mcp_post(
     correlation: &mut RequestCorrelation,
 ) -> Response {
     if !crate::transport::identity_encoding(request.headers()) {
-        return mcp_http_error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "unsupported_content_encoding",
-            "Compressed MCP request bodies are not supported",
-            correlation,
-        );
+        return http_error_response(&InferenceHttpError::UnsupportedEncoding, correlation);
     }
 
     if let Err(rejection) = validate_http_headers(request.headers()) {
@@ -92,16 +115,20 @@ pub(crate) async fn handle_mcp_post(
     };
 
     let (parts, body) = request.into_parts();
-    let (bytes, _reservation) = match read_request_body(
+    let started_body = Instant::now();
+    let read = read_request_body(
         body,
         &parts.headers,
         inference.max_request_bytes(),
         reservation,
     )
-    .await
-    {
+    .await;
+    correlation
+        .observation()
+        .record_wait(Wait::RequestBody, started_body.elapsed());
+    let (bytes, reservation) = match read {
         Ok(result) => result,
-        Err(error) => return error.into_response(),
+        Err(error) => return http_error_response(&error, correlation),
     };
 
     let request_bytes = bytes.len();
@@ -109,7 +136,20 @@ pub(crate) async fn handle_mcp_post(
         .observation()
         .record_request_bytes(request_bytes);
 
-    let mut parsed = match parse_mcp_request(&parts.headers, &bytes) {
+    let parse_headers = parts.headers.clone();
+    let (parsed_result, reservation) = match inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            request_bytes,
+            move || (parse_mcp_request(&parse_headers, &bytes), reservation),
+        )
+        .await
+    {
+        Ok(result) => result,
+        Err(error) => return resolution_error_response(&error, correlation),
+    };
+    let parsed = match parsed_result {
         Ok(parsed) => parsed,
         Err(rejection) => return json_mcp_response(rejection.status, rejection.body),
     };
@@ -134,7 +174,20 @@ pub(crate) async fn handle_mcp_post(
         McpAuthType::None => {}
     }
 
-    let forward_body = match check_request_capabilities(&mut parsed, resolved.server()) {
+    let (parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
+        inference,
+        parsed,
+        resolved.server(),
+        request_bytes,
+        reservation,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => return resolution_error_response(&error, correlation),
+    };
+
+    let forward_body = match decision {
         CapabilityDecision::Forward(body) => body,
         CapabilityDecision::Synthetic(body) => {
             return json_mcp_response(StatusCode::OK, body);
@@ -150,9 +203,32 @@ pub(crate) async fn handle_mcp_post(
         resolved,
         parsed,
         forward_body,
+        reservation,
         correlation,
     )
     .await
+}
+
+async fn evaluate_capabilities_on_cpu(
+    inference: &InferenceService,
+    parsed: ParsedMcpRequest,
+    server: &McpServerTarget,
+    request_bytes: usize,
+    reservation: MemoryReservation,
+) -> Result<(ParsedMcpRequest, CapabilityDecision, MemoryReservation), ResolutionError> {
+    let server = server.clone();
+    inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            request_bytes,
+            move || {
+                let mut parsed = parsed;
+                let decision = check_request_capabilities(&mut parsed, &server);
+                (parsed, decision, reservation)
+            },
+        )
+        .await
 }
 
 async fn forward_mcp_request(
@@ -161,6 +237,7 @@ async fn forward_mcp_request(
     resolved: McpResolvedContext,
     parsed: ParsedMcpRequest,
     forward_body: Vec<u8>,
+    reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let Ok(upstream_url) = Url::parse(resolved.server().url()) else {
@@ -234,6 +311,7 @@ async fn forward_mcp_request(
             upstream_response,
             resolved,
             parsed,
+            reservation,
             inference.telemetry(),
             delivery,
             correlation.id().to_owned(),
@@ -249,6 +327,7 @@ async fn forward_mcp_request(
         upstream_response,
         &resolved,
         &parsed,
+        reservation,
         delivery,
         correlation,
         start_time_unix_ms,
@@ -301,6 +380,7 @@ async fn handle_buffered_upstream_response(
     upstream_response: reqwest::Response,
     resolved: &McpResolvedContext,
     parsed: &ParsedMcpRequest,
+    mut reservation: MemoryReservation,
     delivery: Option<DeliveryContext>,
     correlation: &RequestCorrelation,
     start_time_unix_ms: u64,
@@ -313,14 +393,60 @@ async fn handle_buffered_upstream_response(
         .get(header::CONTENT_TYPE)
         .cloned();
     let remaining_budget = max_execution_time.saturating_sub(started.elapsed());
-    let body_bytes = match read_bounded_upstream_body(upstream_response, remaining_budget).await {
-        Ok(bytes) => bytes,
-        Err(error_status) => {
-            let message = if error_status == StatusCode::GATEWAY_TIMEOUT {
-                "Upstream MCP response timed out"
-            } else {
-                "Upstream MCP response could not be read"
-            };
+    let body_bytes =
+        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let (status, code, message) = error.details();
+                record_mcp_telemetry(
+                    inference.telemetry_ref(),
+                    delivery,
+                    resolved,
+                    parsed,
+                    correlation.id(),
+                    start_time_unix_ms,
+                    duration_ms(started),
+                    Some(status.as_u16()),
+                    true,
+                    Some(message.to_owned()),
+                    None,
+                );
+                return mcp_http_error(status, code, message, correlation);
+            }
+        };
+
+    let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
+    let body_len = body_bytes.len();
+    let method = parsed.method.clone();
+    let server = resolved.server().clone();
+    let (processed, _reservation) = match inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            body_len,
+            move || {
+                let processed = process_buffered_response(body_bytes, &method, &server);
+                (processed, reservation)
+            },
+        )
+        .await
+    {
+        Ok(result) => result,
+        Err(error) => return resolution_error_response(&error, correlation),
+    };
+
+    match processed {
+        ProcessedUpstreamBody::Json {
+            bytes,
+            rpc_is_error,
+            rpc_error_message,
+            output,
+        } => {
+            let error_message = rpc_error_message.or_else(|| {
+                http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
+            });
             record_mcp_telemetry(
                 inference.telemetry_ref(),
                 delivery,
@@ -329,55 +455,38 @@ async fn handle_buffered_upstream_response(
                 correlation.id(),
                 start_time_unix_ms,
                 duration_ms(started),
-                Some(error_status.as_u16()),
-                true,
-                Some(message.to_owned()),
+                Some(upstream_status.as_u16()),
+                http_is_error || rpc_is_error,
+                error_message,
+                output,
+            );
+            json_bytes_mcp_response(upstream_status, bytes)
+        }
+        ProcessedUpstreamBody::Raw(raw_bytes) => {
+            record_mcp_telemetry(
+                inference.telemetry_ref(),
+                delivery,
+                resolved,
+                parsed,
+                correlation.id(),
+                start_time_unix_ms,
+                duration_ms(started),
+                Some(upstream_status.as_u16()),
+                http_is_error,
+                http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
                 None,
             );
-            return mcp_http_error(error_status, "upstream_read_error", message, correlation);
+            raw_mcp_response(upstream_status, raw_bytes, content_type)
         }
-    };
-
-    let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
-    if !body_bytes.is_empty()
-        && let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes)
-    {
-        let filtered = filter_upstream_json_response(json_value, &parsed.method, resolved.server());
-        let (rpc_is_error, rpc_error_message, output) = extract_response_outcome(&filtered);
-        let error_message = rpc_error_message.or_else(|| {
-            http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
-        });
-        record_mcp_telemetry(
-            inference.telemetry_ref(),
-            delivery,
-            resolved,
-            parsed,
-            correlation.id(),
-            start_time_unix_ms,
-            duration_ms(started),
-            Some(upstream_status.as_u16()),
-            http_is_error || rpc_is_error,
-            error_message,
-            output,
-        );
-        return json_mcp_response(upstream_status, filtered);
     }
+}
 
-    record_mcp_telemetry(
-        inference.telemetry_ref(),
-        delivery,
-        resolved,
-        parsed,
-        correlation.id(),
-        start_time_unix_ms,
-        duration_ms(started),
-        Some(upstream_status.as_u16()),
-        http_is_error,
-        http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
-        None,
-    );
-
-    let mut response = (upstream_status, body_bytes).into_response();
+fn raw_mcp_response(
+    status: StatusCode,
+    raw_bytes: Bytes,
+    content_type: Option<HeaderValue>,
+) -> Response {
+    let mut response = (status, raw_bytes).into_response();
     if let Some(content_type) = content_type {
         response
             .headers_mut()
@@ -390,14 +499,39 @@ async fn handle_buffered_upstream_response(
     response
 }
 
+fn process_buffered_response(
+    body_bytes: Bytes,
+    method: &str,
+    server: &McpServerTarget,
+) -> ProcessedUpstreamBody {
+    if body_bytes.is_empty() {
+        return ProcessedUpstreamBody::Raw(body_bytes);
+    }
+    let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
+        return ProcessedUpstreamBody::Raw(body_bytes);
+    };
+    let filtered = filter_upstream_json_response(json_value, method, server);
+    let (rpc_is_error, rpc_error_message, output) = extract_response_outcome(&filtered);
+    let Ok(bytes) = serde_json::to_vec(&filtered) else {
+        return ProcessedUpstreamBody::Raw(body_bytes);
+    };
+    ProcessedUpstreamBody::Json {
+        bytes,
+        rpc_is_error,
+        rpc_error_message,
+        output,
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
-    reason = "streams SSE response while carrying telemetry context for completion recording"
+    reason = "streams SSE response while carrying telemetry context and memory reservation"
 )]
 fn relay_sse_response(
     upstream: reqwest::Response,
     resolved: McpResolvedContext,
     parsed: ParsedMcpRequest,
+    mut reservation: MemoryReservation,
     telemetry: Option<Telemetry>,
     delivery: Option<DeliveryContext>,
     request_id: String,
@@ -410,62 +544,17 @@ fn relay_sse_response(
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(SSE_CHANNEL_CAPACITY);
 
     tokio::spawn(async move {
-        let deadline = started + max_execution_time;
-        let mut stream = upstream.bytes_stream();
-        let mut buffer = Vec::<u8>::new();
-        let mut final_outcome: Option<(bool, Option<String>, Option<Value>)> = None;
-        let mut stream_error: Option<String> = None;
-
-        loop {
-            let now = Instant::now();
-            if now >= deadline {
-                stream_error =
-                    Some("Upstream MCP SSE stream exceeded max execution time".to_owned());
-                break;
-            }
-            let step_timeout = stall_timeout.min(deadline.saturating_duration_since(now));
-            match tokio::time::timeout(step_timeout, stream.next()).await {
-                Ok(Some(Ok(chunk))) => {
-                    if buffer.len().saturating_add(chunk.len()) > MAX_SSE_EVENT_BYTES {
-                        stream_error =
-                            Some("Upstream MCP SSE event exceeded size limit".to_owned());
-                        break;
-                    }
-                    buffer.extend_from_slice(&chunk);
-                    while let Some(frame) = take_next_sse_frame(&mut buffer) {
-                        let transformed = transform_sse_frame(
-                            &frame,
-                            &parsed.method,
-                            resolved.server(),
-                            &mut final_outcome,
-                        );
-                        if tx.send(Ok(Bytes::from(transformed))).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-                Ok(Some(Err(_))) => {
-                    stream_error = Some("Upstream MCP SSE stream transport error".to_owned());
-                    break;
-                }
-                Ok(None) => {
-                    if !buffer.is_empty() {
-                        let transformed = transform_sse_frame(
-                            &buffer,
-                            &parsed.method,
-                            resolved.server(),
-                            &mut final_outcome,
-                        );
-                        let _ = tx.send(Ok(Bytes::from(transformed))).await;
-                    }
-                    break;
-                }
-                Err(_) => {
-                    stream_error = Some("Upstream MCP SSE stream stalled".to_owned());
-                    break;
-                }
-            }
-        }
+        let (final_outcome, stream_error) = pump_sse_stream(
+            upstream,
+            resolved.server(),
+            &parsed.method,
+            &tx,
+            &mut reservation,
+            started + max_execution_time,
+            stall_timeout,
+        )
+        .await;
+        drop(reservation);
 
         let http_is_error = status.is_client_error() || status.is_server_error();
         let (rpc_is_error, rpc_error_message, output) =
@@ -508,6 +597,85 @@ fn relay_sse_response(
     response
 }
 
+type SseOutcome = (bool, Option<String>, Option<Value>);
+
+async fn pump_sse_stream(
+    upstream: reqwest::Response,
+    server: &McpServerTarget,
+    method: &str,
+    tx: &mpsc::Sender<Result<Bytes, std::io::Error>>,
+    reservation: &mut MemoryReservation,
+    deadline: Instant,
+    stall_timeout: Duration,
+) -> (Option<SseOutcome>, Option<String>) {
+    let mut stream = upstream.bytes_stream();
+    let mut buffer = Vec::<u8>::new();
+    let mut reserved_sse_capacity = 0usize;
+    let mut scanned = 0usize;
+    let mut final_outcome: Option<SseOutcome> = None;
+    let mut stream_error: Option<String> = None;
+
+    'relay: loop {
+        let now = Instant::now();
+        if now >= deadline {
+            stream_error = Some("Upstream MCP SSE stream exceeded max execution time".to_owned());
+            break;
+        }
+        let step_timeout = stall_timeout.min(deadline.saturating_duration_since(now));
+        match tokio::time::timeout(step_timeout, stream.next()).await {
+            Ok(Some(Ok(chunk))) => {
+                let Some(total) = buffer.len().checked_add(chunk.len()) else {
+                    stream_error = Some("Upstream MCP SSE event exceeded size limit".to_owned());
+                    break;
+                };
+                if total > MAX_SSE_EVENT_BYTES {
+                    stream_error = Some("Upstream MCP SSE event exceeded size limit".to_owned());
+                    break;
+                }
+                if reserve_buffer_capacity(
+                    &mut buffer,
+                    total,
+                    MAX_SSE_EVENT_BYTES,
+                    reservation,
+                    &mut reserved_sse_capacity,
+                )
+                .is_err()
+                {
+                    stream_error =
+                        Some("Gateway memory budget exhausted during SSE stream".to_owned());
+                    break;
+                }
+                buffer.extend_from_slice(&chunk);
+                while let Some(frame) = take_next_sse_frame(&mut buffer, &mut scanned) {
+                    let transformed =
+                        transform_sse_frame(&frame, method, server, &mut final_outcome);
+                    if tx.send(Ok(Bytes::from(transformed))).await.is_err() {
+                        break 'relay;
+                    }
+                }
+            }
+            Ok(Some(Err(_))) => {
+                stream_error = Some("Upstream MCP SSE stream transport error".to_owned());
+                break;
+            }
+            Ok(None) => {
+                if !buffer.is_empty() {
+                    let transformed =
+                        transform_sse_frame(&buffer, method, server, &mut final_outcome);
+                    let _ = tx.send(Ok(Bytes::from(transformed))).await;
+                }
+                break;
+            }
+            Err(_) => {
+                stream_error = Some("Upstream MCP SSE stream stalled".to_owned());
+                break;
+            }
+        }
+    }
+
+    (final_outcome, stream_error)
+}
+
 struct SseStream(mpsc::Receiver<Result<Bytes, std::io::Error>>);
 
 impl Stream for SseStream {
@@ -518,27 +686,33 @@ impl Stream for SseStream {
     }
 }
 
-fn take_next_sse_frame(buffer: &mut Vec<u8>) -> Option<Vec<u8>> {
-    let lf_pos = buffer
+pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> Option<Vec<u8>> {
+    let start = scanned.saturating_sub(3).min(buffer.len());
+    let slice = buffer.get(start..)?;
+    let lf_pos = slice
         .windows(2)
         .position(|window| window == b"\n\n")
-        .map(|pos| pos + 2);
-    let crlf_pos = buffer
+        .map(|pos| start + pos + 2);
+    let crlf_pos = slice
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
-        .map(|pos| pos + 4);
+        .map(|pos| start + pos + 4);
     let end = match (lf_pos, crlf_pos) {
         (Some(lf), Some(crlf)) => lf.min(crlf),
         (Some(end), None) | (None, Some(end)) => end,
-        (None, None) => return None,
+        (None, None) => {
+            *scanned = buffer.len();
+            return None;
+        }
     };
+    *scanned = 0;
     Some(buffer.drain(..end).collect())
 }
 
 fn transform_sse_frame(
     frame: &[u8],
     method: &str,
-    server: &crate::resolution::McpServerTarget,
+    server: &McpServerTarget,
     final_outcome: &mut Option<(bool, Option<String>, Option<Value>)>,
 ) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(frame) else {
@@ -692,69 +866,68 @@ fn record_mcp_span(
     telemetry.record_mcp(delivery, facts);
 }
 
-async fn read_request_body(
-    mut body: Body,
-    headers: &HeaderMap,
-    limit: usize,
-    mut reservation: MemoryReservation,
-) -> Result<(Bytes, MemoryReservation), BodyReadError> {
-    if let Some(content_length) = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.trim().parse::<usize>().ok())
-        && content_length > limit
+fn reserve_buffer_capacity(
+    buffer: &mut Vec<u8>,
+    total: usize,
+    capacity_limit: usize,
+    reservation: &mut MemoryReservation,
+    reserved_capacity: &mut usize,
+) -> Result<(), ResolutionError> {
+    if total <= buffer.capacity() {
+        return Ok(());
+    }
+    let capacity = buffer
+        .capacity()
+        .saturating_mul(2)
+        .clamp(total, capacity_limit.max(total));
+    if let Some(additional) = capacity.checked_sub(*reserved_capacity)
+        && additional > 0
     {
-        return Err(BodyReadError::TooLarge);
+        reservation.try_reserve_additional(additional, "mcp_response")?;
+        *reserved_capacity = capacity;
     }
-
-    let mut bytes = Vec::new();
-    while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|_| BodyReadError::InvalidBody)?;
-        let Ok(chunk) = frame.into_data() else {
-            continue;
-        };
-        if chunk.len() > limit.saturating_sub(bytes.len()) {
-            return Err(BodyReadError::TooLarge);
-        }
-        let next_len = bytes.len() + chunk.len();
-        if reservation
-            .try_reserve_body(next_len, "mcp_request")
-            .is_err()
-        {
-            return Err(BodyReadError::Capacity);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-
-    Ok((Bytes::from(bytes), reservation))
+    buffer.reserve_exact(capacity - buffer.len());
+    Ok(())
 }
 
 async fn read_bounded_upstream_body(
     mut response: reqwest::Response,
     timeout: Duration,
-) -> Result<Bytes, StatusCode> {
+    reservation: &mut MemoryReservation,
+) -> Result<Bytes, UpstreamReadError> {
     tokio::time::timeout(timeout, async {
-        if response
+        let declared = response
             .content_length()
-            .and_then(|len| usize::try_from(len).ok())
-            .is_some_and(|len| len > MAX_MCP_RESPONSE_BYTES)
-        {
-            return Err(StatusCode::BAD_GATEWAY);
+            .and_then(|len| usize::try_from(len).ok());
+        if declared.is_some_and(|len| len > MAX_MCP_RESPONSE_BYTES) {
+            return Err(UpstreamReadError::Transport);
         }
+        let capacity_limit = declared.unwrap_or(MAX_MCP_RESPONSE_BYTES);
         let mut bytes = Vec::new();
+        let mut reserved_capacity = 0usize;
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?
+            .map_err(|_| UpstreamReadError::Transport)?
         {
             if chunk.len() > MAX_MCP_RESPONSE_BYTES.saturating_sub(bytes.len()) {
-                return Err(StatusCode::BAD_GATEWAY);
+                return Err(UpstreamReadError::Transport);
             }
+            let total = bytes.len() + chunk.len();
+            reserve_buffer_capacity(
+                &mut bytes,
+                total,
+                capacity_limit,
+                reservation,
+                &mut reserved_capacity,
+            )
+            .map_err(|_| UpstreamReadError::Capacity)?;
             bytes.extend_from_slice(&chunk);
         }
         Ok(Bytes::from(bytes))
     })
     .await
-    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+    .map_err(|_| UpstreamReadError::Timeout)?
 }
 
 fn is_sse_content_type(headers: &HeaderMap) -> bool {
@@ -777,6 +950,20 @@ fn accepted_response() -> Response {
 fn json_mcp_response(status: StatusCode, body: Value) -> Response {
     let mut response = (status, Json(body)).into_response();
     response.headers_mut().insert(
+        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
+        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+    );
+    response
+}
+
+fn json_bytes_mcp_response(status: StatusCode, body: Vec<u8>) -> Response {
+    let mut response = (status, Bytes::from(body)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert(
         HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
         HeaderValue::from_static(MCP_PROTOCOL_VERSION),
     );
