@@ -360,7 +360,6 @@ function CreateLlmEvaluatorWizard({
         <InlineDefaultEvalModelSetup
           projectId={projectId}
           onSuccess={onProviderConfigured}
-          submitLabel="Save and continue"
         />
       </DialogBody>
       <div className={cn(activeStep !== "define" && "hidden")}>
