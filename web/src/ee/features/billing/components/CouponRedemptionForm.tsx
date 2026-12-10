@@ -122,8 +122,7 @@ export function CouponRedemptionForm({
 function CreditVisibilityNote() {
   return (
     <>
-      Billing settings don&apos;t show redeemed credits or the remaining balance
-      yet. If you have questions about your credits or see a discrepancy on your
+      Billing settings currently don&apos;t show redeemed credits or the remaining balance. If you have questions about your credits or see a discrepancy on your
       Langfuse bill, contact{" "}
       <InlineButton
         href="mailto:support@langfuse.com"
