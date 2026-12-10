@@ -16,7 +16,7 @@ import {
 import { prepareDenseSeries } from "@/src/features/widgets/chart-library/prepareDenseSeries";
 import { prepareVisibleSeries } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
 import { seriesFillColor } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 
 export function useVerticalBarChartTimeSeries({
   data,

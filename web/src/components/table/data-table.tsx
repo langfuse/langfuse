@@ -16,7 +16,7 @@ import React, {
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
 import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreRowClickTarget";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 import {
   type CustomHeights,
   type RowHeight,

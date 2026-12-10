@@ -15,7 +15,7 @@ import { measureYTickLabelWidth } from "@/src/components/design-system/charts/in
 import {
   ChartLegend,
   type ChartLegendItem,
-} from "@/src/components/design-system/charts/internal/ChartLegend";
+} from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels.pure";

@@ -19,7 +19,7 @@ import {
   seriesColor,
   seriesFillColor,
 } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 
 export function useAreaChartTimeSeries({
   data,
