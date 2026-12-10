@@ -30,6 +30,8 @@ import {
 import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
+  getTextMessageContent,
+  parseAgUiMessages,
 } from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
 import { safeJsonParse } from "../../utils/json";
@@ -792,7 +794,7 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
       ? {
           ...event.input,
           messages: Array.isArray(event.input.messages)
-            ? parseMessages(event.input.messages)
+            ? parseAgUiMessages(event.input.messages)
             : [],
           tools: [],
           context: [],
@@ -1035,7 +1037,7 @@ export function createConversationMessageAccumulator(
 
       let changed = false;
 
-      for (const message of parseMessages(event.input.messages)) {
+      for (const message of parseAgUiMessages(event.input.messages)) {
         changed = upsertMessage(message) || changed;
       }
 
@@ -1352,13 +1354,6 @@ async function lockConversationRow(
   return conversation;
 }
 
-function parseMessages(messages: unknown[]): AgUiMessage[] {
-  return messages.flatMap((message) => {
-    const parsed = AgUiMessageSchema.safeParse(message);
-    return parsed.success ? [parsed.data] : [];
-  });
-}
-
 function mergeMessages(existing: AgUiMessage, next: AgUiMessage): AgUiMessage {
   if (existing.role !== next.role) {
     return next;
@@ -1474,25 +1469,4 @@ export function buildConversationTitleTranscript(
   }
 
   return lines;
-}
-
-function getTextMessageContent(message: AgUiMessage): string | null {
-  if (message.role === "assistant") {
-    return message.content?.trim() || null;
-  }
-
-  if (message.role !== "user") {
-    return null;
-  }
-
-  if (typeof message.content === "string") {
-    return message.content.trim() || null;
-  }
-
-  const text = message.content
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
-    .join("\n")
-    .trim();
-
-  return text || null;
 }

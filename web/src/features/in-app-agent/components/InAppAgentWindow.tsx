@@ -775,7 +775,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {conversationTitle ? (
             <p
-              className="min-w-0 truncate text-sm font-bold"
+              className="ph-no-capture min-w-0 truncate text-sm font-bold"
               title={conversationTitle}
             >
               {conversationTitle}
@@ -892,7 +892,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                       }}
                     >
                       <span
-                        className="min-w-0 flex-1 truncate"
+                        className="ph-no-capture min-w-0 flex-1 truncate"
                         title={conversationTitle}
                       >
                         {conversationTitle}

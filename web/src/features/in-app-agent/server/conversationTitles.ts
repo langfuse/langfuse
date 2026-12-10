@@ -1,5 +1,6 @@
 import { EventType } from "@ag-ui/core";
 
+import { parseAgUiMessages } from "@langfuse/shared/in-app-agent";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 
 import { getFirstQuestion } from "@/src/features/in-app-agent/lib/conversationDisplayTitle";
@@ -35,7 +36,9 @@ export async function getFirstQuestions(params: {
 
   return new Map(
     rows.flatMap((row) => {
-      const question = getFirstQuestion(row.messages);
+      const question = Array.isArray(row.messages)
+        ? getFirstQuestion(parseAgUiMessages(row.messages))
+        : null;
 
       return question ? [[row.conversation_id, question] as const] : [];
     }),

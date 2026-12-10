@@ -1,51 +1,31 @@
-import { isDefaultConversationTitle } from "@langfuse/shared/in-app-agent";
+import {
+  getTextMessageContent,
+  isDefaultConversationTitle,
+  type AgUiMessage,
+} from "@langfuse/shared/in-app-agent";
 
 const QUESTION_TITLE_MAX_LENGTH = 80;
 
-function isUserMessage(
-  message: unknown,
-): message is { role: "user"; content?: unknown } {
+type TitledConversation = {
+  title: string | null;
+  renamedByUserAt: Date | null;
+};
+
+/** True while a conversation has no title of its own, inferred or renamed. */
+export function isUntitledConversation(conversation: TitledConversation) {
   return (
-    typeof message === "object" &&
-    message !== null &&
-    "role" in message &&
-    message.role === "user"
+    !conversation.renamedByUserAt &&
+    isDefaultConversationTitle(conversation.title)
   );
 }
 
-/** Text of a message, whether its content is a string or parts. */
-function getMessageText(content: unknown): string | null {
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (!Array.isArray(content)) {
-    return null;
-  }
-
-  const text = content
-    .flatMap((part: unknown) =>
-      typeof part === "object" &&
-      part !== null &&
-      "text" in part &&
-      typeof part.text === "string"
-        ? [part.text]
-        : [],
-    )
-    .join(" ");
-
-  return text || null;
-}
-
 /** Text of the first user message in a list of messages. */
-export function getFirstQuestion(messages: unknown): string | null {
-  if (!Array.isArray(messages)) {
-    return null;
-  }
+export function getFirstQuestion(
+  messages: readonly AgUiMessage[],
+): string | null {
+  const firstUserMessage = messages.find((message) => message.role === "user");
 
-  const firstUserMessage = messages.find(isUserMessage);
-
-  return firstUserMessage ? getMessageText(firstUserMessage.content) : null;
+  return firstUserMessage ? getTextMessageContent(firstUserMessage) : null;
 }
 
 /**
@@ -53,17 +33,17 @@ export function getFirstQuestion(messages: unknown): string | null {
  * on one line while it has none.
  */
 export function getConversationDisplayTitle(
-  title: string | null,
+  conversation: TitledConversation,
   firstQuestion: string | null | undefined,
 ) {
-  if (!isDefaultConversationTitle(title)) {
-    return title;
+  if (!isUntitledConversation(conversation)) {
+    return conversation.title;
   }
 
   const question = firstQuestion?.replace(/\s+/g, " ").trim();
 
   if (!question) {
-    return title;
+    return conversation.title;
   }
 
   // Cut by code point so an emoji is never split.

@@ -202,15 +202,7 @@
   role-assignment reads and writes, mapping database foreign keys to tagged IDs.
 - `@langfuse/shared/instrumentation/bootstrap` via
   `src/server/instrumentation/bootstrap/index.ts`: instrumentation initializers loaded before sdk.start(); must not import the server barrel or any instrumented library.
-- `@langfuse/shared/in-app-agent` via `src/in-app-agent/index.ts`:
-  client-safe durable in-app-agent contracts: AG-UI messages/events/context,
-  run requests/status/errors, approval events, constants, message helpers,
-  interrupt parsing, the default conversation title (`conversationTitle.ts`:
-  the one place that writes and recognises it), and the questionnaire tool
-  contract (`questionnaire.ts`:
-  args, positional answers carried on `approvalDecision` requests, result, and
-  the shared resolver web and worker both validate with). Never re-export
-  server code here.
+- `@langfuse/shared/in-app-agent` via `src/in-app-agent/index.ts`: client-safe durable in-app-agent contracts: AG-UI messages/events/context, run requests/status/errors, approval events, constants, message helpers (`messages.ts`: pruning, parsing stored messages, and the one text extraction titles use), interrupt parsing, the default conversation title (`conversationTitle.ts`: the one place that writes and recognises it), and the questionnaire tool contract (`questionnaire.ts`: args, positional answers carried on `approvalDecision` requests, result, and the shared resolver web and worker both validate with). Never re-export server code here.
 - In-app-agent server contracts use explicit subpaths only:
   `persistence`, `runLifecycle`, `tunables`, `eventCompaction`, `mcpPolicy`,
   `toolResults`, `toolErrors`, `systemPrompt`, and `modelProvider`. These are

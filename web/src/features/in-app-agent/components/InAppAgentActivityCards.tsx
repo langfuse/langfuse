@@ -69,7 +69,7 @@ export function InAppAgentActivityCards({
                 {label}
               </p>
               <p
-                className="text-muted-foreground truncate text-xs"
+                className="ph-no-capture text-muted-foreground truncate text-xs"
                 title={conversationTitle}
               >
                 {conversationTitle}

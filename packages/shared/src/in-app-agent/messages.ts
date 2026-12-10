@@ -1,5 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
-import type { AgUiMessage } from "./schema";
+import { AgUiMessageSchema, type AgUiMessage } from "./schema";
 
 /**
  * Message-shape pruning shared by model-context replay and settled-transcript
@@ -83,4 +83,34 @@ export function dropEmptyAssistantMessages(messages: readonly AgUiMessage[]) {
   });
 
   return changed ? sanitizedMessages : messages;
+}
+
+/** The valid AG-UI messages of a stored list; anything else is dropped. */
+export function parseAgUiMessages(messages: unknown[]): AgUiMessage[] {
+  return messages.flatMap((message) => {
+    const parsed = AgUiMessageSchema.safeParse(message);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** Text a user or an assistant wrote in a message; null when there is none. */
+export function getTextMessageContent(message: AgUiMessage): string | null {
+  if (message.role === "assistant") {
+    return message.content?.trim() || null;
+  }
+
+  if (message.role !== "user") {
+    return null;
+  }
+
+  if (typeof message.content === "string") {
+    return message.content.trim() || null;
+  }
+
+  const text = message.content
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n")
+    .trim();
+
+  return text || null;
 }

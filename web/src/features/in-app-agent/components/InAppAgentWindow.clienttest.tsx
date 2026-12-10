@@ -14,6 +14,7 @@ import {
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
+import { InAppAgentActivityCards } from "./InAppAgentActivityCards";
 import type { InAppAgentError } from "./utils/utils";
 
 const capture = vi.fn();
@@ -302,6 +303,50 @@ describe("InAppAgentWindow header", () => {
     );
 
     expect(screen.getByText("Halo")).toBeInTheDocument();
+  });
+
+  it("keeps conversation titles out of session replay", async () => {
+    render(
+      <>
+        {windowElement({
+          conversations: [
+            {
+              id: "conversation-1",
+              title: "Which traces failed?",
+              updatedAt: new Date(),
+            },
+          ],
+          selectedConversationId: "conversation-2",
+          selectedConversationTitle: "Why did cost rise?",
+        })}
+        <InAppAgentActivityCards
+          cards={[
+            {
+              conversationId: "conversation-3",
+              activityKey: "run-3:SUCCEEDED",
+              runId: "run-3",
+              title: "Who are my slowest users?",
+              state: "done-unread",
+            },
+          ]}
+          onOpen={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </>,
+    );
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Conversation history" }),
+      { key: "Enter" },
+    );
+    await screen.findByRole("menu");
+
+    for (const title of [
+      "Why did cost rise?",
+      "Which traces failed?",
+      "Who are my slowest users?",
+    ]) {
+      expect(screen.getByText(title).closest(".ph-no-capture")).not.toBeNull();
+    }
   });
 
   it("toggles expanded on a header double-click, but not from its actions", () => {

@@ -117,7 +117,7 @@ export async function getBackgroundConversationSnapshot(params: {
     conversation: {
       ...serializeConversation(conversation),
       title: getConversationDisplayTitle(
-        conversation.title,
+        conversation,
         getFirstQuestion(messages),
       ),
     },
