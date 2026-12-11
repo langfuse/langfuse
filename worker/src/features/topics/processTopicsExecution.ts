@@ -626,10 +626,11 @@ async function clusterFacet(
                 (candidate) =>
                   primaryTopicLabel(candidate.labels) === partition.label,
               ),
-              previousMemberships: previousMemberships.filter(
-                (row) =>
-                  row.topicVersionId !== null &&
-                  previousIds.has(row.topicVersionId),
+              // Former outliers of this label count toward a candidate's shared population.
+              previousMemberships: previousMemberships.filter((row) =>
+                row.topicVersionId === null
+                  ? traceIds.has(row.traceId)
+                  : previousIds.has(row.topicVersionId),
               ),
               candidateMemberships: candidateMemberships.filter((row) =>
                 traceIds.has(row.traceId),
