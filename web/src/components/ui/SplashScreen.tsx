@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { type IconComponent } from "@langfuse/icons";
 import { ActionButton } from "@/src/components/ActionButton";
@@ -57,9 +57,11 @@ function VideoPlayer({
   const [hasError, setHasError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  const setFrameVisible = (visible: boolean) => {
-    onFrameVisibilityChange?.(visible);
-  };
+  const frameVisible = isLoaded && !hasError;
+
+  useLayoutEffect(() => {
+    onFrameVisibilityChange?.(frameVisible);
+  }, [frameVisible, onFrameVisibilityChange]);
 
   return (
     <div
@@ -76,34 +78,22 @@ function VideoPlayer({
         playsInline
         controlsList="nodownload"
         className="w-full"
-        onError={() => {
-          setHasError(true);
-          setFrameVisible(false);
-        }}
+        onError={() => setHasError(true)}
         onLoadedData={(event) => {
           setIsLoaded(true);
           // Firefox rejects play() with NotSupportedError when the codec is
           // unavailable; hide the player. NotAllowedError is autoplay policy.
           // Other rejections rethrow so they stay visible to error reporting.
-          return event.currentTarget
-            .play()
-            .then(() => {
-              setFrameVisible(true);
-            })
-            .catch((error: unknown) => {
-              if (error instanceof DOMException) {
-                if (error.name === "NotSupportedError") {
-                  setHasError(true);
-                  setFrameVisible(false);
-                  return;
-                }
-                if (error.name === "NotAllowedError") {
-                  setFrameVisible(true);
-                  return;
-                }
+          return event.currentTarget.play().catch((error: unknown) => {
+            if (error instanceof DOMException) {
+              if (error.name === "NotSupportedError") {
+                setHasError(true);
+                return;
               }
-              throw error;
-            });
+              if (error.name === "NotAllowedError") return;
+            }
+            throw error;
+          });
         }}
       />
     </div>

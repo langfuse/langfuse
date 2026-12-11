@@ -27,6 +27,7 @@ describe("SplashScreen video autoplay", () => {
     const video = container.querySelector("video");
     expect(video).not.toBeNull();
     expect(video).not.toHaveAttribute("autoplay");
+    expect(video!.parentElement?.parentElement).toHaveClass("contents");
 
     fireEvent.loadedData(video!);
 
