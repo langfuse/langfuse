@@ -75,3 +75,16 @@
 :global(.dark) .orange {
   --mesh-hue: var(--category-peach-highlight);
 }
+
+/* For logos: a lighter base and a fainter grey mesh. */
+.neutral {
+  --preview-base: hsl(var(--muted));
+  --mesh-hue: hsl(var(--muted-foreground));
+  --mesh-top-left: 11%;
+  --mesh-bottom-right: 7%;
+}
+
+:global(.dark) .neutral {
+  --mesh-top-left: 22%;
+  --mesh-bottom-right: 15%;
+}

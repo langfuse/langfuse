@@ -163,7 +163,10 @@ function TemplateCardContent({
       )}
     >
       <div className="px-3 pt-3">
-        <TemplatePreview hue="violet" hoverLabel="Configure">
+        <TemplatePreview
+          hue={template.preview.kind === "logo" ? "neutral" : "violet"}
+          hoverLabel="Configure"
+        >
           <TemplatePreviewContent preview={template.preview} />
         </TemplatePreview>
       </div>

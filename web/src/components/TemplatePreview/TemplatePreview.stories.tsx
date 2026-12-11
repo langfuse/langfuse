@@ -1,3 +1,5 @@
+import { Split } from "@langfuse/icons";
+
 import preview from "../../../.storybook/preview";
 import { TemplatePreview } from "./TemplatePreview";
 
@@ -55,6 +57,9 @@ export const VariantMatrix = meta.story({
       </TemplatePreview>
       <TemplatePreview hue="orange" hoverLabel="Use template">
         <TemplatePreview.Chip label="exact_match" value="1" />
+      </TemplatePreview>
+      <TemplatePreview hue="neutral" hoverLabel="Configure">
+        <Split size="xl" aria-hidden />
       </TemplatePreview>
       <TemplatePreview hue="none" hoverLabel="Use template">
         <TemplatePreview.Chip label="tone" value="formal" />

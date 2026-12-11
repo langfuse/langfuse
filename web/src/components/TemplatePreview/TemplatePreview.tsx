@@ -9,6 +9,7 @@ const HUE_CLASS = {
   blue: styles.blue,
   violet: styles.violet,
   orange: styles.orange,
+  neutral: styles.neutral,
   none: undefined,
 };
 
