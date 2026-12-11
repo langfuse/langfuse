@@ -99,33 +99,23 @@ export function ConnectedMembersSettingsTable({
   const [rolesParam, setRolesParam] = useQueryParam("roles", ArrayParam);
   const roles = (rolesParam ?? []).filter(isRole);
   const rolesKey = roles.toSorted().join(",");
-
   const searchKey = searchQuery ?? "";
+  const filterKey = `${rolesKey}\0${searchKey}`;
 
-  const [storedPagination, setPaginationState] = useSessionStorage<{
-    pageIndex: number;
-    pageSize: number;
-    rolesKey?: string;
-    searchKey?: string;
-  }>(
+  const [pageSize, setPageSize] = useSessionStorage(
     project
-      ? `projectMembers_${project.id}_pagination`
-      : `orgMembers_${orgId}_pagination`,
-    { pageIndex: 0, pageSize: 10 },
+      ? `projectMembers_${project.id}_pageSize`
+      : `orgMembers_${orgId}_pageSize`,
+    10,
   );
-  // Each mount starts on page 1; paging within the visit can restore the
-  // stored index until search or role filters change.
-  const [useStoredPageIndex, setUseStoredPageIndex] = useState(false);
-  const filtersMatchStoredPagination =
-    (storedPagination.rolesKey ?? "") === rolesKey &&
-    (storedPagination.searchKey ?? "") === searchKey;
-  const paginationState = {
-    pageIndex:
-      useStoredPageIndex && filtersMatchStoredPagination
-        ? storedPagination.pageIndex
-        : 0,
-    pageSize: storedPagination.pageSize,
-  };
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageIndexFilterKey, setPageIndexFilterKey] = useState(filterKey);
+  if (pageIndexFilterKey !== filterKey) {
+    setPageIndexFilterKey(filterKey);
+    setPageIndex(0);
+  }
+
+  const paginationState = { pageIndex, pageSize };
 
   const membersViaOrg = api.members.allFromOrg.useQuery(
     {
@@ -359,8 +349,8 @@ export function ConnectedMembersSettingsTable({
             mode: "offset",
             totalCount: members.data?.totalCount ?? null,
             onChange: (state) => {
-              setUseStoredPageIndex(true);
-              setPaginationState({ ...state, rolesKey, searchKey });
+              setPageIndex(state.pageIndex);
+              setPageSize(state.pageSize);
             },
             state: paginationState,
           }}
