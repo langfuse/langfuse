@@ -5,8 +5,8 @@ import { Controller, type UseFormReturn } from "react-hook-form";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
@@ -54,16 +54,11 @@ export function GatewayMcpServerFormFields({
     },
   );
 
-  const watchedName = form.watch("name").trim();
-  const watchedUrl = form.watch("url").trim();
   const watchedDisabledCapabilities = form.watch("disabledCapabilities");
   const enabledCapabilities = getEnabledGatewayMcpCapabilities(
     watchedDisabledCapabilities,
   );
 
-  const serverSummary =
-    [watchedName, watchedUrl].filter((part) => part.length > 0).join(" · ") ||
-    "Not configured";
   const capabilitiesSummary =
     enabledCapabilities.length > 0
       ? enabledCapabilities
@@ -83,42 +78,45 @@ export function GatewayMcpServerFormFields({
         size="md"
         open={openSections.server}
         onOpenChange={(nextOpen) => toggleSection("server", nextOpen)}
-        headerEnd={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <InfoHint
-              label="Server name requirements"
-              content={SERVER_SLUG_HINT}
-            />
-            {openSections.server ? null : (
-              <span
-                className="ph-no-capture text-muted-foreground truncate text-xs"
-                title={serverSummary}
-              >
-                {serverSummary}
-              </span>
-            )}
-          </span>
-        }
       >
         <div className="flex flex-col gap-4 pt-2">
           <div className="flex flex-col gap-1.5">
-            <FormField control={form.control} name="name" label="Name" required>
-              {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-                <Input
-                  id={id}
-                  aria-describedby={inputDescribedById}
-                  aria-invalid={Boolean(error)}
-                  placeholder="github"
-                  maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                  value={value}
-                  onChange={(event) => onChange(event.target.value)}
-                  onBlur={onBlur}
-                  disabled={readOnly}
-                  error={Boolean(error)}
-                  noCapture
-                />
+            <CustomTooltip
+              content={<div className="max-w-xs">{SERVER_SLUG_HINT}</div>}
+            >
+              {({ getTriggerProps }) => (
+                <FormField
+                  control={form.control}
+                  name="name"
+                  label="Name"
+                  required
+                  registerLabelTooltip={getTriggerProps}
+                >
+                  {({
+                    id,
+                    inputDescribedById,
+                    error,
+                    value,
+                    onChange,
+                    onBlur,
+                  }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(error)}
+                      placeholder="github"
+                      maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                      value={value}
+                      onChange={(event) => onChange(event.target.value)}
+                      onBlur={onBlur}
+                      disabled={readOnly}
+                      error={Boolean(error)}
+                      noCapture
+                    />
+                  )}
+                </FormField>
               )}
-            </FormField>
+            </CustomTooltip>
             <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
               <span>Gateway endpoint:</span>
               <span className="ph-no-capture inline-flex max-w-full min-w-0">
