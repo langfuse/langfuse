@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,7 +16,6 @@ import {
   ArrowDown,
   ChevronRight,
   History,
-  Info,
   Maximize2,
   Minimize2,
   Minus,
@@ -34,6 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
@@ -50,6 +51,7 @@ import {
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
 import type { InAppAgentScreenContextDescription } from "@/src/features/in-app-agent/context";
+import { getInAppAgentPageContext } from "@/src/features/in-app-agent/pageContext";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
@@ -70,7 +72,6 @@ import {
   isInAppAgentRateLimited,
 } from "@/src/features/in-app-agent/components/utils/utils";
 import styles from "./InAppAgentWindow.module.css";
-import { assertUnreachable } from "@/src/utils/types";
 import {
   IN_APP_AGENT_QUICK_ACTION_CONTEXTS,
   IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS,
@@ -211,9 +212,11 @@ function InAppAgentQuickActionPicker({
 function getComposerPlaceholder({
   hasPromptPreview,
   hasUserMessage,
+  pagePlaceholder,
 }: {
   hasPromptPreview: boolean;
   hasUserMessage: boolean;
+  pagePlaceholder: string;
 }) {
   if (hasPromptPreview) {
     return undefined;
@@ -221,67 +224,7 @@ function getComposerPlaceholder({
   if (hasUserMessage) {
     return "Ask a follow-up…";
   }
-  return "Let me know what I can do for you...";
-}
-
-function formatScreenContextNotice(
-  description: InAppAgentScreenContextDescription,
-) {
-  if (description.type === "page") {
-    return "Current page in context";
-  }
-
-  if (description.type === "observation") {
-    return "Current observation in context";
-  }
-
-  if (description.type === "trace") {
-    return "Current trace in context";
-  }
-
-  if (description.type === "prompt") {
-    return "Current prompt in context";
-  }
-
-  if (description.type === "session") {
-    return "Current session in context";
-  }
-
-  if (description.type === "dataset") {
-    return "Current dataset in context";
-  }
-
-  if (description.type === "datasetItem") {
-    return "Current dataset item in context";
-  }
-
-  if (description.type === "experimentRun") {
-    return "Current experiment run in context";
-  }
-
-  if (description.type === "topics") {
-    return "Current topics view in context";
-  }
-
-  if (
-    description.type === "trace-list" ||
-    description.type === "observations-list" ||
-    description.type === "sessions-list" ||
-    description.type === "prompts-list" ||
-    description.type === "datasets-list"
-  ) {
-    const listLabel = {
-      "trace-list": "trace",
-      "observations-list": "observation",
-      "sessions-list": "session",
-      "prompts-list": "prompt",
-      "datasets-list": "dataset",
-    }[description.type];
-
-    return `Current ${listLabel} view in context`;
-  }
-
-  return assertUnreachable(description);
+  return pagePlaceholder;
 }
 
 export type InAppAgentWindowMessage = {
@@ -289,6 +232,8 @@ export type InAppAgentWindowMessage = {
   feedbackMessageId?: string;
   runId?: string;
   timestamp?: number;
+  /** Path of the page a user message was sent from. */
+  askedFrom?: string;
   role: InAppAgentMessageRole;
   content: InAppAgentMessageContent;
 };
@@ -531,6 +476,8 @@ export type InAppAgentWindowProps = {
     comment?: string | null;
   }) => Promise<void>;
   screenContextDescription: InAppAgentScreenContextDescription;
+  /** Path of the page behind the assistant, which names the page tag. */
+  currentPagePath?: string;
   quickActionContext: InAppAgentQuickActionContext;
   focusedQuickActions?: readonly InAppAgentQuickAction[];
   quickActionResetKey: string;
@@ -619,13 +566,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     quickActionContext,
     quickActionResetKey,
     screenContextDescription,
+    currentPagePath,
     selectedConversationId,
     selectedConversationTitle,
     titleActions,
   } = props;
-  const screenContextNotice = formatScreenContextNotice(
+  const pageContext = getInAppAgentPageContext(
+    currentPagePath,
     screenContextDescription,
   );
+  const pageTagId = useId();
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
   // it drops the window chrome and never auto-focuses — that springs the
@@ -673,6 +623,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
+    pagePlaceholder: pageContext.placeholder,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -1186,19 +1137,28 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 }}
                 disabled={isComposerDisabled}
                 aria-label="Message Halo"
+                aria-describedby={pageContext.tag ? pageTagId : undefined}
                 placeholder={placeholder}
                 rows={2}
                 className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
-            <div className="flex w-full items-center justify-between gap-2">
-              {/* pt-0.5 puts the caption on the button label's baseline. */}
-              <p className="text-muted-foreground flex min-w-0 items-center gap-1 pt-0.5 text-xs">
-                <Info aria-hidden="true" size="sm" />
-                <span className="truncate" title={screenContextNotice}>
-                  {screenContextNotice}
-                </span>
-              </p>
+            <div
+              className={cn(
+                "flex w-full items-center gap-2",
+                pageContext.tag ? "justify-between" : "justify-end",
+              )}
+            >
+              {pageContext.tag ? (
+                // pt-px puts the tag text on the button label's baseline.
+                <p id={pageTagId} className="flex min-w-0 pt-px">
+                  <span className="sr-only">Page in context: </span>
+                  <Tag
+                    text={pageContext.tag.currentLabel}
+                    icon={pageContext.tag.icon}
+                  />
+                </p>
+              ) : null}
               {canStopRun ? (
                 <DsButton
                   text={isCancellingRun ? "Stopping" : "Stop"}

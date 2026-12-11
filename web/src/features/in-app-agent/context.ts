@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AgUiContext } from "@langfuse/shared/in-app-agent";
 import { getInAppAgentProjectRoute } from "@/src/features/in-app-agent/routeContext";
 import type { FilterState } from "@langfuse/shared";
@@ -156,6 +157,54 @@ export function createInAppAgentScreenContext(params: {
       value: params.currentUrl,
     },
   ];
+}
+
+const StoredCurrentUrlSchema = z.object({
+  pathname: z.string(),
+  searchParams: z.array(z.object({ key: z.string(), value: z.string() })),
+});
+
+function parseStoredCurrentUrl(value: string) {
+  try {
+    return StoredCurrentUrlSchema.safeParse(JSON.parse(value)).data;
+  } catch {
+    // Not JSON, so not the stored record.
+    return undefined;
+  }
+}
+
+/**
+ * Path and query of the page a run context was captured on. Reads both forms
+ * the context takes: the absolute URL the browser sends and the sanitized
+ * record the server stores.
+ */
+export function getInAppAgentContextPagePath(
+  context: InAppAgentContext,
+): string | undefined {
+  const value = context.find(
+    (item) => item.description === CURRENT_URL_CONTEXT_DESCRIPTION,
+  )?.value;
+
+  if (!value) {
+    return undefined;
+  }
+
+  const stored = parseStoredCurrentUrl(value);
+
+  if (stored) {
+    const search = new URLSearchParams(
+      stored.searchParams.map((param) => [param.key, param.value]),
+    ).toString();
+
+    return search ? `${stored.pathname}?${search}` : stored.pathname;
+  }
+
+  try {
+    const parsedUrl = new URL(value);
+    return `${parsedUrl.pathname}${parsedUrl.search}`;
+  } catch {
+    return undefined;
+  }
 }
 
 export function sanitizeInAppAgentContext(

@@ -549,6 +549,33 @@ describe("BackgroundExecutionSessionController", () => {
     });
   });
 
+  it("remembers the page a question is sent from while its run is live", async () => {
+    const session = new BackgroundExecutionSessionController({
+      agent: createAgent(),
+      hydrate: vi.fn().mockResolvedValue(runningView),
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    const execution = session.run({
+      message: "Why is this slow?",
+      context: [
+        {
+          description: "current_url",
+          value:
+            "https://cloud.langfuse.com/project/project-1/traces?peek=trace-1",
+        },
+      ],
+    });
+
+    // Read before the run settles: the settled view is the server's snapshot.
+    expect(
+      Object.values(session.getSnapshot().displayState.askedFromByMessageId),
+    ).toEqual(["/project/project-1/traces?peek=trace-1"]);
+
+    await execution;
+  });
+
   it("surfaces reconnect exhaustion from a newly started run", async () => {
     const watchError = new BackgroundExecutionConnectionError("watch failed", {
       retryable: true,

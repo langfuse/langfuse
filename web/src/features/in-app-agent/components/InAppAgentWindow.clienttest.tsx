@@ -792,12 +792,12 @@ describe("InAppAgentWindow activity", () => {
 });
 
 describe("InAppAgentWindow composer", () => {
-  it("asks for a follow-up once the conversation has a message, and uses the welcome copy on a fresh one", () => {
+  it("asks for a follow-up once the conversation has a message, and about the page on a fresh one", () => {
     const { rerender } = render(windowElement());
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Let me know what I can do for you...");
+    ).toHaveAttribute("placeholder", "Ask about these traces…");
 
     rerender(
       windowElement({
@@ -822,6 +822,54 @@ describe("InAppAgentWindow composer", () => {
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAttribute("placeholder", "Ask a follow-up…");
+  });
+
+  it("tags the field with the page on screen and each question with the page it was asked from", () => {
+    const { rerender } = render(
+      windowElement({
+        currentPagePath: "/project/project-1/sessions/session-1",
+        screenContextDescription: { type: "session", id: "session-1" },
+        messages: [
+          {
+            id: "user-1",
+            role: "user",
+            askedFrom: "/project/project-1/traces",
+            content: { type: "text", text: "What failed overnight?" },
+          },
+          {
+            id: "user-2",
+            role: "user",
+            askedFrom: "/project/project-1",
+            content: { type: "text", text: "And this week?" },
+          },
+        ],
+      }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
+    // Project home adds nothing beyond the project, so only the first
+    // question carries a tag.
+    const askedFromLabels = screen.getAllByText("Asked from");
+    expect(askedFromLabels).toHaveLength(1);
+    expect(askedFromLabels[0]?.parentElement).toHaveTextContent(
+      "Asked from Traces",
+    );
+
+    rerender(
+      windowElement({
+        currentPagePath: "/project/project-1",
+        screenContextDescription: { type: "page" },
+      }),
+    );
+
+    const homeField = screen.getByRole("textbox", { name: "Message Halo" });
+    expect(homeField).not.toHaveAccessibleDescription();
+    expect(homeField).toHaveAttribute(
+      "placeholder",
+      "Ask about your traces, costs or scores…",
+    );
   });
 
   it("does not settle mid-turn assistant text while the run is still working", () => {
@@ -998,7 +1046,7 @@ describe("InAppAgentWindow message actions", () => {
     expect(
       screen.queryByText("I will inspect the slow traces."),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Current trace view in context")).toBeVisible();
+    expect(screen.getByText("Traces")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Copy message" }),
     ).not.toBeInTheDocument();

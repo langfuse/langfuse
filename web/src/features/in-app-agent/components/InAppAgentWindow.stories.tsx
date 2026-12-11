@@ -933,6 +933,71 @@ export const Empty = meta.story({
   },
 });
 
+/** The field names the page the assistant was opened on. */
+export const PageTag = meta.story({
+  args: {
+    messages: [],
+    currentPagePath: "/project/project-1/traces",
+    screenContextDescription: { type: "trace-list" as const },
+  },
+});
+
+export const PageTagLongName = meta.story({
+  args: {
+    messages: [],
+    currentPagePath: "/project/project-1/datasets/dataset-1/runs/run-1",
+    screenContextDescription: { type: "experimentRun" as const },
+  },
+});
+
+/** Project home adds nothing beyond the project, so it has no tag. */
+export const NoPageTag = meta.story({
+  args: {
+    messages: [],
+    currentPagePath: "/project/project-1",
+  },
+});
+
+/** Each question keeps the page it was asked from. */
+export const AskedFromTags = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency outliers",
+    currentPagePath: "/project/project-1/annotation-queues",
+    screenContextDescription: { type: "page" as const },
+    messages: [
+      {
+        id: "user-1",
+        role: "user",
+        askedFrom: "/project/project-1/traces/trace-1",
+        content: { type: "text", text: "Why is this trace slow?" },
+      },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "It reranks 400 documents in a single call.",
+        },
+      },
+      {
+        id: "user-2",
+        role: "user",
+        askedFrom: "/project/project-1",
+        content: { type: "text", text: "How did cost change this week?" },
+      },
+      {
+        id: "assistant-2",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "Model cost is up 8% on last week, driven by the reranker.",
+        },
+      },
+    ],
+  },
+});
+
 export const Conversation = meta.story({
   args: {
     selectedConversationId: "conversation-1",

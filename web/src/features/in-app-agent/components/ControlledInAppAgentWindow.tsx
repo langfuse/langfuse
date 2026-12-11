@@ -209,6 +209,7 @@ export function ControlledInAppAgentWindow(
       focusedQuickActions={focusedQuickActions}
       quickActionResetKey={quickActionResetKey}
       screenContextDescription={screenContextDescription}
+      currentPagePath={router.asPath}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}
