@@ -1,11 +1,16 @@
 {
-  "sourceHead": "75ab51a838a24f6039c29e9c2da5e7f788165e57",
-  "environment": "http://localhost:3019",
-  "data": "Fresh deterministic synthetic project, 28 days, activity-per-day160, mvp-cases; 3509 traces,14185 observations,17694 events",
-  "browser": "Chrome1366x768 light; browsers closed",
-  "result": "Fresh gallery/detail smoke: no page/API errors. Queued lower gallery cards intentionally retain loading slots. Wider fresh-project matrix deferred for handover. Earlier local10-check review documented separately.",
+  "sourceHead": "fb981e8dee292e8b464af09103dfdc7ed8940892",
+  "environment": "local synthetic current-main app",
+  "browser": "Chrome; six scoped flows, four search/clear states and Home/Dashboard toggle; closed",
+  "data": "Existing deterministic Dec10 synthetic fixtures; rich28days plus eight relations examples; no new writes",
+  "captureHead": "9592c9ec8717163a044b8d74d65a6802c7e2bc38",
+  "notes": "Captures show reconciled eligible-pilot behavior. Final follow-up merges unrelated main eval changes and gates legacy virtual filters for ineligible hosts; covered by final90clienttests.",
   "files": [
-    "design-session-gallery.png",
-    "design-session-detail.png"
+    "main-gallery.png",
+    "main-dashboard.png",
+    "main-two-starts.png",
+    "main-fallback-zero.png",
+    "main-named-observations.png",
+    "main-calls.png"
   ]
 }
