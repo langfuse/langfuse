@@ -56,9 +56,6 @@ export type Principal =
       boundResource: BoundResource;
     };
 
-/** UserPrincipal is a signed-in user and the organizations they reach. */
-export type UserPrincipal = Extract<Principal, { kind: "user" }>;
-
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };
 

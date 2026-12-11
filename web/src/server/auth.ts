@@ -1417,9 +1417,6 @@ async function withAuthorizationContext(
   });
   if (!resolved.success) throw resolved.error;
   const ctx = resolved.context;
-  if (ctx.principal.kind !== "user") {
-    throw new Error(`session resolved to a ${ctx.principal.kind} principal`);
-  }
   return {
     ...session,
     user: {

@@ -41,7 +41,6 @@ import {
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
 import { infrastructureError } from "./infrastructureError";
-import { toUserPrincipal } from "./fns/toUserPrincipal";
 import {
   type AuthorizationContext,
   type BoundResource,
@@ -360,6 +359,49 @@ function toPrincipalOrganization(
   };
 }
 
+/** toUserPrincipal maps a session user to its principal, binding only the org projects the policies let the user read. */
+function toUserPrincipal(user: SessionUser, policies: Policy[][]): Principal {
+  return {
+    kind: "user",
+    user: { id: user.id, name: user.name ?? null, email: user.email ?? null },
+    organizations: user.organizations.map((org) =>
+      toSessionOrganization(org, policies),
+    ),
+  };
+}
+
+/** toSessionOrganization maps a session org to its principal org, keeping its readable projects. */
+function toSessionOrganization(
+  org: SessionOrganization,
+  policies: Policy[][],
+): PrincipalOrganization {
+  return {
+    orgId: org.id,
+    organizationCreatedAt: org.createdAt,
+    plan: org.plan,
+    rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
+    projectIds: readableProjectIds(org, policies),
+    isIngestionSuspended: org.isIngestionSuspended,
+    accessAuditLogEnabled: org.accessAuditLogEnabled,
+    supportAccess: org.supportAccess,
+  };
+}
+
+/** readableProjectIds lists the org's projects the policies grant project:read on. */
+function readableProjectIds(
+  org: SessionOrganization,
+  policies: Policy[][],
+): string[] {
+  const tenant = OrganizationId(org.id);
+  return org.projects
+    .map((project) => project.id)
+    .filter(
+      (projectId) =>
+        authorize({ policies }, tenant, "project:read", ProjectId(projectId))
+          .success,
+    );
+}
+
 /** getCloudConfig parses an org's raw cloud-config json, or undefined when unset. */
 function getCloudConfig(
   org: OrganizationWithProjects,
@@ -392,9 +434,7 @@ export type EphemeralCredential = {
 /** SessionCredential is a signed-in session, built before its principal and policies are resolved. */
 export type SessionCredential = {
   authorization: "session";
-  session: Omit<Session, "principal" | "policies"> & {
-    user: NonNullable<Session["user"]>;
-  };
+  session: Omit<Session, "principal" | "policies"> & { user: SessionUser };
 };
 
 /** AdminCredential is the verified self-host admin key. */
@@ -404,3 +444,7 @@ type AdminCredential = { authorization: "admin" };
 export type Resolved =
   | (Success & { context: AuthorizationContext })
   | ErrorResult<InternalServerError | ServiceUnavailableError>;
+
+type SessionUser = NonNullable<Session["user"]>;
+
+type SessionOrganization = SessionUser["organizations"][number];

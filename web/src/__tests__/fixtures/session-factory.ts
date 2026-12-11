@@ -13,7 +13,10 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { toUserPrincipal } from "@/src/features/auth/policy/fns/toUserPrincipal";
+import {
+  type Principal,
+  type PrincipalOrganization,
+} from "@/src/features/auth/policy/types";
 import { type Policy } from "@/src/features/rbac/types";
 
 /** createSession builds a signed-in session with the policies the user's roles on each organization and project bind, defaulting every field a test leaves out. */
@@ -36,17 +39,41 @@ export function createSession({
     ...user,
     organizations: organizations.map(sessionOrganization),
   };
-  const policies = [organizations.flatMap(organizationPolicies)];
   return {
     expires,
     user: sessionUser,
-    principal: toUserPrincipal(sessionUser, policies),
+    principal: sessionPrincipal(sessionUser),
     environment: {
       enableExperimentalFeatures: false,
       selfHostedInstancePlan: null,
       ...environment,
     },
-    policies,
+    policies: [organizations.flatMap(organizationPolicies)],
+  };
+}
+
+/** sessionPrincipal is the principal a session resolves to, binding every project the session lists. */
+function sessionPrincipal(user: SessionUser): Principal {
+  return {
+    kind: "user",
+    user: { id: user.id, name: user.name ?? null, email: user.email ?? null },
+    organizations: user.organizations.map(principalOrganization),
+  };
+}
+
+/** principalOrganization is a session org as its principal binds it. */
+function principalOrganization(
+  org: SessionOrganization,
+): PrincipalOrganization {
+  return {
+    orgId: org.id,
+    organizationCreatedAt: org.createdAt,
+    plan: org.plan,
+    rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
+    projectIds: org.projects.map((project) => project.id),
+    isIngestionSuspended: org.isIngestionSuspended,
+    accessAuditLogEnabled: org.accessAuditLogEnabled,
+    supportAccess: org.supportAccess,
   };
 }
 
