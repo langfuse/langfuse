@@ -25,6 +25,14 @@ export const Critical = meta.story({
 });
 
 /**
+ * Seen by members who cannot manage billing: the message asks them to contact
+ * an organization owner and there is no action.
+ */
+export const WithoutBillingAccess = meta.story({
+  args: { billingSettingsHref: undefined },
+});
+
+/**
  * Organization names are user-supplied and can be long and unbroken; the
  * message still wraps instead of pushing the action off the strip.
  */
