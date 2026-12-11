@@ -1,5 +1,5 @@
 import { type prisma } from "@langfuse/shared/src/db";
-import { TRPCError } from "@trpc/server";
+import { LangfuseConflictError, LangfuseNotFoundError } from "@langfuse/shared";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
@@ -42,7 +42,7 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
     },
   });
   const revision = report?.revisions[0];
-  if (!report || !revision) throw new TRPCError({ code: "NOT_FOUND" });
+  if (!report || !revision) throw new LangfuseNotFoundError();
   const layout = ReportLayoutSchema.parse(revision.layout);
   const visible = visibleDocuments(layout).flatMap((id) => {
     const document = revision.documents.find(
@@ -54,7 +54,7 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
     ? visible.find(({ documentId }) => documentId === input.documentId)
     : visible[0];
   if (!selected && (input.documentId || layout.kind !== "inbox")) {
-    throw new TRPCError({ code: "NOT_FOUND" });
+    throw new LangfuseNotFoundError();
   }
   return {
     title: report.title,
@@ -91,7 +91,7 @@ async function readDocument(
       blocks: true,
     },
   });
-  if (!document) throw new TRPCError({ code: "NOT_FOUND" });
+  if (!document) throw new LangfuseNotFoundError();
   return document;
 }
 
@@ -125,8 +125,8 @@ export async function readReportBlock(
 ) {
   const report = await resolveReport(db, input);
   if (report.number !== input.expectedRevision)
-    throw new TRPCError({ code: "CONFLICT" });
-  if (!report.selected) throw new TRPCError({ code: "NOT_FOUND" });
+    throw new LangfuseConflictError();
+  if (!report.selected) throw new LangfuseNotFoundError();
   const key = {
     reportId: input.reportId,
     revision: report.number,
@@ -146,6 +146,6 @@ export async function readReportBlock(
     },
     select: { definition: true },
   });
-  if (!entry) throw new TRPCError({ code: "NOT_FOUND" });
+  if (!entry) throw new LangfuseNotFoundError();
   return StoredReportBlockSchema.parse(JSON.parse(entry.definition));
 }

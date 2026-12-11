@@ -1,5 +1,10 @@
 import { prisma } from "@langfuse/shared/src/db";
-import { TRPCError } from "@trpc/server";
+import {
+  InternalServerError,
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { z } from "zod";
 import { type AuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
@@ -65,8 +70,7 @@ export async function getReportOverview({
       },
     },
   });
-  if (!revision)
-    throw new TRPCError({ code: "NOT_FOUND", message: "Report not found." });
+  if (!revision) throw new LangfuseNotFoundError("Report not found.");
   return {
     reportId,
     title: revision.report.title,
@@ -100,16 +104,14 @@ export async function getReportDocumentSlice(
       (blockId || lineRange || blockRange || input.limit !== undefined)) ||
     (blockId && (lineRange || blockRange || input.limit !== undefined))
   ) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Choose a block ID, a line range, or block boundaries.",
-    });
+    throw new InvalidRequestError(
+      "Choose properties, a block ID, a line range, or block boundaries.",
+    );
   }
   if (startLine !== undefined && endLine !== undefined && startLine > endLine) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "startLine must not be greater than endLine.",
-    });
+    throw new InvalidRequestError(
+      "startLine must not be greater than endLine.",
+    );
   }
 
   const snapshot = await prisma.reportRevision.findFirst({
@@ -128,22 +130,13 @@ export async function getReportDocumentSlice(
     },
   });
   if (!snapshot)
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "Report or revision not found.",
-    });
+    throw new LangfuseNotFoundError("Report or revision not found.");
   const [document] = snapshot.documents;
   if (!document)
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "Document not found in this revision.",
-    });
+    throw new LangfuseNotFoundError("Document not found in this revision.");
 
   if (!Array.isArray(document.blocks)) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Invalid report block array.",
-    });
+    throw new InternalServerError("Invalid report block array.");
   }
   const blocks = document.blocks;
   if (input.propertiesOnly) {
@@ -171,18 +164,13 @@ export async function getReportDocumentSlice(
       if (
         Buffer.byteLength(JSON.stringify(block)) > MAX_REPORT_DOCUMENT_BYTES
       ) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message:
-            "This block exceeds the read limit. If it is a row, request a child block by ID.",
-        });
+        throw new InvalidRequestError(
+          "This block exceeds the read limit. If it is a row, request a child block by ID.",
+        );
       }
       return { ...metadata, line: index + 1, block };
     }
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: `Block '${blockId}' not found.`,
-    });
+    throw new InvalidRequestError(`Block '${blockId}' not found.`);
   }
 
   const findBoundary = (id: string) => {
@@ -190,10 +178,7 @@ export async function getReportDocumentSlice(
       return isObject(block) && block.id === id;
     });
     if (index === -1)
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `Top-level block '${id}' not found.`,
-      });
+      throw new InvalidRequestError(`Top-level block '${id}' not found.`);
     return index;
   };
   const start = afterBlockId
@@ -203,10 +188,7 @@ export async function getReportDocumentSlice(
     ? findBoundary(beforeBlockId)
     : Math.min(endLine ?? blocks.length, blocks.length);
   if (blockRange && start > end) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "afterBlockId must precede beforeBlockId.",
-    });
+    throw new InvalidRequestError("afterBlockId must precede beforeBlockId.");
   }
 
   const items = [];
@@ -258,25 +240,22 @@ function checkPatch(
   edits: DraftPatch["documents"],
 ) {
   if (current && baseRevision !== current.number) {
-    throw new TRPCError({
-      code: "CONFLICT",
-      message: "The report has changed. Reload before patching.",
-    });
+    throw new LangfuseConflictError(
+      "The report has changed. Reload before patching.",
+    );
   }
   if (!layout && (edits?.length ?? 0) === 0) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Provide a layout or at least one document edit.",
-    });
+    throw new InvalidRequestError(
+      "Provide a layout or at least one document edit.",
+    );
   }
   if (
     layout?.kind === "default" &&
     (layout.documentIds !== undefined || layout.propertyDisplay !== undefined)
   ) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Default layouts cannot specify documentIds or propertyDisplay.",
-    });
+    throw new InvalidRequestError(
+      "Default layouts cannot specify documentIds or propertyDisplay.",
+    );
   }
 }
 
@@ -294,10 +273,9 @@ function applyBlockEdits(
       decoded.kind === "decoded" ? decoded.value : undefined,
     );
     if (!block.success || lines.has(block.data.id)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `Document '${documentId}' contains invalid block data.`,
-      });
+      throw new InvalidRequestError(
+        `Document '${documentId}' contains invalid block data.`,
+      );
     }
     lines.set(block.data.id, line);
   }
@@ -305,10 +283,9 @@ function applyBlockEdits(
     if (change.op === "upsert") {
       lines.set(change.block.id, JSON.stringify(change.block));
     } else if (!lines.delete(change.blockId)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `Top-level block '${change.blockId}' does not exist in '${documentId}'.`,
-      });
+      throw new InvalidRequestError(
+        `Top-level block '${change.blockId}' does not exist in '${documentId}'.`,
+      );
     }
   }
   return [...lines.values()].join("\n");
@@ -336,20 +313,18 @@ function applyDocumentEdits(
     const { documentId } = edit;
     if (edit.op === "delete") {
       if (!documents.delete(documentId)) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: `Document '${documentId}' does not exist.`,
-        });
+        throw new InvalidRequestError(
+          `Document '${documentId}' does not exist.`,
+        );
       }
       continue;
     }
     const previous = documents.get(documentId);
     const title = edit.title ?? previous?.title;
     if (title === undefined) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `New document '${documentId}' requires a title.`,
-      });
+      throw new InvalidRequestError(
+        `New document '${documentId}' requires a title.`,
+      );
     }
     const jsonl = applyBlockEdits(
       documentId,

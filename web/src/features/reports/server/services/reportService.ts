@@ -1,5 +1,9 @@
-import { TRPCError } from "@trpc/server";
-import { InvalidRequestError } from "@langfuse/shared";
+import {
+  InternalServerError,
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { planReportChart } from "../../fns/planReportChart";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
@@ -31,16 +35,10 @@ async function validateDocument(
 ) {
   const isJsonl = typeof content === "string";
   if (isJsonl && content.includes("\0")) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Document cannot contain NUL.",
-    });
+    throw new InvalidRequestError("Document cannot contain NUL.");
   }
   if (isJsonl && Buffer.byteLength(content) > MAX_REPORT_DOCUMENT_BYTES) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Document is too large.",
-    });
+    throw new InvalidRequestError("Document is too large.");
   }
   const ids = new Set<string>();
   const blocks: z.output<typeof StoredReportBlockSchema>[] = [];
@@ -96,30 +94,19 @@ async function validateDocument(
       checkIds(block);
       blocks.push(block);
     } catch (cause) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `Invalid block ${isJsonl ? "on line " : "at position "}${index + 1}: ${cause instanceof Error ? cause.message : "invalid block data"}`,
-        cause,
-      });
+      throw new InvalidRequestError(
+        `Invalid block ${isJsonl ? "on line " : "at position "}${index + 1}: ${cause instanceof Error ? cause.message : "invalid block data"}`,
+      );
     }
   }
   for (const { query, version, homeScoreFilters } of chartQueries) {
     if (homeScoreFilters) continue;
-    try {
-      await prepareExecuteQuery({
-        projectId,
-        query,
-        version,
-        enableSingleLevelOptimization: version === "v2",
-      });
-    } catch (cause) {
-      if (!(cause instanceof InvalidRequestError)) throw cause;
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: cause.message,
-        cause,
-      });
-    }
+    await prepareExecuteQuery({
+      projectId,
+      query,
+      version,
+      enableSingleLevelOptimization: version === "v2",
+    });
   }
   return { blocks, liveBlocks };
 }
@@ -141,7 +128,7 @@ async function lockReport(tx: Prisma.TransactionClient, ref: ReportRef) {
     SELECT id FROM reports WHERE id = ${ref.reportId}
     AND project_id = ${ref.projectId} AND owner_id = ${ref.ownerId} FOR UPDATE
   `;
-  if (rows.length === 0) throw new TRPCError({ code: "NOT_FOUND" });
+  if (rows.length === 0) throw new LangfuseNotFoundError();
 }
 
 function latestRevisionNumber(tx: Prisma.TransactionClient, ref: ReportRef) {
@@ -165,14 +152,12 @@ async function validatePublication(
     visible.size !== revision.documents.length ||
     revision.documents.some(({ documentId }) => !visible.has(documentId))
   ) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "All documents must be reachable before publication.",
-    });
+    throw new InvalidRequestError(
+      "All documents must be reachable before publication.",
+    );
   }
   for (const { blocks } of revision.documents) {
-    if (!Array.isArray(blocks))
-      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+    if (!Array.isArray(blocks)) throw new InternalServerError();
     await validateDocument(blocks, projectId);
   }
 }
@@ -181,29 +166,21 @@ function validateDocumentProperties(
   properties: Draft["documents"][number]["properties"],
 ) {
   if (!hasValidDocumentPropertyDepth(properties)) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Document properties are nested too deeply.",
-    });
+    throw new InvalidRequestError("Document properties are nested too deeply.");
   }
   if (
     Buffer.byteLength(JSON.stringify(properties)) > MAX_REPORT_DOCUMENT_BYTES
   ) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Document properties are too large.",
-    });
+    throw new InvalidRequestError("Document properties are too large.");
   }
   // PostgreSQL JSONB rejects NUL and unpaired surrogates.
   const values: unknown[] = [properties];
   while (values.length > 0) {
     const value = values.pop();
     if (typeof value === "string" && /[\0\uD800-\uDFFF]/u.test(value)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message:
-          "Document properties contain an unsupported Unicode character.",
-      });
+      throw new InvalidRequestError(
+        "Document properties contain an unsupported Unicode character.",
+      );
     }
     if (value !== null && typeof value === "object") {
       for (const [key, child] of Object.entries(value)) values.push(key, child);
@@ -249,7 +226,7 @@ function validatePropertyRules({ layout, documents }: Draft) {
     }
   }
   if (issues.length > 0) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: issues.join("; ") });
+    throw new InvalidRequestError(issues.join("; "));
   }
 }
 
@@ -258,10 +235,7 @@ async function validateDraft(draft: Draft, projectId: string) {
     draft.documents.map(({ documentId }) => documentId),
   );
   if (visibleDocuments(draft.layout).some((id) => !documentIds.has(id))) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Layout references a missing document.",
-    });
+    throw new InvalidRequestError("Layout references a missing document.");
   }
   const documents = [];
   for (const { jsonl, ...document } of draft.documents) {
@@ -285,10 +259,9 @@ async function prepareExistingReportRevision(
   await lockReport(tx, ref);
   const latest = await latestRevisionNumber(tx, ref);
   if (baseRevision !== latest.number) {
-    throw new TRPCError({
-      code: "CONFLICT",
-      message: "The report has changed. Reload before saving.",
-    });
+    throw new LangfuseConflictError(
+      "The report has changed. Reload before saving.",
+    );
   }
   await tx.report.update({
     where: {
@@ -307,10 +280,7 @@ async function prepareFirstReportRevision(
   title: string | undefined,
 ) {
   if (!title) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "A report title is required.",
-    });
+    throw new InvalidRequestError("A report title is required.");
   }
   const report = await tx.report.create({ data: { ...owner, title } });
   return { reportId: report.id, number: 1 };
@@ -326,16 +296,12 @@ export async function saveDraft(
   },
 ) {
   if (input.reportId && input.title !== undefined) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Report titles cannot be changed.",
-    });
+    throw new InvalidRequestError("Report titles cannot be changed.");
   }
   if (!input.reportId && input.baseRevision !== undefined) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "A base revision requires an existing report.",
-    });
+    throw new InvalidRequestError(
+      "A base revision requires an existing report.",
+    );
   }
   const documents = await validateDraft(input.draft, input.projectId);
   return prisma.$transaction(async (tx) => {
@@ -393,8 +359,7 @@ export async function readLatestDraft(ref: ReportRef) {
     orderBy: { number: "desc" },
     include: { documents },
   });
-  if (!revision)
-    throw new TRPCError({ code: "NOT_FOUND", message: "Report not found." });
+  if (!revision) throw new LangfuseNotFoundError("Report not found.");
   return revision;
 }
 
@@ -413,17 +378,16 @@ export async function publishReport(
       },
       include: { documents },
     });
-    if (!revision) throw new TRPCError({ code: "NOT_FOUND" });
+    if (!revision) throw new LangfuseNotFoundError();
     const result = {
       revision: revision.number,
       url: `/project/${encodeURIComponent(ref.projectId)}/reports/${encodeURIComponent(ref.reportId)}?revision=${revision.number}`,
     };
     const latest = await latestRevisionNumber(tx, ref);
     if (revision.number !== latest.number) {
-      throw new TRPCError({
-        code: "CONFLICT",
-        message: "The draft has changed. Validate it before publishing again.",
-      });
+      throw new LangfuseConflictError(
+        "The draft has changed. Validate it before publishing again.",
+      );
     }
     if (revision.publishedAt) return result;
     await validatePublication(revision, ref.projectId);

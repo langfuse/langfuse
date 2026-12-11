@@ -1,5 +1,10 @@
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
-import { InvalidRequestError, PayloadTooLargeError } from "@langfuse/shared";
+import {
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+  PayloadTooLargeError,
+} from "@langfuse/shared";
 import { type ReportRevision } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -42,6 +47,32 @@ const project = protectedProjectProcedureWithoutTracing
     if (!isInternalViewEnabled(ctx.session))
       throw new TRPCError({ code: "FORBIDDEN" });
     return next();
+  })
+  .use(async ({ next }) => {
+    const result = await next();
+    if (result.ok) return result;
+    const cause = result.error.cause;
+    if (cause instanceof LangfuseNotFoundError) {
+      throw new TRPCError({ code: "NOT_FOUND", message: cause.message, cause });
+    }
+    if (cause instanceof LangfuseConflictError) {
+      throw new TRPCError({ code: "CONFLICT", message: cause.message, cause });
+    }
+    if (cause instanceof InvalidRequestError) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: cause.message,
+        cause,
+      });
+    }
+    if (cause instanceof PayloadTooLargeError) {
+      throw new TRPCError({
+        code: "PAYLOAD_TOO_LARGE",
+        message: cause.message,
+        cause,
+      });
+    }
+    return result;
   });
 const read = project.use(({ ctx, input, next }) => {
   throwIfNoProjectAccess({
@@ -58,23 +89,6 @@ const write = project.use(({ ctx, input, next }) => {
     scope: "reports:CUD",
   });
   return next();
-});
-
-const readEvidence = read.use(async ({ next }) => {
-  const result = await next();
-  if (result.ok) return result;
-  const cause = result.error.cause;
-  if (cause instanceof InvalidRequestError) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: cause.message, cause });
-  }
-  if (cause instanceof PayloadTooLargeError) {
-    throw new TRPCError({
-      code: "PAYLOAD_TOO_LARGE",
-      message: cause.message,
-      cause,
-    });
-  }
-  return result;
 });
 
 const blockInput = viewInput.extend({
@@ -149,7 +163,7 @@ export const reportRouter = createTRPCRouter({
         actor: { session: ctx.session },
       }),
     ),
-  chart: readEvidence.input(blockInput).query(async ({ ctx, input }) => {
+  chart: read.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
@@ -171,7 +185,7 @@ export const reportRouter = createTRPCRouter({
     return queryReportChart(input.projectId, block, org?.plan ?? null);
   }),
   liveTable: auditedQuery(
-    readEvidence.input(blockInput),
+    read.input(blockInput),
     { resourceType: "observation", action: "list" },
     async ({ ctx, input, audit }) => {
       throwIfNoProjectAccess({
