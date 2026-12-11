@@ -548,7 +548,7 @@ export function eventsObservationsArrayDimension(
  * built).
  */
 export function eventsObservationsFilterLowering(
-  column: FilterColumn,
+  column: Exclude<FilterColumn, { kind: "agent" }>,
 ): EventsFieldLowering {
   if (column.kind === "time") {
     return { kind: "scalar", value: (eb) => eb.ref("e.start_time") };
