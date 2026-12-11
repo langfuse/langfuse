@@ -452,7 +452,7 @@ function VirtualModelTargetRow({
               className={
                 hasConfigError
                   ? "bg-destructive pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
-                  : "bg-primary pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
+                  : "bg-primary-accent pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
               }
             />
           ) : null}
