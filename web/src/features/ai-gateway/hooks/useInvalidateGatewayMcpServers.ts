@@ -1,0 +1,50 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { getQueryKey } from "@trpc/react-query";
+import { useCallback } from "react";
+
+import { api } from "@/src/utils/api";
+
+export type InvalidateGatewayMcpServersOptions = {
+  updatedServerId?: string;
+  deletedServerId?: string;
+};
+
+export function useInvalidateGatewayMcpServers(organizationId: string) {
+  const utils = api.useUtils();
+  const queryClient = useQueryClient();
+
+  return useCallback(
+    async (options?: InvalidateGatewayMcpServersOptions) => {
+      if (options?.deletedServerId) {
+        const input = { orgId: organizationId, id: options.deletedServerId };
+        await Promise.all([
+          utils.aiGateway.mcp.getById.cancel(input),
+          utils.aiGateway.mcp.listTools.cancel(input),
+        ]);
+        queryClient.removeQueries({
+          queryKey: getQueryKey(api.aiGateway.mcp.getById, input, "query"),
+        });
+        queryClient.removeQueries({
+          queryKey: getQueryKey(api.aiGateway.mcp.listTools, input, "query"),
+        });
+      }
+
+      await Promise.all([
+        utils.aiGateway.mcp.list.invalidate({ orgId: organizationId }),
+        ...(options?.updatedServerId
+          ? [
+              utils.aiGateway.mcp.getById.invalidate({
+                orgId: organizationId,
+                id: options.updatedServerId,
+              }),
+              utils.aiGateway.mcp.listTools.invalidate({
+                orgId: organizationId,
+                id: options.updatedServerId,
+              }),
+            ]
+          : []),
+      ]);
+    },
+    [organizationId, queryClient, utils],
+  );
+}

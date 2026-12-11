@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/maskSecretKey";
+import { maskSecretKey } from "@/src/features/ai-gateway/fns/maskSecretKey";
 
 import { formatEnvKeys } from "../../fns/formatEnvKeys";
 import type { ApiKeys } from "../../types";

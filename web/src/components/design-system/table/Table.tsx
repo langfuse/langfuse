@@ -15,6 +15,8 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
 import { type ComponentProps, useMemo } from "react";
 
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
@@ -37,9 +39,18 @@ export type AsyncTableData<T> =
   | { status: "error"; error: string }
   | { status: "success"; data: T };
 
+type TablePrimaryAction = {
+  text: string;
+  onClick: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
+  loading?: boolean;
+};
+
 export interface TableProps<TData> {
   tableName: string;
   columns: ColumnDef<TData>[];
+  primaryAction?: (row: TData) => TablePrimaryAction | null | undefined;
   actions?: (row: TData) => ComponentProps<typeof DropdownMenu>["items"];
   actionsDisabledReason?: string;
   /** `belowMd` for a menu that replaces inline action columns hidden below md. */
@@ -76,6 +87,7 @@ const rowHeightClasses = {
 export function Table<TData extends object>({
   tableName,
   columns,
+  primaryAction,
   actions,
   actionsDisabledReason,
   actionsVisibility = "always",
@@ -97,66 +109,89 @@ export function Table<TData extends object>({
   topBorder = true,
 }: TableProps<TData>) {
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
-    if (!actions) return columns;
+    if (!actions && !primaryAction) return columns;
+
+    const hasPrimaryAction = Boolean(primaryAction);
+    const hasActions = Boolean(actions);
+    const actionsColumnSize = (() => {
+      if (hasPrimaryAction && hasActions) return 136;
+      if (hasPrimaryAction) return 112;
+      return 48;
+    })();
+    const hideColumnBelowMd =
+      actionsVisibility === "belowMd" && !hasPrimaryAction;
 
     return [
       ...columns,
       {
         id: "__actions",
         header: "",
-        size: 48,
+        size: actionsColumnSize,
         enableResizing: false,
-        headerClassName: clsx(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
-        ),
-        cellClassName: clsx(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
-        ),
+        headerClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
+        cellClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
         cell: ({ row }) => {
-          const items = actions(row.original);
+          const primary = primaryAction?.(row.original) ?? null;
+          const items = actions ? actions(row.original) : null;
 
           return (
             <div
-              className="ml-auto flex size-6 items-center justify-end"
+              className="ml-auto flex items-center justify-end gap-1"
               onClick={(event) => event.stopPropagation()}
             >
-              {items.length === 0 && actionsDisabledReason ? (
-                <Tooltip label={actionsDisabledReason}>
-                  {({ getTriggerProps }) => (
-                    <span
-                      {...getTriggerProps()}
-                      className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
-                    >
-                      <IconButton
-                        icon={MoreVertical}
-                        label="Open actions menu"
-                        size="sm"
-                        variant="subtle"
-                        disabled
-                      />
-                    </span>
+              {primary ? <TablePrimaryActionButton action={primary} /> : null}
+              {items !== null ? (
+                <div className="flex size-6 items-center justify-end">
+                  {items.length === 0 && actionsDisabledReason ? (
+                    <Tooltip label={actionsDisabledReason}>
+                      {({ getTriggerProps }) => (
+                        <span
+                          {...getTriggerProps()}
+                          className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
+                        >
+                          <IconButton
+                            icon={MoreVertical}
+                            label="Open actions menu"
+                            size="sm"
+                            variant="subtle"
+                            disabled
+                          />
+                        </span>
+                      )}
+                    </Tooltip>
+                  ) : (
+                    <DropdownMenu items={items} placement="bottom-end">
+                      {({ getTriggerProps }) => (
+                        <IconButton
+                          icon={MoreVertical}
+                          label="Open actions menu"
+                          size="sm"
+                          variant="subtle"
+                          {...getTriggerProps()}
+                          disabled={items.length === 0}
+                        />
+                      )}
+                    </DropdownMenu>
                   )}
-                </Tooltip>
-              ) : (
-                <DropdownMenu items={items} placement="bottom-end">
-                  {({ getTriggerProps }) => (
-                    <IconButton
-                      icon={MoreVertical}
-                      label="Open actions menu"
-                      size="sm"
-                      variant="subtle"
-                      {...getTriggerProps()}
-                      disabled={items.length === 0}
-                    />
-                  )}
-                </DropdownMenu>
-              )}
+                </div>
+              ) : null}
             </div>
           );
         },
-        loadingCell: (
+        loadingCell: hasPrimaryAction ? (
+          <div className="ml-auto flex items-center justify-end gap-1">
+            <div className="bg-skeleton h-7 w-16 rounded-md" />
+            {hasActions ? (
+              <div className="flex h-4 w-6 items-center justify-center">
+                <MoreVertical
+                  size="base"
+                  __rawClassName="text-muted-foreground/30 animate-pulse"
+                  aria-hidden="true"
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : (
           <div className="ml-auto flex h-4 w-6 items-center justify-center">
             <MoreVertical
               size="base"
@@ -167,7 +202,13 @@ export function Table<TData extends object>({
         ),
       },
     ];
-  }, [actions, actionsDisabledReason, actionsVisibility, columns]);
+  }, [
+    actions,
+    actionsDisabledReason,
+    actionsVisibility,
+    columns,
+    primaryAction,
+  ]);
   const table = useReactTable({
     enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
@@ -476,4 +517,27 @@ export function Table<TData extends object>({
       </div>
     </div>
   );
+}
+
+function TablePrimaryActionButton({ action }: { action: TablePrimaryAction }) {
+  const button = (
+    <Button
+      variant="outline"
+      size="sm"
+      text={action.text}
+      disabled={action.disabled}
+      loading={action.loading}
+      onClick={action.onClick}
+    />
+  );
+
+  if (action.disabled && action.disabledReason) {
+    return (
+      <DisabledActionTooltip label={action.disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return button;
 }

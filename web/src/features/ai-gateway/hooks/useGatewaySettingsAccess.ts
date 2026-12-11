@@ -36,6 +36,7 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
     showManagement,
     showApiKeys,
     showModels,
+    showMcp,
     showGuardrails,
   } = gatewayPageAccess({
     organizationId,
@@ -51,7 +52,11 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
     {
       enabled:
         organizationId !== undefined &&
-        (showManagement || showModels || showApiKeys || showGuardrails),
+        (showManagement ||
+          showModels ||
+          showMcp ||
+          showApiKeys ||
+          showGuardrails),
     },
   );
 
@@ -60,6 +65,7 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
     showNotDeployedNotice,
     showManagement,
     showModels,
+    showMcp,
     showApiKeys,
     showGuardrails,
     isIngestionConfigured: setupStatus.data?.isConfigured,

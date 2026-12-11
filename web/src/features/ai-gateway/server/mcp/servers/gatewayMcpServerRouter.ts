@@ -48,6 +48,16 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       });
     }),
 
+  getById: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).getById({
+        organizationId: input.orgId,
+        id: input.id,
+      });
+    }),
+
   create: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
