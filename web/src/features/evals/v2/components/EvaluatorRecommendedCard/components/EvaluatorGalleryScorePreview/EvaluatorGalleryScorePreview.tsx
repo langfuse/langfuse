@@ -1,7 +1,6 @@
 import { ChevronRight } from "@langfuse/icons";
 import { EvalTemplateTypeEnum, type EvalTemplateType } from "@langfuse/shared";
 
-import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import type { ManagedTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { cn } from "@/src/utils/tailwind";
 
@@ -15,7 +14,10 @@ const MESH_TINT: Partial<Record<EvalTemplateType, string>> = {
   [EvalTemplateTypeEnum.CODE]: styles.code,
 };
 
-/** Sample `name: value` chips on a type-tinted mesh. The page-coloured backing keeps the translucent badge solid on the tint. */
+const CHIP_CLASS =
+  "bg-background flex h-4.75 items-center gap-1 rounded-sm px-1.75 text-xs leading-none";
+
+/** Sample `name: value` chips in the page colour on a type-tinted mesh. */
 type EvaluatorGalleryScorePreviewProps = {
   scores: ManagedTemplate["previewScores"];
   type: EvalTemplateType;
@@ -39,33 +41,26 @@ export function EvaluatorGalleryScorePreview({
     >
       <div className="flex max-w-full min-w-0 items-center justify-center gap-1">
         {visibleScores.map((score) => (
-          <span
-            key={score.name}
-            className="bg-background flex min-w-0 rounded-sm"
-          >
-            <BadgeShell color="filled" size="md">
-              <span className="text-muted-foreground flex min-w-0 font-mono">
-                <span className="truncate py-0.5" title={score.name}>
-                  {score.name}
-                </span>
-                <span className="py-0.5">:</span>
+          <span key={score.name} className={cn(CHIP_CLASS, "min-w-0")}>
+            <span className="text-muted-foreground flex min-w-0 font-mono">
+              <span className="truncate py-0.5" title={score.name}>
+                {score.name}
               </span>
-              <span
-                className="text-foreground truncate py-0.5 font-mono"
-                title={score.value}
-              >
-                {score.value}
-              </span>
-            </BadgeShell>
+              <span className="py-0.5">:</span>
+            </span>
+            <span
+              className="text-foreground truncate py-0.5 font-mono"
+              title={score.value}
+            >
+              {score.value}
+            </span>
           </span>
         ))}
         {hiddenCount > 0 ? (
-          <span className="bg-background flex rounded-sm">
-            <BadgeShell color="filled" size="md">
-              <span className="text-muted-foreground py-0.5 font-mono">
-                +{hiddenCount}
-              </span>
-            </BadgeShell>
+          <span className={cn(CHIP_CLASS, "shrink-0")}>
+            <span className="text-muted-foreground py-0.5 font-mono">
+              +{hiddenCount}
+            </span>
           </span>
         ) : null}
       </div>

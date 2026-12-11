@@ -1,18 +1,29 @@
-/* Base well apart from the chip's bg-muted (darker in light mode, lighter in
-   dark); a faint mesh in the type hue; light grain. */
+/* Grey well under the page-coloured chips (darker than them in light mode,
+   lighter in dark); the type hue washes in from two opposite corners; light
+   grain. */
 .preview {
   --preview-base: hsl(var(--muted-gray));
+  --wash-near: 22%;
+  --wash-far: 14%;
   position: relative;
   isolation: isolate;
   background:
     radial-gradient(
-      70% 120% at 25% 10%,
-      color-mix(in srgb, var(--mesh-hue, transparent) 11%, transparent),
+      75% 115% at 6% 0%,
+      color-mix(
+        in oklab,
+        var(--mesh-hue, transparent) var(--wash-near),
+        transparent
+      ),
       transparent 70%
     ),
     radial-gradient(
-      60% 100% at 80% 90%,
-      color-mix(in srgb, var(--mesh-hue, transparent) 6%, transparent),
+      70% 115% at 96% 100%,
+      color-mix(
+        in oklab,
+        var(--mesh-hue, transparent) var(--wash-far),
+        transparent
+      ),
       transparent 70%
     ),
     var(--preview-base);
@@ -20,6 +31,8 @@
 
 :global(.dark) .preview {
   --preview-base: hsl(var(--control-track));
+  --wash-near: 45%;
+  --wash-far: 30%;
 }
 
 .preview::after {
@@ -48,4 +61,17 @@
 
 .code {
   --mesh-hue: var(--color-category-orange);
+}
+
+/* The light hues stay vivid on a dark base, so dark takes the dimmer category fills. */
+:global(.dark) .judge {
+  --mesh-hue: var(--category-blue-highlight);
+}
+
+:global(.dark) .decisionModel {
+  --mesh-hue: var(--category-violet-highlight);
+}
+
+:global(.dark) .code {
+  --mesh-hue: var(--category-peach-highlight);
 }
