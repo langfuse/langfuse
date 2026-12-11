@@ -16,8 +16,10 @@ const FULL_PAGE_QUERY_VALUE = "full";
 export function useInAppAgentLayoutMode() {
   const router = useRouter();
   const [isFullPageRequested, setIsFullPageRequested] = useState(false);
-  // Whether leaving full page should pop the history entry entering it pushed.
-  const didPushFullPageEntryRef = useRef(false);
+  // The history entry that entering full page pushed, which leaving pops:
+  // "pushing" until the router settles it, then "pushed". Null when entering
+  // reused a marker already in the URL.
+  const fullPageEntryRef = useRef<"pushing" | "pushed" | null>(null);
   const hasFullPageMarker =
     router.query[FULL_PAGE_QUERY_PARAM] === FULL_PAGE_QUERY_VALUE;
   const isFullPage = isFullPageRequested && hasFullPageMarker;
@@ -30,8 +32,8 @@ export function useInAppAgentLayoutMode() {
       return;
     }
 
-    if (didPushFullPageEntryRef.current) {
-      didPushFullPageEntryRef.current = false;
+    if (fullPageEntryRef.current) {
+      fullPageEntryRef.current = null;
       router.back();
       return;
     }
@@ -51,26 +53,44 @@ export function useInAppAgentLayoutMode() {
         return;
       }
 
+      // The URL has not caught up with the first request yet. Pushing again
+      // would stack a second entry that leaving does not pop.
+      if (fullPageEntryRef.current === "pushing") {
+        return;
+      }
+
       setIsFullPageRequested(true);
+
       // A marker already in the URL (left by a reload) has no entry of its
       // own to pop.
-      didPushFullPageEntryRef.current = !hasFullPageMarker;
-
-      if (!hasFullPageMarker) {
-        router
-          .push(
-            {
-              pathname: router.pathname,
-              query: {
-                ...router.query,
-                [FULL_PAGE_QUERY_PARAM]: FULL_PAGE_QUERY_VALUE,
-              },
-            },
-            undefined,
-            { shallow: true },
-          )
-          .catch(() => undefined);
+      if (hasFullPageMarker) {
+        fullPageEntryRef.current = null;
+        return;
       }
+
+      fullPageEntryRef.current = "pushing";
+      router
+        .push(
+          {
+            pathname: router.pathname,
+            query: {
+              ...router.query,
+              [FULL_PAGE_QUERY_PARAM]: FULL_PAGE_QUERY_VALUE,
+            },
+          },
+          undefined,
+          { shallow: true },
+        )
+        .then(
+          () => {
+            if (fullPageEntryRef.current === "pushing") {
+              fullPageEntryRef.current = "pushed";
+            }
+          },
+          () => {
+            fullPageEntryRef.current = null;
+          },
+        );
     },
     [hasFullPageMarker, leaveFullPage, router],
   );

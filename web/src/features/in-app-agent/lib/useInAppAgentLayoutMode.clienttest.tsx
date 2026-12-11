@@ -50,18 +50,25 @@ function navigate(entries: Query[]) {
   router.sync();
 }
 
+// Entering settles once the router resolves its push.
+async function enterFullPage(result: {
+  current: ReturnType<typeof useInAppAgentLayoutMode>;
+}) {
+  await act(async () => {
+    result.current.setLayoutMode("full");
+  });
+}
+
 describe("useInAppAgentLayoutMode", () => {
   beforeEach(() => {
     navigate([{ projectId: "project-1" }]);
   });
 
-  it("keeps full page in the URL and leaves it on Back or any navigation", () => {
+  it("keeps full page in the URL and leaves it on Back or any navigation", async () => {
     const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
     expect(result.current.layoutMode).toBe("dock-right");
 
-    act(() => {
-      result.current.setLayoutMode("full");
-    });
+    await enterFullPage(result);
     rerender();
     expect(result.current.layoutMode).toBe("full");
     expect(router.entries).toEqual([
@@ -77,9 +84,7 @@ describe("useInAppAgentLayoutMode", () => {
     expect(result.current.layoutMode).toBe("dock-right");
 
     // Docking pops that entry too, instead of stacking a second one.
-    act(() => {
-      result.current.setLayoutMode("full");
-    });
+    await enterFullPage(result);
     rerender();
     act(() => {
       result.current.setLayoutMode("dock-right");
@@ -89,9 +94,7 @@ describe("useInAppAgentLayoutMode", () => {
     expect(router.entries).toEqual([{ projectId: "project-1" }]);
 
     // A link or nav item leads to a URL without the marker.
-    act(() => {
-      result.current.setLayoutMode("full");
-    });
+    await enterFullPage(result);
     rerender();
     act(() => {
       navigate([...router.entries, { projectId: "project-1", peek: "t" }]);
@@ -100,7 +103,21 @@ describe("useInAppAgentLayoutMode", () => {
     expect(result.current.layoutMode).toBe("dock-right");
   });
 
-  it("does not bring full page back on a reload", () => {
+  it("pushes one history entry when asked twice before the URL updates", () => {
+    const { result } = renderHook(() => useInAppAgentLayoutMode());
+
+    // Both calls see the URL from before the first push landed.
+    act(() => {
+      result.current.setLayoutMode("full");
+      result.current.setLayoutMode("full");
+    });
+    expect(router.entries).toEqual([
+      { projectId: "project-1" },
+      { projectId: "project-1", halo: "full" },
+    ]);
+  });
+
+  it("does not bring full page back on a reload", async () => {
     // A reload keeps the URL and drops everything else.
     navigate([
       { projectId: "project-1" },
@@ -110,9 +127,7 @@ describe("useInAppAgentLayoutMode", () => {
     expect(result.current.layoutMode).toBe("dock-right");
 
     // Asking again reuses the marker; docking then removes it in place.
-    act(() => {
-      result.current.setLayoutMode("full");
-    });
+    await enterFullPage(result);
     rerender();
     expect(result.current.layoutMode).toBe("full");
     act(() => {

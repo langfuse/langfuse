@@ -68,6 +68,35 @@ describe("usePeekPanelState", () => {
     expect(result.current.panelStyle.width).toBe(`calc(100vw - 0px - ${dock})`);
   });
 
+  it("measures a drag from the docked assistant's edge", () => {
+    const root = document.documentElement;
+    root.style.fontSize = "16px";
+    root.style.setProperty("--in-app-agent-dock-width", "25rem");
+    const { result } = setup();
+
+    act(() => {
+      result.current.resizeHandleProps.onPointerDown({
+        button: 0,
+        preventDefault: () => {},
+      } as unknown as React.PointerEvent);
+    });
+    // Half a viewport left of the dock's left edge.
+    act(() => {
+      window.dispatchEvent(
+        new MouseEvent("pointermove", {
+          clientX: window.innerWidth * 0.5 - 400,
+        }),
+      );
+    });
+    expect(widthFraction(result.current.panelStyle)).toBeCloseTo(0.5);
+
+    act(() => {
+      window.dispatchEvent(new Event("pointercancel"));
+    });
+    root.style.removeProperty("--in-app-agent-dock-width");
+    root.style.removeProperty("font-size");
+  });
+
   it("measures a late layout target, follows its resize, and preserves a user resize", () => {
     window.localStorage.setItem(STORAGE_KEY, "0.8");
     let resized: (() => void) | undefined;

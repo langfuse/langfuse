@@ -49,7 +49,20 @@ export type PeekPanelView = {
 };
 
 /** Set on the document root while the assistant is docked to the right. */
-const DOCKED_ASSISTANT_WIDTH = "var(--in-app-agent-dock-width, 0px)";
+const DOCKED_ASSISTANT_WIDTH_PROPERTY = "--in-app-agent-dock-width";
+const DOCKED_ASSISTANT_WIDTH = `var(${DOCKED_ASSISTANT_WIDTH_PROPERTY}, 0px)`;
+
+/** The docked assistant's width in px, for the pointer and width math CSS cannot do. */
+function readDockedAssistantWidthPx(): number {
+  if (typeof document === "undefined") return 0;
+  const root = document.documentElement;
+  const width = root.style.getPropertyValue(DOCKED_ASSISTANT_WIDTH_PROPERTY);
+  const amount = parseFloat(width);
+  if (!Number.isFinite(amount)) return 0;
+  return width.trim().endsWith("rem")
+    ? amount * parseFloat(getComputedStyle(root).fontSize)
+    : amount;
+}
 
 /** Right edge of the (left-docked) sidebar = its current width, in px. */
 function readSidebarOffsetPx(): number {
@@ -219,7 +232,7 @@ export function usePeekPanelState({
       resolveEffectiveWidthFraction({
         widgetWidthFraction: draftFraction ?? widthFraction,
         isExpanded: effectiveExpanded,
-        sidebarOffsetPx: sidebarOffset,
+        sidebarOffsetPx: sidebarOffset + readDockedAssistantWidthPx(),
       }) * window.innerWidth
     );
   }, [store, effectiveExpanded, sidebarOffset]);
@@ -244,14 +257,19 @@ export function usePeekPanelState({
   const onPointerDown = useCallback(
     (event: ReactPointerEvent) => {
       cancelKeyboardResizeNotify();
-      // The drag flips to expanded at the sidebar edge (viewport − sidebar),
-      // clamped to the widget bounds, so it can't overshoot onto the sidebar.
+      // The drag flips to expanded at the sidebar edge (viewport − sidebar −
+      // docked assistant), clamped to the widget bounds, so it can't overshoot
+      // onto the sidebar.
       const vw = typeof window === "undefined" ? 0 : window.innerWidth;
+      const dockedAssistantWidth = readDockedAssistantWidthPx();
       const expandAtFraction =
         vw > 0
           ? Math.min(
               PEEK_EXPAND_ENTER_FRACTION,
-              Math.max(PEEK_MIN_WIDTH_FRACTION, (vw - sidebarOffset) / vw),
+              Math.max(
+                PEEK_MIN_WIDTH_FRACTION,
+                (vw - sidebarOffset - dockedAssistantWidth) / vw,
+              ),
             )
           : PEEK_EXPAND_ENTER_FRACTION;
       dragTeardownRef.current = beginPeekResize(
@@ -261,6 +279,7 @@ export function usePeekPanelState({
         expandAtFraction,
         effectiveExpanded,
         (fraction) => onResizedRef.current?.(fraction, "drag"),
+        dockedAssistantWidth,
       );
     },
     [
