@@ -73,11 +73,10 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
     let level = if facts.is_error { "ERROR" } else { "DEFAULT" };
     let metadata = mcp_metadata(&facts, context);
 
-    let mut attributes = vec![
-        attribute("langfuse.observation.type", facts.observation_kind.as_str()),
-        attribute("mcp.method.name", facts.method.as_str()),
-        attribute("mcp.server.name", facts.server_name.as_str()),
-    ];
+    let mut attributes = vec![attribute(
+        "langfuse.observation.type",
+        facts.observation_kind.as_str(),
+    )];
     if facts.observation_kind == McpObservationKind::Tool {
         attributes.push(attribute("gen_ai.operation.name", "execute_tool"));
         if let Some(target_name) = &facts.target_name {
@@ -113,9 +112,9 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         Value::Object(metadata).to_string(),
     ));
 
-    let span_name = match &facts.target_name {
-        Some(target_name) => format!("{} {target_name}", facts.method),
-        None => facts.method,
+    let span_name = match (facts.method.as_str(), &facts.target_name) {
+        ("tools/call" | "prompts/get", Some(target_name)) => target_name.clone(),
+        _ => facts.method,
     };
     let mut span = json!({
         "traceId": context.trace_id,

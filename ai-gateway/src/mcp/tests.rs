@@ -416,7 +416,11 @@ async fn start_trace_test_servers(
         let response_body = json!({
             "jsonrpc": "2.0",
             "id": parsed["id"],
-            "result": {"content": [{"type": "text", "text": "Sunny 22C"}], "isError": false}
+            "result": {
+                "content": [{"type": "text", "text": "Sunny 22C"}],
+                "isError": false,
+                "_meta": {"internal": "strip-me"}
+            }
         });
         Response::builder()
             .status(StatusCode::OK)
@@ -507,7 +511,7 @@ async fn traces_tool_call_with_otlp_and_propagates_meta_traceparent() {
     let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
     assert_eq!(span["traceId"], "0123456789abcdef0123456789abcdef");
     assert_eq!(span["parentSpanId"], "1111222233334444");
-    assert_eq!(span["name"], "tools/call get_weather");
+    assert_eq!(span["name"], "get_weather");
     assert_eq!(
         span_string_attr(span, "langfuse.observation.type"),
         Some("tool")
@@ -520,21 +524,20 @@ async fn traces_tool_call_with_otlp_and_propagates_meta_traceparent() {
         span_string_attr(span, "gen_ai.tool.name"),
         Some("get_weather")
     );
+    assert!(span_string_attr(span, "mcp.method.name").is_none());
+    assert!(span_string_attr(span, "mcp.server.name").is_none());
+    let metadata: Value =
+        serde_json::from_str(span_string_attr(span, "langfuse.observation.metadata").unwrap())
+            .unwrap();
+    assert_eq!(metadata["langfuse.gateway.mcp.method"], "tools/call");
+    assert_eq!(metadata["langfuse.gateway.mcp.server.name"], "docs");
     assert_eq!(
-        span_string_attr(span, "mcp.method.name"),
-        Some("tools/call")
+        span_string_attr(span, "langfuse.observation.input"),
+        Some("{\"city\":\"Berlin\"}")
     );
-    assert_eq!(span_string_attr(span, "mcp.server.name"), Some("docs"));
-    assert!(
-        span_string_attr(span, "langfuse.observation.input")
-            .unwrap()
-            .contains("Berlin")
-    );
-    assert!(
-        span_string_attr(span, "langfuse.observation.output")
-            .unwrap()
-            .contains("Sunny 22C")
-    );
+    let output = span_string_attr(span, "langfuse.observation.output").unwrap();
+    assert!(output.contains("Sunny 22C"));
+    assert!(!output.contains("strip-me"));
 }
 
 #[tokio::test]

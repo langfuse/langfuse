@@ -100,9 +100,18 @@ impl ParsedMcpRequest {
     }
 
     pub(crate) fn parse_params_for_telemetry(&self) -> Option<Value> {
-        self.params_raw
+        let mut parsed = self
+            .params_raw
             .as_deref()
-            .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())
+            .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())?;
+        let Some(object) = parsed.as_object_mut() else {
+            return Some(parsed);
+        };
+        if self.method == "tools/call" {
+            return Some(object.remove("arguments").unwrap_or_else(|| json!({})));
+        }
+        object.remove("_meta");
+        Some(parsed)
     }
 }
 
@@ -498,11 +507,19 @@ pub(crate) fn extract_response_outcome(
         } else {
             None
         };
-        let output = include_content.then(|| result.clone());
+        let output = include_content.then(|| strip_result_meta(result));
         return (is_tool_error, error_message, output);
     }
 
     (false, None, None)
+}
+
+fn strip_result_meta(result: &Value) -> Value {
+    let mut cleaned = result.clone();
+    if let Some(object) = cleaned.as_object_mut() {
+        object.remove("_meta");
+    }
+    cleaned
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {
