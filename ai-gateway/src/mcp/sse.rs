@@ -53,6 +53,12 @@ impl StreamObserver for McpSseObserver {
             RelayOutcome::TransportError => {
                 Some("Upstream MCP SSE stream transport error".to_owned())
             }
+            RelayOutcome::Cancelled if self.final_outcome.is_none() => {
+                Some("MCP SSE stream cancelled before response completed".to_owned())
+            }
+            RelayOutcome::Eof if self.final_outcome.is_none() => {
+                Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned())
+            }
             RelayOutcome::Eof | RelayOutcome::Cancelled => None,
         };
         let http_is_error = self.status.is_client_error() || self.status.is_server_error();
