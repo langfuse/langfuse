@@ -511,8 +511,8 @@ const plainColumns: LangfuseColumnDef<TraceRow>[] = [
   },
 ];
 
-// Same plain columns, but the ID column is pinned-left. Pinned cells force an
-// opaque background, so the selected-row tint stops at the pin seam.
+// Same plain columns, but the ID column is pinned-left. Pinned cells keep an
+// opaque surface that follows row hover and selection states.
 const pinnedColumns: LangfuseColumnDef<TraceRow>[] = plainColumns.map((col) =>
   col.id === "id" ? { ...col, isPinnedLeft: true } : col,
 );
