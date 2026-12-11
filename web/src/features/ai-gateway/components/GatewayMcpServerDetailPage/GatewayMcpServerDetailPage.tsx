@@ -25,6 +25,10 @@ import { getGatewayMcpStatusBadgeColor } from "@/src/features/ai-gateway/fns/get
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
+import type {
+  GatewayMcpCapability,
+  GatewayMcpServerStatus,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import {
   api,
@@ -49,16 +53,23 @@ export function GatewayMcpServerDetailPage() {
     organizationId ?? "",
   );
 
-  const shouldRedirectAway =
-    organizationId !== undefined &&
-    !access.isSetupStatusPending &&
-    !access.showMcp;
+  const shouldRedirectAway = organizationId !== undefined && !access.showMcp;
 
   useEffect(() => {
     if (shouldRedirectAway && organizationId) {
       router.replace(buildGatewayPagePath(organizationId));
     }
   }, [shouldRedirectAway, organizationId, router]);
+
+  const updateMutation = api.aiGateway.mcp.update.useMutation({
+    onError: (error) =>
+      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
+  });
+
+  const deleteMutation = api.aiGateway.mcp.delete.useMutation({
+    onError: (error) =>
+      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
+  });
 
   const serverQuery = api.aiGateway.mcp.getById.useQuery(
     {
@@ -71,26 +82,19 @@ export function GatewayMcpServerDetailPage() {
         serverId !== undefined &&
         access.showMcp &&
         !access.showNotDeployedNotice &&
+        !deleteMutation.isSuccess &&
         (access.canManageGateway || access.isIngestionConfigured !== false),
       retry: false,
+      meta: { silentHttpCodes: [404] },
     },
   );
-
-  const updateMutation = api.aiGateway.mcp.update.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
-  });
-
-  const deleteMutation = api.aiGateway.mcp.delete.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
-  });
 
   if (
     !organizationId ||
     !serverId ||
+    shouldRedirectAway ||
     access.isSetupStatusPending ||
-    shouldRedirectAway
+    deleteMutation.isSuccess
   ) {
     return (
       <Page withPadding headerProps={{ title: "MCP Gateway" }}>
@@ -167,16 +171,36 @@ export function GatewayMcpServerDetailPage() {
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
+    const trimmedName = values.name.trim();
+    const trimmedUrl = values.url.trim();
+    const patch: {
+      name?: string;
+      url?: string;
+      status?: GatewayMcpServerStatus;
+      disabledCapabilities?: GatewayMcpCapability[];
+    } = {};
+
+    if (trimmedName !== server.name) patch.name = trimmedName;
+    if (trimmedUrl !== server.url) patch.url = trimmedUrl;
+    if (values.status !== server.status) patch.status = values.status;
+    if (
+      !haveSameCapabilities(
+        values.disabledCapabilities,
+        server.disabledCapabilities,
+      )
+    ) {
+      patch.disabledCapabilities = values.disabledCapabilities;
+    }
+
+    if (Object.keys(patch).length === 0) return;
+
     try {
       await updateMutation.mutateAsync({
         orgId: organizationId,
         id: server.id,
-        name: values.name.trim(),
-        url: values.url.trim(),
-        status: values.status,
-        disabledCapabilities: values.disabledCapabilities,
+        ...patch,
       });
-      await invalidateMcpServers(server.id);
+      await invalidateMcpServers({ updatedServerId: server.id });
       setSavedNotice(true);
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-mcp-servers");
@@ -189,7 +213,7 @@ export function GatewayMcpServerDetailPage() {
         orgId: organizationId,
         id: server.id,
       });
-      await invalidateMcpServers(server.id);
+      await invalidateMcpServers({ deletedServerId: server.id });
       await router.push(listHref);
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-mcp-servers");
@@ -326,6 +350,15 @@ function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {
     return GATEWAY_MCP_DETAIL_TABS.settings;
   }
   return GATEWAY_MCP_DETAIL_TABS.connect;
+}
+
+function haveSameCapabilities(
+  left: readonly GatewayMcpCapability[],
+  right: readonly GatewayMcpCapability[],
+) {
+  if (left.length !== right.length) return false;
+  const rightSet = new Set(right);
+  return left.every((capability) => rightSet.has(capability));
 }
 
 function buildDetailTabs(

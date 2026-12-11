@@ -303,24 +303,19 @@ describe("useGatewayPages", () => {
   });
 
   it("exposes MCP Gateway only in enabled environments (e.g. STAGING), hidden in Cloud prod", () => {
-    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING" });
-      grantScopesOf(Role.MEMBER);
-      expect(visiblePages().map(([slug]) => slug)).toEqual([
-        "index",
-        "api-keys",
-        "models",
-        "mcp",
-        "budgets",
-        "guardrails",
-      ]);
+    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING" });
+    grantScopesOf(Role.MEMBER);
+    expect(visiblePages().map(([slug]) => slug)).toEqual([
+      "index",
+      "api-keys",
+      "models",
+      "mcp",
+      "budgets",
+      "guardrails",
+    ]);
 
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
-      expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
-    } finally {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion });
-    }
+    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+    expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
   });
 });
 

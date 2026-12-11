@@ -63,7 +63,7 @@ export function GatewayMcpServerDialogController({
               status: "ENABLED",
               disabledCapabilities: values.disabledCapabilities,
             });
-            await invalidateMcpServers(created.id);
+            await invalidateMcpServers({ updatedServerId: created.id });
             closeDialog();
             resetMutation();
             await router.push(
