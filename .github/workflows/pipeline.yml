@@ -1123,12 +1123,14 @@ jobs:
         # The server tests are I/O-bound (Postgres/ClickHouse/HTTP roundtrips),
         # but still need one runner vCPU per worker to avoid oversubscribing the
         # local databases when several DB-heavy files run concurrently. Worker
-        # isolation is configured per project in vitest.config.mts. The
-        # CPU-bound client (jsdom) tests measured slower when merged into this
-        # invocation, so they run in their own parallel job below.
+        # isolation is configured per project in vitest.server.config.mts,
+        # loaded directly so vitest does not also resolve the client and
+        # Storybook projects. The CPU-bound client (jsdom) tests measured
+        # slower when merged into this invocation, so they run in their own
+        # parallel job below.
         env:
           NODE_COMPILE_CACHE: /tmp/node-compile-cache
-        run: npx dotenv -e ../.env.test -e ../.env -- vitest run --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
+        run: npx dotenv -e ../.env.test -e ../.env -- vitest run -c vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
         # when something failed — a test that fails for a server-side reason is

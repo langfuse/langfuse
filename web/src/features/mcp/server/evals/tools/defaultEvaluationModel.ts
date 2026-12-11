@@ -19,7 +19,7 @@ import {
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import { requestUrlStep } from "../../../core/url-step";
-import type { ServerContext } from "../../../types";
+import type { AuthorizedServerContext } from "../../../types";
 import { McpEvaluatorModelConfigSchema } from "./evaluatorInput";
 
 function isConnectionFailure(
@@ -54,7 +54,7 @@ function llmConnectionsUrl(
 async function requestConnectionFix(params: {
   error: unknown;
   input: { provider: string };
-  context: ServerContext;
+  context: AuthorizedServerContext;
   mcpRequest: McpRequestContext | undefined;
 }): Promise<InputRequiredResult | undefined> {
   const { error, input, context, mcpRequest } = params;
@@ -108,7 +108,7 @@ async function requestConnectionFix(params: {
 const GetDefaultEvaluationModelInput = z.object({});
 const DeleteDefaultEvaluationModelInput = z.object({});
 
-function toAuditActor(context: ServerContext) {
+function toAuditActor(context: AuthorizedServerContext) {
   return {
     projectId: context.projectId,
     orgId: context.orgId,

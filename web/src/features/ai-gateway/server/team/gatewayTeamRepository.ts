@@ -1,3 +1,4 @@
+import { MAX_GATEWAY_USER_GROUPS } from "@langfuse/shared";
 import type { Prisma, PrismaClient, Role } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
@@ -39,6 +40,25 @@ export class GatewayTeamRepository {
       id: group.id,
       name: group.displayName,
       memberCount: group._count.members,
+    }));
+  }
+
+  async listUserGroups(params: { organizationId: string; userId: string }) {
+    const memberships = await this.prisma.groupMembership.findMany({
+      where: {
+        group: { orgId: params.organizationId },
+        organizationMembership: {
+          orgId: params.organizationId,
+          userId: params.userId,
+        },
+      },
+      select: { group: { select: { id: true, displayName: true } } },
+      orderBy: { groupId: "asc" },
+      take: MAX_GATEWAY_USER_GROUPS,
+    });
+    return memberships.map(({ group }) => ({
+      id: group.id,
+      name: group.displayName,
     }));
   }
 

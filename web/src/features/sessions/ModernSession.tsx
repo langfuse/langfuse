@@ -18,6 +18,7 @@ export type SessionWorkspaceNavigation = {
   activePeek?: ComponentProps<
     typeof ConnectedModernSessionBodyTimeline
   >["activePeek"];
+  initialTraceId?: string;
   onViewChange: (value: "trace" | "messages") => void;
   onOpenTrace?: (
     id: string,
@@ -168,6 +169,7 @@ export function ModernSession({
             sessionId={sessionId}
             openPeek={openPeek}
             activePeek={activePeek}
+            initialTraceId={navigation?.initialTraceId}
             filterState={filterState}
           />
         )}

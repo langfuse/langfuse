@@ -19,12 +19,15 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 export function CreateLLMApiKeyDialogController({
   owner,
   initialPrefill,
+  onAfterSave,
   onAfterClose,
   children,
 }: {
   owner: LlmConnectionFormOwner;
   /** Opens the dialog on mount with these values, if the user may create. */
   initialPrefill?: NewLlmConnectionPrefill;
+  /** Called after a save closed the dialog; a dismiss doesn't call it. */
+  onAfterSave?: () => void;
   /** Called after the dialog closed itself, dismissed or saved. */
   onAfterClose?: () => void;
   children: (control: {
@@ -66,6 +69,7 @@ export function CreateLLMApiKeyDialogController({
             owner={owner}
             onSuccess={() => {
               closeDialog();
+              onAfterSave?.();
               onAfterClose?.();
             }}
             customization={uiCustomization}

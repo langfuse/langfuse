@@ -67,6 +67,7 @@ import {
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
+  protectedProjectProcedure,
   protectedProjectProcedureWithoutTracing,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
@@ -162,21 +163,35 @@ const tracesInput = projectInput.extend({
     .object({ timestamp: z.date(), traceId: z.string(), facetId: z.string() })
     .optional(),
 });
-const topicsProcedure = protectedProjectProcedureWithoutTracing
-  .input(projectInput)
-  .use(({ ctx, input, next }) => {
+const withTopicsAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  base.input(projectInput).use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
       throw new LangfuseNotFoundError("Topics is not available.");
     return next();
   });
-const topicsWriteProcedure = topicsProcedure.use(({ ctx, input, next }) => {
-  throwIfNoProjectAccess({
-    session: ctx.session,
-    projectId: input.projectId,
-    scope: "topics:CUD",
+const withTopicsWriteAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  withTopicsAccess(base).use(({ ctx, input, next }) => {
+    throwIfNoProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "topics:CUD",
+    });
+    return next();
   });
-  return next();
-});
+const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
+const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
+// Model checks return or throw raw provider error messages, which can echo credentials.
+const topicsUntracedWriteProcedure = withTopicsWriteAccess(
+  protectedProjectProcedureWithoutTracing,
+);
 
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
@@ -685,12 +700,12 @@ export const topicsRouter = createTRPCRouter({
   tracingReadinessSettings: topicsProcedure.query(({ input }) =>
     getTracingReadinessSettings(input.projectId),
   ),
-  testModelSettings: topicsWriteProcedure
+  testModelSettings: topicsUntracedWriteProcedure
     .input(topicsModelSettingsSchema.extend({ projectId: topicIdSchema }))
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
     ),
-  saveSetup: topicsWriteProcedure
+  saveSetup: topicsUntracedWriteProcedure
     .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
@@ -706,7 +721,7 @@ export const topicsRouter = createTRPCRouter({
         });
       return rule;
     }),
-  setAutomaticProcessing: topicsWriteProcedure
+  setAutomaticProcessing: topicsUntracedWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
       const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(

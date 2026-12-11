@@ -4,14 +4,19 @@ import { ConnectionModelsSkeleton } from "@/src/features/ai-gateway/components/G
 import { GatewayConnectionModelsReadOnlyTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsReadOnlyTable/GatewayConnectionModelsReadOnlyTable";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { GatewayNoProvidersReadOnlyEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersReadOnlyEmptyState";
+import {
+  GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+  GATEWAY_VIRTUAL_MODELS_FILTER_VALUE,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
 import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
-import { type RouterOutputs } from "@/src/utils/api";
+import { api, type RouterOutputs } from "@/src/utils/api";
 import { ConnectionFilter } from "./components/ConnectionFilter/ConnectionFilter";
+import { VirtualModelsReadOnlyTable } from "./components/VirtualModelsReadOnlyTable/VirtualModelsReadOnlyTable";
 import { useSelectGatewayConnection } from "./hooks/useSelectGatewayConnection";
 
 export type ReadOnlyModelsTabProps = {
@@ -26,6 +31,14 @@ export function ReadOnlyModelsTab({
 }: ReadOnlyModelsTabProps) {
   const { connections, isError, refetch } =
     useGatewayModelConnections(organizationId);
+  const virtualModelsQuery = api.aiGateway.virtualModels.list.useQuery(
+    {
+      orgId: organizationId,
+      page: 0,
+      limit: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+    },
+    { enabled: connections !== undefined },
+  );
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
   });
@@ -37,7 +50,44 @@ export function ReadOnlyModelsTab({
   if (isError) {
     return <GatewayLoadError kind="providers" onRetry={refetch} />;
   }
-  if (!connections) return <ConnectionModelsSkeleton />;
+  if (
+    !connections ||
+    (connectionId === GATEWAY_VIRTUAL_MODELS_FILTER_VALUE &&
+      (virtualModelsQuery.isPending || viewerAccess.isPending))
+  ) {
+    return <ConnectionModelsSkeleton />;
+  }
+
+  const virtualModels = virtualModelsQuery.data?.virtualModels ?? [];
+  const showVirtualModels = virtualModels.length > 0;
+  const isVirtualModelsSelected =
+    showVirtualModels && connectionId === GATEWAY_VIRTUAL_MODELS_FILTER_VALUE;
+
+  if (isVirtualModelsSelected) {
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        <div className="min-h-0 flex-1">
+          <VirtualModelsReadOnlyTable
+            organizationId={organizationId}
+            virtualModels={virtualModels}
+            catalogResults={catalog.results}
+            matchesModel={viewerAccess.matchesModel}
+            needsPricing={Boolean(
+              viewerAccess.patterns?.some((policy) => policy.onlyPricedModels),
+            )}
+            filters={
+              <ConnectionFilter
+                connections={connections}
+                value={GATEWAY_VIRTUAL_MODELS_FILTER_VALUE}
+                onChange={selectConnection}
+                showVirtualModels
+              />
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   const connection =
     connections.find(({ id }) => id === connectionId) ?? connections[0];
@@ -62,6 +112,7 @@ export function ReadOnlyModelsTab({
             connections={connections}
             value={connection.id}
             onChange={selectConnection}
+            showVirtualModels={showVirtualModels}
           />
         }
         connection={connection}

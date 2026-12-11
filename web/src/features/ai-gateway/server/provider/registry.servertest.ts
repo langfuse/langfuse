@@ -542,6 +542,9 @@ describe("AI gateway provider registry", () => {
             { id: "connection-1", name: "bedrock", allowedModels: null },
           ]),
       },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     } as unknown as PrismaClient;
     const service = new GatewayModelsService(prisma, redis);
     const context = {
@@ -600,6 +603,9 @@ describe("AI gateway provider registry", () => {
           customModels: [],
           updatedAt: new Date(0),
         }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
     } as unknown as PrismaClient;
 

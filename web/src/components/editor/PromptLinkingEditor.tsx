@@ -11,14 +11,12 @@ type PromptLinkingEditorProps = {
   value: string;
   onChange?: (value: string) => void;
   onBlur?: () => void;
-  minHeight?: number | string;
 };
 
 export function PromptLinkingEditor({
   value,
   onChange,
   onBlur,
-  minHeight,
 }: PromptLinkingEditorProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const projectId = useProjectIdFromURL();
@@ -58,7 +56,7 @@ export function PromptLinkingEditor({
         onChange={onChange}
         onBlur={onBlur}
         mode="prompt"
-        minHeight={minHeight}
+        minHeight={200}
         maxHeight="60vh"
         editorRef={editorRef}
       />

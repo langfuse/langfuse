@@ -1,10 +1,20 @@
 import { act, renderHook } from "@testing-library/react";
 import { usePivotTable } from "@/src/features/widgets/chart-library/usePivotTable";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
+
+function expectTable(
+  visualization: ReturnType<typeof usePivotTable>["visualization"],
+) {
+  if (visualization.type !== "table") {
+    throw new Error(`Expected a pivot table, received ${visualization.type}`);
+  }
+  return visualization;
+}
 
 describe("usePivotTable", () => {
   it("returns empty rows to its parent", () => {
     const { result } = renderHook(() => usePivotTable({ data: [] }));
-    expect(result.current.visualization.rows).toEqual([]);
+    expect(expectTable(result.current.visualization).rows).toEqual([]);
   });
 
   it("preserves array and boolean dimension groups", () => {
@@ -30,13 +40,12 @@ describe("usePivotTable", () => {
         config: { dimensions: ["tags", "enabled"], metrics: ["metric"] },
       }),
     );
-    const labels = result.current.visualization.rows.map(
-      (row) => row.cells[0]?.value,
-    );
+    const table = expectTable(result.current.visualization);
+    const labels = table.rows.map((row) => row.cells[0]?.value);
     expect(labels).toEqual(
       expect.arrayContaining(["a, b - true", "c - false"]),
     );
-    expect(result.current.visualization.rows).toEqual(
+    expect(table.rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ emphasis: "subtotal" }),
         expect.objectContaining({ emphasis: "total" }),
@@ -59,7 +68,7 @@ describe("usePivotTable", () => {
         ],
       }),
     );
-    expect(result.current.visualization.rows).toEqual(
+    expect(expectTable(result.current.visualization).rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           cells: expect.arrayContaining([
@@ -68,6 +77,38 @@ describe("usePivotTable", () => {
         }),
       ]),
     );
+  });
+
+  it("shows an empty state when a pivot has more than two dimensions", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const data = [
+      {
+        dimension: "quality",
+        time_dimension: undefined,
+        metric: 4,
+        name: "quality",
+        dataType: "NUMERIC",
+        source: "API",
+      },
+    ];
+    try {
+      const { result } = renderHook(() =>
+        usePivotTable({
+          data,
+          config: {
+            dimensions: ["name", "dataType", "source"],
+            metrics: ["metric"],
+          },
+        }),
+      );
+      expect(result.current.visualization).toEqual({
+        type: "empty",
+        message: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+      });
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("retains controlled sorting", () => {
@@ -79,7 +120,7 @@ describe("usePivotTable", () => {
         onSortChange,
       }),
     );
-    const column = result.current.visualization.columns[1];
+    const column = expectTable(result.current.visualization).columns[1];
     if (!column || !("onSort" in column))
       throw new Error("Missing sortable column");
     expect(column.sort).toBe("asc");

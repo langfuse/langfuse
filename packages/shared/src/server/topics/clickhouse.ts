@@ -199,26 +199,42 @@ export async function getTopicDefinitions(
       "t.representative_summaries as representativeSummaries",
       "t.metadata as metadataJson",
       "t.cost_details as costDetails",
+      "t.parent_stable_id as parentStableId",
+      "t.type as type",
     ]);
     const rows = await queryClickhouseAst(query, {
       projectId,
       tags: { route: "topics-definitions" },
     });
     definitions.push(
-      ...rows.map(({ createdAtMs, metadataJson, costDetails, ...row }) => ({
-        ...row,
-        ...(Object.keys(costDetails).length > 0 && {
-          costDetails: numberMap(costDetails),
+      ...rows.map(
+        ({
+          createdAtMs,
+          metadataJson,
+          costDetails,
+          parentStableId,
+          type,
+          ...row
+        }) => ({
+          ...row,
+          // Defaults stay absent, so a flat map reads exactly as it was written.
+          ...(parentStableId && { parentTopicId: parentStableId }),
+          ...(type === "parent" && { type: "parent" as const }),
+          ...(Object.keys(costDetails).length > 0 && {
+            costDetails: numberMap(costDetails),
+          }),
+          createdAt: new Date(createdAtMs).toISOString(),
+          representativeSummaries: row.representativeSummaries.map(
+            (source) => ({
+              facetId: source.facet_id,
+              facetVersion: source.facet_version,
+              traceId: source.trace_id || null,
+              sessionId: source.session_id || null,
+            }),
+          ),
+          metadata: JSON.parse(metadataJson) as Record<string, unknown>,
         }),
-        createdAt: new Date(createdAtMs).toISOString(),
-        representativeSummaries: row.representativeSummaries.map((source) => ({
-          facetId: source.facet_id,
-          facetVersion: source.facet_version,
-          traceId: source.trace_id || null,
-          sessionId: source.session_id || null,
-        })),
-        metadata: JSON.parse(metadataJson) as Record<string, unknown>,
-      })),
+      ),
     );
   }
   return definitions;
@@ -336,6 +352,8 @@ function encodeTopicDefinition(row: TopicDefinition): Buffer {
     scaled.writeBigInt64LE(BigInt(new Decimal(cost).mul(1e12).toFixed(0)));
     parts.push(scaled);
   }
+  string(row.parentTopicId ?? "");
+  string(row.type === "parent" ? "parent" : "leaf");
   return Buffer.concat(parts);
 }
 
@@ -364,7 +382,8 @@ export async function writeTopicDefinitions(
     const result = await clickhouseClient().exec({
       query: `INSERT INTO topics (project_id, id, stable_id, created_by_run_id,
         created_at, name, description, centroid, radius, labels,
-        representative_summaries, metadata, cost_details) FORMAT RowBinary`,
+        representative_summaries, metadata, cost_details, parent_stable_id,
+        type) FORMAT RowBinary`,
       values: Readable.from(values),
       clickhouse_settings: {
         async_insert: 1,

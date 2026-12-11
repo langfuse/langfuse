@@ -40,16 +40,9 @@ const SupportDrawerContext = createContext<SupportDrawerContextType | null>(
   null,
 );
 
-export interface SupportDrawerProviderProps extends PropsWithChildren {
-  defaultOpen?: boolean;
-}
-
 // SupportDrawerProvider to allow us to open the drawer from anywhere in the app
-export function SupportDrawerProvider({
-  children,
-  defaultOpen = false,
-}: SupportDrawerProviderProps) {
-  const [open, setOpenState] = useState(defaultOpen);
+export function SupportDrawerProvider({ children }: PropsWithChildren) {
+  const [open, setOpenState] = useState(false);
   const [initialMode, setInitialMode] = useState<SupportDrawerMode>("intro");
   const [initialTopic, setInitialTopic] = useState<Topic | null>(null);
   const [initialMessage, setInitialMessage] = useState("");

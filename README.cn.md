@@ -82,7 +82,7 @@ Langfuse 是一个 **开源 AI 工程平台**，专注于 **AI 代理评估与�
 
 - [评估](https://langfuse.com/docs/evaluation/overview) 是 AI 代理开发流程的关键环节，Langfuse 能够满足你的多样需求。它支持 LLM-as-a-judge、代码评估器、用户反馈收集、手动标注，以及通过 API/SDK 实现的自定义评估流程。使用 [数据集与实验](https://langfuse.com/docs/evaluation/experiments/datasets) 构建测试集和基准，用于部署前测试和持续改进。
 
-- [AI 网关](https://langfuse.com/docs/gateway/overview)（beta）为你的组织提供一个统一的端点来调用各模型提供商。集中保管提供商凭证，为每个用户或服务账号发放网关密钥，集中审批模型，按用户、密钥和模型追踪 AI 支出，并将每次调用记录为 Langfuse 追踪。
+- [AI 网关](https://langfuse.com/docs/gateway/overview) 为你的组织提供一个统一的端点来调用各模型提供商。集中保管提供商凭证，为每个用户或服务账号发放网关密钥，集中审批模型，按用户、密钥和模型追踪 AI 支出，并将每次调用记录为 Langfuse 追踪。
 
 - [指标与仪表板](https://langfuse.com/docs/metrics/overview)：通过 [自定义仪表板](https://langfuse.com/docs/metrics/features/custom-dashboards)、指标 API 和告警，从任意维度追踪延迟、成本和质量。
 
@@ -133,7 +133,7 @@ Langfuse 基于 [OpenTelemetry](https://langfuse.com/integrations/native/opentel
 | 集成                                                                            | 支持语言/平台                   | 描述                                                                                                                                 |
 | ------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | [OpenTelemetry](https://langfuse.com/integrations/native/opentelemetry)         | 任意语言                        | 从你的应用或 OpenTelemetry Collector 将 OTLP 追踪发送到 Langfuse 的 OpenTelemetry 端点。                                             |
-| [Langfuse AI 网关](https://langfuse.com/docs/gateway/overview)（beta）          | 任意 OpenAI 或 Anthropic 客户端 | 通过一个端点路由模型调用，无需修改 SDK 或代码即可追踪每次调用、集中保管提供商密钥并追踪成本。                                        |
+| [Langfuse AI 网关](https://langfuse.com/docs/gateway/overview)                  | 任意 OpenAI 或 Anthropic 客户端 | 通过一个端点路由模型调用，无需修改 SDK 或代码即可追踪每次调用、集中保管提供商密钥并追踪成本。                                        |
 | [SDK](https://langfuse.com/docs/observability/sdk/overview)                     | Python, JS/TS                   | 使用 SDK 进行手动埋点，实现完全的灵活性。                                                                                            |
 | [OpenAI](https://langfuse.com/integrations/model-providers/openai-py)           | Python, JS/TS                   | 通过直接替换 OpenAI SDK 实现自动埋点。                                                                                               |
 | [LangChain & LangGraph](https://langfuse.com/integrations/frameworks/langchain) | Python, JS/TS                   | 通过向 LangChain 或 LangGraph 应用传入回调处理器实现自动埋点。                                                                       |
@@ -212,7 +212,7 @@ pip install langfuse openai
 
 ```bash filename=".env"
 LANGFUSE_SECRET_KEY="sk-lf-..."
-LANGFUSE_PUBLIC_KEY="pk-lf-..."
+LANGFUSE_PUBLIC_KEY="<your-project-id>"
 LANGFUSE_BASE_URL="https://cloud.langfuse.com" # 🇪🇺 欧盟区域
 # LANGFUSE_BASE_URL="https://us.cloud.langfuse.com" # 🇺🇸 美国区域
 # LANGFUSE_BASE_URL="https://jp.cloud.langfuse.com" # 🇯🇵 日本区域

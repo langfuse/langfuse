@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-02T14:00:00.000Z";
+const publishedAt = "2026-12-08T23:13:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -366,11 +366,11 @@ function homeSections(v4: boolean): Section[] {
           "score-counts",
           chart(
             "Score counts",
-            "Numeric and boolean score counts by name, type and source.",
+            "Numeric and boolean score counts by name and source.",
             query(
               "count",
               scoreCount,
-              ["name", "dataType", "source"],
+              ["name", "source"],
               [],
               "scores-numeric",
             ),

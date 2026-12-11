@@ -394,6 +394,7 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Original gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
           modelAccessPolicies: null,
@@ -569,6 +570,7 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Cached gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
           modelAccessPolicies: null,
@@ -721,6 +723,7 @@ describe("organization API keys trpc", () => {
     });
 
     it.each([
+      "OWNER",
       "ADMIN",
       "VIEWER",
       "APPLICATION",
@@ -813,12 +816,12 @@ describe("organization API keys trpc", () => {
             "LEGACY_PROJECT_API_KEY",
             "LEGACY_ORGANIZATION_API_KEY",
             "",
-            "OWNER",
             "AI_GATEWAY",
             "invalid",
           ];
           if (enabled === "false")
             rejectedRoles.push(
+              "OWNER",
               "ADMIN",
               "VIEWER",
               "APPLICATION",
