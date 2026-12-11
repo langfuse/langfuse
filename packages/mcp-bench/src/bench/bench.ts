@@ -7,7 +7,7 @@ import { PACKAGE_ROOT, paths } from "../paths.ts";
 import { reportJob } from "../report.ts";
 import { PublicApi } from "../seed/public-api.ts";
 import { ensureSeeded } from "../seed/seed.ts";
-import { STACK_NETWORK } from "../stack.ts";
+import { haloTrialEnv, STACK_NETWORK } from "../stack.ts";
 import { baseUrl, basicAuth, loadTarget } from "../target.ts";
 import { buildImages, harbor } from "./harbor.ts";
 import { buildTasks } from "./tasks.ts";
@@ -191,6 +191,13 @@ export async function bench(opts: {
   const token = basicAuth(project.keys).slice("Basic ".length);
   const env: Record<string, string> = {
     LANGFUSE_MCP_TOKEN: token,
+    // The Halo agent (harbor/agents/) and the Langfuse plugin with a user per
+    // run and a session per question (harbor/plugin/).
+    PYTHONPATH: ["agents", "plugin"]
+      .map((dir) => join(paths.harbor, dir))
+      .join(":"),
+    // Halo signs in to the stack, which only the local stack allows.
+    ...(target.name === "local" ? haloTrialEnv(project.id) : {}),
   };
   if (opts.telemetry) {
     Object.assign(env, {
@@ -198,14 +205,15 @@ export async function bench(opts: {
       LANGFUSE_SECRET_KEY: target.telemetryKeys!.secretKey,
       // Harbor runs on the stack network, where localhost is not Langfuse.
       LANGFUSE_BASE_URL: target.internalHost ?? target.host,
-      // The Langfuse plugin with a user per run and a session per question.
-      PYTHONPATH: join(paths.harbor, "plugin"),
     });
   }
   for (const name of AGENT_ENV) {
     const value = process.env[name];
     if (value) env[name] = value;
   }
+  // Harbor's Claude Code agent prefers ANTHROPIC_API_KEY when both are set;
+  // the token wins here, as it does for Claude Code itself and for Halo (stack.ts).
+  if (env.ANTHROPIC_AUTH_TOKEN) delete env.ANTHROPIC_API_KEY;
 
   for (const jobConfig of jobConfigs) {
     const jobName = `${experiment.id}-${opts.tier}-${basename(jobConfig).replace(/\.ya?ml$/, "")}-${stamp}`;
