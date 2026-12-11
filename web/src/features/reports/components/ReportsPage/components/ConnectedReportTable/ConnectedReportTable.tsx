@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { useRouter } from "next/router";
+import { reportSearch, withReportSearch } from "../../../../fns/reportSearch";
 import {
   Table,
   type AsyncTableData,
@@ -14,6 +16,8 @@ type ReportRow = RouterOutputs["reports"]["list"][number];
 
 export function ConnectedReportTable() {
   const projectId = useProjectIdFromURL() ?? "";
+  const { asPath } = useRouter();
+  const search = reportSearch(asPath);
   const reports = api.reports.list.useQuery(
     { projectId },
     { enabled: Boolean(projectId), meta: { silentAllErrors: true } },
@@ -27,7 +31,10 @@ export function ConnectedReportTable() {
         getCell: (title, { row }) => ({
           type: "link",
           props: {
-            path: `/project/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(row.original.id)}`,
+            path: withReportSearch(
+              `/project/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(row.original.id)}`,
+              search,
+            ),
             value: title ?? "",
           },
         }),
@@ -51,7 +58,7 @@ export function ConnectedReportTable() {
         mode: "relative",
       }),
     ],
-    [projectId],
+    [projectId, search],
   );
   const tableData = ((): AsyncTableData<ReportRow[]> => {
     if (reports.status === "pending") return { status: "loading" };

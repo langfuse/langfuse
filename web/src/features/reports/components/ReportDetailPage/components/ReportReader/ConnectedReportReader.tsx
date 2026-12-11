@@ -4,6 +4,7 @@ import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { useReportReader } from "./hooks/useReportReader";
 import { ReportReader } from "./ReportReader";
+import { reportSearch, withReportSearch } from "../../../../fns/reportSearch";
 
 export function ConnectedReportReader({
   projectId,
@@ -19,11 +20,13 @@ export function ConnectedReportReader({
   readPath: ResolvedReadPath;
 }) {
   const { asPath } = useRouter();
-  const search = asPath.split("#", 1)[0].split("?").slice(1).join("?");
+  const search = reportSearch(asPath);
   const ref = { projectId, reportId };
   const { view, history } = useReportReader(ref, documentId, revision);
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
+  const listSearch = new URLSearchParams(search);
+  listSearch.delete("revision");
 
   const state = ((): ComponentProps<typeof ReportReader>["state"] => {
     if (view.isPending) return { type: "loading" };
@@ -45,7 +48,7 @@ export function ConnectedReportReader({
 
   return (
     <ReportReader
-      reportsPath={reportsPath}
+      reportsPath={withReportSearch(reportsPath, listSearch.toString())}
       search={search}
       reportPath={reportPath}
       revision={revision}
