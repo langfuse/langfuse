@@ -14,8 +14,8 @@ import { cn } from "@/src/utils/tailwind";
 
 const copy = {
   admin: {
-    title: "Introducing Langfuse AI Gateway",
-    lead: "Route Claude Code, Codex, OpenCode, and your own apps through Langfuse. Each call becomes a full trace, along with who made it and what it cost.",
+    title: "Govern all AI usage with Langfuse AI Gateway",
+    lead: "Use Langfuse AI Gateway to record all AI calls in your organization, from coding agents or LLM apps. Every call becomes a Langfuse trace so you can learn from your usage, decrease spend and improve quality.",
     points: [
       "Use one key across all providers",
       "Track spend by person, team, and key",
