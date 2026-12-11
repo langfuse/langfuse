@@ -91,7 +91,7 @@ type ButtonProps = {
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
       onAnalyticsEvent?: never;
-      /** Keys that trigger the action, drawn after the label. */
+      /** Display only: draws the keys after the label. The caller binds them. */
       shortcut?: { keys: KeyboardShortcutProps["keys"] };
       type?: "button" | "submit";
       "data-state"?: string;
@@ -187,10 +187,13 @@ export function Button(props: ButtonProps) {
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
         {props.shortcut ? (
-          <KeyboardShortcut
-            keys={props.shortcut.keys}
-            variant={isFilled ? "inverse" : "default"}
-          />
+          <span aria-hidden="true" className="inline-flex">
+            <KeyboardShortcut
+              keys={props.shortcut.keys}
+              variant={isFilled ? "inherit" : "default"}
+              size={props.size === "sm" ? "sm" : "default"}
+            />
+          </span>
         ) : null}
       </span>
       {props.loading && (
