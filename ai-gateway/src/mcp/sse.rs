@@ -21,11 +21,9 @@ use super::{
         MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, extract_response_outcome,
         filter_upstream_json_response, jsonrpc_error, needs_response_filtering,
     },
-    proxy::reserve_buffer_capacity,
+    proxy::{MAX_MCP_RESPONSE_BYTES, reserve_buffer_capacity},
     telemetry::McpTelemetrySession,
 };
-
-const MAX_SSE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
 
@@ -39,7 +37,7 @@ struct McpSseObserver {
 
 impl StreamObserver for McpSseObserver {
     fn push_bytes(&mut self, bytes: &[u8]) {
-        self.decoder.push(bytes, MAX_SSE_EVENT_BYTES, |payload| {
+        self.decoder.push(bytes, MAX_MCP_RESPONSE_BYTES, |payload| {
             if let Ok(mut value) = serde_json::from_slice::<Value>(payload)
                 && (value.get("result").is_some() || value.get("error").is_some())
             {
@@ -52,6 +50,7 @@ impl StreamObserver for McpSseObserver {
     fn finish(self, outcome: RelayOutcome) {
         let http_is_error = self.status.is_client_error() || self.status.is_server_error();
         let has_rpc_outcome = self.final_outcome.is_some();
+        let decoder_incomplete = self.decoder.incomplete;
         let (rpc_is_error, rpc_error_message, output) =
             self.final_outcome.unwrap_or((false, None, None));
         let (level, error_message) = match outcome {
@@ -67,7 +66,7 @@ impl StreamObserver for McpSseObserver {
                 McpObservationLevel::Warning,
                 Some("Client cancelled the response".to_owned()),
             ),
-            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome => (
+            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !decoder_incomplete => (
                 McpObservationLevel::Error,
                 Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
             ),
@@ -265,11 +264,11 @@ fn append_normalized_bytes<S>(state: &mut FilteredSseState<S>, bytes: &[u8]) -> 
     let Some(total) = state.buffer.len().checked_add(bytes.len()) else {
         return Err(());
     };
-    if total > MAX_SSE_EVENT_BYTES
+    if total > MAX_MCP_RESPONSE_BYTES
         || reserve_buffer_capacity(
             &mut state.buffer,
             total,
-            MAX_SSE_EVENT_BYTES,
+            MAX_MCP_RESPONSE_BYTES,
             &mut state.reservation,
             &mut state.reserved_capacity,
         )

@@ -535,13 +535,13 @@ function normalizeTool(raw: unknown): GatewayMcpTool | null {
 function classifyToolType(annotations: unknown): GatewayMcpToolType {
   if (!isPlainObject(annotations)) return "unspecified";
   if (annotations.readOnlyHint === true) return "read_only";
-  if (annotations.destructiveHint === true) return "destructive";
+  if (annotations.destructiveHint === false) return "write";
   if (
+    annotations.destructiveHint === true ||
     annotations.readOnlyHint === false ||
-    annotations.destructiveHint === false ||
     typeof annotations.idempotentHint === "boolean"
   ) {
-    return "write";
+    return "destructive";
   }
   return "unspecified";
 }
