@@ -4,7 +4,7 @@ import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { InlineSelect } from "@/src/components/design-system/InlineSelect/InlineSelect";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import {
   SCORE_LEVEL_COLORS,
@@ -24,7 +24,7 @@ const CHART_TYPE_LABELS: Record<ExperimentChartSlot["chartType"], string> = {
 const METRIC_GROUPS = ["Scores", "Base Metrics"] as const;
 
 type MetricSelectOptions = ComponentProps<
-  typeof SelectInput<string>
+  typeof InlineSelect<string>
 >["options"];
 
 function buildMetricSelectOptions({
@@ -144,10 +144,9 @@ export function ExperimentMetricStripHeader({
   return (
     <div className="flex min-h-8 min-w-0 items-center gap-1.5 pr-1 pl-4">
       <div className="ph-no-capture flex min-w-0 flex-1 items-center">
-        <SelectInput
+        <InlineSelect
           aria-label="Chart metric"
           placeholder="Select metric"
-          variant="inline"
           dropdownWidth="wide"
           shouldShowSelectedBadges={showLevels}
           noCapture
