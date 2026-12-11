@@ -14,7 +14,7 @@ import Head from "next/head";
 import { useInternalViewMode } from "@/src/features/feature-flags/hooks/useInternalViewMode";
 import { InternalViewModeDialog } from "@/src/features/feature-flags/components/InternalViewModeDialog";
 import { useRouter, type NextRouter } from "next/router";
-import { type UserNavigationItem } from "@/src/components/nav/UserMenuItems";
+import { type UserNavigationItem } from "@/src/features/app-shell/components/SidebarUserMenu";
 import { Toaster } from "@/src/components/ui/Toaster";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { VersionUpdateBanner } from "@/src/features/version-update/VersionUpdateBanner";

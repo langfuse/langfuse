@@ -7,7 +7,6 @@ import {
   SidebarNotifications,
   getActiveSidebarNotifications,
 } from "@/src/components/nav/SidebarNotifications";
-import { type UserNavigationItem } from "@/src/components/nav/UserMenuItems";
 import { useSidebarNotificationState } from "@/src/components/nav/useSidebarNotificationState";
 import { useSidebarVersionState } from "@/src/components/nav/useSidebarVersionState";
 import { env } from "@/src/env.mjs";
@@ -18,6 +17,7 @@ import { SidebarPanel } from "@/src/features/app-shell/components/SidebarPanel";
 import { SidebarOrganizationHeader } from "@/src/features/app-shell/components/SidebarOrganizationHeader";
 import {
   SidebarUserMenu,
+  type UserNavigationItem,
   type SidebarUser,
 } from "@/src/features/app-shell/components/SidebarUserMenu";
 import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
