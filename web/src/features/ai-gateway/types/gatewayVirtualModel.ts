@@ -147,7 +147,7 @@ const GatewayVirtualModelHeaderListSchema = z
     }
   });
 
-export const GatewayVirtualModelHeaderConfigSchema = z
+const GatewayVirtualModelHeaderConfigSchema = z
   .object({
     set: z
       .record(z.string(), z.string())
@@ -270,6 +270,36 @@ export const GatewayVirtualModelConfigSchema = z
 export type GatewayVirtualModelConfig = z.infer<
   typeof GatewayVirtualModelConfigSchema
 >;
+
+export const GatewayVirtualModelStoredHeaderConfigSchema = z
+  .object({
+    set: z.record(z.string(), z.string()).optional(),
+    remove: z.array(z.string()).optional(),
+    forward: z.array(z.string()).optional(),
+  })
+  .strict();
+
+/**
+ * Lightweight structural schema for already-validated configs read from the
+ * Redis `/resolve` cache and emitted on the `/resolve` v3 wire, avoiding
+ * save-time `JSON.stringify` / `TextEncoder` / regex passes on the hot path.
+ */
+export const GatewayVirtualModelStoredConfigSchema = z
+  .object({
+    defaultParams: z
+      .record(z.string(), GatewayVirtualModelJsonValueSchema)
+      .optional(),
+    overrideParams: z
+      .record(z.string(), GatewayVirtualModelJsonValueSchema)
+      .optional(),
+    dropParams: z.array(z.string()).optional(),
+    timeoutMs: z.number().int().optional(),
+    ttftTimeoutMs: z.number().int().optional(),
+    retries: z.number().int().optional(),
+    fallbackStatusCodes: z.array(z.number().int()).optional(),
+    headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
+  })
+  .strict();
 
 export const GatewayVirtualModelStepStrategySchema = z.enum(
   GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,

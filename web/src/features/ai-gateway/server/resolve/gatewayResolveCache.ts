@@ -25,7 +25,7 @@ import {
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { GatewayVirtualModelConfigSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { GatewayVirtualModelStoredConfigSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
@@ -46,7 +46,7 @@ const CachedVirtualModelStepSchema = z.object({
       connectionId: z.string(),
       model: z.string(),
       weight: z.number(),
-      config: GatewayVirtualModelConfigSchema.optional(),
+      config: GatewayVirtualModelStoredConfigSchema.optional(),
     }),
   ),
 });

@@ -28,9 +28,9 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
-  GatewayVirtualModelConfigSchema,
-  GatewayVirtualModelHeaderConfigSchema,
   GatewayVirtualModelStepStrategySchema,
+  GatewayVirtualModelStoredConfigSchema,
+  GatewayVirtualModelStoredHeaderConfigSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
@@ -398,15 +398,15 @@ const GatewayResolveVirtualModelSchema = z
 
 const GatewayResolveTargetRequestConfigSchema = z
   .object({
-    default_params: GatewayVirtualModelConfigSchema.shape.defaultParams,
-    override_params: GatewayVirtualModelConfigSchema.shape.overrideParams,
-    drop_params: GatewayVirtualModelConfigSchema.shape.dropParams,
-    timeout_ms: GatewayVirtualModelConfigSchema.shape.timeoutMs,
-    ttft_timeout_ms: GatewayVirtualModelConfigSchema.shape.ttftTimeoutMs,
-    retries: GatewayVirtualModelConfigSchema.shape.retries,
+    default_params: GatewayVirtualModelStoredConfigSchema.shape.defaultParams,
+    override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
+    drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
+    timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
+    ttft_timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.ttftTimeoutMs,
+    retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
     fallback_status_codes:
-      GatewayVirtualModelConfigSchema.shape.fallbackStatusCodes,
-    headers: GatewayVirtualModelHeaderConfigSchema.optional(),
+      GatewayVirtualModelStoredConfigSchema.shape.fallbackStatusCodes,
+    headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })
   .strict();
 export type GatewayResolveTargetRequestConfig = z.infer<

@@ -248,7 +248,7 @@ export class GatewayApiKeyAuthenticator {
     const isTruncated =
       rows.length > GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION;
     const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
-      const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
+      const steps = parseAndNormalizeVirtualModelSteps(row.steps);
       return steps && steps.length > 0
         ? [{ id: row.id, slug: row.slug, steps }]
         : [];
@@ -267,7 +267,7 @@ export class GatewayApiKeyAuthenticator {
       slug,
     });
     const exactSteps = exact
-      ? GatewayVirtualModelStepsSchema.safeParse(exact.steps).data
+      ? parseAndNormalizeVirtualModelSteps(exact.steps)
       : undefined;
     return exact && exactSteps && exactSteps.length > 0
       ? { id: exact.id, slug: exact.slug, steps: exactSteps }
@@ -705,14 +705,11 @@ function buildVirtualModelRouteSteps(
       ) {
         continue;
       }
-      const requestConfig = GatewayVirtualModelService.normalizeConfig(
-        target.config,
-      );
       targets.push({
         connection,
         providerModel: target.model,
         weight: target.weight,
-        ...(requestConfig ? { requestConfig } : {}),
+        ...(target.config ? { requestConfig: target.config } : {}),
       });
     }
     if (targets.length > 0) {
@@ -720,6 +717,25 @@ function buildVirtualModelRouteSteps(
     }
   }
   return steps;
+}
+
+function parseAndNormalizeVirtualModelSteps(
+  raw: unknown,
+): CachedVirtualModel["steps"] | undefined {
+  const steps = GatewayVirtualModelStepsSchema.safeParse(raw).data;
+  if (!steps) return undefined;
+  return steps.map((step) => ({
+    strategy: step.strategy,
+    targets: step.targets.map((target) => {
+      const config = GatewayVirtualModelService.normalizeConfig(target.config);
+      return {
+        connectionId: target.connectionId,
+        model: target.model,
+        weight: target.weight,
+        ...(config ? { config } : {}),
+      };
+    }),
+  }));
 }
 
 /** assertCanInvokeGateway denies the key when its stored roles, or for a user key its user's roles, do not grant gateway:invoke on the organization. */

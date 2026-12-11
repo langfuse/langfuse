@@ -587,12 +587,6 @@ impl TargetRequestConfig {
                 .is_some_and(|map| !map.is_empty())
             || !self.drop_params.is_empty()
     }
-
-    pub(crate) fn forwards_headers(&self) -> bool {
-        self.headers
-            .as_ref()
-            .is_some_and(|headers| !headers.forward.is_empty())
-    }
 }
 
 #[derive(Deserialize)]
@@ -680,26 +674,32 @@ impl RoutingPlan {
                 .any(|step| step.targets.len() > 1)
     }
 
-    pub(crate) fn any_target_forwards_headers(&self) -> bool {
-        self.first_step
-            .first_target
-            .request_config
-            .as_ref()
-            .is_some_and(TargetRequestConfig::forwards_headers)
-            || self.first_step.other_targets.iter().any(|target| {
-                target
-                    .request_config
-                    .as_ref()
-                    .is_some_and(TargetRequestConfig::forwards_headers)
-            })
-            || self.fallback_steps.iter().any(|step| {
-                step.targets.iter().any(|target| {
-                    target
-                        .request_config
-                        .as_ref()
-                        .is_some_and(TargetRequestConfig::forwards_headers)
-                })
-            })
+    pub(crate) fn forwarded_header_names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        let targets = std::iter::once(&self.first_step.first_target)
+            .chain(&self.first_step.other_targets)
+            .chain(
+                self.fallback_steps
+                    .iter()
+                    .flat_map(|step| step.targets.iter()),
+            );
+        for target in targets {
+            if let Some(headers) = target
+                .request_config
+                .as_ref()
+                .and_then(|config| config.headers.as_ref())
+            {
+                for name in &headers.forward {
+                    if !names
+                        .iter()
+                        .any(|existing: &&str| existing.eq_ignore_ascii_case(name))
+                    {
+                        names.push(name.as_str());
+                    }
+                }
+            }
+        }
+        names
     }
 
     pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {

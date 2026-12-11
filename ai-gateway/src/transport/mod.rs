@@ -83,15 +83,13 @@ pub(crate) fn request_headers(source: &HeaderMap, api_format: ApiFormat) -> Head
     }
 }
 
-/// Appends allowlisted caller headers onto `dest`, skipping any header listed
-/// as hop-by-hop via `Connection`. The control plane validates the allowlist.
-pub(crate) fn forward_allowlisted_headers(
-    source: &HeaderMap,
-    allowlist: &[String],
-    dest: &mut HeaderMap,
-) {
+/// Pre-filters incoming caller headers once to only the union of allowlisted
+/// `headers.forward` names across a routing plan, skipping hop-by-hop headers
+/// nominated by `Connection` and never retaining gateway credentials or cookies.
+pub(crate) fn prefilter_forwarded_headers(source: &HeaderMap, allowlist: &[&str]) -> HeaderMap {
+    let mut filtered = HeaderMap::new();
     if allowlist.is_empty() {
-        return;
+        return filtered;
     }
     for (name, value) in source {
         let lower = name.as_str();
@@ -99,6 +97,27 @@ pub(crate) fn forward_allowlisted_headers(
             .iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(lower));
         if allowed && !is_hop_by_hop(source, lower) {
+            filtered.append(name.clone(), value.clone());
+        }
+    }
+    filtered
+}
+
+/// Appends allowlisted caller headers from an already pre-filtered map onto `dest`.
+pub(crate) fn forward_allowlisted_headers(
+    prefiltered: &HeaderMap,
+    allowlist: &[String],
+    dest: &mut HeaderMap,
+) {
+    if allowlist.is_empty() || prefiltered.is_empty() {
+        return;
+    }
+    for (name, value) in prefiltered {
+        let lower = name.as_str();
+        if allowlist
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(lower))
+        {
             dest.append(name.clone(), value.clone());
         }
     }

@@ -125,7 +125,7 @@ pub(super) async fn forward(
     )
     .await?;
     // Capture the caller's body shape, then slice around `model` once for upstream delivery.
-    let (body_prefix, body_suffix) = split_upstream_body(
+    let (body_prefix, body_suffix, base_body) = split_upstream_body(
         route,
         body,
         model_range,
@@ -136,16 +136,19 @@ pub(super) async fn forward(
     capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
     capture.record_guardrails(&permit.guardrails);
 
-    let caller_headers = context
+    let forwarded_header_names = context
         .routing_plan()
-        .is_some_and(crate::resolution::RoutingPlan::any_target_forwards_headers)
-        .then(|| headers.clone());
+        .map(crate::resolution::RoutingPlan::forwarded_header_names)
+        .unwrap_or_default();
+    let caller_headers = (!forwarded_header_names.is_empty())
+        .then(|| transport::prefilter_forwarded_headers(headers, &forwarded_header_names));
     let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
         cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
         caller_headers,
+        base_body,
         body_prefix,
         body_suffix,
         streaming,
@@ -386,14 +389,16 @@ struct PreparedDestination {
 }
 
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
-/// JSON member so targets without parameter edits stream `[prefix, model, suffix]`
-/// without copying the body and sign `SigV4` payloads right before each send.
+/// JSON member (plus `base_body`, sharing the same underlying `Bytes` buffer) so
+/// targets without parameter edits stream `[prefix, model, suffix]` zero-copy and
+/// targets with edits emit zero-copy `Bytes::slice` chunks for untouched large fields.
 struct ForwardAttempts {
     destinations: DestinationClients,
     cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
     caller_headers: Option<HeaderMap>,
+    base_body: Bytes,
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
@@ -402,44 +407,31 @@ struct ForwardAttempts {
 }
 
 impl ForwardAttempts {
-    /// Computes the edited JSON body once per candidate on the CPU pool when
-    /// `request_config` has parameter edits, so large bodies stay off async
-    /// workers and same-target retries reuse the result. Returns `Ok(None)`
-    /// for targets with no edits so they stay on the zero-copy fast path.
+    /// Computes zero-copy chunked parameter edits once per candidate on the CPU
+    /// pool when `request_config` has parameter edits, so large bodies stay off
+    /// async workers, untouched members (`messages`, `input`) stay zero-copy
+    /// (~1x memory), and same-target retries reuse the result.
     async fn prepare_edited_body(
         &self,
         context: &ResolvedRequestContext,
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
-    ) -> Result<Option<Bytes>, ProviderError> {
+    ) -> Result<Option<request_params::EditedBody>, ProviderError> {
         let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
             return Ok(None);
         };
-        let model_bytes = Bytes::from(
-            serde_json::to_vec(connection.provider_model())
-                .map_err(|_| ProviderError::Configuration)?,
-        );
-        let assembled_len = self
-            .body_prefix
-            .len()
-            .checked_add(model_bytes.len())
-            .and_then(|len| len.checked_add(self.body_suffix.len()))
-            .ok_or(ProviderError::Configuration)?;
-        let prefix = self.body_prefix.clone();
-        let suffix = self.body_suffix.clone();
+        let base_body = self.base_body.clone();
+        let body_len = base_body.len();
+        let provider_model = connection.provider_model().to_owned();
         let owned_config = config.clone();
         let edited = self
             .cpu
             .run(
                 CpuJob::ParseRequest,
                 CpuClass::for_context(context),
-                assembled_len,
+                body_len,
                 move || {
-                    let mut assembled = Vec::with_capacity(assembled_len);
-                    assembled.extend_from_slice(&prefix);
-                    assembled.extend_from_slice(&model_bytes);
-                    assembled.extend_from_slice(&suffix);
-                    request_params::apply_param_edits(&assembled, &owned_config)
+                    request_params::apply_param_edits(&base_body, &provider_model, &owned_config)
                 },
             )
             .await
@@ -451,7 +443,7 @@ impl ForwardAttempts {
         &mut self,
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
-        edited_body: Option<&Bytes>,
+        edited_body: Option<&request_params::EditedBody>,
         consume_base_headers: bool,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
         let (client, url, extra_headers) = if let Some(prepared) = self.pre_resolved_direct.take() {
@@ -488,13 +480,24 @@ impl ForwardAttempts {
         );
 
         if let Some(mutated) = edited_body {
-            upstream_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(mutated.len()));
-            apply_connection_auth(&mut upstream_headers, &url, &[mutated.as_ref()], connection)?;
+            upstream_headers.insert(
+                header::CONTENT_LENGTH,
+                HeaderValue::from(mutated.content_length),
+            );
+            let slices: Vec<&[u8]> = mutated.chunks.iter().map(Bytes::as_ref).collect();
+            apply_connection_auth(&mut upstream_headers, &url, &slices, connection)?;
+            let stream = futures_util::stream::iter(
+                mutated
+                    .chunks
+                    .clone()
+                    .into_iter()
+                    .map(Ok::<Bytes, std::io::Error>),
+            );
             return Ok(client
                 .post(url)
                 .with_extension(DisableOtelPropagation)
                 .headers(upstream_headers)
-                .body(reqwest::Body::from(mutated.clone())));
+                .body(reqwest::Body::wrap_stream(stream)));
         }
 
         let model_bytes = Bytes::from(
@@ -667,7 +670,7 @@ async fn execute_single_attempt(
     execution: &mut InFlight,
     attempts: &mut ForwardAttempts,
     candidate: CandidateTarget,
-    edited_body: Option<&Bytes>,
+    edited_body: Option<&request_params::EditedBody>,
     attempt_index: usize,
     retry_index: usize,
     has_next_retry: bool,
@@ -704,10 +707,12 @@ async fn execute_single_attempt(
             execution
                 .capture
                 .begin_attempt(connection, attempt_index + 1);
-            execution
-                .capture
-                .update_spend_target(connection.provider(), pricing);
-            execution.capture.apply_target_params(request_config);
+            if retry_index == 0 {
+                execution
+                    .capture
+                    .update_spend_target(connection.provider(), pricing);
+                execution.capture.apply_target_params(request_config);
+            }
         }
     }
     *last_upstream = Some(UpstreamTarget::for_connection(
@@ -812,11 +817,9 @@ async fn handle_attempt_response(
         && response.status().is_success()
         && is_sse_response(response.headers())
     {
-        let status_code = response.status().as_u16();
-        let response_headers = response.headers().clone();
         return match await_first_token(response, api_format, ttft_deadline).await {
             Ok((response, prefix)) => AttemptOutcome::Done { response, prefix },
-            Err(ttft_error) => {
+            Err((ttft_error, status_code, response_headers)) => {
                 let (outcome, reason, provider_error) = match ttft_error {
                     TtftWaitError::Timeout => (
                         RelayOutcome::Timeout,
@@ -917,7 +920,7 @@ async fn await_first_token(
     mut response: reqwest::Response,
     api_format: ApiFormat,
     deadline: Instant,
-) -> Result<(reqwest::Response, Vec<Bytes>), TtftWaitError> {
+) -> Result<(reqwest::Response, Vec<Bytes>), (TtftWaitError, u16, HeaderMap)> {
     let mut probe = TtftProbe::new(api_format, response.headers());
     let mut prefix: Vec<Bytes> = Vec::new();
     let mut total_bytes = 0usize;
@@ -925,13 +928,20 @@ async fn await_first_token(
         let next = match tokio::time::timeout_at(deadline, response.chunk()).await {
             Ok(Ok(next)) => next,
             Ok(Err(error)) => {
-                return Err(if error.is_timeout() {
+                let kind = if error.is_timeout() {
                     TtftWaitError::Timeout
                 } else {
                     TtftWaitError::Transport
-                });
+                };
+                let status = response.status().as_u16();
+                let headers = std::mem::take(response.headers_mut());
+                return Err((kind, status, headers));
             }
-            Err(_) => return Err(TtftWaitError::Timeout),
+            Err(_) => {
+                let status = response.status().as_u16();
+                let headers = std::mem::take(response.headers_mut());
+                return Err((TtftWaitError::Timeout, status, headers));
+            }
         };
         let Some(chunk) = next else {
             return Ok((response, prefix));
@@ -1053,8 +1063,8 @@ async fn send_attempts_detached(
 }
 
 /// Applies `stream_options` and guardrail `redactions` once and returns zero-copy
-/// `(prefix, suffix)` slices bracketing the `model` JSON member. When no edits
-/// apply, slices directly into `body` with zero allocation.
+/// `(prefix, suffix, full)` slices sharing the same `Bytes` allocation. When no
+/// edits apply, slices directly into `body` with zero allocation.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "ownership releases the caller body when edits produce a single spliced buffer"
@@ -1066,7 +1076,7 @@ pub(super) fn split_upstream_body(
     streaming: bool,
     stream_options: &StreamOptions,
     redactions: Vec<crate::guardrails::redact::BodyEdit>,
-) -> Result<(Bytes, Bytes), ProviderError> {
+) -> Result<(Bytes, Bytes, Bytes), ProviderError> {
     if model_range.start > model_range.end || model_range.end > body.len() {
         return Err(ProviderError::Configuration);
     }
@@ -1076,12 +1086,11 @@ pub(super) fn split_upstream_body(
     if extra.is_none() && redactions.is_empty() {
         let prefix = body.slice(..model_range.start);
         let suffix = body.slice(model_range.end..);
-        return Ok((prefix, suffix));
+        return Ok((prefix, suffix, body));
     }
 
     let mut edits: Vec<(Range<usize>, &[u8])> =
-        Vec::with_capacity(1 + usize::from(extra.is_some()) + redactions.len());
-    edits.push((model_range.clone(), &[]));
+        Vec::with_capacity(usize::from(extra.is_some()) + redactions.len());
     if let Some((range, replacement)) = &extra {
         edits.push((range.clone(), replacement.as_slice()));
     }
@@ -1091,13 +1100,21 @@ pub(super) fn split_upstream_body(
             .map(|edit| (edit.range.clone(), edit.replacement.as_slice())),
     );
 
-    let mut split_offset = model_range.start;
+    let mut model_start = model_range.start;
+    let mut model_end = model_range.end;
     for (range, replacement) in &edits {
-        if range.end <= model_range.start && *range != model_range {
-            split_offset = split_offset
+        if range.end <= model_range.start {
+            model_start = model_start
                 .checked_add(replacement.len())
                 .and_then(|value| value.checked_sub(range.len()))
                 .ok_or(ProviderError::Configuration)?;
+            model_end = model_end
+                .checked_add(replacement.len())
+                .and_then(|value| value.checked_sub(range.len()))
+                .ok_or(ProviderError::Configuration)?;
+        } else if range.start < model_range.end {
+            // An edit overlapping the `model` value itself is invalid.
+            return Err(ProviderError::Configuration);
         }
     }
 
@@ -1105,10 +1122,14 @@ pub(super) fn split_upstream_body(
         crate::guardrails::redact::splice_bytes(&body, &mut edits)
             .ok_or(ProviderError::Configuration)?,
     );
-    if split_offset > spliced.len() {
+    if model_end > spliced.len() {
         return Err(ProviderError::Configuration);
     }
-    Ok((spliced.slice(..split_offset), spliced.slice(split_offset..)))
+    Ok((
+        spliced.slice(..model_start),
+        spliced.slice(model_end..),
+        spliced,
+    ))
 }
 
 #[cfg(test)]
@@ -1119,7 +1140,7 @@ mod tests {
     fn split_upstream_body_slices_zero_copy_when_no_edits_apply() {
         let raw = Bytes::from_static(br#"{"model":"route:coding","input":"hi"}"#);
         let range = super::super::model_range(&raw).unwrap();
-        let (prefix, suffix) = split_upstream_body(
+        let (prefix, suffix, full) = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -1130,6 +1151,7 @@ mod tests {
         .unwrap();
         assert_eq!(prefix.as_ref(), br#"{"model":"#);
         assert_eq!(suffix.as_ref(), br#","input":"hi"}"#);
+        assert_eq!(full.as_ref(), br#"{"model":"route:coding","input":"hi"}"#);
     }
 
     #[test]
@@ -1149,7 +1171,7 @@ mod tests {
                 replacement: br#""X""#.to_vec(),
             },
         ];
-        let (prefix, suffix) = split_upstream_body(
+        let (prefix, suffix, full) = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -1162,6 +1184,10 @@ mod tests {
         assert_eq!(
             reassembled,
             br#"{"before":"[REDACTED]","model":"gpt-5","after":"X"}"#
+        );
+        assert_eq!(
+            full.as_ref(),
+            br#"{"before":"[REDACTED]","model":"route:coding","after":"X"}"#
         );
     }
 

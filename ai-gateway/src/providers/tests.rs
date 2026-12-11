@@ -39,7 +39,7 @@ fn rewrite_body(
     model_range: Range<usize>,
     provider_model: &str,
 ) -> Result<Bytes, ProviderError> {
-    let (prefix, suffix) = forward::split_upstream_body(
+    let (prefix, suffix, _) = forward::split_upstream_body(
         Route::OpenAiResponses,
         body,
         model_range,
