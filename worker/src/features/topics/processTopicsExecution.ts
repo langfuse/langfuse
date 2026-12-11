@@ -90,6 +90,7 @@ import {
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
 import { buildTopicHierarchy } from "./hierarchy";
+import { mergeDuplicateLeaves, type MergeVerdict } from "./mergeJudge";
 
 /** Where a fit's run and assignments belong. */
 type FitScope = Pick<
@@ -866,6 +867,14 @@ async function clusterFacet(
       if (label && label.name === renamedFrom.get(group.id)?.name)
         metrics.result("naming", "name_kept");
     }
+    // Members per leaf stable ID before the hierarchy can give carried leaves new versions.
+    const membersByTopic = new Map(
+      topics.map((topic) => [
+        topic.topicId,
+        evidence.find((group) => group.id === topic.topicVersionId)?.members ??
+          [],
+      ]),
+    );
     if (env.LANGFUSE_TOPICS_HIERARCHY === "true" && !perLabel) {
       const hierarchy = await buildTopicHierarchy({
         models,
@@ -881,6 +890,45 @@ async function clusterFacet(
           ...run,
           config: { ...run.config, hierarchy: hierarchy.method },
         };
+    }
+    if (env.LANGFUSE_TOPICS_MERGE_JUDGE === "true") {
+      // The category is the label of a per-label map, else the leaf's parent, else the whole map.
+      const parentNames = new Map(
+        topics
+          .filter((topic) => topic.kind === "parent")
+          .map((topic) => [topic.topicId, topic.name]),
+      );
+      const merged = await mergeDuplicateLeaves({
+        models,
+        runId: run.id,
+        createdAt: run.createdAt,
+        facetName,
+        topics,
+        members: membersByTopic,
+        categoryOf: (leaf) => {
+          const label = perLabel ? primaryTopicLabel(leaf.labels) : null;
+          if (label) return { key: `label:${label}`, name: `label ${label}` };
+          if (leaf.parentTopicId)
+            return {
+              key: `parent:${leaf.parentTopicId}`,
+              name: `parent topic ${parentNames.get(leaf.parentTopicId) ?? ""}`,
+            };
+          return { key: "map", name: facetName ?? "this facet" };
+        },
+        previousVerdicts:
+          (previousRun?.config.mergeVerdicts as
+            | Record<string, MergeVerdict>
+            | undefined) ?? {},
+      });
+      topics = merged.topics;
+      run = {
+        ...run,
+        config: {
+          ...run.config,
+          mergeVerdicts: merged.verdicts,
+          merge: merged.stats,
+        },
+      };
     }
     run = await saveTopicRun({ ...run, topics });
     // Readback returns the persisted classifier precision before creating any memberships.
