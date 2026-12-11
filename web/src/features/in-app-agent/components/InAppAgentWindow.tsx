@@ -232,8 +232,6 @@ export type InAppAgentWindowMessage = {
   feedbackMessageId?: string;
   runId?: string;
   timestamp?: number;
-  /** Path of the page a user message was sent from. */
-  askedFrom?: string;
   role: InAppAgentMessageRole;
   content: InAppAgentMessageContent;
 };
@@ -478,11 +476,6 @@ export type InAppAgentWindowProps = {
   screenContextDescription: InAppAgentScreenContextDescription;
   /** Path of the page behind the assistant, which names the page tag. */
   currentPagePath?: string;
-  /**
-   * Classifies the page a question was asked from, where the caller knows
-   * more than the path, e.g. missing access. Defaults to the path alone.
-   */
-  describePage?: (path: string) => InAppAgentScreenContextDescription;
   quickActionContext: InAppAgentQuickActionContext;
   focusedQuickActions?: readonly InAppAgentQuickAction[];
   quickActionResetKey: string;
@@ -572,7 +565,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     quickActionResetKey,
     screenContextDescription,
     currentPagePath,
-    describePage,
     selectedConversationId,
     selectedConversationTitle,
     titleActions,
@@ -1028,7 +1020,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               }
               activityOutcome={executionUi.activityOutcome}
               onSubmitFeedback={onSubmitFeedback}
-              describePage={describePage}
             />
           </div>
         </ConversationScroller>
@@ -1171,7 +1162,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 <p id={pageTagId} className="flex min-w-0 pt-px">
                   <span className="sr-only">Page in context: </span>
                   <Tag
-                    text={pageContext.tag.currentLabel}
+                    text={pageContext.tag.label}
                     icon={pageContext.tag.icon}
                   />
                 </p>

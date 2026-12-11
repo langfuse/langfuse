@@ -19,13 +19,7 @@ import { getInAppAgentProjectRoute } from "@/src/features/in-app-agent/routeCont
 
 type InAppAgentPageContext = {
   /** Names the page. Absent where the page adds nothing beyond the project. */
-  tag?: {
-    /** On a message that was sent from the page. */
-    label: string;
-    /** While the page is the one on screen. */
-    currentLabel: string;
-    icon: IconComponent;
-  };
+  tag?: { label: string; icon: IconComponent };
   placeholder: string;
 };
 
@@ -35,16 +29,14 @@ function capitalize(text: string) {
 
 function entityPage(noun: string, icon: IconComponent): InAppAgentPageContext {
   return {
-    tag: { label: capitalize(noun), currentLabel: `This ${noun}`, icon },
+    tag: { label: `This ${noun}`, icon },
     placeholder: `Ask about this ${noun}…`,
   };
 }
 
 function listPage(plural: string, icon: IconComponent): InAppAgentPageContext {
-  const label = capitalize(plural);
-
   return {
-    tag: { label, currentLabel: label, icon },
+    tag: { label: capitalize(plural), icon },
     placeholder: `Ask about these ${plural}…`,
   };
 }
@@ -143,8 +135,7 @@ export function getInAppAgentPageContext(
 
   return {
     tag: {
-      label: sectionName ?? "Page",
-      currentLabel: sectionName ?? "This page",
+      label: sectionName ?? "This page",
       icon: sidebarEntry?.icon ?? AppWindow,
     },
     placeholder: "Ask about this page…",

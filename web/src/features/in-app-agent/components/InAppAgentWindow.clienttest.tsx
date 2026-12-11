@@ -825,39 +825,19 @@ describe("InAppAgentWindow composer", () => {
     ).toHaveAttribute("placeholder", "Ask a follow-up…");
   });
 
-  it("tags the field with the page on screen and each question with the page it was asked from", () => {
+  it("tags the field with the page on screen, except on project home", () => {
     const { rerender } = render(
       windowElement({
         currentPagePath: "/project/project-1/sessions/session-1",
         screenContextDescription: { type: "session", id: "session-1" },
-        messages: [
-          {
-            id: "user-1",
-            role: "user",
-            askedFrom: "/project/project-1/traces",
-            content: { type: "text", text: "What failed overnight?" },
-          },
-          {
-            id: "user-2",
-            role: "user",
-            askedFrom: "/project/project-1",
-            content: { type: "text", text: "And this week?" },
-          },
-        ],
       }),
     );
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
-    // Project home adds nothing beyond the project, so only the first
-    // question carries a tag.
-    const askedFromLabels = screen.getAllByText("Asked from");
-    expect(askedFromLabels).toHaveLength(1);
-    expect(askedFromLabels[0]?.parentElement).toHaveTextContent(
-      "Asked from Traces",
-    );
 
+    // Project home adds nothing beyond the project.
     rerender(
       windowElement({
         currentPagePath: "/project/project-1",
@@ -878,48 +858,36 @@ describe("InAppAgentWindow composer", () => {
       windowElement({
         currentPagePath: "/project/project-1/topics",
         screenContextDescription: { type: "page" },
-        describePage: () => ({ type: "page" }),
-        messages: [
-          {
-            id: "user-1",
-            role: "user",
-            askedFrom: "/project/project-1/topics",
-            content: { type: "text", text: "What are users asking about?" },
-          },
-        ],
       }),
     );
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAccessibleDescription(/^Page in context:\s*This page$/);
-    expect(screen.getByText("Asked from").parentElement).toHaveTextContent(
-      "Asked from Page",
-    );
   });
 
   it("names a page without its own name as the sidebar does", () => {
-    render(
+    const { rerender } = render(
       windowElement({
         currentPagePath: "/project/project-1/annotation-queues",
         screenContextDescription: { type: "page" },
-        messages: [
-          {
-            id: "user-1",
-            role: "user",
-            askedFrom: "/project/project-1/evals",
-            content: { type: "text", text: "Which evaluators are failing?" },
-          },
-        ],
       }),
     );
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAccessibleDescription(/^Page in context:\s*Human annotation$/);
-    expect(screen.getByText("Asked from").parentElement).toHaveTextContent(
-      "Asked from Evaluators",
+
+    rerender(
+      windowElement({
+        currentPagePath: "/project/project-1/evals",
+        screenContextDescription: { type: "page" },
+      }),
     );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*Evaluators$/);
   });
 
   it("does not settle mid-turn assistant text while the run is still working", () => {

@@ -17,11 +17,6 @@ vi.mock("@langfuse/shared/src/server", () => ({
   redis: null,
 }));
 
-import {
-  deserializeInAppAgentDisplayState,
-  projectInAppAgentMessagesForDisplay,
-  serializeInAppAgentDisplayState,
-} from "@/src/features/in-app-agent/lib/display";
 import { getBackgroundConversationSnapshot } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { getConversationSnapshotFromEvents } from "@/src/features/in-app-agent/server/conversationSnapshot";
 
@@ -51,56 +46,6 @@ describe("getBackgroundConversationSnapshot", () => {
         toolCallId: "tool-call-1",
         content: IN_APP_AGENT_SILENT_MCP_OUTPUT_MESSAGE,
       },
-    ]);
-  });
-
-  it("carries the page a persisted question was asked from to its displayed message", () => {
-    const snapshot = getConversationSnapshotFromEvents([
-      {
-        sequenceNumber: 0,
-        runId: "run-1",
-        createdAt: new Date("2026-08-05T00:00:00.000Z"),
-        event: {
-          type: EventType.RUN_STARTED,
-          threadId: "conversation-1",
-          runId: "run-1",
-          input: {
-            threadId: "conversation-1",
-            runId: "run-1",
-            state: null,
-            messages: [
-              { id: "user-1", role: "user", content: "Why is this slow?" },
-            ],
-            tools: [],
-            context: [
-              {
-                description: "current_url",
-                value: JSON.stringify({
-                  pathname: "/project/project-1/traces/trace-1",
-                  searchParams: [{ key: "observation", value: "span-1" }],
-                  hash: "",
-                }),
-              },
-            ],
-            forwardedProps: {},
-          },
-        },
-      },
-    ]);
-    // The browser reads the display state off the wire.
-    const displayState = deserializeInAppAgentDisplayState(
-      JSON.parse(
-        JSON.stringify(serializeInAppAgentDisplayState(snapshot.displayState)),
-      ),
-    );
-
-    expect(
-      projectInAppAgentMessagesForDisplay(snapshot.messages, displayState),
-    ).toEqual([
-      expect.objectContaining({
-        id: "user-1",
-        askedFrom: "/project/project-1/traces/trace-1?observation=span-1",
-      }),
     ]);
   });
 

@@ -2,13 +2,11 @@ import { InAppAgentWidgetCard } from "./InAppAgentWidgetCard/InAppAgentWidgetCar
 import { useState } from "react";
 import { ChevronRight } from "@langfuse/icons";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { cn } from "@/src/utils/tailwind";
 import { InAppAgentMessage } from "./InAppAgentMessage";
 import { InAppAgentQuestionnaireSummary } from "./InAppAgentQuestionnaireSummary/InAppAgentQuestionnaireSummary";
 import { getInAppAgentActivityProgressLabel } from "./utils/utils";
 import type { buildConversationDisplayItems } from "../fns/buildConversationDisplayItems";
-import { getInAppAgentPageContext } from "../pageContext";
 import type { SettledActivityOutcome } from "../lib/backgroundExecutionSession";
 import type {
   InAppAgentWindowMessage,
@@ -207,7 +205,6 @@ export function InAppAgentConversationMessages({
   isConversationInteractionDisabled = false,
   activityOutcome,
   onSubmitFeedback,
-  describePage,
 }: {
   displayItems: ReturnType<typeof buildConversationDisplayItems>;
   isExpanded: boolean;
@@ -215,7 +212,6 @@ export function InAppAgentConversationMessages({
   isConversationInteractionDisabled?: boolean;
   activityOutcome?: SettledActivityOutcome;
   onSubmitFeedback?: InAppAgentWindowProps["onSubmitFeedback"];
-  describePage?: InAppAgentWindowProps["describePage"];
 }) {
   const lastUserIndex = displayItems.findLastIndex(
     (item) => item.type === "user",
@@ -236,18 +232,11 @@ export function InAppAgentConversationMessages({
     >
       {displayItems.map((item, index) => {
         if (item.type === "user") {
-          const askedFromTag = item.message.askedFrom
-            ? getInAppAgentPageContext(
-                item.message.askedFrom,
-                describePage?.(item.message.askedFrom),
-              ).tag
-            : undefined;
-
           return (
             <li
               key={item.message.id}
               className={cn(
-                "ml-auto flex w-fit max-w-5/6 flex-col items-end gap-1.5",
+                "ml-auto w-fit max-w-5/6",
                 item.hasPreviousMessage && "mt-5",
               )}
             >
@@ -256,12 +245,6 @@ export function InAppAgentConversationMessages({
                 content={item.message.content}
                 isCompact={!isExpanded}
               />
-              {askedFromTag ? (
-                <p className="flex max-w-full">
-                  <span className="sr-only">Asked from </span>
-                  <Tag text={askedFromTag.label} icon={askedFromTag.icon} />
-                </p>
-              ) : null}
             </li>
           );
         }

@@ -958,8 +958,8 @@ export const NoPageTag = meta.story({
   },
 });
 
-/** Each question keeps the page it was asked from. */
-export const AskedFromTags = meta.story({
+/** After the first question the field keeps the page tag. */
+export const PageTagFollowUp = meta.story({
   args: {
     selectedConversationId: "conversation-1",
     selectedConversationTitle: "Latency outliers",
@@ -969,7 +969,6 @@ export const AskedFromTags = meta.story({
       {
         id: "user-1",
         role: "user",
-        askedFrom: "/project/project-1/traces/trace-1",
         content: { type: "text", text: "Why is this trace slow?" },
       },
       {
@@ -983,7 +982,6 @@ export const AskedFromTags = meta.story({
       {
         id: "user-2",
         role: "user",
-        askedFrom: "/project/project-1",
         content: { type: "text", text: "How did cost change this week?" },
       },
       {
