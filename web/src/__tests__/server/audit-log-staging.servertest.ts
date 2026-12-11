@@ -381,7 +381,7 @@ describe("audit log staging", () => {
       );
       expect(found).toEqual([{ id: row.id }]);
       const actorLines = info.mock.calls.filter(([message]) =>
-        String(message).startsWith("Audit log:"),
+        String(message).startsWith("[AUDIT LOG]"),
       );
       expect(actorLines).toHaveLength(1);
     });

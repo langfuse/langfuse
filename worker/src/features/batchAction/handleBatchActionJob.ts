@@ -29,6 +29,7 @@ import {
   getTraceIdentifierStream,
 } from "../database-read-stream/getDatabaseReadStream";
 import { env } from "../../env";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { Job, Queue } from "bullmq";
 import {
   processAddObservationsToQueue,
@@ -134,18 +135,22 @@ async function processActionChunk(
         break;
 
       case "score-delete":
-        logger.info(
-          `Batch deleting ${chunkIds.length} scores in project ${projectId} requested by user ${userId ?? "unknown"}`,
-          { projectId, scoreIds: chunkIds, actorType: "USER", userId },
-        );
+        if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
+          logger.info(
+            `Batch deleting ${chunkIds.length} scores in project ${projectId} requested by user ${userId ?? "unknown"}`,
+            { projectId, scoreIds: chunkIds, actorType: "USER", userId },
+          );
+        }
         await processClickhouseScoreDelete(projectId, chunkIds);
         break;
 
       case "dataset-delete":
-        logger.info(
-          `Batch deleting ${chunkIds.length} datasets in project ${projectId} requested by user ${userId ?? "unknown"}`,
-          { projectId, datasetIds: chunkIds, actorType: "USER", userId },
-        );
+        if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
+          logger.info(
+            `Batch deleting ${chunkIds.length} datasets in project ${projectId} requested by user ${userId ?? "unknown"}`,
+            { projectId, datasetIds: chunkIds, actorType: "USER", userId },
+          );
+        }
         await processDeleteDatasets(projectId, chunkIds);
         break;
 
@@ -236,10 +241,12 @@ export const handleBatchActionJob = async (
       userId,
     } = batchActionEvent;
 
-    logger.info(
-      `Processing batch action ${actionId} in project ${projectId} requested by user ${userId ?? "unknown"}`,
-      { projectId, actionId, actorType: "USER", userId },
-    );
+    if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
+      logger.info(
+        `Processing batch action ${actionId} in project ${projectId} requested by user ${userId ?? "unknown"}`,
+        { projectId, actionId, actorType: "USER", userId },
+      );
+    }
 
     if (type === BatchActionType.Create && !targetId) {
       throw new Error(`Target ID is required for create action`);

@@ -21,6 +21,7 @@ import {
   stageAuditLogEvents,
   type StageAuditLogEventInput,
 } from "@langfuse/shared/src/server";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "@/src/env.mjs";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
@@ -118,9 +119,10 @@ const STAGED_RECORD_SELECT = {
   createdAt: true,
 } satisfies Prisma.AuditLogSelect;
 
-// Mirrors each audit log record into the application logs so that actors can be
-// correlated with web/worker log lines (e.g. trace deletions) without querying
-// the audit_logs table. Only ids are logged, no emails or names.
+// Mirrors each audit log record into the application logs, unless
+// LANGFUSE_LOG_AUDIT_EVENTS is false, so that actors can be correlated with
+// web/worker log lines without querying the audit_logs table. Only ids are
+// logged, no emails or names.
 function logAuditEvent(
   log: AuditLog,
   actor: {
@@ -132,6 +134,10 @@ function logAuditEvent(
     publicKey?: string;
   },
 ) {
+  if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS !== "true") {
+    return;
+  }
+
   let actorLabel = actor.userId;
   if (actor.type === AuditLogRecordType.API_KEY) {
     actorLabel = actor.publicKey
@@ -140,7 +146,7 @@ function logAuditEvent(
   }
 
   logger.info(
-    `Audit log: ${log.resourceType}.${log.action} ${log.resourceId} by ${actor.type} ${actorLabel}`,
+    `[AUDIT LOG] ${log.resourceType}.${log.action} ${log.resourceId} by ${actor.type} ${actorLabel}`,
     {
       auditLog: true,
       resourceType: log.resourceType,
@@ -161,11 +167,10 @@ export async function auditLog(
   prisma?: typeof _prisma | Prisma.TransactionClient,
 ) {
   // Audit log records are an enterprise feature, so they are only persisted
-  // when the instance is licensed for them. logAuditEvent below is deliberately
-  // NOT gated: it is operator telemetry rather than the audited record itself
+  // when the instance is licensed for them. logAuditEvent below is not gated on
+  // the license: it is operator telemetry rather than the audited record itself
   // (ids only, no before/after diff), it is the sole actor trail for mutations
-  // that have no parallel logger call of their own, and the actor logging added
-  // alongside it elsewhere — batch actions, trace deletion — is ungated too.
+  // that have no parallel logger call of their own.
   const persistRecord = isAuditLogEnabled();
   // Persisted records are also staged for ClickHouse. The worker relay that
   // drains the staging table runs under the same license condition.
