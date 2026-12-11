@@ -3,9 +3,7 @@ import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
-import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
-import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
@@ -26,19 +24,10 @@ import {
   type ComponentProps,
 } from "react";
 import { StringParam, useQueryParam } from "use-query-params";
-import {
-  DASHBOARD_AGGREGATION_OPTIONS,
-  toAbsoluteTimeRange,
-} from "@/src/utils/date-range-utils";
+import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
-import {
-  usePresetLockedOn,
-  usePresetsFooterLock,
-  useDataHistoryLock,
-} from "@/src/features/plan-locks/hooks";
-import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
+import { useDataHistoryLock } from "@/src/features/plan-locks/hooks";
 import Page from "@/src/components/layouts/Page";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -65,6 +54,10 @@ import { Button } from "@/src/components/ui/button";
 import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
 import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/components/ConnectedHomeDashboardSelect";
+import { HaloHome } from "@/src/features/dashboard/components/HaloHome";
+import { HomeTimeRangePicker } from "@/src/features/dashboard/components/HomeTimeRangePicker";
+import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
+import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 
 const WIDGET_FILTER_DEBOUNCE_MS = 600;
@@ -75,6 +68,7 @@ const WIDGET_FILTER_DEBOUNCE_MS = 600;
 // session landed (via the scheduler reset key below).
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
+  const hasHalo = useIsInAppAgentLauncherVisible();
   if (readPath === "unknown") {
     return (
       <Page withPadding scrollable headerProps={{ title: "Home" }}>
@@ -83,6 +77,9 @@ export default function ProjectHomePage() {
         </div>
       </Page>
     );
+  }
+  if (hasHalo) {
+    return <HaloHome readPath={readPath} />;
   }
   return <HomeDashboard readPath={readPath} />;
 }
@@ -97,27 +94,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   );
   const projectId = router.query.projectId as string;
   const { project } = useQueryProjectOrOrganization();
-  const { data: hasTracingConfigured, isLoading: isTracingCheckLoading } =
-    api.traces.hasTracingConfigured.useQuery(
-      { projectId },
-      {
-        enabled: Boolean(projectId),
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-      },
-    );
-  const tracingCheckCaptured = useRef(false);
-  useEffect(() => {
-    if (hasTracingConfigured !== undefined && !tracingCheckCaptured.current) {
-      capture("onboarding:tracing_check_active", {
-        active: hasTracingConfigured,
-      });
-      tracingCheckCaptured.current = true;
-    }
-  }, [hasTracingConfigured, capture]);
+  const { hasTracingConfigured, isTracingCheckLoading } =
+    useTracingCheck(projectId);
   const { timeRange, setTimeRange } = useDashboardDateRange();
   const isV4 = readPath === "v4";
   const metricsVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -127,10 +105,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     [timeRange],
   );
   const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
-
-  const lookbackLimit = useEntitlementLimit("data-access-days");
-  const presetLockedOn = usePresetLockedOn();
-  const presetsFooterLock = usePresetsFooterLock();
 
   const [userFilterState, setUserFilterState] = useQueryFilterState(
     [],
@@ -200,8 +174,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       internal: "internalValue",
     },
   ];
-
-  const dashboardTimeRangePresets = DASHBOARD_AGGREGATION_OPTIONS;
 
   const environmentFilter = useMemo(
     () =>
@@ -544,29 +516,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           ),
         }}
       >
-        <PageHeaderControlsPortal>
-          <TimeRangePicker
-            presetLockedOn={presetLockedOn}
-            presetsFooter={
-              presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
-            }
-            timeRange={timeRange}
-            onTimeRangeChange={setTimeRange}
-            timeRangePresets={dashboardTimeRangePresets}
-            className="my-0 max-w-full overflow-x-auto"
-            triggerClassName="px-2"
-            disabled={
-              lookbackLimit
-                ? {
-                    before: new Date(
-                      new Date().getTime() -
-                        lookbackLimit * 24 * 60 * 60 * 1000,
-                    ),
-                  }
-                : undefined
-            }
-          />
-        </PageHeaderControlsPortal>
+        <HomeTimeRangePicker
+          timeRange={timeRange}
+          onTimeRangeChange={setTimeRange}
+        />
         {dataHistoryLock && <DataHistoryNote {...dataHistoryLock} />}
         <DashboardBlocksProvider
           key={`${projectId}:${dashboardId}`}

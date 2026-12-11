@@ -246,6 +246,25 @@ function ConcurrentConversationProbe({
   );
 }
 
+function HomeAskBoxProbe() {
+  const { open, openAssistant, setHomeAskInput } = useInAppAiAgent();
+
+  return (
+    <>
+      <textarea aria-label="Home Ask box" ref={setHomeAskInput} />
+      <button
+        type="button"
+        onClick={() => {
+          openAssistant("top_nav");
+        }}
+      >
+        Launcher
+      </button>
+      <p>{open ? "Halo open" : "Halo closed"}</p>
+    </>
+  );
+}
+
 function providerProbe(conversationId: string | null) {
   return (
     <InAppAiAgentProvider defaultOpen>
@@ -1075,6 +1094,19 @@ describe("in-app agent execution", () => {
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("puts the cursor in Home's Ask box instead of docking beside it", () => {
+    render(
+      <InAppAiAgentProvider>
+        <HomeAskBoxProbe />
+      </InAppAiAgentProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
+
+    expect(screen.getByRole("textbox", { name: "Home Ask box" })).toHaveFocus();
+    expect(screen.getByText("Halo closed")).toBeVisible();
   });
 });
 

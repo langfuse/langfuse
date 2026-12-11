@@ -5,6 +5,7 @@ type HaloIconVariant =
   | "launcher"
   | "launcherActive"
   | "intro"
+  | "heading"
   | "activityAccent"
   | "activityDestructive"
   | "field";
@@ -16,6 +17,7 @@ const haloIconVariants: Record<
   launcher: { size: "base" },
   launcherActive: { size: "base", className: "text-primary-accent" },
   intro: { size: "xl", color: "muted" },
+  heading: { size: "xl" },
   activityAccent: { size: "base", className: "text-primary-accent mt-0.5" },
   activityDestructive: {
     size: "base",

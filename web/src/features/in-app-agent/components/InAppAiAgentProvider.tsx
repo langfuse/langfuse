@@ -105,7 +105,9 @@ export type InAppAgentEntryPoint =
   | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
-  | "skill_editor";
+  | "skill_editor"
+  | "home_composer"
+  | "home_continue";
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -131,6 +133,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   openAssistant: () => false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
+  homeAskInput: null,
+  setHomeAskInput: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
@@ -141,6 +145,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   messages: [],
   liveMessageVersion: 0,
   conversations: [],
+  isLoadingConversations: false,
   hasMoreConversations: false,
   isLoadingMoreConversations: false,
   activityByConversationId: new Map(),
@@ -187,11 +192,23 @@ type InAppAiAgentContextType = {
   isAvailable: boolean;
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
-  /** Returns false and opens the disabled dialog when AI features are off. */
-  openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /**
+   * Returns false and opens the disabled dialog when AI features are off;
+   * `afterEnable` then runs once they are turned on from that dialog.
+   */
+  openAssistant: (
+    source: InAppAgentEntryPoint,
+    options?: { afterEnable?: () => void },
+  ) => boolean;
   /** Desktop only; a phone always shows the drawer. */
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
+  /**
+   * Home's Ask box while it is mounted. Halo never docks beside it: there it
+   * is closed or full page, and the launcher puts the cursor in the box.
+   */
+  homeAskInput: HTMLTextAreaElement | null;
+  setHomeAskInput: (input: HTMLTextAreaElement | null) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
@@ -203,6 +220,8 @@ type InAppAiAgentContextType = {
   messages: InAppAiAgentMessage[];
   liveMessageVersion: number;
   conversations: InAppAiAgentConversation[];
+  /** True until the first page of conversations has loaded. */
+  isLoadingConversations: boolean;
   hasMoreConversations: boolean;
   isLoadingMoreConversations: boolean;
   /** Conversations wanting attention, by id. */
@@ -320,6 +339,10 @@ function InAppAiAgentProviderInner({
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
+  const afterEnableRef = useRef<(() => void) | null>(null);
+  const [homeAskInput, setHomeAskInput] = useState<HTMLTextAreaElement | null>(
+    null,
+  );
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -332,6 +355,8 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
+  const isOnHome = homeAskInput !== null;
+  const isOpen = open && !(isOnHome && layoutMode !== "full");
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -355,7 +380,7 @@ function InAppAiAgentProviderInner({
       { projectId },
       {
         // The server rejects the query while AI features are off.
-        enabled: canUseAssistant && open,
+        enabled: canUseAssistant && (open || homeAskInput !== null),
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -395,6 +420,7 @@ function InAppAiAgentProviderInner({
       [],
     [conversationListQuery.data?.pages],
   );
+  const isLoadingConversations = conversationListQuery.isLoading;
   const hasMoreConversations = conversationListQuery.hasNextPage === true;
   const isLoadingMoreConversations = conversationListQuery.isFetchingNextPage;
 
@@ -465,7 +491,7 @@ function InAppAiAgentProviderInner({
     enabled: canUseAssistant,
     // Only what the user can actually see counts as looked at; a selected
     // conversation behind a closed window has not been read.
-    visibleConversationId: open ? selectedConversationId : null,
+    visibleConversationId: isOpen ? selectedConversationId : null,
   });
 
   // What the window titles itself by. Three sources, because no single one
@@ -1274,31 +1300,48 @@ function InAppAiAgentProviderInner({
         attachToConversation(selectedConversationId).catch(() => undefined);
       }
 
+      if (nextOpen && isOnHome && layoutMode !== "full") {
+        setLayoutMode("full");
+      }
+
       setOpen(nextOpen);
     },
     [
       attachToConversation,
+      isOnHome,
+      layoutMode,
       leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
+      setLayoutMode,
       setOpen,
     ],
   );
 
   const openAssistant = useCallback(
-    (source: InAppAgentEntryPoint) => {
+    (source: InAppAgentEntryPoint, options?: { afterEnable?: () => void }) => {
       capture("in_app_agent:entry_point_click", { source });
 
       if (organization && !organization.aiFeaturesEnabled) {
+        afterEnableRef.current = options?.afterEnable ?? null;
         openEnableDialogRef.current?.(source);
+        return false;
+      }
+
+      if (
+        homeAskInput &&
+        layoutMode !== "full" &&
+        (source === "top_nav" || source === "keyboard_shortcut")
+      ) {
+        homeAskInput.focus();
         return false;
       }
 
       setAgentOpen(true);
       return true;
     },
-    [capture, organization, setAgentOpen],
+    [capture, homeAskInput, layoutMode, organization, setAgentOpen],
   );
 
   const isCancellingRun = Boolean(
@@ -1487,11 +1530,13 @@ function InAppAiAgentProviderInner({
   const value = useMemo<InAppAiAgentContextType>(
     () => ({
       isAvailable: true,
-      open,
+      open: isOpen,
       setOpen: setAgentOpen,
       openAssistant,
       layoutMode,
       setLayoutMode,
+      homeAskInput,
+      setHomeAskInput,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1506,6 +1551,7 @@ function InAppAiAgentProviderInner({
       messages: messagesWithUiState,
       liveMessageVersion,
       conversations,
+      isLoadingConversations,
       hasMoreConversations,
       isLoadingMoreConversations,
       activityByConversationId,
@@ -1534,7 +1580,10 @@ function InAppAiAgentProviderInner({
       conversations,
       effectiveError,
       hasMoreConversations,
+      homeAskInput,
+      isLoadingConversations,
       isLoadingMoreConversations,
+      isOpen,
       isRunning,
       isSelectedConversationHydrating,
       selectedConversationTitle,
@@ -1544,7 +1593,6 @@ function InAppAiAgentProviderInner({
       loadMoreConversations,
       liveMessageVersion,
       messagesWithUiState,
-      open,
       openAssistant,
       execution,
       effectivePendingToolApprovals,
@@ -1573,7 +1621,10 @@ function InAppAiAgentProviderInner({
         <InAppAgentDisabledDialogController
           organizationId={organization?.id}
           onEnabled={() => {
+            const afterEnable = afterEnableRef.current;
+            afterEnableRef.current = null;
             setAgentOpen(true);
+            afterEnable?.();
           }}
         >
           {({ openDialog }) => {

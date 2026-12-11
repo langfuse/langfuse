@@ -7,11 +7,15 @@ import {
   Clock,
   Coins,
   Database,
+  FileJson,
   FilePlus,
   FlaskConical,
   GitCompareArrows,
   Layers,
+  LayoutDashboard,
+  Lightbulb,
   ListChecks,
+  ListTree,
   MessageSquareText,
   Radar,
   ScanSearch,
@@ -44,6 +48,16 @@ export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS: Record<
   dashboards: "Dashboards",
 };
 
+export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS: Record<
+  InAppAgentQuickActionContext,
+  IconComponent
+> = {
+  observability: ListTree,
+  prompts: FileJson,
+  evaluation: Lightbulb,
+  dashboards: LayoutDashboard,
+};
+
 export type InAppAgentQuickAction = {
   id: string;
   label: string;
@@ -62,7 +76,8 @@ export type InAppAgentSubmitOptions = {
     | "new-dashboard-modal"
     | "command_menu"
     | "evaluators-empty-state"
-    | "skill-editor";
+    | "skill-editor"
+    | "home_composer";
 };
 
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage
