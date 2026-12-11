@@ -2,19 +2,13 @@ import { Pencil, Trash2 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button } from "@/src/components/design-system/Button/Button";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import {
-  GATEWAY_MCP_AUTH_LABELS,
-  GATEWAY_MCP_CAPABILITY_LABELS,
-} from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
-import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
-import { getGatewayMcpServerInitials } from "@/src/features/ai-gateway/fns/getGatewayMcpServerInitials";
+import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export type GatewayMcpServersTableProps = {
@@ -30,16 +24,6 @@ export type GatewayMcpServersTableProps = {
   onDeleteServer: (row: GatewayMcpServerRow) => void;
 };
 
-const serverCellSkeleton = (
-  <div className="flex items-center gap-2.5">
-    <div className="bg-skeleton size-7 shrink-0 rounded-md" />
-    <div className="flex flex-col gap-1">
-      <div className="bg-skeleton h-3.5 w-28 rounded-md" />
-      <div className="bg-skeleton h-3 w-44 rounded-md" />
-    </div>
-  </div>
-);
-
 const serverColumn = createTableColumn<
   GatewayMcpServerRow,
   GatewayMcpServerRow["name"]
@@ -48,29 +32,16 @@ const serverColumn = createTableColumn<
   id: "server",
   header: "Server",
   size: 320,
-  minSize: 220,
+  minSize: 180,
   enableResizing: false,
-  loadingCell: serverCellSkeleton,
+  loadingCell: <SkeletonText length={16} />,
   renderCell: (_name, { row }) => (
-    <div className="ph-no-capture flex min-w-0 items-center gap-2.5">
-      <span className="bg-muted text-foreground flex size-7 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-bold">
-        {getGatewayMcpServerInitials(row.original.name)}
-      </span>
-      <div className="flex min-w-0 flex-col">
-        <span
-          className="text-foreground truncate font-mono text-xs font-bold"
-          title={row.original.name}
-        >
-          {row.original.name}
-        </span>
-        <span
-          className="text-muted-foreground truncate font-mono text-xs"
-          title={row.original.url}
-        >
-          {row.original.url}
-        </span>
-      </div>
-    </div>
+    <span
+      className="ph-no-capture text-foreground truncate font-mono text-xs"
+      title={row.original.name}
+    >
+      {row.original.name}
+    </span>
   ),
 });
 
@@ -81,7 +52,7 @@ const authColumn = createTableColumn<
   accessorFn: (row) => row.authType,
   id: "authentication",
   header: "Authentication",
-  size: 150,
+  size: 160,
   minSize: 120,
   enableResizing: false,
   loadingCell: <SkeletonText length={8} />,
@@ -94,44 +65,9 @@ const authColumn = createTableColumn<
   ),
 });
 
-const capabilitiesColumn = createTableColumn<
-  GatewayMcpServerRow,
-  GatewayMcpServerRow["disabledCapabilities"]
->({
-  accessorFn: (row) => row.disabledCapabilities,
-  id: "capabilities",
-  header: "Capabilities",
-  size: 260,
-  minSize: 160,
-  hideBelowMd: true,
-  enableResizing: false,
-  loadingCell: <SkeletonText length={24} />,
-  renderCell: (disabledCapabilities) => {
-    const enabled = getEnabledGatewayMcpCapabilities(
-      disabledCapabilities ?? [],
-    );
-    const label =
-      enabled.length > 0
-        ? enabled
-            .map((capability) => GATEWAY_MCP_CAPABILITY_LABELS[capability])
-            .join(", ")
-        : "None";
-
-    return (
-      <span
-        className="text-muted-foreground block truncate text-xs"
-        title={label}
-      >
-        {label}
-      </span>
-    );
-  },
-});
-
 const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
   serverColumn,
   authColumn,
-  capabilitiesColumn,
 ];
 
 export function GatewayMcpServersTable({
@@ -148,15 +84,17 @@ export function GatewayMcpServersTable({
 }: GatewayMcpServersTableProps) {
   const isFiltered = search.value.trim().length > 0;
 
-  const connectColumn = createConnectColumn(onConnectServer);
-
   return (
     <TableCard
       tableName="gateway-mcp-servers"
       height="fill"
-      columns={[selectColumn, ...STATIC_COLUMNS, connectColumn]}
+      columns={[selectColumn, ...STATIC_COLUMNS]}
       data={data}
       onRowClick={onRowClick}
+      primaryAction={(row) => ({
+        text: "Connect",
+        onClick: () => onConnectServer(row),
+      })}
       actions={
         canManage
           ? (row) => [
@@ -188,37 +126,4 @@ export function GatewayMcpServersTable({
       }
     />
   );
-}
-
-function createConnectColumn(
-  onConnectServer: (row: GatewayMcpServerRow) => void,
-) {
-  return createTableColumn<GatewayMcpServerRow, string>({
-    accessorFn: (row) => row.id,
-    id: "connect",
-    header: "",
-    size: 108,
-    minSize: 96,
-    enableResizing: false,
-    loadingCell: <SkeletonText length={8} />,
-    renderCell: (_id, { row }) => {
-      const handleConnectClick = (
-        event: React.MouseEvent<HTMLButtonElement>,
-      ) => {
-        event.stopPropagation();
-        onConnectServer(row.original);
-      };
-
-      return (
-        <div className="flex justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            text="Connect"
-            onClick={handleConnectClick}
-          />
-        </div>
-      );
-    },
-  });
 }
