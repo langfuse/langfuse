@@ -63,7 +63,6 @@ declare module "next-auth" {
         } & DefaultSession["user"])
       | null; // null if user does not exist anymore in the database but has active jwt
 
-    // The user with their orgs and readable projects; absent when the session has no user.
     principal?: AuthorizationContext["principal"];
 
     // The user's policy sets; empty when the session has no user.

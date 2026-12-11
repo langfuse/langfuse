@@ -52,7 +52,7 @@ export function createSession({
   };
 }
 
-/** sessionPrincipal is the principal a session resolves to, binding every project the session lists. */
+/** sessionPrincipal builds the principal of a test session */
 function sessionPrincipal(user: SessionUser): Principal {
   return {
     kind: "user",
@@ -61,7 +61,7 @@ function sessionPrincipal(user: SessionUser): Principal {
   };
 }
 
-/** principalOrganization is a session org as its principal binds it. */
+/** principalOrganization maps a session org to its PrincipalOrganization */
 function principalOrganization(
   org: SessionOrganization,
 ): PrincipalOrganization {

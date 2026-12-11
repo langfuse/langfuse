@@ -1415,7 +1415,7 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** toAuthorizationContext resolves the signed-in user's principal and policies from their row and org memberships, and none for a token without a live user. */
+/** toAuthorizationContext resolves a session user's principal and policies */
 async function toAuthorizationContext(
   user: Omit<SessionCredential["user"], "organizationMemberships"> | null,
   organizationMemberships: SessionCredential["user"]["organizationMemberships"],

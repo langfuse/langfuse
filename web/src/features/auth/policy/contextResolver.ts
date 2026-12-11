@@ -99,7 +99,9 @@ export class ContextResolver {
       getPoliciesForUser(this.prisma, userId),
     ]);
     if (!found.success) return found;
-    const organizations = found.organizations.map(toPrincipalOrganization);
+    const organizations = found.organizations.map((organization) =>
+      toPrincipalOrganization(organization),
+    );
     return {
       success: true,
       context: {
@@ -112,11 +114,17 @@ export class ContextResolver {
     };
   }
 
-  /** resolveSession binds a signed-in user to the orgs they reach, keeping only the projects their policies let them read. */
+  /** resolveSession binds a signed-in user to their orgs and readable projects */
   private async resolveSession({ user }: SessionCredential): Promise<Resolved> {
     const policies = [await getPoliciesForUser(this.prisma, user.id)];
     const organizations = user.organizationMemberships.map((membership) =>
-      readableOrganization(toMemberOrganization(membership), policies),
+      readableOrganization(
+        toPrincipalOrganization(
+          membership.organization,
+          membership.supportAccess,
+        ),
+        policies,
+      ),
     );
     const principal: Principal = {
       kind: "user",
@@ -348,9 +356,10 @@ function boundResourceFor(
   return { orgId: org.orgId, projectId: apiKey.projectId! };
 }
 
-/** toPrincipalOrganization derives an org's `PrincipalOrganization` caps and liveness from its raw row. */
+/** toPrincipalOrganization maps an org row to its PrincipalOrganization */
 function toPrincipalOrganization(
   org: OrganizationWithProjects,
+  supportAccess = false,
 ): PrincipalOrganization {
   const cloudConfig = getCloudConfig(org);
   return {
@@ -361,20 +370,11 @@ function toPrincipalOrganization(
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
     accessAuditLogEnabled: org.accessAuditLogEnabled,
+    ...(supportAccess && { supportAccess }),
   };
 }
 
-/** toMemberOrganization derives the principal org of a membership, marking one reached through a support access grant. */
-function toMemberOrganization({
-  organization,
-  supportAccess,
-}: SessionMembership): PrincipalOrganization {
-  const org = toPrincipalOrganization(organization);
-  if (!supportAccess) return org;
-  return { ...org, supportAccess };
-}
-
-/** readableOrganization keeps the org's projects the policies grant project:read on. */
+/** readableOrganization drops the org's projects the policies cannot read */
 function readableOrganization(
   org: PrincipalOrganization,
   policies: Policy[][],
@@ -397,7 +397,7 @@ function getCloudConfig(
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
 }
 
-/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, a signed-in session, or the admin key. */
+/** ResolveContextParams is a verified credential */
 export type ResolveContextParams =
   | ApiKeyCredential
   | EphemeralCredential
@@ -419,7 +419,7 @@ export type EphemeralCredential = {
   resources: ResourceId[];
 };
 
-/** SessionCredential is a signed-in user's row with the org memberships and support access grants that reach their orgs. */
+/** SessionCredential is a signed-in user with their org memberships */
 export type SessionCredential = {
   authorization: "session";
   user: Pick<User, "id" | "name" | "email"> & {
@@ -427,7 +427,7 @@ export type SessionCredential = {
   };
 };
 
-/** SessionMembership is an org a session reaches, with its live projects, and whether a support access grant reaches it. */
+/** SessionMembership is an org a session reaches, directly or through support access */
 type SessionMembership = {
   organization: OrganizationWithProjects;
   supportAccess?: boolean;

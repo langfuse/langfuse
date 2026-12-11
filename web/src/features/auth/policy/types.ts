@@ -16,7 +16,7 @@ import { type User } from "@langfuse/shared/src/db";
 
 import { type Policy } from "@/src/features/rbac/types";
 
-/** PrincipalOrganization is an org the principal is bound to, with its plan, limits and projects */
+/** PrincipalOrganization is an org the principal is bound to */
 export type PrincipalOrganization = {
   orgId: string;
   organizationCreatedAt: string;
