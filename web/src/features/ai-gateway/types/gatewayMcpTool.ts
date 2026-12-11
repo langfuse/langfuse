@@ -1,4 +1,8 @@
-export type GatewayMcpToolType = "read_only" | "write" | "destructive";
+export type GatewayMcpToolType =
+  | "read_only"
+  | "write"
+  | "destructive"
+  | "unspecified";
 
 export type GatewayMcpToolParameter = {
   name: string;

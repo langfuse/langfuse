@@ -190,7 +190,7 @@ describe("GatewayMcpToolCatalogService", () => {
       {
         name: "unannotated_tool",
         description: null,
-        type: "write",
+        type: "unspecified",
         parameters: [],
       },
     ]);

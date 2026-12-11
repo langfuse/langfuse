@@ -18,7 +18,7 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 
-const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v2";
+const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v3";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
 const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
@@ -39,7 +39,7 @@ const cachedToolsEntrySchema = z.object({
     z.object({
       name: z.string(),
       description: z.string().nullable(),
-      type: z.enum(["read_only", "write", "destructive"]),
+      type: z.enum(["read_only", "write", "destructive", "unspecified"]),
       parameters: z.array(
         z.object({
           name: z.string(),
@@ -537,7 +537,7 @@ function normalizeTool(raw: unknown): GatewayMcpTool | null {
 }
 
 function classifyToolType(annotations: unknown): GatewayMcpToolType {
-  if (!isPlainObject(annotations)) return "write";
+  if (!isPlainObject(annotations)) return "unspecified";
   if (annotations.readOnlyHint === true) return "read_only";
   if (annotations.destructiveHint === false) return "write";
   if (
@@ -547,7 +547,7 @@ function classifyToolType(annotations: unknown): GatewayMcpToolType {
   ) {
     return "destructive";
   }
-  return "write";
+  return "unspecified";
 }
 
 function extractParameters(inputSchema: unknown): GatewayMcpToolParameter[] {
