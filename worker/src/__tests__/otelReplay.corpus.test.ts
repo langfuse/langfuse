@@ -168,10 +168,16 @@ const providerCases: ProviderCase[] = [
       rejected_prediction_tokens: 0,
       total: 134,
     },
-    // Known limitation: this provider puts tool calls in `parts`, which the
-    // current extractor does not split into tool-call columns. The full output
-    // is persisted while those columns remain empty.
-    expectedToolCalls: [],
+    expectedToolCalls: [
+      {
+        id: "call_001",
+        name: "synthetic_tool_011",
+        arguments:
+          '{"synthetic_field_072":"Synthetic assistant response 392."}',
+        type: "tool_call",
+        index: 0,
+      },
+    ],
     expectedModelParameters: { max_tokens: 1024 },
     numericRepairs: {
       "gen_ai.request.max_tokens": "1024",
