@@ -72,7 +72,7 @@ function tileDescription(
     case "noProjectAccess":
       return "You don't have access to any projects in this organization.";
     case "gatewaySetupPending":
-      return `The AI Gateway of ${orgName} isn't ready yet. Your admin is still setting it up, so check back soon.`;
+      return `The AI Gateway of ${orgName} isn't set up yet. Ask an organization admin to set it up before you can create a gateway key.`;
     case "gatewayNoKey":
       return `You've been invited to use the AI Gateway of ${orgName}. Create your personal gateway key to start using your team's AI models.`;
     case "gatewayHasKey":
