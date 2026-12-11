@@ -64,6 +64,36 @@ pub(super) fn resolution_error_response(
     error: ResolutionError,
     correlation: &RequestCorrelation,
 ) -> Response {
+    let mcp_override = match &error {
+        ResolutionError::NoRoute => Some((
+            StatusCode::NOT_FOUND,
+            "mcp_server_not_found",
+            "MCP server not found",
+        )),
+        ResolutionError::InvalidRequest => Some((
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "Invalid MCP gateway request",
+        )),
+        ResolutionError::Timeout => Some((
+            StatusCode::GATEWAY_TIMEOUT,
+            "resolution_timeout",
+            "Gateway resolution timed out",
+        )),
+        ResolutionError::Transport
+        | ResolutionError::InvalidResponse
+        | ResolutionError::ResponseTooLarge => Some((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            "MCP gateway is temporarily unavailable",
+        )),
+        _ => None,
+    };
+    if let Some((status, code, message)) = mcp_override {
+        let (origin, reason) = crate::inference::resolution_origin(&error);
+        correlation.observation().record_error(origin, reason);
+        return json_http_error(status, code, message);
+    }
     http_error_response(&InferenceHttpError::Resolution(error), correlation)
 }
 

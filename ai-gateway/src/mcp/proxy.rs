@@ -582,6 +582,7 @@ pub(super) fn reserve_buffer_capacity(
     total: usize,
     capacity_limit: usize,
     reservation: &mut MemoryReservation,
+    reserved_capacity: &mut usize,
 ) -> Result<(), ResolutionError> {
     if total <= buffer.capacity() {
         return Ok(());
@@ -590,7 +591,12 @@ pub(super) fn reserve_buffer_capacity(
         .capacity()
         .saturating_mul(2)
         .clamp(total, capacity_limit.max(total));
-    reservation.try_reserve_body(capacity, "mcp_response")?;
+    if let Some(additional) = capacity.checked_sub(*reserved_capacity)
+        && additional > 0
+    {
+        reservation.try_reserve_additional(additional, "mcp_response")?;
+        *reserved_capacity = capacity;
+    }
     buffer.reserve_exact(capacity - buffer.len());
     Ok(())
 }
@@ -609,6 +615,7 @@ async fn read_bounded_upstream_body(
         }
         let capacity_limit = declared.unwrap_or(MAX_MCP_RESPONSE_BYTES);
         let mut bytes = Vec::new();
+        let mut reserved_capacity = 0usize;
         while let Some(chunk) = response
             .chunk()
             .await
@@ -618,8 +625,14 @@ async fn read_bounded_upstream_body(
                 return Err(UpstreamReadError::Transport);
             }
             let total = bytes.len() + chunk.len();
-            reserve_buffer_capacity(&mut bytes, total, capacity_limit, reservation)
-                .map_err(|_| UpstreamReadError::Capacity)?;
+            reserve_buffer_capacity(
+                &mut bytes,
+                total,
+                capacity_limit,
+                reservation,
+                &mut reserved_capacity,
+            )
+            .map_err(|_| UpstreamReadError::Capacity)?;
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)

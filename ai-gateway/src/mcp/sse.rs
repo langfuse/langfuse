@@ -162,6 +162,7 @@ struct FilteredSseState<S> {
     server: McpServerTarget,
     reservation: MemoryReservation,
     buffer: Vec<u8>,
+    reserved_capacity: usize,
     scanned: usize,
     pending: VecDeque<Bytes>,
     done: bool,
@@ -182,6 +183,7 @@ where
         server,
         reservation,
         buffer: Vec::new(),
+        reserved_capacity: 0,
         scanned: 0,
         pending: VecDeque::new(),
         done: false,
@@ -207,6 +209,7 @@ where
                             total,
                             MAX_SSE_EVENT_BYTES,
                             &mut state.reservation,
+                            &mut state.reserved_capacity,
                         )
                         .is_err()
                     {
