@@ -16,7 +16,7 @@ import { cn } from "@/src/utils/tailwind";
 const copy = {
   admin: {
     title: "Govern AI usage with Langfuse AI Gateway",
-    lead: "Use our gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
+    lead: "Use the gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
     points: [
       "See spend and set budgets",
       "Control which models teams use",
