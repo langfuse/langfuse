@@ -15,8 +15,6 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -192,29 +190,6 @@ export class GatewayApiKeyService {
       this.prisma,
     );
     return after;
-  }
-
-  async revoke(params: {
-    organizationId: string;
-    ownerUserId?: string;
-    apiKeyId: string;
-    session: OrgAuthedContext["session"];
-  }): Promise<void> {
-    const association = await this.repository.getGatewayApiKey(params);
-    if (!association) {
-      throw new LangfuseNotFoundError("Gateway key not found");
-    }
-    const [deleted] = await deleteApiKeys(
-      withPrisma(params.session, this.prisma),
-      {
-        id: params.apiKeyId,
-        isInAppAgentKey: false,
-        orgId: params.organizationId,
-      },
-    );
-    if (!deleted) {
-      throw new LangfuseNotFoundError("Gateway API key not found");
-    }
   }
 }
 

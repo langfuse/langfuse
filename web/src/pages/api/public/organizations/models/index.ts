@@ -23,13 +23,14 @@ import { prisma } from "@langfuse/shared/src/db";
 
 export default withStablePublicApiMiddlewares({
   GET: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationModels:read",
       { errorContract: structuredPublicApiErrorContract },
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const parsed = GetOrganizationModelsV1Query.safeParse(req.query);
     if (!parsed.success) {
@@ -64,13 +65,14 @@ export default withStablePublicApiMiddlewares({
   },
 
   PUT: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationModels:CUD",
       { errorContract: structuredPublicApiErrorContract },
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const parsed = PutOrganizationModelV1Body.safeParse(req.body);
     if (!parsed.success) {

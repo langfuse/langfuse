@@ -36,7 +36,6 @@ import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAcces
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
@@ -148,8 +147,7 @@ export const membersRouter = createTRPCRouter({
           message: "You do not have access to delete organization members",
         });
 
-      const callerCtx = withPrisma(ctx.session, ctx.prisma);
-      const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
+      const deleted = await withTransaction(ctx, async (txCtx, tx) => {
         await assertValidOrgOwnershipChange({
           tx,
           session: ctx.session,

@@ -1,11 +1,8 @@
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { logger } from "@langfuse/shared/src/server";
-import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { handleGetApiKeys } from "@/src/ee/features/admin-api/server/organizations/apiKeys";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
-import { writeOrgError } from "@/src/features/public-api/server/writeError";
+import { authenticateOrganizationApiRequest } from "@/src/features/public-api/server/authenticateOrganizationApiRequest";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -21,38 +18,16 @@ export default async function handler(
     });
   }
 
-  // CHECK AUTH
-  const authCheck = await enforceAuth({
+  const auth = await authenticateOrganizationApiRequest(
     req,
-    action: "organization:CRUD_apiKeys",
-  });
-  if (!authCheck.success) {
-    return writeOrgError(res, authCheck.error);
-  }
-  // END CHECK AUTH
-
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "admin-api",
-    })
-  ) {
-    return res.status(403).json({
-      error: "This feature is not available on your current plan.",
-    });
-  }
-
-  const rateLimitCheck = await RateLimitService.getInstance().rateLimitRequest(
-    authCheck.scope,
-    "public-api",
+    res,
+    "organization:CRUD_apiKeys",
   );
-  if (rateLimitCheck?.isRateLimited()) {
-    return rateLimitCheck.sendRestResponseIfLimited(res);
-  }
+  if (!auth) return;
 
   // Route to the handler
   try {
-    return await handleGetApiKeys(req, res, authCheck.scope.orgId);
+    return await handleGetApiKeys(req, res, auth.scope.orgId);
   } catch (error) {
     logger.error(
       `Error handling organization API keys for ${req.method}`,

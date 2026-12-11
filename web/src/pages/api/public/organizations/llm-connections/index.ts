@@ -11,12 +11,13 @@ import {
 
 export default withMiddlewares({
   GET: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationLlmApiKeys:read",
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const query = GetLlmConnectionsV1Query.parse(req.query);
     const result = await new LlmConnectionService().list({
@@ -39,12 +40,13 @@ export default withMiddlewares({
   },
 
   PUT: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationLlmApiKeys:CUD",
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const input = PutLlmConnectionV1Body.parse(req.body);
     const result = await new LlmConnectionService().upsert({

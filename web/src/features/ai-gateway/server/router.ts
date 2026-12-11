@@ -1,3 +1,4 @@
+import { deleteApiKey } from "@/src/features/apiKey/apiKeyService";
 import { z } from "zod/v4";
 // The shared query schema is zod v3, which a zod v4 object cannot nest.
 import { z as zodV3 } from "zod";
@@ -1165,11 +1166,7 @@ export const aiGatewayRouter = createTRPCRouter({
           });
         } catch (error) {
           // A key asked for with a budget must not stay usable without one.
-          await apiKeys.revoke({
-            organizationId: input.orgId,
-            apiKeyId: key.id,
-            session: ctx.session,
-          });
+          await deleteApiKey({ ctx, input: { id: key.id } });
           throw error;
         }
       }
@@ -1216,22 +1213,5 @@ export const aiGatewayRouter = createTRPCRouter({
       });
       await setSpendLimit?.();
       return updated;
-    }),
-
-  revokeApiKey: protectedOrganizationProcedure
-    .input(connectionInput)
-    .mutation(async ({ input, ctx }) => {
-      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const usageScope = getGatewayUsageScope({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
-      await new GatewayApiKeyService(ctx.prisma).revoke({
-        organizationId: input.orgId,
-        ownerUserId: getKeyOwnerFilter(usageScope),
-        apiKeyId: input.id,
-        session: ctx.session,
-      });
-      return { success: true };
     }),
 });

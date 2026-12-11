@@ -40,12 +40,13 @@ vi.mock("@/src/utils/api", () => {
         },
         create: { useMutation: noopMutation },
         updateName: { useMutation: noopMutation },
-        delete: { useMutation: noopMutation },
       },
       organizationApiKeys: {
         byOrganizationId: { useQuery: () => ({}) },
         create: { useMutation: noopMutation },
         updateName: { useMutation: noopMutation },
+      },
+      apiKeys: {
         delete: { useMutation: noopMutation },
       },
       useUtils: () => ({

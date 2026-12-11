@@ -358,6 +358,8 @@ export type DeleteApiKeysParams =
       | { projectId: string }
       | { orgId: string }
     ))
+  // one key the caller is authorized to delete
+  | { id: string; isInAppAgentKey: false }
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string };
