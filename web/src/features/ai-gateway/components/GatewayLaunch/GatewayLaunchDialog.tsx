@@ -20,7 +20,7 @@ const copy = {
     points: [
       "See spend and set budgets",
       "Control which models teams use",
-      "Keep agents running with fallbacks",
+      "Keep agents running and debug fast",
       "Run analytics and evals on your traces",
     ],
     features: [
