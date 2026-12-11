@@ -7,6 +7,7 @@ import type { PaginationBarProps } from "@/src/components/design-system/Paginati
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_MCP_AUTH_LABELS,
@@ -21,6 +22,8 @@ export type GatewayMcpServersTableProps = {
   data: AsyncTableData<GatewayMcpServerRow[]>;
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
+  selectColumn: LangfuseColumnDef<GatewayMcpServerRow>;
+  multiSelect: MultiSelect;
   onRowClick: (row: GatewayMcpServerRow) => void;
   onConnectServer: (row: GatewayMcpServerRow) => void;
   onEditServer: (row: GatewayMcpServerRow) => void;
@@ -136,6 +139,8 @@ export function GatewayMcpServersTable({
   data,
   search,
   pagination,
+  selectColumn,
+  multiSelect,
   onRowClick,
   onConnectServer,
   onEditServer,
@@ -149,7 +154,7 @@ export function GatewayMcpServersTable({
     <TableCard
       tableName="gateway-mcp-servers"
       height="fill"
-      columns={[...STATIC_COLUMNS, connectColumn]}
+      columns={[selectColumn, ...STATIC_COLUMNS, connectColumn]}
       data={data}
       onRowClick={onRowClick}
       actions={
@@ -174,6 +179,7 @@ export function GatewayMcpServersTable({
           : undefined
       }
       pagination={pagination}
+      multiSelect={multiSelect}
       search={{ ...search, placeholder: "Search servers" }}
       noResultsMessage={
         isFiltered

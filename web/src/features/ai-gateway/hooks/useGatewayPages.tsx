@@ -258,7 +258,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
         access.showNotDeployedNotice || showsNotSetUpNotice
           ? undefined
           : buildGatewayMcpTabs(organization.id, mcpTab),
-      scrollable: mcpTab === GATEWAY_MCP_TABS.virtualServers,
+      scrollable: true,
       hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
       show: visible[GATEWAY_PAGE_SLUGS.mcp],
       disabledReason,

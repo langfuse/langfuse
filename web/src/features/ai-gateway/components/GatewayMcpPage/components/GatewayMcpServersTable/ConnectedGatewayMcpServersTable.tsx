@@ -12,6 +12,7 @@ import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gateway
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
+import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -40,6 +41,17 @@ export function ConnectedGatewayMcpServersTable({
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
   });
 
+  const rows = table.servers.data?.servers;
+  const totalCount = table.servers.data?.totalCount ?? null;
+  const { selectColumn, multiSelect } =
+    useGatewayOrgTableMultiSelect<GatewayMcpServerRow>({
+      tableName: "gateway-mcp-servers",
+      rows,
+      totalCount,
+      pagination: table.pagination.state,
+      selectionStore: table.selectionStore,
+    });
+
   const resolvedGatewayBaseUrl =
     table.servers.data?.gatewayBaseUrl ??
     (typeof window !== "undefined"
@@ -62,11 +74,15 @@ export function ConnectedGatewayMcpServersTable({
 
   const handleDeleteConfirm = async (row: GatewayMcpServerRow) => {
     try {
+      const wasSelected = Boolean(
+        table.selectionStore.getState().rowSelection[row.id],
+      );
       await deleteMutation.mutateAsync({
         orgId: organizationId,
         id: row.id,
       });
       table.clampPageAfterDelete(1);
+      if (wasSelected) table.clearSelection();
       await invalidateMcpServers({ deletedServerId: row.id });
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-mcp-servers");
@@ -117,9 +133,11 @@ export function ConnectedGatewayMcpServersTable({
               canManage={canManage}
               data={tableData}
               search={table.search}
+              selectColumn={selectColumn}
+              multiSelect={multiSelect}
               pagination={{
                 mode: "offset",
-                totalCount: table.servers.data?.totalCount ?? null,
+                totalCount,
                 state: table.pagination.state,
                 onChange: table.pagination.onChange,
                 pageSizeOptions: PAGE_SIZE_OPTIONS,

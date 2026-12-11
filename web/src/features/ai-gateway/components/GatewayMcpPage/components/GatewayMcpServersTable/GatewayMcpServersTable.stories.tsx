@@ -1,8 +1,18 @@
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
+import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { GatewayMcpServersTable } from "./GatewayMcpServersTable";
+
+const selectColumn: LangfuseColumnDef<GatewayMcpServerRow> = {
+  id: "select",
+  accessorKey: "id",
+  header: "",
+  size: 40,
+  enableResizing: false,
+  cell: () => null,
+};
 
 const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
   {
@@ -46,6 +56,16 @@ const meta = preview.meta({
     canManage: true,
     data: { status: "success" as const, data: SAMPLE_SERVERS },
     search: { value: "", onChange: fn() },
+    selectColumn,
+    multiSelect: {
+      selectAll: false,
+      setSelectAll: fn(),
+      selectedRowIds: [],
+      setRowSelection: fn(),
+      pageSize: 20,
+      pageIndex: 0,
+      totalCount: SAMPLE_SERVERS.length,
+    },
     pagination: {
       mode: "offset" as const,
       totalCount: SAMPLE_SERVERS.length,
