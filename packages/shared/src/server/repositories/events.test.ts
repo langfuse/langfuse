@@ -45,6 +45,8 @@ import {
   getObservationsForTraceFromEventsTable,
   getObservationsV2FromEventsTableForPublicApi,
   getObservationsV2PageFromEventsTableForPublicApi,
+  getObservationsWithModelDataFromEventsTable,
+  getTraceDeleteCursorPageFromEvents,
 } from "./events";
 import { ClickHouseQueryAbortedError } from "./clickhouse";
 import { type EventsTableFilterState } from "../../types";
@@ -134,21 +136,106 @@ describe("getObservationsForTraceFromEventsTable root flag", () => {
     expect(/\boutput\b/.test(query)).toBe(selection.selectIOAndMetadata);
   });
 
-  it.each([false, true])(
+  it.each(["none", "counts", "full"] as const)(
     "selects natural and application roots with tool data=%s",
-    async (selectToolData) => {
+    async (toolData) => {
       await getObservationsForTraceFromEventsTable({
         projectId: "proj-1",
         traceId: "trace-1",
-        selectToolData,
+        toolData,
       });
 
       const query = captureQuery();
       expect(query).toContain(
-        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as \"is_root_observation\"",
+        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as is_root_observation",
       );
     },
   );
+});
+
+describe("getObservationsWithModelDataFromEventsTable tool fields", () => {
+  beforeEach(() => {
+    charCounter = 0;
+    vi.clearAllMocks();
+  });
+
+  it("returns tool counts computed in ClickHouse instead of the tool payloads", async () => {
+    mockQueryClickhouse.mockResolvedValue([
+      {
+        ...observation("obs-1", "2026-10-01 00:00:00.000"),
+        tool_definitions_count: "3",
+        tool_calls_count: "2",
+      },
+    ]);
+
+    const [row] = await getObservationsWithModelDataFromEventsTable({
+      projectId: "proj-1",
+      filter: [],
+      limit: 1,
+      offset: 0,
+      toolData: "counts",
+    });
+
+    const query = captureQuery();
+    expect(query).not.toContain("e.tool_definitions as tool_definitions");
+    expect(query).not.toContain("e.tool_calls as tool_calls");
+    expect(query).toContain(
+      "length(e.tool_definitions) as tool_definitions_count",
+    );
+    expect(query).toContain("length(e.tool_calls) as tool_calls_count");
+    expect(row).toMatchObject({ toolDefinitionsCount: 3, toolCallsCount: 2 });
+  });
+});
+
+// The golden snapshots record only the SQL; these pin the exec options the
+// observations list and the trace-delete cursor send with it.
+describe("events observation list exec options", () => {
+  const clickhouseConfigs = { request_timeout: 1234 };
+  const execOptions = () => {
+    const [options] = mockQueryClickhouse.mock.calls.at(0) ?? [];
+    return {
+      preferredClickhouseService: options?.preferredClickhouseService,
+      clickhouseConfigs: options?.clickhouseConfigs,
+      clickhouseSettings: options?.clickhouseSettings,
+    };
+  };
+
+  beforeEach(() => {
+    charCounter = 0;
+    vi.clearAllMocks();
+    mockQueryClickhouse.mockResolvedValue([]);
+  });
+
+  it("reads the list from EventsReadOnly without read-in-order buffering", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: "proj-1",
+      filter: [],
+      limit: 1,
+      offset: 0,
+    });
+
+    expect(execOptions()).toEqual({
+      preferredClickhouseService: "EventsReadOnly",
+      clickhouseConfigs: undefined,
+      clickhouseSettings: { read_in_order_use_buffering: 0 },
+    });
+  });
+
+  it("reads the trace-delete cursor from ReadWrite with the caller's configs", async () => {
+    await getTraceDeleteCursorPageFromEvents({
+      projectId: "proj-1",
+      filter: [],
+      cutoffCreatedAt: new Date("2026-10-01T00:00:00.000Z"),
+      limit: 1,
+      clickhouseConfigs,
+    });
+
+    expect(execOptions()).toEqual({
+      preferredClickhouseService: "ReadWrite",
+      clickhouseConfigs,
+      clickhouseSettings: { read_in_order_use_buffering: 0 },
+    });
+  });
 });
 
 describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {

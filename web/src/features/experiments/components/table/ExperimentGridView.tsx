@@ -163,7 +163,7 @@ export const ExperimentGridView = ({
                 {expName}
               </span>
               {useExperimentColors && (
-                <ExperimentRunBadge colorClass={colorStyles?.badgeClass} strong>
+                <ExperimentRunBadge colorClass={colorStyles?.badgeClass}>
                   {isBaseline ? "Baseline" : "Comp"}
                 </ExperimentRunBadge>
               )}

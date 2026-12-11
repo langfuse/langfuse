@@ -80,7 +80,6 @@ describe("processEventBatch", () => {
       validKey: true as const,
       scope: {
         projectId: null,
-        accessLevel: "project" as const,
       },
     };
 
@@ -101,7 +100,6 @@ describe("processEventBatch", () => {
       validKey: true as const,
       scope: {
         projectId: "project-id",
-        accessLevel: "project" as const,
         publicKey: "pk-lf-public",
       },
     };
@@ -140,7 +138,6 @@ describe("processEventBatch", () => {
         validKey: true as const,
         scope: {
           projectId: "project-id",
-          accessLevel: "project" as const,
         },
       };
       const timestamp = "2024-10-12T12:13:14.123Z";
@@ -185,7 +182,6 @@ describe("processEventBatch", () => {
       validKey: true as const,
       scope: {
         projectId: "project-id",
-        accessLevel: "project" as const,
         publicKey: "pk-lf-public",
       },
     };
@@ -206,7 +202,6 @@ describe("processEventBatch", () => {
       validKey: true as const,
       scope: {
         projectId: "project-id",
-        accessLevel: "project" as const,
         publicKey: "pk-lf-public",
       },
     };
@@ -241,7 +236,6 @@ describe("processEventBatch", () => {
       validKey: true as const,
       scope: {
         projectId: "project-id",
-        accessLevel: "project" as const,
         publicKey: "pk-lf-public",
       },
     };

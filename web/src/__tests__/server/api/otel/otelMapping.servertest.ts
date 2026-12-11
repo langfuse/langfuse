@@ -1363,6 +1363,67 @@ describe("OTel Resource Span Mapping", () => {
         total: 1955,
       });
     });
+
+    it("should keep Genkit output tokens when the total counts thoughts apart", async () => {
+      const cases = [
+        // Gemini: 100 + 200 + 1500 = 1800.
+        {
+          usage: {
+            inputTokens: 100,
+            outputTokens: 200,
+            thoughtsTokens: 1500,
+            totalTokens: 1800,
+          },
+          output: 200,
+        },
+        // A missing total proves nothing.
+        {
+          usage: { inputTokens: 1618, outputTokens: 337, thoughtsTokens: 320 },
+          output: 17,
+        },
+      ];
+
+      for (const { usage, output } of cases) {
+        const events = await convertOtelSpanToIngestionEvent(
+          {
+            scopeSpans: [
+              {
+                scope: { name: "genkit-tracer", version: "v1" },
+                spans: [
+                  {
+                    traceId: Buffer.from(
+                      "abcdef1234567890abcdef1234567890",
+                      "hex",
+                    ),
+                    spanId: Buffer.from("1234567890abcdef", "hex"),
+                    name: "genkit-action",
+                    kind: 3,
+                    startTimeUnixNano: { low: 1000000, high: 406528574 },
+                    endTimeUnixNano: { low: 2000000, high: 406528574 },
+                    attributes: [
+                      {
+                        key: "genkit:output",
+                        value: { stringValue: JSON.stringify({ usage }) },
+                      },
+                    ],
+                    status: {},
+                  },
+                ],
+              },
+            ],
+          },
+          new Set(),
+        );
+
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent?.body.usageDetails).toMatchObject({
+          output,
+          output_reasoning: usage.thoughtsTokens,
+        });
+      }
+    });
   });
 
   describe("Property Mapping", () => {
@@ -1799,6 +1860,11 @@ describe("OTel Resource Span Mapping", () => {
       // Then
       // Expect a span and a trace to be created
       expect(langfuseEvents).toHaveLength(2);
+
+      const [event] = createTestOtelProcessor().processToEvent([
+        resourceSpan as any,
+      ]);
+      expect(event.parentSpanId).toBeNull();
     });
 
     it.each([
@@ -9831,7 +9897,7 @@ describe("OTel Resource Span Mapping", () => {
                       stringValue: JSON.stringify({
                         anthropic: {
                           usage: {
-                            input_tokens: 5000,
+                            input_tokens: 500,
                             cache_creation_input_tokens: 3000,
                             cache_read_input_tokens: 1500,
                             cache_creation: {
@@ -9937,7 +10003,7 @@ describe("OTel Resource Span Mapping", () => {
                       stringValue: JSON.stringify({
                         anthropic: {
                           usage: {
-                            input_tokens: 10000,
+                            input_tokens: 4000,
                             cache_creation_input_tokens: 4000,
                             cache_read_input_tokens: 2000,
                             output_tokens: 300,
@@ -10162,6 +10228,77 @@ describe("OTel Resource Span Mapping", () => {
       expect(
         observationEvent?.body.usageDetails.input_cache_creation,
       ).toBeUndefined();
+    });
+
+    it("should keep an input count that equals Anthropic's uncached input tokens", async () => {
+      // AI SDK v5 reports Anthropic's `input_tokens` unchanged; later
+      // versions report it plus the cache reads and writes.
+      const cases = [
+        { reportedInput: 6778, input: 6778 },
+        { reportedInput: 6778 + 23333 + 40, input: 6778 },
+      ];
+
+      for (const { reportedInput, input } of cases) {
+        const events = await convertOtelSpanToIngestionEvent(
+          {
+            scopeSpans: [
+              {
+                scope: { name: "ai" },
+                spans: [
+                  {
+                    traceId: Buffer.from(
+                      "abcdef1234567890abcdef1234567890",
+                      "hex",
+                    ),
+                    spanId: Buffer.from("1234567890abcdef", "hex"),
+                    name: "ai.generateText.doGenerate",
+                    kind: 1,
+                    startTimeUnixNano: { low: 1000000, high: 406528574 },
+                    endTimeUnixNano: { low: 2000000, high: 406528574 },
+                    attributes: [
+                      {
+                        key: "gen_ai.usage.input_tokens",
+                        value: {
+                          intValue: {
+                            low: reportedInput,
+                            high: 0,
+                            unsigned: false,
+                          },
+                        },
+                      },
+                      {
+                        key: "ai.response.providerMetadata",
+                        value: {
+                          stringValue: JSON.stringify({
+                            anthropic: {
+                              usage: {
+                                input_tokens: 6778,
+                                cache_read_input_tokens: 23333,
+                                cache_creation_input_tokens: 40,
+                              },
+                            },
+                          }),
+                        },
+                      },
+                    ],
+                    status: {},
+                  },
+                ],
+              },
+            ],
+          },
+          new Set(),
+        );
+
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent?.body.usageDetails).toMatchObject({
+          input,
+          input_cached_tokens: 23333,
+          input_cache_creation: 40,
+        });
+      }
     });
   });
 

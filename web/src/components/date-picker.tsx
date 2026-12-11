@@ -3,9 +3,10 @@
 "use client";
 
 import * as React from "react";
-import { Calendar as CalendarIcon, X } from "@langfuse/icons";
+import { Calendar as CalendarIcon, Lock } from "@langfuse/icons";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { addMinutes, format } from "date-fns";
+import { addMinutes } from "date-fns";
 import { Button } from "@/src/components/ui/button";
 import { Calendar } from "@/src/components/ui/Calendar";
 import {
@@ -24,68 +25,6 @@ import {
   type TimeRange,
 } from "@/src/utils/date-range-utils";
 import { combineDateAndTime } from "@/src/components/ui/time-picker-utils";
-
-export function DatePicker({
-  date,
-  onChange,
-  clearable = false,
-  className,
-  disabled,
-  includeTimePicker,
-}: {
-  date?: Date | undefined;
-  onChange: (date: Date | undefined) => void;
-  clearable?: boolean;
-  className?: string;
-  disabled?: boolean;
-  includeTimePicker?: boolean;
-}) {
-  return (
-    <div className="flex flex-row gap-2 align-middle">
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            disabled={disabled}
-            className={cn(
-              "justify-start text-left font-normal",
-              !date && "text-muted-foreground",
-              className,
-            )}
-          >
-            <CalendarIcon size="base" color="default" __rawClassName="mr-2" />
-            {date ? (
-              format(date, includeTimePicker ? "PPP pp" : "PPP")
-            ) : (
-              <span>Pick a date</span>
-            )}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0">
-          <Calendar
-            mode="single"
-            selected={date}
-            onSelect={(d) => onChange(d)}
-            autoFocus
-          />
-          {includeTimePicker && (
-            <TimePicker date={date} setDate={(d) => onChange(d)} />
-          )}
-        </PopoverContent>
-      </Popover>
-      {date && clearable && (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onChange(undefined)}
-          title="reset date"
-        >
-          <X size="base" color="default" />
-        </Button>
-      )}
-    </div>
-  );
-}
 
 /**
  * Computes the next range for a calendar day click so the FIRST click always
@@ -140,6 +79,10 @@ export type TimeRangePickerProps = {
   maxRangeMs?: number;
   /** Called after the presets/calendar popover opened or closed. */
   onAfterOpenChange?: (open: boolean) => void;
+  /** The plan that lifts a locked preset, e.g. "Core"; null when the preset is open. Locked presets can't be picked. */
+  presetLockedOn?: (presetKey: string) => string | null;
+  /** Shown under the presets, e.g. how far back the plan reads. */
+  presetsFooter?: React.ReactNode;
 };
 
 export function TimeRangePicker({
@@ -152,6 +95,8 @@ export function TimeRangePicker({
   disabled,
   maxRangeMs,
   onAfterOpenChange,
+  presetLockedOn,
+  presetsFooter,
 }: TimeRangePickerProps) {
   // Determine the range type
   const rangeType: "named" | "custom" | null = timeRange
@@ -386,13 +331,20 @@ export function TimeRangePicker({
   };
 
   return (
-    <div className={cn("my-3", className)}>
+    <div
+      className={cn(
+        // The root hugs the trigger and draws its focus halo: callers turn the
+        // root into a scroll box, which would clip a halo on the button.
+        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-md has-focus-visible:ring-3",
+        className,
+      )}
+    >
       <Popover open={isOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button
             variant="outline"
             className={cn(
-              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal",
+              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal focus-visible:ring-0",
               !timeRange && "text-muted-foreground",
               // Let the trigger shrink below content so the label truncates in
               // a tight header instead of widening the row.
@@ -434,7 +386,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.from}
                       setDate={onStartTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -442,7 +393,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.to}
                       setDate={onEndTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                 </div>
@@ -454,11 +404,19 @@ export function TimeRangePicker({
               {timeRangePresets.map((presetKey) => {
                 const setting =
                   TIME_RANGES[presetKey as keyof typeof TIME_RANGES];
+                const lockedOn = presetLockedOn?.(presetKey) ?? null;
                 return (
                   <div
                     key={presetKey}
-                    className="hover:bg-accent hover:text-accent-foreground flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+                    aria-disabled={lockedOn !== null}
+                    className={cn(
+                      "flex items-center gap-2 rounded px-2 py-1.5 text-sm",
+                      lockedOn === null
+                        ? "hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                        : "text-muted-foreground cursor-not-allowed",
+                    )}
                     onClick={() => {
+                      if (lockedOn !== null) return;
                       onPresetSelection(presetKey);
                       handleOpenChange(false);
                     }}
@@ -467,6 +425,11 @@ export function TimeRangePicker({
                       {setting.abbreviation}
                     </span>
                     <span>{setting.label}</span>
+                    {lockedOn !== null && (
+                      <span className="ml-auto pl-3">
+                        <Tag text={lockedOn} icon={Lock} />
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -481,6 +444,7 @@ export function TimeRangePicker({
                 </span>
                 <span>Select from calendar</span>
               </div>
+              {presetsFooter}
             </div>
           )}
         </PopoverContent>

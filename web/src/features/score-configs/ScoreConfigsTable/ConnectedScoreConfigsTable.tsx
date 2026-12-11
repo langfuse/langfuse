@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { useMemo } from "react";
 
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";

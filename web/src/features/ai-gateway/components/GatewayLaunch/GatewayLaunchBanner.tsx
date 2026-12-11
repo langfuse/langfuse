@@ -13,7 +13,6 @@ import {
 } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 function ctaLabel(state: GatewayLaunchState) {
   if (state === "get-key") return "Get gateway key";
@@ -56,10 +55,7 @@ export function GatewayLaunchBanner({
             )}
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold">AI Gateway</span>
-                <FeatureReleaseStatus status="beta" />
-              </div>
+              <span className="text-base font-bold">AI Gateway</span>
               <p className="text-muted-foreground text-base">
                 Trace and monitor your AI usage by installing the Langfuse AI
                 Gateway in 2 minutes.

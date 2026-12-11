@@ -429,7 +429,6 @@ export type OpenAIModel = (typeof openAIModels)[number];
 export const anthropicModels = [
   "claude-sonnet-5",
   "claude-sonnet-5-5",
-  "claude-sonnet-4-5-20250929",
   "claude-fable-5",
   "claude-fable-5-1",
   "claude-fable-5-2",
@@ -455,6 +454,10 @@ export const vertexAIModels = [
   "gemini-3.5-flash",
   "gemini-2.5-flash",
   "gemini-2.5-pro",
+  "gemini-4-carbon",
+  "gemini-4-neon",
+  "gemini-4-hydrogen",
+  "gemini-4-argon",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
   "gemini-3.6-flash",

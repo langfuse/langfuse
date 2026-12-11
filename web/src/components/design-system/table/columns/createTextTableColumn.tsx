@@ -1,4 +1,4 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { Check, Copy, InfoIcon, type IconComponent } from "@langfuse/icons";
 import { type ReactNode } from "react";
@@ -6,7 +6,6 @@ import { type ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 import {
   createTableColumn,
@@ -69,7 +68,7 @@ export function createTextTableColumn<TData extends RowData, TValue = string>({
         trailingAction?: never;
       }
   )) {
-  const loadingCell = <Skeleton className="h-4 w-1/2" />;
+  const loadingCell = <SkeletonText length={16} />;
 
   return createTableColumn<TData, TValue>({
     ...options,

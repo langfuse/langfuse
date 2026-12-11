@@ -168,7 +168,7 @@ export const experimentsRouter = createTRPCRouter({
 
       const allVariables = [...extractedVariables, ...placeholderNames];
 
-      if (!Boolean(allVariables.length)) {
+      if (!Boolean(allVariables.length > 0)) {
         return {
           isValid: false,
           message: "Selected prompt has no variables or placeholders.",
@@ -200,7 +200,7 @@ export const experimentsRouter = createTRPCRouter({
         variables: allVariables,
       });
 
-      if (!Boolean(Object.keys(variablesMap).length)) {
+      if (!Boolean(Object.keys(variablesMap).length > 0)) {
         return {
           isValid: false,
           message: describeVariableMismatch(allVariables),
@@ -973,12 +973,13 @@ export const experimentsRouter = createTRPCRouter({
             .filter((datasetId): datasetId is string => Boolean(datasetId)),
         ),
       ];
-      const datasets = datasetIds.length
-        ? await ctx.prisma.dataset.findMany({
-            where: { projectId: input.projectId, id: { in: datasetIds } },
-            select: { id: true, name: true },
-          })
-        : [];
+      const datasets =
+        datasetIds.length > 0
+          ? await ctx.prisma.dataset.findMany({
+              where: { projectId: input.projectId, id: { in: datasetIds } },
+              select: { id: true, name: true },
+            })
+          : [];
       const datasetNameById = new Map(datasets.map((d) => [d.id, d.name]));
 
       return {

@@ -85,6 +85,8 @@ model User {
   tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   annotationQueueAssignment AnnotationQueueAssignment[]
   surveys                   Survey[]
   commentReactions          CommentReaction[]
@@ -100,7 +102,10 @@ model User {
   evaluationRulesCreated    EvaluationRule[]            @relation("EvaluationRuleCreatedByUser")
   gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
   gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
+  haloAutomations                     HaloAutomation[]
+  manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
 
@@ -154,9 +159,13 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayVirtualModels             GatewayVirtualModel[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
+  groups                           Group[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
 
@@ -195,6 +204,7 @@ model Project {
   Evaluator                         Evaluator[]
   EvaluationRule                    EvaluationRule[]
   EvaluationRuleEvaluatorAssignment EvaluationRuleEvaluatorAssignment[]
+  facetEvaluatorOutputConfigs       FacetEvaluatorOutputConfig[]
   tracingReadinessSettings          TracingReadinessSettings?
   LlmApiKeys                        LlmApiKeys[]
   PosthogIntegration                PosthogIntegration[]
@@ -235,6 +245,7 @@ model Project {
   InAppAgentConversation            InAppAgentConversation[]
   InAppAgentEvent                   InAppAgentEvent[]
   InAppAgentRun                     InAppAgentRun[]
+  haloAutomations                   HaloAutomation[]
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
   gatewayConfigs                    GatewayConfig[]                     @relation("GatewayDefaultIngestionProject")
@@ -279,6 +290,7 @@ model ApiKey {
   gatewayAssociation  GatewayApiKeyAssociation?
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
@@ -320,6 +332,8 @@ model RoleAssignment {
   user         User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
   apiKeyId     String?      @map("api_key_id")
   apiKey       ApiKey?      @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  groupId      String?      @map("group_id")
+  group        Group?       @relation(fields: [groupId], references: [id], onDelete: Cascade)
   roleId       String       @map("role_id")
   systemRole   SystemRole   @map("system_role")
   expiresAt    DateTime?    @map("expires_at")
@@ -348,6 +362,7 @@ model RoleAssignment {
   @@index([principalId])
   @@index([userId])
   @@index([apiKeyId])
+  @@index([groupId])
   @@index([tags(ops: ArrayOps)], type: Gin)
   @@map("role_assignments")
 }
@@ -368,6 +383,7 @@ enum GatewayProvider {
   AZURE            @map("azure")
   GOOGLE_AI_STUDIO @map("google_ai_studio")
   VERTEX           @map("vertex")
+  ALIBABA_CLOUD    @map("alibaba_cloud")
 }
 
 enum GatewayConnectionStatus {
@@ -404,6 +420,9 @@ model GatewayAiConnection {
   baseURL             String?                 @map("base_url")
   extraHeaders        String?                 @map("extra_headers")
   extraHeaderKeys     String[]                @default([]) @map("extra_header_keys")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                 @map("external_id")
   createdAt           DateTime                @default(now()) @map("created_at")
   updatedAt           DateTime                @default(now()) @updatedAt @map("updated_at")
 
@@ -426,6 +445,10 @@ model GatewayApiKeyAssociation {
 enum GatewaySpendLimitScope {
   API_KEY
   USER
+  // Shared total cap across all members of the group.
+  GROUP
+  // Per-member default cap applied to every member of the group without an explicit user budget.
+  GROUP_MEMBER_DEFAULT
   // The organization's fallback for keys or users without a limit of their own; no subject column is set. One per organization and scope (partial unique index in the migration).
   API_KEY_DEFAULT
   USER_DEFAULT
@@ -453,6 +476,9 @@ model GatewaySpendLimit {
   // Caps the spend of all the user's gateway keys in the organization.
   userId            String?                   @map("user_id")
   user              User?                     @relation("GatewaySpendLimitUser", fields: [userId], references: [id], onDelete: Cascade)
+  // Set for GROUP (shared total) and GROUP_MEMBER_DEFAULT (per-member default) budgets.
+  groupId           String?                   @map("group_id")
+  group             Group?                    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   interval          GatewaySpendLimitInterval
   limitUsd          Decimal                   @map("limit_usd")
   // Usage percentages (subset of 85, 95, 100) that trigger email alerts.
@@ -468,8 +494,10 @@ model GatewaySpendLimit {
 
   @@unique([apiKeyId, interval])
   @@unique([organizationId, userId, interval])
+  @@unique([organizationId, groupId, scope])
   @@index([organizationId])
   @@index([userId])
+  @@index([groupId])
   @@map("gateway_spend_limits")
 }
 
@@ -503,6 +531,10 @@ enum GatewayGuardrailType {
   BEDROCK
   // External OpenAI Moderation API (`/v1/moderations`).
   OPENAI_MODERATION
+  // External Lakera Guard project evaluated via its v2 guard API.
+  LAKERA
+  // External decision model evaluated via a gateway connection's `/v1/decisions` endpoint.
+  DECISION_MODEL
 }
 
 enum GatewayGuardrailAction {
@@ -524,6 +556,7 @@ enum GatewayGuardrailAssignmentScope {
   ORGANIZATION
   API_KEY
   USER
+  GROUP
 }
 
 // A rule set the AI gateway checks each request and/or response against.
@@ -538,10 +571,15 @@ model GatewayGuardrail {
   scope               GatewayGuardrailScope        @default(LAST_TURN)
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
-  // For OPENAI_MODERATION: { "region": "us" | "eu" }.
+  // For OPENAI_MODERATION: { "region": "us" | "eu" };
+  // For LAKERA: { "region": "...", "projectId": "..." } (projectId optional).
+  // For DECISION_MODEL: { "connectionId": "...", "model": "...", "questions": [{ "id": "...", "question": "...", "criteria": { "true": "...", "false": "..." }, "threshold": 0.7 }] }.
   config              Json                         @default("{}") @db.JsonB
   // Encrypted credential for external guardrail providers (e.g. Bedrock API key); null for REGEX.
   encryptedCredential String?                      @map("encrypted_credentials")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                      @map("external_id")
   // Replacement text used when action is REDACT (e.g. "[REDACTED]", "[PHONE]"); null otherwise.
   redactionLabel      String?                      @map("redaction_label")
   createdBy           String?                      @map("created_by")
@@ -554,10 +592,10 @@ model GatewayGuardrail {
   @@map("gateway_guardrails")
 }
 
-// Applies a guardrail to every key of its organization, one key, or all keys of
-// one user in the organization. Each scope sets exactly its subject column
-// (checked in the database); each guardrail has one assignment per subject
-// (partial unique indexes in the migration).
+// Applies a guardrail to every key of its organization, one key, all keys of
+// one user in the organization, or all keys of members of one group. Each scope
+// sets exactly its subject column (checked in the database); each guardrail has
+// one assignment per subject (partial unique indexes in the migration).
 model GatewayGuardrailAssignment {
   id             String                          @id @default(cuid())
   guardrailId    String                          @map("guardrail_id")
@@ -569,17 +607,164 @@ model GatewayGuardrailAssignment {
   apiKey         ApiKey?                         @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
   userId         String?                         @map("user_id")
   user           User?                           @relation("GatewayGuardrailAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                         @map("group_id")
+  group          Group?                          @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdAt      DateTime                        @default(now()) @map("created_at")
 
   @@index([organizationId, scope])
   @@index([apiKeyId])
   @@index([userId, organizationId])
+  @@index([groupId, organizationId])
   @@map("gateway_guardrail_assignments")
+}
+
+enum GatewayModelAccessAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+enum GatewayReasoningLevel {
+  MINIMAL
+  LOW
+  MEDIUM
+  HIGH
+  XHIGH
+  MAX
+}
+
+// A named set of allowed model patterns (glob `*` and `-` excludes) that grants
+// callers access to models. Policies assigned to a group, user, or API key
+// replace any ORGANIZATION ("Everyone") policy for that caller.
+model GatewayModelAccessPolicy {
+  id                String                               @id @default(cuid())
+  organizationId    String                               @map("organization_id")
+  organization      Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  // Model patterns granted by this policy; `[]` grants no models.
+  allowedModels     Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  // When true, models without an organization or Langfuse price are denied
+  // (unless the connection's provider reports billed cost directly).
+  onlyPricedModels  Boolean                              @default(false) @map("only_priced_models")
+  // When false, requests asking for provider fast or priority tiers are denied.
+  allowFastMode     Boolean                              @default(true) @map("allow_fast_mode")
+  // Null means no cap; when set, explicit reasoning levels above this are denied.
+  maxReasoningLevel GatewayReasoningLevel?               @map("max_reasoning_level")
+  createdBy         String?                              @map("created_by")
+  createdByUser     User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt         DateTime                             @default(now()) @map("created_at")
+  updatedAt         DateTime                             @default(now()) @updatedAt @map("updated_at")
+  assignments       GatewayModelAccessPolicyAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("gateway_model_access_policies")
+}
+
+// Applies a model access policy to Everyone (ORGANIZATION), a Group, a User, or
+// one gateway API key. Each scope sets exactly its subject column (checked in
+// the database); each policy has at most one assignment per subject.
+model GatewayModelAccessPolicyAssignment {
+  id             String                            @id @default(cuid())
+  policyId       String                            @map("policy_id")
+  policy         GatewayModelAccessPolicy          @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  organizationId String                            @map("organization_id")
+  organization   Organization                      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayModelAccessAssignmentScope
+  apiKeyId       String?                           @map("api_key_id")
+  apiKey         ApiKey?                           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                           @map("user_id")
+  user           User?                             @relation("GatewayModelAccessPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                           @map("group_id")
+  group          Group?                            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                          @default(now()) @map("created_at")
+
+  @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
+  @@map("gateway_model_access_policy_assignments")
+}
+
+// A virtual model (`route:<slug>`) that routes requests across ordered fallback
+// steps, with optional weighted load balancing within each step.
+model GatewayVirtualModel {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  slug           String
+  steps          Json         @default("[]") @db.JsonB
+  createdBy      String?      @map("created_by")
+  createdByUser  User?        @relation("GatewayVirtualModelCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@map("gateway_virtual_models")
 }
 
 enum InAppAgentConversationVisibilityScope {
   PERSONAL
   PROJECT
+}
+
+model HaloAutomation {
+  id                 String                  @id @default(cuid())
+  projectId          String                  @map("project_id")
+  project            Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUserId    String?                 @map("created_by_user_id")
+  creator            User?                   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  name               String
+  instruction        String
+  triggers           HaloAutomationTrigger[]
+  scheduleCursor     DateTime                @map("schedule_cursor")
+  pausedAt           DateTime?               @map("paused_at")
+  deletedAt          DateTime?               @map("deleted_at")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+  runs               HaloAutomationRun[]
+
+  @@index([projectId, createdByUserId, deletedAt])
+  @@map("halo_automations")
+}
+
+enum HaloAutomationTriggerType {
+  SCHEDULE
+}
+
+model HaloAutomationTrigger {
+  id           String                    @id @default(cuid())
+  automationId String                    @map("automation_id")
+  automation   HaloAutomation            @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  type         HaloAutomationTriggerType
+  position     Int
+  cron         String
+  timeZone     String                    @map("time_zone")
+
+  @@unique([automationId, type, position])
+  @@map("halo_automation_triggers")
+}
+
+model HaloAutomationRun {
+  id                        String         @id @default(cuid())
+  automationId              String         @map("automation_id")
+  automation                HaloAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  occurrenceKey             String?        @map("occurrence_key")
+  scheduledAt               DateTime?      @map("scheduled_at")
+  manuallyTriggeredByUserId String?        @map("manually_triggered_by_user_id")
+  manuallyTriggeredByUser   User?          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
+  instruction               String
+  status                    String
+  reason                    String?
+  createdAt                 DateTime       @default(now()) @map("created_at")
+  agentRunId                String?        @map("agent_run_id")
+  agentRunProjectId         String?        @map("agent_run_project_id")
+  agentRun                  InAppAgentRun? @relation(fields: [agentRunId, agentRunProjectId], references: [id, projectId], onDelete: SetNull)
+
+  @@unique([automationId, occurrenceKey])
+  @@unique([agentRunId, agentRunProjectId])
+  @@index([automationId, createdAt, id])
+  @@index([status, scheduledAt])
+  @@map("halo_automation_runs")
 }
 
 model InAppAgentConversation {
@@ -645,6 +830,7 @@ model InAppAgentRun {
   request           Json?
   claimedAt         DateTime?              @map("claimed_at")
   heartbeatAt       DateTime?              @map("heartbeat_at")
+  haloAutomationRun HaloAutomationRun?
   cancelRequestedAt DateTime?              @map("cancel_requested_at")
   createdAt         DateTime               @default(now()) @map("created_at")
   updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at")
@@ -657,6 +843,7 @@ model InAppAgentRun {
   // migration since Prisma cannot express partial uniqueness in the schema DSL.
   @@id([id, projectId])
   @@index([projectId, conversationId, createdAt], map: "in_app_agent_runs_project_conversation_created_idx")
+  @@index([projectId, mcpApiKeyId])
   @@map("in_app_agent_runs")
 }
 
@@ -737,10 +924,52 @@ model OrganizationMembership {
   createdAt          DateTime            @default(now()) @map("created_at")
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at")
   ProjectMemberships ProjectMembership[]
+  groupMemberships   GroupMembership[]
 
   @@unique([orgId, userId])
   @@index([userId])
   @@map("organization_memberships")
+}
+
+enum GroupSource {
+  SCIM // provisioned through SCIM /Groups
+  MANUAL // created by an org admin in the Langfuse UI; invisible to SCIM
+}
+
+// Org members grouped by the IdP. Roles come from role_assignments (`group/<id>`).
+model Group {
+  id              String            @id @default(cuid())
+  orgId           String            @map("org_id")
+  organization    Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  // Not unique: Entra ID allows several groups with the same name.
+  displayName     String            @map("display_name")
+  // Unique per org when set (partial index in the migration).
+  externalId      String?           @map("external_id")
+  source          GroupSource
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at")
+  members                     GroupMembership[]
+  roleAssignments             RoleAssignment[]
+  gatewaySpendLimits          GatewaySpendLimit[]
+  gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+
+  @@index([orgId, displayName])
+  @@map("groups")
+}
+
+// Cascades from the org membership: leaving the org leaves its groups.
+model GroupMembership {
+  id                     String                 @id @default(cuid())
+  groupId                String                 @map("group_id")
+  group                  Group                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  orgMembershipId        String                 @map("org_membership_id")
+  organizationMembership OrganizationMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Cascade)
+  createdAt              DateTime               @default(now()) @map("created_at")
+
+  @@unique([groupId, orgMembershipId])
+  @@index([orgMembershipId])
+  @@map("group_memberships")
 }
 
 // Set a project-specific role for a user in an organization
@@ -978,6 +1207,8 @@ model DatasetItem {
   @@index([datasetId], type: Hash)
   @@index([createdAt])
   @@index([updatedAt])
+  // A partial index on live versions (valid_to IS NULL, not deleted) is
+  // defined in a migration only, since Prisma cannot express partial indexes.
   @@map("dataset_items")
 }
 
@@ -1378,11 +1609,31 @@ model Evaluator {
   blockReason     EvaluatorBlockReason? @map("block_reason")
   blockMessage    String?               @map("block_message")
 
-  versions    EvaluatorVersion[]
-  assignments EvaluationRuleEvaluatorAssignment[]
+  versions          EvaluatorVersion[]
+  assignments       EvaluationRuleEvaluatorAssignment[]
+  facetOutputConfig FacetEvaluatorOutputConfig?
 
   @@index([projectId, createdAt(sort: Desc)])
   @@map("evaluators")
+}
+
+// Unversioned Topics settings of a FACET evaluator. Partial overrides: a
+// missing key inherits the catalog or code default, `{}` means no overrides.
+model FacetEvaluatorOutputConfig {
+  evaluatorId String    @id @map("evaluator_id")
+  evaluator   Evaluator @relation(fields: [evaluatorId], references: [id], onDelete: Cascade)
+
+  projectId String  @map("project_id")
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  clustering Json @default("{}") @db.JsonB
+  display    Json @default("{}") @db.JsonB
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@map("facet_evaluator_output_configs")
 }
 
 model EvaluatorVersion {
@@ -1639,6 +1890,8 @@ model TopicConfig {
   summaryLlmApiKeyId String?     @map("summary_llm_api_key_id")
   summaryLlmApiKey   LlmApiKeys? @relation("TopicConfigSummaryLlmApiKey", fields: [summaryLlmApiKeyId], references: [id], onDelete: SetNull)
   summaryModel       String?     @map("summary_model")
+  // Request settings the model check found working, e.g. { "reasoning_effort": "low" }; null = not checked yet.
+  summaryModelParams Json?       @map("summary_model_params") @db.JsonB
 
   embeddingLlmApiKeyId String?     @map("embedding_llm_api_key_id")
   embeddingLlmApiKey   LlmApiKeys? @relation("TopicConfigEmbeddingLlmApiKey", fields: [embeddingLlmApiKeyId], references: [id], onDelete: SetNull)
@@ -1649,6 +1902,7 @@ model TopicConfig {
   clusteringLlmApiKeyId String?     @map("clustering_llm_api_key_id")
   clusteringLlmApiKey   LlmApiKeys? @relation("TopicConfigClusteringLlmApiKey", fields: [clusteringLlmApiKeyId], references: [id], onDelete: SetNull)
   clusteringModel       String?     @map("clustering_model")
+  clusteringModelParams Json?       @map("clustering_model_params") @db.JsonB
 
   @@index([summaryLlmApiKeyId])
   @@index([embeddingLlmApiKeyId])
@@ -2106,6 +2360,7 @@ enum DashboardWidgetViews {
   SCORES_NUMERIC
   SCORES_CATEGORICAL
   SCORES_BOOLEAN
+  BILLABLE_UNITS
 }
 
 enum DashboardWidgetChartType {
@@ -2145,6 +2400,8 @@ model DashboardWidget {
   chartType   DashboardWidgetChartType @map("chart_type")
   chartConfig Json                     @map("chart_config")
   minVersion  Int                      @default(1) @map("min_version")
+  definition Json?
+  revision   Int @default(0)
 
   @@map("dashboard_widgets")
 }
@@ -2375,6 +2632,7 @@ enum MonitorView {
   SCORES_NUMERIC
   SCORES_CATEGORICAL
   SCORES_BOOLEAN
+  BILLABLE_UNITS
 }
 
 enum MonitorSeverity {
@@ -2421,8 +2679,9 @@ model Monitor {
   severity          MonitorSeverity @default(UNKNOWN)
   severityChangedAt DateTime?       @map("severity_changed_at")
 
-  noData   Json @map("no_data")
-  renotify Json
+  noData           Json    @map("no_data")
+  renotify         Json
+  notifyOnRecovery Boolean @default(true) @map("notify_on_recovery")
 
   // === Scheduling ===
   status           MonitorStatus @default(ACTIVE)
@@ -2501,8 +2760,9 @@ model Survey {
 }
 
 enum SurveyName {
-  ORG_ONBOARDING  @map("org_onboarding")
-  USER_ONBOARDING @map("user_onboarding")
+  ORG_ONBOARDING   @map("org_onboarding")
+  USER_ONBOARDING  @map("user_onboarding")
+  ORG_CANCELLATION @map("org_cancellation")
 
   @@map("SurveyName")
 }
@@ -2546,4 +2806,26 @@ model TopicClusteringRun {
   @@index([projectId, ruleId, facetId, status], map: "topic_clustering_runs_rule_serving_map_idx")
   @@index([projectId, batchActionId])
   @@map("topic_clustering_runs")
+}
+
+enum EncryptionKeyStatus {
+  ACTIVE
+  DECRYPT_ONLY
+}
+
+// Instance data keys for application-level encryption (EE), one row per
+// version. Keys are stored only wrapped by a key-encryption key; `provider`
+// and `kekRef` name the provider and KEK that unwrap them. Unwrapped keys live
+// only in process memory.
+model EncryptionKey {
+  id         String              @id @default(cuid())
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @default(now()) @updatedAt @map("updated_at")
+  version    Int                 @unique
+  wrappedKey Bytes               @map("wrapped_key")
+  provider   String
+  kekRef     String              @map("kek_ref")
+  status     EncryptionKeyStatus @default(ACTIVE)
+
+  @@map("encryption_keys")
 }

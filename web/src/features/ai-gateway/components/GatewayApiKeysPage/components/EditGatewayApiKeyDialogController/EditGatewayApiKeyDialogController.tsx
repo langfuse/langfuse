@@ -113,6 +113,9 @@ export function EditGatewayApiKeyDialogController({
             orgId: organizationId,
           }),
           utils.aiGateway.getApiKeysSpend.invalidate({ orgId: organizationId }),
+          utils.aiGateway.getBudgetStatus.invalidate({
+            orgId: organizationId,
+          }),
         ]);
         closeDialog();
       } catch (error) {

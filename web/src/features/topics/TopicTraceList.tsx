@@ -1,11 +1,9 @@
 /* eslint-disable react/no-unstable-nested-components */
+import { shareLabel } from "./topic-value-display";
 import {
   type PointerEvent,
   type ComponentProps,
   useContext,
-  useEffect,
-  useRef,
-  type RefObject,
   type UIEvent,
   useState,
 } from "react";
@@ -23,12 +21,13 @@ import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
-  type Facet,
   type FacetRow,
   type TopicTracesResult,
+  type TopicTracingTarget,
   topicTracesHref,
 } from "./facet-topics";
 import { FacetTraceSource } from "./useFacetTopicTraces";
@@ -83,21 +82,20 @@ export function TopicTraceList({
   title,
   description,
   swatchColor,
+  titleBadge,
   traces,
   rowHeightKey = "topicTraces",
-  selectedTraceId = null,
   totalCount,
+  shareOf,
+  matchCount,
   tracingTopic,
   peekView,
   tracePanelRef,
-  headerRef,
-  divider,
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
-  const tableRef = useRef<HTMLDivElement>(null);
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
   // Default widths: 20% trace ID, 30% topic and the rest summary of the measured
   // list. The summary gives up what the minimums add, so the defaults fit
@@ -126,13 +124,6 @@ export function TopicTraceList({
     rowHeights.activeHeightPx,
     TRACE_ROW_HEIGHTS,
   );
-  const selectedRowLoaded = rows.some((row) => row.traceId === selectedTraceId);
-  // A trace picked on the map scrolls into view once its row is loaded.
-  useEffect(() => {
-    tableRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selectedTraceId, selectedRowLoaded]);
   const onScrollCapture = (event: UIEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (
@@ -144,13 +135,14 @@ export function TopicTraceList({
   const titleTooltip = useTruncatedTitle(title, "truncate");
   const descriptionTooltip = useTruncatedTitle(description ?? "", "line-clamp");
   const { isV4 } = useReadPath();
+  const traceSource = useContext(FacetTraceSource);
   // Analysis snapshots have their own topics, which the tracing filter can't match.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const isAnalysis = Boolean(traceSource?.analysisId);
   const tracingHref = topicTracesHref(
     projectId,
-    rows,
     isV4,
     isAnalysis ? undefined : tracingTopic,
+    traceSource?.defaultToRootObservations,
   );
   const columns: LangfuseColumnDef<FacetRow>[] = [
     {
@@ -250,14 +242,10 @@ export function TopicTraceList({
       aria-label="Topic traces"
       ref={tracePanelRef}
       onScrollCapture={onScrollCapture}
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-        divider === "side" && "border-t lg:border-t-0 lg:border-l",
-        !divider && "rounded-md border",
-      )}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
-      <div ref={headerRef} className="flex shrink-0 flex-col gap-1 px-4 py-3">
+      <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
         <div className="flex min-h-7 items-center justify-between gap-4">
           <div className="flex min-w-0 items-baseline gap-2">
             <h3 className="flex min-w-0 items-baseline gap-2">
@@ -276,10 +264,29 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {totalCount !== null && (
-              <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                · {traceCountLabel(totalCount)}
+            {titleBadge && (
+              <span className="flex self-center">
+                <Badge
+                  text={titleBadge.text}
+                  color={titleBadge.color}
+                  size="sm"
+                />
               </span>
+            )}
+            {matchCount ? (
+              <span
+                className="text-muted-foreground shrink-0 font-mono text-xs"
+                title="Counted on the map's traces"
+              >
+                · {matchCount.matched.toLocaleString()} of{" "}
+                {traceCountLabel(matchCount.mapped)} match
+              </span>
+            ) : (
+              totalCount !== null && (
+                <span className="text-muted-foreground shrink-0 font-mono text-xs">
+                  · {countLabel(totalCount, shareOf)}
+                </span>
+              )
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -311,7 +318,7 @@ export function TopicTraceList({
         )}
       </div>
       <div ref={sizeRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div ref={tableRef} className="contents">
+        <div className="contents">
           {/* The table reads column sizes once, so it waits for the measured width. */}
           {tableSize && (
             <DataTable
@@ -328,7 +335,7 @@ export function TopicTraceList({
               cellPadding="relaxed"
               noResultsMessage={emptyMessage}
               peekView={peekView}
-              rowSelection={selectedTraceId ? { [selectedTraceId]: true } : {}}
+              rowSelection={{}}
               rowHeight={rowHeight}
               customRowHeights={TRACE_ROW_HEIGHTS}
               customRowHeightPx={rowHeights.activeHeightPx}
@@ -349,21 +356,24 @@ type TopicTraceListProps = {
   title: string;
   description?: string;
   swatchColor?: string;
+  /** The selected topic's group, e.g. its label. */
+  titleBadge?: {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+  };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
-  /** Highlighted and scrolled into view, e.g. a trace picked on the map. */
-  selectedTraceId?: string | null;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
-  /** The listed topic, so Open in Tracing can filter by it instead of trace IDs. */
-  tracingTopic?: { facet: Facet; name: string };
+  /** All traces on the map; given, the count also shows as its share. */
+  shareOf?: number;
+  /** While filters are on, how many of the map's traces in this list match. */
+  matchCount?: { matched: number; mapped: number };
+  /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
+  tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  /** Lets a neighbouring panel match this header's height. */
-  headerRef?: RefObject<HTMLDivElement | null>;
-  /** `none` when the parent draws the divider, e.g. a resize handle. */
-  divider?: "side" | "none";
   /** Search and filters above the header. */
   search?: Omit<ComponentProps<typeof TopicsTraceToolbar>, "divider">;
   /** Shown when the list is empty, e.g. for a search that matches nothing. */
@@ -371,6 +381,11 @@ type TopicTraceListProps = {
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
 };
+
+function countLabel(count: number, shareOf: number | undefined) {
+  const traces = traceCountLabel(count);
+  return shareOf ? `${shareLabel(count, shareOf)} · ${traces}` : traces;
+}
 
 function traceCountLabel(count: number) {
   return `${count.toLocaleString()} traces`;

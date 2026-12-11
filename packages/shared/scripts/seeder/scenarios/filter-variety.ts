@@ -6,6 +6,7 @@ import {
   createObservationsCh,
   createEventsCh,
   EventRecordInsertType,
+  flattenJsonToPathArrays,
   ObservationRecordInsertType,
   TraceRecordInsertType,
 } from "../../../src/server";
@@ -93,6 +94,18 @@ const TIERS = ["enterprise", "pro", "free"];
 const REGIONS = ["eu", "us", "apac"];
 const CHANNELS = ["web", "mobile", "api"];
 const LANGUAGES = ["English", "German", "French", "Japanese"];
+const REPOS = ["acme/checkout", "acme/support-bot", "acme/search"];
+const BRANCHES = ["main", "feat/refund-flow", "fix/timeout-retry"];
+const HOSTS = [
+  { name: "ci-runner-07", os: "linux" },
+  { name: "dev-laptop-ana", os: "macos" },
+  { name: "prod-worker-3", os: "linux" },
+];
+const TOOL_SETS = [
+  ["search", "read_file"],
+  ["search", "edit_file", "run_tests"],
+  ["read_file"],
+];
 const USERS = [
   "alex",
   "sam",
@@ -221,6 +234,58 @@ const run = async (
       channel: CHANNELS[Math.floor(index / 7) % CHANNELS.length],
       language: LANGUAGES[index % LANGUAGES.length],
     };
+    // Nested metadata on three of every four traces; the rest leave these
+    // keys unset. v3 rows hold each top-level branch as a JSON string, while
+    // native v4 events store it flattened into dotted keys (`git.branch`), the
+    // way v4 ingestion writes nested metadata.
+    const nestedMetadata: Record<string, Record<string, unknown>> = index %
+      4 ===
+    3
+      ? {}
+      : {
+          git: {
+            repo: REPOS[index % REPOS.length],
+            branch: BRANCHES[Math.floor(index / 2) % BRANCHES.length],
+          },
+          host: HOSTS[Math.floor(index / 5) % HOSTS.length],
+          agent: {
+            tools: TOOL_SETS[index % TOOL_SETS.length],
+            max_steps: 5 + (index % 3) * 5,
+            // Arrays are stored whole as JSON, including objects inside them.
+            steps: TOOL_SETS[index % TOOL_SETS.length].map((tool, step) => ({
+              tool,
+              ok: (index + step) % 5 !== 0,
+            })),
+          },
+          // Six levels deep: flattens to `infra.cloud.region.zone.cluster.node`.
+          infra: {
+            cloud: {
+              region: {
+                zone: {
+                  cluster: {
+                    node: `node-${REGIONS[Math.floor(index / 3) % REGIONS.length]}-${index % 4}`,
+                  },
+                },
+              },
+            },
+          },
+        };
+    const v3Metadata: Record<string, string> = {
+      ...metadata,
+      ...Object.fromEntries(
+        Object.entries(nestedMetadata).map(([key, value]) => [
+          key,
+          JSON.stringify(value),
+        ]),
+      ),
+    };
+    const flatV4Metadata = flattenJsonToPathArrays({
+      ...metadata,
+      ...nestedMetadata,
+    });
+    const v4MetadataOrder = flatV4Metadata.names
+      .map((name, i) => ({ name, value: flatV4Metadata.values[i] ?? "" }))
+      .sort((a, b) => a.name.localeCompare(b.name));
     const trace = createTrace({
       id: `${ctx.idPrefix}-trace-${index}`,
       project_id: ctx.projectId,
@@ -241,7 +306,7 @@ const run = async (
           TAGS[Math.floor(index / 5) % TAGS.length],
         ]),
       ),
-      metadata,
+      metadata: v3Metadata,
       public: false,
       bookmarked: index % 29 === 0,
       input: JSON.stringify({
@@ -287,7 +352,7 @@ const run = async (
             ? "Upstream request timed out; retry scheduled"
             : null,
         version: trace.version,
-        metadata,
+        metadata: v3Metadata,
         input: trace.input,
         output: slot === 2 && index % 7 === 0 ? null : trace.output,
         provided_model_name: generation
@@ -322,6 +387,8 @@ const run = async (
         events.push({
           ...observationToEvent(observation, trace),
           parent_span_id: observation.parent_observation_id ?? "",
+          metadata_names: v4MetadataOrder.map((m) => m.name),
+          metadata_values: v4MetadataOrder.map((m) => m.value),
         });
       }
     }

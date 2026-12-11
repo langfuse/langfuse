@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { spawnSync } from "child_process";
 import { homedir } from "os";
 import { join } from "path";
@@ -58,8 +59,21 @@ export type CapturedQuery = {
 /** Module-singleton capture store. Same instance for the mock and the test. */
 export const capturedQueries: CapturedQuery[] = [];
 
+/**
+ * Rows `queryClickhouse` returns, one entry per call, in call order. Lets a
+ * test reach a query that runs only when an earlier one returned rows (e.g. a
+ * two-step read that stops on an empty first page). Calls past the queue get
+ * the default empty result.
+ */
+const queuedQueryResults: unknown[][] = [];
+
+export function queueQueryResult(rows: unknown[]): void {
+  queuedQueryResults.push(rows);
+}
+
 export function resetCaptures(): void {
   capturedQueries.length = 0;
+  queuedQueryResults.length = 0;
 }
 
 function capture(
@@ -89,7 +103,7 @@ export function buildClickhouseMock(
     ...actual,
     queryClickhouse: async (opts) => {
       capture("queryClickhouse", opts);
-      return [];
+      return queuedQueryResults.shift() ?? [];
     },
     queryClickhouseStream: async function* (opts) {
       capture("queryClickhouseStream", opts);

@@ -1,4 +1,10 @@
-import { createRuleSetupStore, isRuleDraftDirty } from "./createRuleSetupStore";
+import { TopicsTargetObject } from "@langfuse/shared";
+
+import {
+  createRuleSetupStore,
+  findUnreadableAssignments,
+  isRuleDraftDirty,
+} from "./createRuleSetupStore";
 
 describe("rule setup store", () => {
   const initialDraft = {
@@ -53,11 +59,103 @@ describe("rule setup store", () => {
     expect(isRuleDraftDirty(store.getState())).toBe(true);
   });
 
+  it("drops filters the trace scope rejects or hides when switching to it", () => {
+    const store = createRuleSetupStore(initialDraft);
+    const kept = {
+      column: "environment",
+      type: "stringOptions" as const,
+      operator: "any of" as const,
+      value: ["production"],
+    };
+    store.getState().actions.setFilter([
+      {
+        column: "calledToolNames",
+        type: "arrayOptions",
+        operator: "any of",
+        value: ["search"],
+      },
+      { ...kept, operator: "none of" },
+      {
+        column: "isExperimentItemRootSpan",
+        type: "boolean",
+        operator: "=",
+        value: true,
+      },
+      kept,
+    ]);
+
+    store.getState().actions.setTargetObject(TopicsTargetObject);
+
+    expect(store.getState().filter).toEqual([kept]);
+  });
+
   it("does not treat automatic sample selection as a rule change", () => {
     const store = createRuleSetupStore(initialDraft);
 
     store.getState().actions.setSelectedObservation({ id: "sample" } as never);
 
     expect(isRuleDraftDirty(store.getState())).toBe(false);
+  });
+
+  it("flags judge mappings the target cannot read until they are remapped", () => {
+    const observationMapping = [
+      { templateVariable: "input", selectedColumnId: "input" },
+    ];
+    const threadsMapping = [
+      {
+        templateVariable: "input",
+        selectedColumnId: "threads",
+        jsonSelector: "$[0].messages",
+      },
+    ];
+    const draft = (defaultVariableMapping: typeof observationMapping) => ({
+      ...initialDraft,
+      assignments: [
+        {
+          evaluatorId: "judge",
+          evaluatorName: "Judge",
+          evaluatorType: "LLM_AS_JUDGE" as const,
+          defaultVariableMapping,
+          variableMapping: null,
+        },
+        {
+          evaluatorId: "code",
+          evaluatorName: "Code",
+          evaluatorType: "CODE" as const,
+          defaultVariableMapping,
+          variableMapping: null,
+        },
+      ],
+    });
+    const unreadable = (store: ReturnType<typeof createRuleSetupStore>) =>
+      findUnreadableAssignments(store.getState()).map(
+        ({ evaluatorId, variables }) => ({ evaluatorId, variables }),
+      );
+
+    const observationRule = createRuleSetupStore(draft(threadsMapping));
+    expect(unreadable(observationRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
+    observationRule
+      .getState()
+      .actions.setVariableMapping("judge", observationMapping);
+    expect(unreadable(observationRule)).toEqual([]);
+
+    const traceRule = createRuleSetupStore(draft(observationMapping), {
+      targetObject: TopicsTargetObject,
+    });
+    expect(unreadable(traceRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
+    traceRule.getState().actions.setVariableMapping("judge", threadsMapping);
+    expect(unreadable(traceRule)).toEqual([]);
+
+    const unmapped = [{ templateVariable: "input", selectedColumnId: "" }];
+    observationRule.getState().actions.setVariableMapping("judge", unmapped);
+    expect(unreadable(observationRule)).toEqual([]);
+    traceRule.getState().actions.setVariableMapping("judge", unmapped);
+    expect(unreadable(traceRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
   });
 });

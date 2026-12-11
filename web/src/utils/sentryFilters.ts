@@ -1057,3 +1057,36 @@ export function isKitesurfInternalEvent(event: ErrorEvent): boolean {
   }
   return sawKitesurfVendorFrame;
 }
+
+/**
+ * Drop `user.email` from error and transaction events.
+ *
+ * `dataCollection.userInfo: false` only stops the SDK from *inferring* a user.
+ * Anything set with `Sentry.setUser({ email })` is still sent on every event
+ * and on static-lifecycle transactions. Keep `user.id` for impact grouping.
+ */
+export function scrubUserEmailFromEvent(event: {
+  user?: { email?: string | null } | null;
+}): void {
+  if (event.user && "email" in event.user) {
+    delete event.user.email;
+  }
+}
+
+const EMAIL_SPAN_ATTRIBUTE_KEY = /email/i;
+
+/**
+ * Drop span attributes whose keys name an email field (`user.email`, `email`,
+ * …). Static-lifecycle spans carry attributes on `data`; streamed spans use
+ * `attributes`. Mutates in place so `beforeSendSpan` can return the same object.
+ */
+export function scrubEmailFromSpanAttributes(
+  attributes: Record<string, unknown> | undefined,
+): void {
+  if (!attributes) return;
+  for (const key of Object.keys(attributes)) {
+    if (EMAIL_SPAN_ATTRIBUTE_KEY.test(key)) {
+      delete attributes[key];
+    }
+  }
+}

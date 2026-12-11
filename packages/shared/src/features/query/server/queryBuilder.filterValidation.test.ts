@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/queries/clickhouse-sql/events-core-truncation";
+import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
 import type { FilterCondition } from "../../../types";
-import { getViewDeclaration } from "../dataModel";
+import {
+  getViewDeclaration,
+  viewDeclarations,
+  viewHasMetadata,
+} from "../dataModel";
 import type { QueryType, ViewVersion } from "../types";
 import { validateQuery } from "../validateQuery";
 import { QueryBuilder } from "./queryBuilder";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so these validation tests stay unit-level and do not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -635,6 +639,42 @@ describe("queryBuilder DateTime64 parameter encoding", () => {
   });
 });
 
+describe("numeric metadata filters", () => {
+  const numericMetadataFilter = {
+    column: "metadata",
+    type: "numberObject",
+    key: "latency_ms",
+    operator: ">",
+    value: 200,
+  } as FilterCondition;
+
+  const v2ViewsWithMetadata = (
+    Object.keys(viewDeclarations.v2) as (keyof typeof viewDeclarations.v2)[]
+  ).filter((view) => viewHasMetadata(viewDeclarations.v2[view]));
+
+  it.each(v2ViewsWithMetadata)(
+    "compiles a numeric metadata filter on the v2 %s view",
+    async (view) => {
+      const { query } = await buildQueryWithFilter(
+        numericMetadataFilter,
+        { view },
+        "v2",
+      );
+
+      expect(query).toMatch(/toFloat64OrNull\(/);
+    },
+  );
+
+  it.each(["observations", "scores-numeric"] as const)(
+    "rejects a numeric metadata filter on the v1 %s view, which builds SQL text",
+    async (view) => {
+      await expect(
+        buildQueryWithFilter(numericMetadataFilter, { view }, "v1"),
+      ).rejects.toThrow("Metadata filters require type 'stringObject'");
+    },
+  );
+});
+
 describe("toolCallInvocations measure", () => {
   it("auto-includes distinct calledToolNames in a two-level query", async () => {
     const { query: compiledQuery } = await new QueryBuilder(
@@ -712,5 +752,23 @@ describe("toolCalls stored aggregation", () => {
 
     expect(compiledQuery).toContain("count(toolCalls)");
     expect(compiledQuery).not.toContain("sum(toolCalls)");
+  });
+});
+
+describe("queryBuilder agent scope", () => {
+  // These views compile without reading the scope, so building them would
+  // return unscoped rows.
+  it.each([
+    ["v1", "observations"],
+    ["v2", "traces"],
+  ] as const)("rejects an agent scope on %s %s", async (version, view) => {
+    await expect(
+      new QueryBuilder(undefined, version).build(
+        { ...baseQuery, view } as QueryType,
+        "test-project",
+        false,
+        { name: "Researcher" },
+      ),
+    ).rejects.toThrow(InvalidRequestError);
   });
 });

@@ -1,10 +1,10 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { GitBranch } from "@langfuse/icons";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import {
   useTraceData,
@@ -17,14 +17,33 @@ import {
 import { useTraceMessagesTranscript } from "./hooks/useTraceMessagesTranscript";
 // TODO: Before TraceMessagesView leaves internal preview, rename the components
 // shared by session and trace views and move them to a common location.
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
 import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
 import { ConnectedSessionMessagesView } from "../ConnectedSessionMessagesView/ConnectedSessionMessagesView";
 import { SessionTraceNavigationBar } from "./components/SessionTraceNavigationBar/SessionTraceNavigationBar";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
+import { cn } from "@/src/utils/tailwind";
 
-export function TraceMessagesView({
+export function TraceMessagesView(
+  props:
+    | { variant: "loading" }
+    | {
+        variant: "ready";
+        onOpenObservation: (traceId: string, observationId: string) => void;
+      },
+) {
+  if (props.variant === "loading") {
+    return <SessionConversationTimeline variant="loading" />;
+  }
+  return <ReadyTraceMessagesView onOpenObservation={props.onOpenObservation} />;
+}
+
+function ReadyTraceMessagesView({
   onOpenObservation,
 }: {
   onOpenObservation: (traceId: string, observationId: string) => void;
@@ -45,12 +64,15 @@ export function TraceMessagesView({
 
 function SingleTraceMessagesView({
   onOpenObservation,
-}: Pick<ComponentProps<typeof TraceMessagesView>, "onOpenObservation">) {
+}: {
+  onOpenObservation: (traceId: string, observationId: string) => void;
+}) {
   const { trace, isPlaceholderData } = useSingleTraceData();
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const { selectNode } = useSelection();
   const [, setTraceView] = useQueryParam("traceView", StringParam);
   const router = useRouter();
+  const { isEmbedded } = useTracePresentation();
   const { messageTrace, sessionNavigation } = useTraceMessagesNavigation();
   const { data, state } = useTraceMessagesTranscript(
     {
@@ -70,8 +92,8 @@ function SingleTraceMessagesView({
     [{ trace: messageTrace, transcript: data?.transcript }],
     includeNestedThreads,
   );
-  const traces: ComponentProps<typeof SessionConversationTimeline>["traces"] =
-    entries.map((entry) => ({
+  const traces: SessionConversationTimelineTraceItem[] = entries.map(
+    (entry) => ({
       ...entry,
       trace: messageTrace,
       turnNumber: 1,
@@ -86,7 +108,8 @@ function SingleTraceMessagesView({
         onOpenObservation(messageTrace.id, observationId);
       },
       scrollTarget: null,
-    }));
+    }),
+  );
   const controller = useSessionConversationTimelineController(traces);
 
   return (
@@ -99,7 +122,8 @@ function SingleTraceMessagesView({
       }
     >
       <div className="flex h-full min-h-0 w-full flex-col">
-        {sessionNavigation ? (
+        {/* An embed has its own way to step through traces. */}
+        {sessionNavigation && !isEmbedded ? (
           <SessionTraceNavigationBar
             position={sessionNavigation.position}
             total={sessionNavigation.total}
@@ -120,7 +144,13 @@ function SingleTraceMessagesView({
             nextShallow={sessionNavigation.next?.shallow}
           />
         ) : null}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-3",
+            // An embedded transcript keeps side padding and a little room on top.
+            isEmbedded ? "px-3 pt-2" : "p-4",
+          )}
+        >
           {state.type === "transcript" && hiddenThreadCount > 0 && (
             <HiddenThreadsDivider
               count={hiddenThreadCount}
@@ -134,6 +164,7 @@ function SingleTraceMessagesView({
             </div>
           )}
           <SessionConversationTimeline
+            variant="ready"
             traces={traces}
             controller={controller}
           />
@@ -175,7 +206,7 @@ function HiddenThreadsDivider({
         {label}
       </span>
       <span aria-hidden="true">·</span>
-      <Button variant="text" size="sm" text="Show" onClick={onShow} />
+      <InlineButton text="Show" onClick={onShow} />
       <div className="border-border min-w-0 flex-1 border-t border-dashed" />
     </div>
   );

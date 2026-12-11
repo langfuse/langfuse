@@ -5,12 +5,10 @@ import {
   assembleTranscriptContext,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
+  getTraceTranscriptMaxCharacters,
   getTracingReadinessSettings,
   logger,
   orderObservations,
-  prepareAssembledTopicTranscript,
-  renderStoredTopicText,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   type EventsDispatchEventRow,
 } from "@langfuse/shared/src/server";
 import {
@@ -20,6 +18,8 @@ import {
   priceTopicCostEstimate,
   readTopicCostEstimate,
   topicMatchingTraceIdsQuery,
+  prepareAssembledTopicTranscript,
+  renderStoredTopicText,
 } from "@langfuse/shared/topics/server";
 import {
   TOPICS_COST_ESTIMATE_SAMPLE_SIZE,
@@ -188,7 +188,7 @@ export async function runTopicCostEstimate(
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > TRACE_TRANSCRIPT_MAX_CHARACTERS) {
+      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }

@@ -13,7 +13,7 @@ export function ScatterMap({
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
-  fillContainer = false,
+  matchCounts,
   previewOnSelect = false,
   pinSelection = false,
 }: ScatterMapProps) {
@@ -23,7 +23,7 @@ export function ScatterMap({
         <p className="break-words">Map could not load: {query.error.message}</p>
       </Banner>
     );
-  if (!query.data) return <ScatterMapLoading fillContainer={fillContainer} />;
+  if (!query.data) return <ScatterMapLoading fillContainer />;
   if (query.data.status !== "ready")
     return (
       <Banner>
@@ -40,7 +40,8 @@ export function ScatterMap({
       onSelectTrace={onSelectTrace}
       selectedTraceId={selectedTraceId}
       matchingTraceIds={matchingTraceIds}
-      fillContainer={fillContainer}
+      matchCounts={matchCounts}
+      fillContainer
       previewOnSelect={previewOnSelect}
       pinSelection={pinSelection}
     />
@@ -59,7 +60,7 @@ type ScatterMapProps = {
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
-  fillContainer?: boolean;
+  matchCounts?: ReadonlyMap<string, number>;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */
   pinSelection?: boolean;

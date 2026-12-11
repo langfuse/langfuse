@@ -31,8 +31,6 @@ import {
  * chart canvas with the visualization config docked in a collapsible right-hand
  * panel. View-only — `data` and the loading/error state are supplied by the
  * caller (the server query in production, the mock aggregator in Storybook).
- * Optional `granularitySlot` lets a caller add a granularity control without
- * forking the layout.
  */
 export const ChartViewPanel = React.memo(function ChartViewPanel({
   config,
@@ -40,8 +38,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   data,
   isLoading = false,
   error = null,
-  emptyMessage,
-  granularitySlot,
   chartActions,
   className,
 }: {
@@ -50,8 +46,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   data: DataPoint[];
   isLoading?: boolean;
   error?: string | null;
-  emptyMessage?: string;
-  granularitySlot?: React.ReactNode;
   /** Right-aligned actions next to the chart subtitle (e.g. "Add to dashboard"). */
   chartActions?: React.ReactNode;
   /** Root class passthrough. The panel fills a bounded-height flex ancestor via
@@ -112,9 +106,7 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
               aggregation={config.aggregation}
               metricLabel={metric.label}
               metricUnit={metric.unit}
-              emptyMessage={
-                emptyMessage ?? "No events match the current filters."
-              }
+              emptyMessage="No events match the current filters."
             />
           )}
         </div>
@@ -154,9 +146,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
           <PanelField label="Breakdown">
             <BreakdownSelect value={config.breakdown} onChange={onBreakdown} />
           </PanelField>
-          {granularitySlot ? (
-            <PanelField label="Granularity">{granularitySlot}</PanelField>
-          ) : null}
         </div>
       ) : (
         <div className="flex flex-col items-center border-t p-1.5 md:shrink-0 md:border-t-0 md:border-l">

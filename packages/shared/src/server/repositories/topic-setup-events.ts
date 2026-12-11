@@ -4,6 +4,7 @@ import {
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 import type { TopicEmbeddingConfig, TopicFacetRef } from "../../topics";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "./constants";
 
@@ -147,7 +148,7 @@ export async function getTopicSetupTraceBounds(input: {
   /** Start of the window the traces were selected from. */
   from: Date;
 }) {
-  if (!input.traceIds.length) return [];
+  if (input.traceIds.length === 0) return [];
   const rows = await queryClickhouse<{
     trace_id: string;
     min_start: string;

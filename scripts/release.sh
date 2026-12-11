@@ -74,6 +74,46 @@ prompt_version_choice() {
   esac
 }
 
+confirm_major_bump() {
+  local current_version="$1"
+  local next_major confirmation
+  next_major="$(( ${current_version%%.*} + 1 ))"
+
+  echo
+  log "🚨 Are you sure you want to release a new MAJOR version (v${current_version} -> v${next_major}.0.0)?"
+  read -r -p "Type 'yes' to continue: " confirmation
+
+  if [[ "$confirmation" != "yes" ]]; then
+    fail "Major release cancelled."
+  fi
+}
+
+open_url_in_browser() {
+  local url="$1"
+  if [[ "${RELEASE_NO_OPEN:-0}" == "1" ]]; then
+    return 0
+  fi
+
+  case "$(uname -s)" in
+    Darwin)
+      if command -v open >/dev/null 2>&1; then
+        open "$url" >/dev/null 2>&1 || true
+      fi
+      ;;
+    Linux)
+      if command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$url" </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+      fi
+      ;;
+    MINGW* | MSYS* | CYGWIN*)
+      if command -v cmd.exe >/dev/null 2>&1; then
+        MSYS_NO_PATHCONV=1 cmd.exe /c start "" "$url" </dev/null >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+}
+
 latest_dispatch_run() {
   local branch="$1"
   gh run list \
@@ -141,6 +181,7 @@ dispatch_release_workflow() {
   echo
   log "Workflow run: ${run_url}"
   log "🚨 Request approval from another maintainer on the run above so the release can proceed."
+  open_url_in_browser "$run_url"
 }
 
 main() {
@@ -163,6 +204,10 @@ main() {
 
   if [[ -z "$ARG_BUMP" ]]; then
     prompt_version_choice "$current_version" "$branch" "$expected_sha"
+  fi
+
+  if [[ "$ARG_BUMP" == "major" ]]; then
+    confirm_major_bump "$current_version"
   fi
 
   dispatch_release_workflow "$branch" "$expected_sha"

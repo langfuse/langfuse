@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { formatDistanceToNowStrict } from "date-fns";
+import capitalize from "lodash/capitalize";
 import {
   type OrderByState,
   TableViewPresetTableName,
@@ -31,10 +32,10 @@ import {
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { getTargetDisplayName } from "@/src/features/evals/utils/evaluator-form-utils";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EvaluatorActionsCell } from "../components/Evaluators/EvaluatorActionsCell/EvaluatorActionsCell";
 import {
   EvaluatorBulkDeleteDialogController,
@@ -44,7 +45,7 @@ import { EvaluatorGalleryDialog } from "../components/EvaluatorGalleryDialog/Eva
 import { EvaluatorStatusBadge } from "../components/Evaluators/EvaluatorStatusBadge/EvaluatorStatusBadge";
 import { EvaluatorTypeBadge } from "../components/Evaluators/EvaluatorTypeBadge/EvaluatorTypeBadge";
 import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -89,6 +90,7 @@ import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4Mi
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
+import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { EvaluatorAlertButton } from "@/src/features/evals/v2/components/Evaluators/EvaluatorAlertButton/EvaluatorAlertButton";
 
 type EvaluatorRow = RouterOutputs["evalsV2"]["list"]["evaluators"][number];
@@ -105,6 +107,16 @@ function RelativeDate({ date }: { date: Date }) {
       {formatDistanceToNowStrict(date, { addSuffix: true })}
     </span>
   );
+}
+
+function getRuleScopes({ assignments }: EvaluatorRow) {
+  return [
+    ...new Set(
+      assignments.map(({ evaluationRule }) =>
+        capitalize(getTargetDisplayName(evaluationRule.targetObject)),
+      ),
+    ),
+  ].toSorted();
 }
 
 function EvaluatorsOverviewSelectionBar({
@@ -201,7 +213,7 @@ function EvaluatorsPageContent({
   >[0];
 }) {
   const router = useRouter();
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const projectId = router.query.projectId as string;
   const evaluatorAlerts = useEvaluatorAlerts({
     scope: "allEvaluators",
@@ -433,7 +445,7 @@ function EvaluatorsPageContent({
             !row.original.blockedAt &&
             row.original._count.assignments > 0
           ) {
-            return <Skeleton className="h-4 w-16" />;
+            return <div className="bg-skeleton h-4 w-16 rounded-md" />;
           }
           return (
             <EvaluatorStatusBadge
@@ -464,6 +476,17 @@ function EvaluatorsPageContent({
         enableSorting: true,
         cell: ({ row }) => <EvaluatorTypeBadge type={row.original.type} />,
       },
+      createBadgeListTableColumn<EvaluatorRow>({
+        accessorFn: getRuleScopes,
+        id: "ruleScopes",
+        header: "Runs on",
+        headerTooltip: {
+          description: "What the rules attached to this evaluator evaluate.",
+        },
+        size: 200,
+        enableHiding: true,
+        enableSorting: false,
+      }),
       createNumberTableColumn<EvaluatorRow>({
         accessorFn: (row) => costs.data?.[row.id],
         id: "totalCost",
@@ -752,6 +775,7 @@ function EvaluatorsPageContent({
         >
           {showOnboarding ? (
             <EvaluatorsEmptyState
+              projectId={projectId}
               onSelectTemplate={(template) => {
                 router.push(evaluatorCreateHref(projectId, template));
               }}

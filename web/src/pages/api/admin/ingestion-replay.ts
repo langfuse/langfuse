@@ -150,7 +150,7 @@ export default async function handler(
             data: { fileKey: key, publicKey: "" },
             authCheck: {
               validKey: true,
-              scope: { projectId: parsed.projectId, accessLevel: "project" },
+              scope: { projectId: parsed.projectId },
             },
             sdkName: UNKNOWN_INGESTION_SDK_VALUE,
             sdkVersion: UNKNOWN_INGESTION_SDK_VALUE,

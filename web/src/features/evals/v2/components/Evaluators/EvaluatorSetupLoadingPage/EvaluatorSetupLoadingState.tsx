@@ -1,7 +1,6 @@
 import { FlaskConical, PanelRightClose } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 export function EvaluatorSetupLoadingState({
   mode,
@@ -23,7 +22,7 @@ export function EvaluatorSetupLoadingState({
             </div>
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-bold">Method</h2>
-              <Skeleton className="mt-6 h-64 w-full" />
+              <div className="bg-skeleton mt-6 h-64 w-full rounded-md" />
             </div>
           </div>
 
@@ -32,11 +31,11 @@ export function EvaluatorSetupLoadingState({
               2
             </div>
             <div className="min-w-0 flex-1">
-              <Skeleton className="h-5 w-36" />
-              <Skeleton className="mt-2 h-3 w-2/3 max-w-md" />
+              <div className="bg-skeleton h-5 w-36 rounded-md" />
+              <div className="bg-skeleton mt-2 h-3 w-2/3 max-w-md rounded-md" />
               <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
+                <div className="bg-skeleton h-9 w-full rounded-md" />
+                <div className="bg-skeleton h-9 w-full rounded-md" />
               </div>
             </div>
           </div>
@@ -61,17 +60,17 @@ export function EvaluatorSetupLoadingState({
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden p-6">
             <section>
               <h3 className="text-sm font-bold">Filter observations</h3>
-              <Skeleton className="mt-2 h-3 w-3/4" />
-              <Skeleton className="mt-4 h-9 w-full" />
+              <div className="bg-skeleton mt-2 h-3 w-3/4 rounded-md" />
+              <div className="bg-skeleton mt-4 h-9 w-full rounded-md" />
             </section>
             <section className="min-h-0">
               <h3 className="text-sm font-bold">Matching observations</h3>
-              <Skeleton className="mt-2 h-3 w-2/3" />
-              <Skeleton className="mt-4 h-40 w-full" />
+              <div className="bg-skeleton mt-2 h-3 w-2/3 rounded-md" />
+              <div className="bg-skeleton mt-4 h-40 w-full rounded-md" />
             </section>
             <section>
               <h3 className="text-sm font-bold">Test the evaluator</h3>
-              <Skeleton className="mt-4 h-28 w-full" />
+              <div className="bg-skeleton mt-4 h-28 w-full rounded-md" />
             </section>
           </div>
         </aside>

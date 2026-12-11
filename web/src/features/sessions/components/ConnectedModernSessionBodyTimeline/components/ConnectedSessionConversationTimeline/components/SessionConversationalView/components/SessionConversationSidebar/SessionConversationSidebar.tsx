@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   cloneElement,
   useCallback,
@@ -21,6 +22,7 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { HighlightedText } from "@/src/components/HighlightedText/HighlightedText";
 import { groupConsecutiveTools } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/groupConsecutiveTools";
+import { useInitialScrollPlacement } from "@/src/features/sessions/hooks/useInitialScrollPlacement";
 
 export type SessionConversationSidebarTrace = {
   itemId?: string;
@@ -92,6 +94,10 @@ export function SessionConversationSidebar(
         state: "loaded";
         traces: SessionConversationSidebarTrace[];
         activeTraceId: string | undefined;
+        // The trace the session was opened on. The list stays on the skeleton
+        // until that turn is in view and its rows have resolved.
+        initialTraceId?: string;
+        onInitialPlacement?: (traceId: string) => void;
         activePeek?: ActivePeek;
         search: string;
         searchQuery?: string;
@@ -220,11 +226,23 @@ export function SessionConversationSidebar(
       ]);
     },
   });
+  const initialTraceId =
+    props.state === "loaded" ? props.initialTraceId : undefined;
   const activeTraceIndex = activeTraceId
-    ? traces.findIndex(
-        ({ trace, itemId }) => (itemId ?? trace.id) === activeTraceId,
-      )
+    ? (() => {
+        const exact = traces.findIndex(
+          ({ itemId }) => itemId === activeTraceId,
+        );
+        return exact >= 0
+          ? exact
+          : traces.findIndex(({ trace }) => trace.id === activeTraceId);
+      })()
     : -1;
+  const anchorIndex = initialTraceId
+    ? traces.findIndex((turn) => turn.trace.id === initialTraceId)
+    : -1;
+  const anchorMeasurement =
+    anchorIndex >= 0 ? virtualizer.measurementsCache[anchorIndex] : undefined;
   const activeTraceSize = virtualizer
     .getVirtualItems()
     .find((item) => item.index === activeTraceIndex)?.size;
@@ -258,6 +276,7 @@ export function SessionConversationSidebar(
         activeTraceSize !== undefined && activeTraceSize > availableHeight
           ? "start"
           : "auto",
+      behavior: "auto",
     });
   }, [
     activeTraceId,
@@ -267,6 +286,42 @@ export function SessionConversationSidebar(
     sidebarHeight,
     virtualizer,
   ]);
+  const { isPlaced: initialListPlaced } = useInitialScrollPlacement({
+    targetId: initialTraceId,
+    revision: `${anchorIndex}:${anchorMeasurement?.start}:${anchorMeasurement?.size}:${sidebarHeight}:${traces.map((turn) => (turn.transcriptRows === undefined ? "0" : "1")).join("")}`,
+    attempt: (_timedOut, placed) => {
+      if (placed) return "show";
+      const index = anchorIndex;
+      const element = listRef.current;
+      const turn = index >= 0 ? traces[index] : undefined;
+      const height = sidebarHeight ?? element?.clientHeight ?? 0;
+      if (!element || !turn || height === 0) return "wait";
+      if (turn.transcriptRows === undefined) return "wait";
+      const start = anchorMeasurement?.start;
+      const size = anchorMeasurement?.size;
+      if (start === undefined || size === undefined) return "wait";
+      const availableHeight = height - SIDEBAR_SCROLL_PADDING * 2;
+      virtualizer.scrollToIndex(index, {
+        align: size > availableHeight ? "start" : "auto",
+        behavior: "auto",
+      });
+      const top = element.scrollTop;
+      const bottom = top + element.clientHeight;
+      const targetInView =
+        start < bottom - 8 && start + Math.min(size, 48) > top;
+      const visibleItems = virtualizer.getVirtualItems();
+      const visibleReady =
+        visibleItems.length > 0 &&
+        visibleItems.every((item) => {
+          const row = traces[item.index];
+          return !row || row.transcriptRows !== undefined;
+        });
+      return targetInView && visibleReady ? "show" : "wait";
+    },
+  });
+  if (props.state === "loaded" && initialListPlaced && initialTraceId) {
+    props.onInitialPlacement?.(initialTraceId);
+  }
   const cancelPendingFollow = () => {
     if (followedSelectionRef.current) {
       followedSelectionRef.current.awaitingMeasurement = false;
@@ -300,442 +355,491 @@ export function SessionConversationSidebar(
     return "No turns";
   })();
 
+  const anchorTurn = initialTraceId
+    ? traces.find((turn) => turn.trace.id === initialTraceId)
+    : undefined;
+  const highlightedTraceId =
+    initialTraceId && !initialListPlaced
+      ? (anchorTurn?.itemId ?? initialTraceId)
+      : activeTraceId;
+  const holdInitialList = Boolean(initialTraceId) && !initialListPlaced;
   return (
-    <SessionSidebar
-      label="Session messages and tools"
-      sidebarToggle={props.sidebarToggle}
-      isListScrolled={isListScrolled}
-      search={
-        props.searchVisibility !== "hidden"
-          ? {
-              search: props.search,
-              onSearchChange: (search) => {
-                virtualizer.scrollToOffset(0);
-                props.onSearchChange(search);
-              },
-            }
-          : undefined
-      }
-    >
+    <div className="relative h-full min-h-0">
       <div
-        ref={listRef}
-        role="region"
-        aria-label="Session turns"
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-        onScroll={handleListScroll}
-        onWheel={cancelPendingFollow}
-        onTouchMove={cancelPendingFollow}
-        onPointerDown={cancelPendingFollow}
-        onKeyDown={(event) => {
-          if (
-            [
-              "ArrowUp",
-              "ArrowDown",
-              "PageUp",
-              "PageDown",
-              "Home",
-              "End",
-              " ",
-            ].includes(event.key)
-          ) {
-            cancelPendingFollow();
-          }
-        }}
+        className={
+          holdInitialList ? "invisible h-full min-h-0" : "h-full min-h-0"
+        }
+        aria-hidden={holdInitialList || undefined}
       >
-        {traces.length === 0 ? (
-          <div className="text-muted-foreground px-3 py-6 text-center text-xs">
-            {emptyLabel}
-          </div>
-        ) : (
+        <SessionSidebar
+          label="Session messages and tools"
+          sidebarToggle={props.sidebarToggle}
+          isListScrolled={isListScrolled}
+          search={
+            props.searchVisibility !== "hidden"
+              ? {
+                  search: props.search,
+                  onSearchChange: (search) => {
+                    virtualizer.scrollToOffset(0);
+                    props.onSearchChange(search);
+                  },
+                }
+              : undefined
+          }
+        >
           <div
-            style={{
-              height: `${virtualizer.getTotalSize()}px`,
-              position: "relative",
-              width: "100%",
+            ref={listRef}
+            role="region"
+            aria-label="Session turns"
+            className="min-h-0 flex-1 overflow-y-auto [scroll-behavior:auto] [overflow-anchor:none]"
+            onScroll={handleListScroll}
+            onWheel={cancelPendingFollow}
+            onTouchMove={cancelPendingFollow}
+            onPointerDown={cancelPendingFollow}
+            onKeyDown={(event) => {
+              if (
+                [
+                  "ArrowUp",
+                  "ArrowDown",
+                  "PageUp",
+                  "PageDown",
+                  "Home",
+                  "End",
+                  " ",
+                ].includes(event.key)
+              ) {
+                cancelPendingFollow();
+              }
             }}
           >
-            {virtualizer.getVirtualItems().map((item) => {
-              const sidebarTrace = traces[item.index];
-              if (!sidebarTrace) return null;
-              const { trace, turnNumber, idleGapSeconds, transcriptRows } =
-                sidebarTrace;
-              const itemId = sidebarTrace.itemId ?? trace.id;
-              const targetIndex = sidebarTrace.itemIndex ?? turnNumber - 1;
-              const isCollapsed = !props.expandedTraceIds.has(itemId);
-              const isActive = itemId === activeTraceId;
-              const threads = new Map<
-                number,
-                NonNullable<SessionConversationSidebarTrace["transcriptRows"]>
-              >();
-              for (const row of transcriptRows ?? []) {
-                const threadIndex = row.threadIndex ?? 0;
-                const threadRows = threads.get(threadIndex);
-                if (threadRows) threadRows.push(row);
-                else threads.set(threadIndex, [row]);
-              }
-              const showThreadHeaders =
-                !sidebarTrace.itemId &&
-                (sidebarTrace.threadCount ?? threads.size) > 1;
-              const emptyTranscriptLabel = (() => {
-                if (props.search.trim()) return "No matching messages or tools";
-                if (sidebarTrace.emptyTranscriptReason === "reasoning-only")
-                  return "Reasoning only";
-                return "No messages or tools";
-              })();
-              return (
-                <div
-                  key={item.key}
-                  ref={virtualizer.measureElement}
-                  data-index={item.index}
-                  data-session-virtualizer-row="modern"
-                  style={{
-                    position: "absolute",
-                    top: item.start,
-                    left: 0,
-                    width: "100%",
-                  }}
-                >
-                  {props.search.trim() === "" &&
-                    idleGapSeconds !== null &&
-                    idleGapSeconds >= IDLE_GAP_THRESHOLD_SECONDS && (
-                      <div className="mb-2 flex items-center bg-[repeating-linear-gradient(315deg,hsl(var(--foreground)/0.07)_0_1px,transparent_1px_5px)] px-4 py-[5px]">
-                        <span className="text-muted-foreground font-mono text-[11px] whitespace-nowrap">
-                          +{formatIdleGap(idleGapSeconds)} idle
-                        </span>
-                      </div>
-                    )}
-                  <div className="px-4 pb-2">
-                    <SessionSidebarTraceCard
-                      title={trace.name ?? "Trace"}
-                      isActive={isActive}
-                      isPeeked={itemId === peekedTurnId}
-                      number={sidebarTrace.displayNumber ?? turnNumber}
-                      onSelect={() => props.onSelect(targetIndex)}
-                      collapse={{
-                        isCollapsed,
-                        label: isCollapsed ? "Expand turn" : "Collapse turn",
-                        onToggle: () => props.onToggleTraceExpanded(itemId),
-                      }}
-                      highlightQuery={searchQuery}
+            {traces.length === 0 ? (
+              <div className="text-muted-foreground px-3 py-6 text-center text-xs">
+                {emptyLabel}
+              </div>
+            ) : (
+              <div
+                style={{
+                  height: `${virtualizer.getTotalSize()}px`,
+                  position: "relative",
+                  width: "100%",
+                }}
+              >
+                {virtualizer.getVirtualItems().map((item) => {
+                  const sidebarTrace = traces[item.index];
+                  if (!sidebarTrace) return null;
+                  const { trace, turnNumber, idleGapSeconds, transcriptRows } =
+                    sidebarTrace;
+                  const itemId = sidebarTrace.itemId ?? trace.id;
+                  const targetIndex = sidebarTrace.itemIndex ?? turnNumber - 1;
+                  const isCollapsed = !props.expandedTraceIds.has(itemId);
+                  const isActive = itemId === highlightedTraceId;
+                  const threads = new Map<
+                    number,
+                    NonNullable<
+                      SessionConversationSidebarTrace["transcriptRows"]
                     >
-                      {!isCollapsed && (
-                        <div
-                          className={
-                            transcriptRows?.length
-                              ? "mt-2 overflow-hidden"
-                              : "-mx-1"
-                          }
+                  >();
+                  for (const row of transcriptRows ?? []) {
+                    const threadIndex = row.threadIndex ?? 0;
+                    const threadRows = threads.get(threadIndex);
+                    if (threadRows) threadRows.push(row);
+                    else threads.set(threadIndex, [row]);
+                  }
+                  const showThreadHeaders =
+                    !sidebarTrace.itemId &&
+                    (sidebarTrace.threadCount ?? threads.size) > 1;
+                  const emptyTranscriptLabel = (() => {
+                    if (props.search.trim())
+                      return "No matching messages or tools";
+                    if (sidebarTrace.emptyTranscriptReason === "reasoning-only")
+                      return "Reasoning only";
+                    return "No messages or tools";
+                  })();
+                  return (
+                    <div
+                      key={item.key}
+                      ref={virtualizer.measureElement}
+                      data-index={item.index}
+                      data-session-virtualizer-row="modern"
+                      style={{
+                        position: "absolute",
+                        top: item.start,
+                        left: 0,
+                        width: "100%",
+                      }}
+                    >
+                      {props.search.trim() === "" &&
+                        idleGapSeconds !== null &&
+                        idleGapSeconds >= IDLE_GAP_THRESHOLD_SECONDS && (
+                          <div className="mb-2 flex items-center bg-[repeating-linear-gradient(315deg,hsl(var(--foreground)/0.07)_0_1px,transparent_1px_5px)] px-4 py-[5px]">
+                            <span className="text-muted-foreground font-mono text-[11px] whitespace-nowrap">
+                              +{formatIdleGap(idleGapSeconds)} idle
+                            </span>
+                          </div>
+                        )}
+                      <div className="px-4 pb-2">
+                        <SessionSidebarTraceCard
+                          title={trace.name ?? "Trace"}
+                          isActive={isActive}
+                          isPeeked={itemId === peekedTurnId}
+                          number={sidebarTrace.displayNumber ?? turnNumber}
+                          onSelect={() => props.onSelect(targetIndex)}
+                          collapse={{
+                            isCollapsed,
+                            label: isCollapsed
+                              ? "Expand turn"
+                              : "Collapse turn",
+                            onToggle: () => props.onToggleTraceExpanded(itemId),
+                          }}
+                          highlightQuery={searchQuery}
                         >
-                          {transcriptRows === undefined && (
-                            <div className="flex flex-col gap-1 px-1 py-2">
-                              <div className="bg-muted h-3 w-3/4 animate-pulse rounded-sm" />
-                              <div className="bg-muted h-3 w-1/2 animate-pulse rounded-sm" />
-                            </div>
-                          )}
-                          {transcriptRows === null && (
-                            <p className="text-muted-foreground px-1 py-2 text-xs">
-                              Failed to load messages
-                            </p>
-                          )}
-                          {transcriptRows?.length === 0 && (
-                            <p className="text-muted-foreground px-1 py-2 text-xs">
-                              {emptyTranscriptLabel}
-                            </p>
-                          )}
-                          <div className="flex flex-col">
-                            {Array.from(threads, ([threadIndex, rows]) => (
-                              <section
-                                key={threadIndex}
-                                aria-label={
-                                  showThreadHeaders
-                                    ? `Thread ${threadIndex + 1}`
-                                    : undefined
-                                }
-                                className={cn(
-                                  "flex min-w-0 flex-col",
-                                  showThreadHeaders &&
-                                    "border-border mt-2 border-t pt-2 first:mt-0 first:border-t-0 first:pt-0",
-                                )}
-                              >
-                                {showThreadHeaders && (
-                                  <h4 className="text-muted-foreground pb-1 text-xs font-bold">
-                                    Thread {threadIndex + 1}
-                                  </h4>
-                                )}
-                                {groupConsecutiveTools(rows, {
-                                  minGroupSize: 2,
-                                  isTool: (row) =>
-                                    props.search.trim() === "" &&
-                                    row.role === "tool",
-                                  getBoundary: (row) => row.toolGroupId,
-                                  getToolName: (row) => row.label,
-                                  summaryBudget:
-                                    toolGroupMeasurement?.width ?? Infinity,
-                                  measureSummary:
-                                    toolGroupMeasurement?.measureSummary,
-                                }).map((group, groupIndex, groups) => {
-                                  if (group.type === "tools") {
-                                    const firstTool = group.rows[0]!;
-                                    const errors = group.rows.filter(
-                                      (row) => row.level === "ERROR",
-                                    );
-                                    const warnings = group.rows.filter(
-                                      (row) => row.level === "WARNING",
-                                    );
-                                    return (
-                                      <SessionToolTooltip
-                                        key={firstTool.id}
-                                        variant="sidebar"
-                                        content={{
-                                          type: "group",
-                                          title: group.title,
-                                          errors: errors.map((row) => ({
-                                            name: row.label,
-                                            message:
-                                              row.statusMessage ||
-                                              "Tool failed",
-                                          })),
-                                          warnings: warnings.map((row) => ({
-                                            name: row.label,
-                                            message:
-                                              row.statusMessage ||
-                                              "Tool reported a warning",
-                                          })),
-                                        }}
-                                      >
-                                        {({ getTriggerProps }) => (
-                                          <button
-                                            {...getTriggerProps()}
-                                            type="button"
-                                            aria-label={`Tool: ${group.title}`}
-                                            onClick={() =>
-                                              props.onSelect(
-                                                targetIndex,
-                                                firstTool.observationId,
-                                                firstTool.id,
-                                                firstTool.id,
+                          {!isCollapsed && (
+                            <div
+                              className={
+                                transcriptRows?.length
+                                  ? "mt-2 overflow-hidden"
+                                  : "-mx-1"
+                              }
+                            >
+                              {transcriptRows === undefined && (
+                                <div className="flex flex-col gap-1 px-1 py-2">
+                                  <div className="bg-muted h-3 w-3/4 animate-pulse rounded-sm" />
+                                  <div className="bg-muted h-3 w-1/2 animate-pulse rounded-sm" />
+                                </div>
+                              )}
+                              {transcriptRows === null && (
+                                <p className="text-muted-foreground px-1 py-2 text-xs">
+                                  Failed to load messages
+                                </p>
+                              )}
+                              {transcriptRows?.length === 0 && (
+                                <p className="text-muted-foreground px-1 py-2 text-xs">
+                                  {emptyTranscriptLabel}
+                                </p>
+                              )}
+                              <div className="flex flex-col">
+                                {Array.from(threads, ([threadIndex, rows]) => (
+                                  <section
+                                    key={threadIndex}
+                                    aria-label={
+                                      showThreadHeaders
+                                        ? `Thread ${threadIndex + 1}`
+                                        : undefined
+                                    }
+                                    className={cn(
+                                      "flex min-w-0 flex-col",
+                                      showThreadHeaders &&
+                                        "border-border mt-2 border-t pt-2 first:mt-0 first:border-t-0 first:pt-0",
+                                    )}
+                                  >
+                                    {showThreadHeaders && (
+                                      <h4 className="text-muted-foreground pb-1 text-xs font-bold">
+                                        Thread {threadIndex + 1}
+                                      </h4>
+                                    )}
+                                    {groupConsecutiveTools(rows, {
+                                      minGroupSize: 2,
+                                      isTool: (row) =>
+                                        props.search.trim() === "" &&
+                                        row.role === "tool",
+                                      getBoundary: (row) => row.toolGroupId,
+                                      getToolName: (row) => row.label,
+                                      summaryBudget:
+                                        toolGroupMeasurement?.width ?? Infinity,
+                                      measureSummary:
+                                        toolGroupMeasurement?.measureSummary,
+                                    }).map((group, groupIndex, groups) => {
+                                      if (group.type === "tools") {
+                                        const firstTool = group.rows[0]!;
+                                        const errors = group.rows.filter(
+                                          (row) => row.level === "ERROR",
+                                        );
+                                        const warnings = group.rows.filter(
+                                          (row) => row.level === "WARNING",
+                                        );
+                                        return (
+                                          <SessionToolTooltip
+                                            key={firstTool.id}
+                                            variant="sidebar"
+                                            content={{
+                                              type: "group",
+                                              title: group.title,
+                                              errors: errors.map((row) => ({
+                                                name: row.label,
+                                                message:
+                                                  row.statusMessage ||
+                                                  "Tool failed",
+                                              })),
+                                              warnings: warnings.map((row) => ({
+                                                name: row.label,
+                                                message:
+                                                  row.statusMessage ||
+                                                  "Tool reported a warning",
+                                              })),
+                                            }}
+                                          >
+                                            {({ getTriggerProps }) => (
+                                              <button
+                                                {...getTriggerProps()}
+                                                type="button"
+                                                aria-label={`Tool: ${group.title}`}
+                                                onClick={() =>
+                                                  props.onSelect(
+                                                    targetIndex,
+                                                    firstTool.observationId,
+                                                    firstTool.id,
+                                                    firstTool.id,
+                                                  )
+                                                }
+                                                className="ph-no-capture text-muted-foreground hover:bg-foreground/10 focus-visible:ring-ring flex min-w-0 items-center gap-2 py-1 text-left text-[13px] transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+                                              >
+                                                <span
+                                                  className="min-w-0 flex-1 truncate"
+                                                  data-session-tool-group-label
+                                                  title={group.title}
+                                                >
+                                                  {/^[0-9]+x\s/.test(
+                                                    group.summary,
+                                                  )
+                                                    ? group.summary
+                                                    : `Tool: ${group.summary}`}
+                                                </span>
+                                                {errors.length > 0 && (
+                                                  <SessionToolStatusCountBadge
+                                                    aria-label={`${errors.length} tool ${errors.length === 1 ? "error" : "errors"}`}
+                                                    count={errors.length}
+                                                    severity="error"
+                                                    variant="sidebar"
+                                                  />
+                                                )}
+                                                {warnings.length > 0 && (
+                                                  <SessionToolStatusCountBadge
+                                                    aria-label={`${warnings.length} tool ${warnings.length === 1 ? "warning" : "warnings"}`}
+                                                    count={warnings.length}
+                                                    severity="warning"
+                                                    variant="sidebar"
+                                                  />
+                                                )}
+                                              </button>
+                                            )}
+                                          </SessionToolTooltip>
+                                        );
+                                      }
+                                      const row = group.row;
+                                      const previousGroup =
+                                        groups[groupIndex - 1];
+                                      if (
+                                        !searchQuery &&
+                                        row.role !== "tool" &&
+                                        previousGroup?.type === "row" &&
+                                        previousGroup.row.role === row.role
+                                      )
+                                        return null;
+                                      let messageCount = 1;
+                                      if (!searchQuery && row.role !== "tool") {
+                                        for (
+                                          let index = groupIndex + 1;
+                                          index < groups.length;
+                                          index++
+                                        ) {
+                                          const nextGroup = groups[index]!;
+                                          if (
+                                            nextGroup.type !== "row" ||
+                                            nextGroup.row.role !== row.role
+                                          )
+                                            break;
+                                          messageCount++;
+                                        }
+                                      }
+                                      const messageLabel = {
+                                        user: "User message",
+                                        assistant: "Assistant message",
+                                        system: "System message",
+                                        tool: `Tool: ${row.label}`,
+                                      }[row.role];
+                                      const label =
+                                        messageCount === 1
+                                          ? messageLabel
+                                          : `${messageCount} ${messageLabel}s`;
+                                      const excerpt: ReactNode[] = [];
+                                      if (searchQuery) {
+                                        const normalizedQuery =
+                                          searchQuery.toLowerCase();
+                                        const matchIndex = row.label
+                                          .toLowerCase()
+                                          .indexOf(normalizedQuery);
+                                        const start =
+                                          row.role === "tool"
+                                            ? 0
+                                            : Math.max(0, matchIndex - 24);
+                                        const end =
+                                          row.role === "tool"
+                                            ? row.label.length
+                                            : Math.min(
+                                                row.label.length,
+                                                start +
+                                                  Math.max(
+                                                    120,
+                                                    searchQuery.length + 48,
+                                                  ),
+                                              );
+                                        const text = row.label.slice(
+                                          start,
+                                          end,
+                                        );
+                                        if (start > 0) excerpt.push("…");
+                                        excerpt.push(
+                                          <HighlightedText
+                                            key="text"
+                                            text={text}
+                                            query={searchQuery}
+                                          >
+                                            {(parts) =>
+                                              parts.map(
+                                                ({ text, isMatch }, index) =>
+                                                  isMatch ? (
+                                                    <mark
+                                                      key={index}
+                                                      className="bg-find-match-background text-foreground"
+                                                    >
+                                                      {text}
+                                                    </mark>
+                                                  ) : (
+                                                    text
+                                                  ),
                                               )
                                             }
-                                            className="ph-no-capture text-muted-foreground hover:bg-foreground/10 focus-visible:ring-ring flex min-w-0 items-center gap-2 py-1 text-left text-[13px] transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-                                          >
-                                            <span
-                                              className="min-w-0 flex-1 truncate"
-                                              data-session-tool-group-label
-                                              title={group.title}
-                                            >
-                                              {/^[0-9]+x\s/.test(group.summary)
-                                                ? group.summary
-                                                : `Tool: ${group.summary}`}
-                                            </span>
-                                            {errors.length > 0 && (
-                                              <SessionToolStatusCountBadge
-                                                aria-label={`${errors.length} tool ${errors.length === 1 ? "error" : "errors"}`}
-                                                count={errors.length}
-                                                severity="error"
-                                                variant="sidebar"
-                                              />
-                                            )}
-                                            {warnings.length > 0 && (
-                                              <SessionToolStatusCountBadge
-                                                aria-label={`${warnings.length} tool ${warnings.length === 1 ? "warning" : "warnings"}`}
-                                                count={warnings.length}
-                                                severity="warning"
-                                                variant="sidebar"
-                                              />
-                                            )}
-                                          </button>
-                                        )}
-                                      </SessionToolTooltip>
-                                    );
-                                  }
-                                  const row = group.row;
-                                  const previousGroup = groups[groupIndex - 1];
-                                  if (
-                                    !searchQuery &&
-                                    row.role !== "tool" &&
-                                    previousGroup?.type === "row" &&
-                                    previousGroup.row.role === row.role
-                                  )
-                                    return null;
-                                  let messageCount = 1;
-                                  if (!searchQuery && row.role !== "tool") {
-                                    for (
-                                      let index = groupIndex + 1;
-                                      index < groups.length;
-                                      index++
-                                    ) {
-                                      const nextGroup = groups[index]!;
-                                      if (
-                                        nextGroup.type !== "row" ||
-                                        nextGroup.row.role !== row.role
-                                      )
-                                        break;
-                                      messageCount++;
-                                    }
-                                  }
-                                  const messageLabel = {
-                                    user: "User message",
-                                    assistant: "Assistant message",
-                                    system: "System message",
-                                    tool: `Tool: ${row.label}`,
-                                  }[row.role];
-                                  const label =
-                                    messageCount === 1
-                                      ? messageLabel
-                                      : `${messageCount} ${messageLabel}s`;
-                                  const excerpt: ReactNode[] = [];
-                                  if (searchQuery) {
-                                    const normalizedQuery =
-                                      searchQuery.toLowerCase();
-                                    const matchIndex = row.label
-                                      .toLowerCase()
-                                      .indexOf(normalizedQuery);
-                                    const start =
-                                      row.role === "tool"
-                                        ? 0
-                                        : Math.max(0, matchIndex - 24);
-                                    const end =
-                                      row.role === "tool"
-                                        ? row.label.length
-                                        : Math.min(
-                                            row.label.length,
-                                            start +
-                                              Math.max(
-                                                120,
-                                                searchQuery.length + 48,
-                                              ),
-                                          );
-                                    const text = row.label.slice(start, end);
-                                    if (start > 0) excerpt.push("…");
-                                    excerpt.push(
-                                      <HighlightedText
-                                        key="text"
-                                        text={text}
-                                        query={searchQuery}
-                                      >
-                                        {(parts) =>
-                                          parts.map(
-                                            ({ text, isMatch }, index) =>
-                                              isMatch ? (
-                                                <mark
-                                                  key={index}
-                                                  className="bg-find-match-background text-foreground"
-                                                >
-                                                  {text}
-                                                </mark>
-                                              ) : (
-                                                text
-                                              ),
-                                          )
-                                        }
-                                      </HighlightedText>,
-                                    );
-                                    if (end < row.label.length)
-                                      excerpt.push("…");
-                                  }
-                                  const hasError =
-                                    row.role === "tool" &&
-                                    row.level === "ERROR";
-                                  const hasWarning =
-                                    row.role === "tool" &&
-                                    row.level === "WARNING";
-                                  const button = (
-                                    <button
-                                      key={row.id}
-                                      type="button"
-                                      onClick={() =>
-                                        props.onSelect(
-                                          targetIndex,
-                                          row.observationId,
-                                          row.id,
-                                        )
+                                          </HighlightedText>,
+                                        );
+                                        if (end < row.label.length)
+                                          excerpt.push("…");
                                       }
-                                      className="ph-no-capture hover:bg-foreground/10 focus-visible:ring-ring flex min-w-0 items-center gap-2 py-1 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-                                      aria-label={
-                                        row.role === "tool"
-                                          ? `tool: ${row.label}`
-                                          : label
-                                      }
-                                    >
-                                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                        <span
-                                          className="text-muted-foreground truncate text-[13px]"
-                                          title={label}
+                                      const hasError =
+                                        row.role === "tool" &&
+                                        row.level === "ERROR";
+                                      const hasWarning =
+                                        row.role === "tool" &&
+                                        row.level === "WARNING";
+                                      const button = (
+                                        <button
+                                          key={row.id}
+                                          type="button"
+                                          onClick={() =>
+                                            props.onSelect(
+                                              targetIndex,
+                                              row.observationId,
+                                              row.id,
+                                            )
+                                          }
+                                          className="ph-no-capture hover:bg-foreground/10 focus-visible:ring-ring flex min-w-0 items-center gap-2 py-1 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+                                          aria-label={
+                                            row.role === "tool"
+                                              ? `tool: ${row.label}`
+                                              : label
+                                          }
                                         >
-                                          {row.role === "tool" &&
-                                          searchQuery ? (
-                                            <>
-                                              Tool:{" "}
-                                              <span className="italic">
-                                                {excerpt}
-                                              </span>
-                                            </>
-                                          ) : (
-                                            label
-                                          )}
-                                        </span>
-                                        {searchQuery && row.role !== "tool" && (
-                                          <span className="text-muted-foreground line-clamp-2 text-xs break-words whitespace-normal italic">
-                                            {excerpt}
+                                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                            <span
+                                              className="text-muted-foreground truncate text-[13px]"
+                                              title={label}
+                                            >
+                                              {row.role === "tool" &&
+                                              searchQuery ? (
+                                                <>
+                                                  Tool:{" "}
+                                                  <span className="italic">
+                                                    {excerpt}
+                                                  </span>
+                                                </>
+                                              ) : (
+                                                label
+                                              )}
+                                            </span>
+                                            {searchQuery &&
+                                              row.role !== "tool" && (
+                                                <span className="text-muted-foreground line-clamp-2 text-xs break-words whitespace-normal italic">
+                                                  {excerpt}
+                                                </span>
+                                              )}
                                           </span>
-                                        )}
-                                      </span>
-                                      {hasError && (
-                                        <SessionToolStatusCountBadge
-                                          severity="error"
-                                          variant="sidebar"
-                                          aria-label="Tool status: ERROR"
-                                        />
-                                      )}
-                                      {hasWarning && (
-                                        <SessionToolStatusCountBadge
-                                          severity="warning"
-                                          variant="sidebar"
-                                          aria-label="Tool status: WARNING"
-                                        />
-                                      )}
-                                    </button>
-                                  );
-                                  if (hasError || hasWarning) {
-                                    return (
-                                      <SessionToolTooltip
-                                        key={row.id}
-                                        variant="sidebar"
-                                        content={{
-                                          type: "status",
-                                          name: row.label,
-                                          level: hasError ? "ERROR" : "WARNING",
-                                          message:
-                                            row.statusMessage ||
-                                            (hasError
-                                              ? "Tool failed"
-                                              : "Tool reported a warning"),
-                                        }}
-                                      >
-                                        {({ getTriggerProps }) =>
-                                          cloneElement(
-                                            button,
-                                            getTriggerProps(),
-                                          )
-                                        }
-                                      </SessionToolTooltip>
-                                    );
-                                  }
-                                  return button;
-                                })}
-                              </section>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </SessionSidebarTraceCard>
-                  </div>
-                </div>
-              );
-            })}
+                                          {hasError && (
+                                            <SessionToolStatusCountBadge
+                                              severity="error"
+                                              variant="sidebar"
+                                              aria-label="Tool status: ERROR"
+                                            />
+                                          )}
+                                          {hasWarning && (
+                                            <SessionToolStatusCountBadge
+                                              severity="warning"
+                                              variant="sidebar"
+                                              aria-label="Tool status: WARNING"
+                                            />
+                                          )}
+                                        </button>
+                                      );
+                                      if (hasError || hasWarning) {
+                                        return (
+                                          <SessionToolTooltip
+                                            key={row.id}
+                                            variant="sidebar"
+                                            content={{
+                                              type: "status",
+                                              name: row.label,
+                                              level: hasError
+                                                ? "ERROR"
+                                                : "WARNING",
+                                              message:
+                                                row.statusMessage ||
+                                                (hasError
+                                                  ? "Tool failed"
+                                                  : "Tool reported a warning"),
+                                            }}
+                                          >
+                                            {({ getTriggerProps }) =>
+                                              cloneElement(
+                                                button,
+                                                getTriggerProps(),
+                                              )
+                                            }
+                                          </SessionToolTooltip>
+                                        );
+                                      }
+                                      return button;
+                                    })}
+                                  </section>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </SessionSidebarTraceCard>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </SessionSidebar>
       </div>
-    </SessionSidebar>
+      {holdInitialList ? (
+        <div className="absolute inset-0">
+          <SessionSidebar
+            label="Session messages and tools"
+            sidebarToggle={props.sidebarToggle}
+            isLoading
+            search={
+              props.searchVisibility !== "hidden"
+                ? {
+                    search: "",
+                    disabled: true,
+                    onSearchChange: () => {},
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

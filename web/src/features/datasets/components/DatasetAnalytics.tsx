@@ -11,12 +11,9 @@ export function DatasetAnalytics(props: {
   const capture = usePostHogClientCapture();
   return (
     <MultiSelectKeyValues
-      className="max-w-fit focus:ring-0! focus:ring-offset-0!"
+      className="max-w-fit"
       placeholder="Search..."
       title="Charts"
-      variant="outline"
-      hideClearButton
-      showSelectedValueStrings={false}
       onValueChange={(values, changedValue, selectedKeys) => {
         if (values.length === 0) props.setSelectedMetrics([]);
 

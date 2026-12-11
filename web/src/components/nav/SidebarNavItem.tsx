@@ -155,14 +155,16 @@ function SidebarNavButton({
   ref,
   leading,
   label,
-  external,
   isLabelBold,
   labelBadge,
   trailing,
   description,
   isCollapsed = false,
   ...buttonProps
-}: RowContentProps &
+}: Pick<
+  RowContentProps,
+  "leading" | "label" | "isLabelBold" | "labelBadge" | "trailing"
+> &
   Omit<
     ComponentProps<"button">,
     "children" | "className" | "style" | "type"
@@ -187,7 +189,6 @@ function SidebarNavButton({
           <RowContent
             leading={leading}
             label={label}
-            external={external}
             isLabelBold={isLabelBold}
             labelBadge={labelBadge}
             trailing={trailing}

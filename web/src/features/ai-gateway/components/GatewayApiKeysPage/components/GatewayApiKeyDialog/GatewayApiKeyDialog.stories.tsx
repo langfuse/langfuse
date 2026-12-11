@@ -1,8 +1,8 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import type { ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GATEWAY_DEFAULT_BUDGET_CHANGE_REASON } from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
 import { GatewayApiKeyDialog } from "./GatewayApiKeyDialog";
 
@@ -42,6 +42,7 @@ const enabledModels = {
 };
 
 const meta = preview.meta({
+  decorators: [withOpenOverlay],
   component: GatewayApiKeyDialog,
   parameters: { layout: "fullscreen" },
   args: {
@@ -57,14 +58,7 @@ const meta = preview.meta({
 });
 
 function OpenDialog(props: ComponentProps<typeof GatewayApiKeyDialog>) {
-  return (
-    <DialogController<true>
-      initialState={() => true}
-      renderDialog={() => <GatewayApiKeyDialog {...props} />}
-    >
-      {() => null}
-    </DialogController>
-  );
+  return <GatewayApiKeyDialog {...props} />;
 }
 
 export const Default = meta.story({});

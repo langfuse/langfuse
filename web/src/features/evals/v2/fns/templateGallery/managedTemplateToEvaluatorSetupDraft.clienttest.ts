@@ -1,3 +1,8 @@
+import {
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
+
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 
@@ -23,17 +28,81 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
     });
   });
 
-  it("prefills the Exact Match code evaluator", () => {
+  it("prefills every code evaluator template with both TypeScript and Python drafts", () => {
+    const codeTemplates = MANAGED_TEMPLATES_CATALOG.templates.filter(
+      (template) => template.evaluator.type === "CODE",
+    );
+    expect(codeTemplates.length).toBeGreaterThan(0);
+
+    for (const template of codeTemplates) {
+      const draft = managedTemplateToEvaluatorSetupDraft(template, {
+        traceEvalsAvailable: template.target === "trace",
+      });
+      expect(draft.definition.type, template.key).toBe("CODE");
+      expect(draft.sourceCodeDrafts?.TYPESCRIPT, template.key).toContain(
+        "function evaluate(",
+      );
+      expect(draft.sourceCodeDrafts?.PYTHON, template.key).toContain(
+        "def evaluate(",
+      );
+    }
+  });
+
+  it("defaults only trace-target templates to traces when trace evals are available", () => {
+    const traceTargetKeys = MANAGED_TEMPLATES_CATALOG.templates
+      .filter(
+        (template) =>
+          managedTemplateToEvaluatorSetupDraft(template, {
+            traceEvalsAvailable: true,
+          }).targetObject === TopicsTargetObject,
+      )
+      .map(({ key }) => key);
+
+    expect(traceTargetKeys).toEqual([
+      "out-of-scope-request",
+      "groundedness",
+      "agent-execution-quality",
+      "required-tools",
+      "tool-call-order",
+    ]);
+
     const template = MANAGED_TEMPLATES_CATALOG.templates.find(
-      ({ key }) => key === "exact-match",
+      ({ key }) => key === "agent-execution-quality",
     );
     expect(template).toBeDefined();
 
-    expect(managedTemplateToEvaluatorSetupDraft(template!)).toMatchObject({
-      name: "Check if Output Is an Exact Match",
+    expect(
+      managedTemplateToEvaluatorSetupDraft(template!, {
+        traceEvalsAvailable: true,
+      }),
+    ).toMatchObject({
+      targetObject: TopicsTargetObject,
       definition: {
-        type: "CODE",
-        sourceCodeLanguage: "TYPESCRIPT",
+        type: "DECISION_MODEL",
+        variableMapping: [
+          {
+            templateVariable: "input",
+            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+            jsonSelector: null,
+          },
+        ],
+      },
+    });
+
+    const withoutTrace = managedTemplateToEvaluatorSetupDraft(template!, {
+      traceEvalsAvailable: false,
+    });
+    expect(withoutTrace.targetObject).toBeUndefined();
+    expect(withoutTrace).toMatchObject({
+      definition: {
+        type: "DECISION_MODEL",
+        variableMapping: [
+          {
+            templateVariable: "input",
+            selectedColumnId: "input",
+            jsonSelector: null,
+          },
+        ],
       },
     });
   });

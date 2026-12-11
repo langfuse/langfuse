@@ -11,6 +11,7 @@ import {
   createTopicRun,
   getTopicRuleMapCosts,
   ensureDefaultTopicFacets,
+  invalidateTopicsProcessingActive,
   listTopicRules,
   saveTopicRule,
   writeTopicAssignments,
@@ -167,7 +168,15 @@ export const topicsMapScenario: ScenarioDefinition = {
   description:
     "Published Intent and Issues maps for 116 traces, two live rules with shared processing costs, and two snapshots with fully or partially priced results. Includes long topic names, outliers and traces awaiting a map. Needs Topics enabled for the project. Makes no model calls.",
   supportsV4: true,
-  flags: [],
+  flags: [
+    {
+      flag: "processing-on",
+      type: "boolean",
+      default: false,
+      description:
+        "turn automatic processing on without testing the synthetic models, so New live map and New snapshot open; runs that call a model then fail",
+    },
+  ],
   run: async (ctx, params) => {
     const startedAt = Date.now();
     const rng = new Rng(ctx.seed);
@@ -308,6 +317,19 @@ export const topicsMapScenario: ScenarioDefinition = {
       dimensions: TOPICS_MIN_EMBEDDING_DIMENSIONS,
     };
     await prepareTopicsCostEstimate(ctx.projectId, geometry);
+    if (params["processing-on"] === true) {
+      // The synthetic connection fails a model check, so this skips it.
+      await prisma.topicConfig.update({
+        where: { projectId: ctx.projectId },
+        data: {
+          enabled: true,
+          blockedAt: null,
+          blockReason: null,
+          blockMessage: null,
+        },
+      });
+      await invalidateTopicsProcessingActive(ctx.projectId);
+    }
     const intent = facet("Intent");
     const issues = facet("Issues");
     const existingRules = await listTopicRules(ctx.projectId);
@@ -452,7 +474,7 @@ export const topicsMapScenario: ScenarioDefinition = {
     const previousMapCosts = await getTopicRuleMapCosts(ctx.projectId);
     ctx.log("writing summaries");
     await writeTopicSummaries([...liveSummaries, ...issueSummaries]);
-    summary.links.push(`${summary.links[0]}?map=rule:${rules[0]!.id}`);
+    summary.links.push(`${summary.links[0]}?map=live_${rules[0]!.id}`);
     const snapshotRunIds: string[] = [];
     for (const map of maps) {
       const config = {
@@ -541,7 +563,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         summary.links.push(
           ...snapshots.map(
             ({ id }) =>
-              `${summary.links[0]}?map=analysis:${id}&executionId=${id}`,
+              `${summary.links[0]}?map=snapshot_${id}&executionId=${id}`,
           ),
         );
       }

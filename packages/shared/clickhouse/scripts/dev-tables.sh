@@ -164,7 +164,14 @@ SELECT
   sumMap(map(if(scope_name = '', '-', concat(scope_name, '-', scope_version)), toUInt64(1))) AS count_scopes,
   sumMap(map(if(telemetry_sdk_language = '', '-', telemetry_sdk_language), toUInt64(1))) AS count_telemetry_sdk_languages,
   sumMap(map(if(telemetry_sdk_name = '', '-', concat(telemetry_sdk_language, '-', telemetry_sdk_name, '-', telemetry_sdk_version)), toUInt64(1))) AS count_sdk_telemetry_sdks,
-  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks
+  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks,
+  uniqIf(release, release != '') AS count_releases,
+  uniqIf(version, version != '') AS count_versions,
+  -- Distinct skill names per project and hour. Managed skills are those resolved to a skill stored in the project.
+  uniqArray(arrayMap(s -> s.skillName, skills_available)) AS count_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_available))) AS count_langfuse_managed_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, skills_resource_loaded)) AS count_skills_loaded,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded
 FROM events_core
 WHERE toStartOfHour(start_time) <= toStartOfHour(subtractHours(now(), 1))
 GROUP BY project_id, hour;
@@ -345,6 +352,15 @@ clickhouse client \
   WHERE (t.is_deleted = 0);
 
 EOF
+
+# The table the sampled Rust OTEL shadow run writes to.
+clickhouse client \
+  --host="${CLICKHOUSE_HOST}" \
+  --port="${CLICKHOUSE_PORT}" \
+  --user="${CLICKHOUSE_USER}" \
+  --password="${CLICKHOUSE_PASSWORD}" \
+  --database="${CLICKHOUSE_DB}" \
+  --queries-file "$(dirname "$0")/otel-shadow-table.sql"
 
 echo "Development tables created successfully (or already exist)."
 echo ""

@@ -137,7 +137,13 @@ type LegacyManagedTemplate = ManagedTemplate & {
 function isLegacyManagedTemplate(
   template: ManagedTemplate,
 ): template is LegacyManagedTemplate {
-  return template.evaluator.type !== EvalTemplateType.DECISION_MODEL;
+  return (
+    template.evaluator.type !== EvalTemplateType.DECISION_MODEL &&
+    !(
+      template.evaluator.type === EvalTemplateType.CODE &&
+      template.target === "trace"
+    )
+  );
 }
 
 function legacyManagedTemplates(): LegacyManagedTemplate[] {
@@ -163,7 +169,8 @@ function toLegacyManagedTemplate(template: LegacyManagedTemplate) {
       modelParams: null,
       vars: [...CODE_EVAL_TEMPLATE_VARIABLES],
       outputDefinition: null,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }
@@ -263,7 +270,8 @@ function definitionFromManagedTemplate(
   if (template.evaluator.type === EvalTemplateType.CODE) {
     return {
       type: EvalTemplateType.CODE,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }
@@ -798,12 +806,13 @@ export class LegacyEvalCompatibilityService {
     ]);
 
     const ids = rows.map(({ id }) => id);
-    const rules = ids.length
-      ? await this.prisma.evaluationRule.findMany({
-          where: { id: { in: ids }, projectId: params.projectId },
-          include: ruleInclude,
-        })
-      : [];
+    const rules =
+      ids.length > 0
+        ? await this.prisma.evaluationRule.findMany({
+            where: { id: { in: ids }, projectId: params.projectId },
+            include: ruleInclude,
+          })
+        : [];
     const rulesById = new Map(rules.map((rule) => [rule.id, rule]));
 
     return {
@@ -880,7 +889,8 @@ export class LegacyEvalCompatibilityService {
       ? runnableManagedCatalog()
       : [];
     return evaluators.flatMap((evaluator) => {
-      if (catalog.length && findManagedOriginal(evaluator, catalog)) return [];
+      if (catalog.length > 0 && findManagedOriginal(evaluator, catalog))
+        return [];
       const template = toLegacyEvaluatorTemplate(evaluator);
       return template && isRunnableTemplate(template) ? [template] : [];
     });

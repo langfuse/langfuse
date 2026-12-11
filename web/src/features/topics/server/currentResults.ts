@@ -1,10 +1,15 @@
+/* eslint-disable @repo/no-length-as-boolean */
+import { z } from "zod/v4";
 import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
+import { type TopicGroup } from "../topic-groups";
 import {
   orderByFacetIds,
   sortTopicFacets,
   TOPICS_MAX_TIME_RANGE_MS,
   topicTimeRangeSchema,
+  type CrossFacetTopicFilter,
   type TopicAssignment,
+  type TopicDefinition,
   type TopicFacet,
   type TopicRun,
   type TopicSummary,
@@ -20,6 +25,7 @@ import {
   type TopicSummaryState,
 } from "@langfuse/shared/src/server";
 import {
+  currentTopicTraceIdsCondition,
   getCurrentTopicMapRows,
   getLatestFacetSummaries,
   getPublishedTopicRun,
@@ -33,6 +39,7 @@ import {
   readLatestTopicAssignments,
   topicMatchingTraceIdsQuery,
   TRACE_SPAN_MARGIN_MS,
+  TRACE_START_SLACK_MS,
 } from "@langfuse/shared/topics/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { requireAnalysis } from "./slices";
@@ -149,12 +156,7 @@ async function resolveFacetMaps(
   return Promise.all(
     enabled.map(async (facet) => {
       const run = scope.ruleId
-        ? await ruleMap(
-            projectId,
-            scope.ruleId,
-            facet.id,
-            rules[0]?.id === scope.ruleId,
-          )
+        ? await getTopicRuleMap(projectId, scope.ruleId, facet.id)
         : await getPublishedTopicRun(projectId, facet.id);
       return {
         facet,
@@ -164,23 +166,6 @@ async function resolveFacetMaps(
       };
     }),
   );
-}
-
-/**
- * A rule's own map. Until its first refit, only the oldest rule, which setup
- * created, shows setup's snapshot; a later rule shows none rather than a map
- * fit on another rule's traces.
- */
-async function ruleMap(
-  projectId: string,
-  ruleId: string,
-  facetId: string,
-  ownsSetupSnapshot: boolean,
-) {
-  const own = await getTopicRuleMap(projectId, ruleId, facetId);
-  if (own || !ownsSetupSnapshot) return own;
-  const serving = await getPublishedTopicRun(projectId, facetId);
-  return serving?.ruleId ? null : serving;
 }
 
 /** Topic and status counts per facet map, aggregated in ClickHouse. */
@@ -210,9 +195,21 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       .flat()
       .map((count) => [count.facetId, count]),
   );
+  const hiddenLabels = await facetHiddenLabels(
+    projectId,
+    maps.map(({ facet }) => facet.id),
+  );
   return maps.map(({ facet, run, window, membersOnly, outcome }) => {
     const count = countsByFacet.get(facet.id)!;
-    const current = new Map(run?.topics.map((topic) => [topic.topicId, topic]));
+    const grouping = topicGrouping(
+      run?.topics ?? [],
+      new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
+      hiddenLabels.get(facet.id) ?? [],
+    );
+    // Parents group topics and never get a tile, even if a trace was assigned to one.
+    const current = new Map(
+      grouping.leaves.map((topic) => [topic.topicId, topic]),
+    );
     const topics = count.topics.flatMap((topic) => {
       const definition = current.get(topic.topicId);
       return definition
@@ -224,6 +221,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               name: definition.name,
               description: definition.description,
               count: topic.count,
+              groupId: grouping.groupOf(definition),
             },
           ]
         : [];
@@ -258,10 +256,11 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
             inputTooLarge: count.inputTooLarge,
           },
       topics,
+      groups: grouping.groups,
       map: run
         ? {
             runId: run.id,
-            topics: run.topics.map((topic) => ({
+            topics: grouping.leaves.map((topic) => ({
               id: topic.topicId,
               versionId: topic.topicVersionId,
               runId: topic.createdByRunId,
@@ -273,6 +272,84 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       ...(outcome !== undefined ? { outcome } : {}),
     };
   });
+}
+
+// A malformed settings row only loses its hidden labels.
+const displaySettingsSchema = z
+  .object({ hiddenLabels: z.array(z.string()).catch([]).default([]) })
+  .catch({ hiddenLabels: [] });
+
+/** Each facet's categories hidden by default, from its unversioned display settings. */
+async function facetHiddenLabels(projectId: string, facetIds: string[]) {
+  const rows = await prisma.facetEvaluatorOutputConfig.findMany({
+    where: { projectId, evaluatorId: { in: facetIds } },
+    select: { evaluatorId: true, display: true },
+  });
+  return new Map(
+    rows.map((row) => [
+      row.evaluatorId,
+      displaySettingsSchema.parse(row.display ?? {}).hiddenLabels,
+    ]),
+  );
+}
+
+/**
+ * Groups a map's leaf topics one level deep: under generated parent topics,
+ * else under each leaf's category label. Parents are never assigned traces,
+ * so they stay off the map.
+ */
+function topicGrouping(
+  definitions: TopicDefinition[],
+  counts: Map<string, number>,
+  hiddenLabels: string[],
+) {
+  const leaves = definitions.filter((topic) => topic.type !== "parent");
+  const parents = definitions.filter((topic) => topic.type === "parent");
+  if (parents.length > 0) {
+    const parentIds = new Set(parents.map((topic) => topic.topicId));
+    return {
+      leaves,
+      groups: parents.map((topic): TopicGroup => ({
+        id: topic.topicId,
+        name: topic.name,
+        description: topic.description,
+        kind: "parent",
+        collapsedByDefault: false,
+      })),
+      groupOf: (topic: TopicDefinition) =>
+        topic.parentTopicId && parentIds.has(topic.parentTopicId)
+          ? topic.parentTopicId
+          : null,
+    };
+  }
+  // Until categories come from the facet definition, labels order by size, hidden last.
+  const labelSizes = new Map<string, number>();
+  for (const topic of leaves) {
+    const label = topic.labels[0];
+    if (label)
+      labelSizes.set(
+        label,
+        (labelSizes.get(label) ?? 0) + (counts.get(topic.topicId) ?? 0),
+      );
+  }
+  const hidden = new Set(hiddenLabels);
+  const labels = [...labelSizes.keys()].toSorted(
+    (a, b) =>
+      Number(hidden.has(a)) - Number(hidden.has(b)) ||
+      labelSizes.get(b)! - labelSizes.get(a)!,
+  );
+  return {
+    leaves,
+    groups: labels.map((label): TopicGroup => ({
+      id: `label:${label}`,
+      name: label,
+      description: "",
+      kind: "label",
+      collapsedByDefault: hidden.has(label),
+    })),
+    groupOf: (topic: TopicDefinition) =>
+      topic.labels[0] ? `label:${topic.labels[0]}` : null,
+  };
 }
 
 /**
@@ -450,6 +527,57 @@ export async function traceFacetResults(
   });
 }
 
+/**
+ * Resolves cross-facet topic filters within the same rule/snapshot into ClickHouse
+ * `trace_id [NOT] IN (…)` predicates. Returns `null` when a positive filter targets a
+ * facet without a completed map in this scope (no trace can match).
+ */
+export async function resolveCrossFacetTraceConditions(
+  projectId: string,
+  scope: TopicMapScope,
+  viewedWindow: TopicTimeRange,
+  otherFacetTopics: CrossFacetTopicFilter[] | undefined,
+  projectFacets?: TopicFacet[],
+): Promise<{ query: string; params: Record<string, unknown> }[] | null> {
+  if (!otherFacetTopics || otherFacetTopics.length === 0) return [];
+  const referencedIds = new Set(otherFacetTopics.map((item) => item.facetId));
+  const facets = (projectFacets ?? (await listTopicFacets(projectId))).filter(
+    (facet) => referencedIds.has(facet.id),
+  );
+  const maps =
+    facets.length > 0 ? await resolveFacetMaps(projectId, scope, facets) : [];
+  const runByFacetId = new Map(
+    maps.flatMap((map) =>
+      map.run ? [[map.facet.id, map.run.id] as const] : [],
+    ),
+  );
+  const timeRange: TopicTimeRange = {
+    from: new Date(viewedWindow.from.getTime() - TRACE_START_SLACK_MS),
+    to: new Date(viewedWindow.to.getTime() + TRACE_START_SLACK_MS),
+  };
+  const conditions: { query: string; params: Record<string, unknown> }[] = [];
+  for (const [index, item] of otherFacetTopics.entries()) {
+    const runId = runByFacetId.get(item.facetId);
+    if (!runId) {
+      if (item.operator === "any of") return null;
+      continue;
+    }
+    conditions.push(
+      currentTopicTraceIdsCondition(`crossFacet${index}`, {
+        projectId,
+        facetId: item.facetId,
+        topicIds: item.topicIds,
+        publishedRunIds: [runId],
+        timeRange,
+        negated: item.operator === "none of",
+        traceIdColumn: "trace_id",
+        requireLatestSummary: true,
+      }),
+    );
+  }
+  return conditions;
+}
+
 const TOPIC_TRACES_PAGE_SIZE = 50;
 
 /**
@@ -469,6 +597,8 @@ export async function listTopicTraces(input: {
   };
   assigned?: boolean;
   traceId?: string;
+  /** Topic filters on sibling facets within the same rule/snapshot. */
+  otherFacetTopics?: CrossFacetTopicFilter[];
   /** Tracing filters on the trace, as a rule filter takes them. */
   filter?: FilterState;
   cursor?: TopicResultCursor;
@@ -485,14 +615,21 @@ export async function listTopicTraces(input: {
       column: "traceId",
       match: { operator: "any of", values: [input.traceId] },
     });
-  const facet = (await listTopicFacets(input.projectId)).find(
-    (item) => item.id === input.facetId,
-  );
+  const allFacets = await listTopicFacets(input.projectId);
+  const facet = allFacets.find((item) => item.id === input.facetId);
   const [map] = facet
     ? await resolveFacetMaps(input.projectId, input, [facet])
     : [];
   if (!map || (map.membersOnly && !map.run))
     return { rows: [], nextCursor: null };
+  const crossFacetConditions = await resolveCrossFacetTraceConditions(
+    input.projectId,
+    input,
+    map.window,
+    input.otherFacetTopics,
+    allFacets,
+  );
+  if (crossFacetConditions === null) return { rows: [], nextCursor: null };
   const { run } = map;
   if (map.membersOnly)
     conditions.push({
@@ -505,6 +642,7 @@ export async function listTopicTraces(input: {
     facetIds: [input.facetId],
     ...(run ? { publishedRunIds: [run.id] } : {}),
     conditions,
+    candidateTraceFilters: crossFacetConditions,
     orderBy: "timestamp.desc",
     limit: TOPIC_TRACES_PAGE_SIZE,
     cursor: input.cursor,
