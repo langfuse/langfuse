@@ -506,6 +506,28 @@ export async function handleSubscriptionChanged(
 
   const subscriptionId = subscription.id;
 
+  // Stripe can deliver events late and out of order. For created/updated apply
+  // the subscription as Stripe holds it now, and leave an ended subscription to
+  // its customer.subscription.deleted event: a stale "active" snapshot must not
+  // put an organization whose subscription ended back on a paid plan.
+  if (action !== "deleted" && stripeClient) {
+    const currentSubscription = await stripeClient.subscriptions.retrieve(
+      subscription.id,
+    );
+    if (currentSubscription) {
+      if (
+        currentSubscription.status === "canceled" ||
+        currentSubscription.status === "incomplete_expired"
+      ) {
+        logger.info(
+          `[Stripe Webhook] (${currentEnvironment}) handleSubscriptionChanged: Skipping subscription.${action} for ${subscription.id} because the subscription has ended (${currentSubscription.status}).`,
+        );
+        return;
+      }
+      subscription = currentSubscription;
+    }
+  }
+
   const lookup = await getOrgForSubscriptionWithFallbacks(subscription);
   if (!lookup.found) {
     logOrgLookupMiss({
