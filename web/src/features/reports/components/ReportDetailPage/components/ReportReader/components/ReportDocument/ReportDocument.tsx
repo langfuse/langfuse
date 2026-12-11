@@ -1,6 +1,6 @@
 import { decodeReportBlockLine } from "../../../../../../fns/decodeReportBlockLine";
 import { Fragment, createElement, type ReactNode } from "react";
-import { Card } from "@/src/components/ui/card";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { assertUnreachable } from "@/src/utils/types";
 import {
   StoredReportBlockSchema,
@@ -181,15 +181,15 @@ function DocumentBlock({
             ))}
           </div>
         ) : (
-          <Card
-            className={
-              parsed.data.schema === "chart@1"
-                ? "min-w-0 flex-1 p-4"
-                : "min-w-0 flex-1 overflow-hidden"
-            }
-          >
-            {renderBlock(parsed.data)}
-          </Card>
+          <div className="min-w-0 flex-1">
+            <Card>
+              <div
+                className={parsed.data.schema === "chart@1" ? "p-4" : undefined}
+              >
+                {renderBlock(parsed.data)}
+              </div>
+            </Card>
+          </div>
         )
       ) : (
         <p>Unsupported block.</p>
