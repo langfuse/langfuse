@@ -50,6 +50,20 @@ export function toWidgetChartDataPoints(
 }
 
 /**
+ * The rows a dashboard widget's CSV download writes. A pivot table's chart
+ * points carry placeholder `dimension` and `metric` keys that the table never
+ * reads, so its query rows are written as they are.
+ */
+export function toWidgetCsvRows(
+  widget: Parameters<typeof toWidgetChartDataPoints>[0],
+  rows: Record<string, unknown>[],
+) {
+  return widget.chartType === "PIVOT_TABLE"
+    ? rows
+    : toWidgetChartDataPoints(widget, rows);
+}
+
+/**
  * A dashboard widget's chart config for rendering: pivot tables get their
  * dimension and metric columns, units and sort; other charts their unit.
  */

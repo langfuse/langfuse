@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { RESOURCE_LIMIT_ERROR_MESSAGE } from "@langfuse/shared";
 import { toWidgetChartDataPoint } from "./toWidgetChartDataPoint";
 import { getWidgetChartQueryState } from "./getWidgetChartQueryState";
+import { toWidgetCsvRows } from "./widgetChartProps";
+import { buildChartDataCsv } from "../chart-library/downloadChartDataCsv";
 
 describe("widget chart data", () => {
   const base = {
@@ -83,6 +85,20 @@ describe("widget chart data", () => {
         metricValue: 1,
       }).dimension,
     ).toBe("other");
+  });
+
+  it("exports only the query columns of a pivot table as CSV", () => {
+    const widget = {
+      chartType: "PIVOT_TABLE" as const,
+      metrics: [{ measure: "count", agg: "count" }],
+      dimensions: [{ field: "userId" }],
+    };
+
+    expect(
+      buildChartDataCsv(
+        toWidgetCsvRows(widget, [{ userId: "alice", count_count: 5 }]),
+      ),
+    ).toBe("userId,count_count\nalice,5");
   });
 
   it("normalizes histogram bins only when requested", () => {
