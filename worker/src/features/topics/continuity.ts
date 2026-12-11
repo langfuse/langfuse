@@ -281,6 +281,17 @@ type ClaimPrototype = { id: string; centroid: number[]; radius: number };
 const MAX_CLAIM_MISSES = 3;
 /** A carried topic's consecutive fit misses and the largest share of rows it held. */
 export type ClaimTopicState = { misses: number; peakShare: number };
+/** Per-refit topic transition counts produced by the claim rule. */
+export type ClaimCarryCounts = {
+  /** Previous topics kept unchanged (same geometry). */
+  carried: number;
+  /** Novel fit topics added to the map. */
+  added: number;
+  /** Previous topics updated in place by a drifted fit topic. */
+  driftSuccessors: number;
+  /** Previous topics retired after repeated misses and halved share. */
+  retired: number;
+};
 type Classification = ReturnType<typeof classifyTopic>;
 
 /**
@@ -343,16 +354,17 @@ export async function carryClaimedTopics(
   }
   // New topics start tracking at their own share, so a burst that ends at once can be retired.
   for (const { id } of added) state[id] = { misses: 0, peakShare: shareOf(id) };
+  const retainedPrevious = previousTopics.filter(
+    ({ topicId }) => topicId in state,
+  );
   const candidates = [
-    ...previousTopics
-      .filter(({ topicId }) => topicId in state)
-      .map((topic) =>
-        continuePreviousTopic(
-          topic,
-          successors.get(topic.topicVersionId),
-          newVersionId,
-        ),
+    ...retainedPrevious.map((topic) =>
+      continuePreviousTopic(
+        topic,
+        successors.get(topic.topicVersionId),
+        newVersionId,
       ),
+    ),
     ...added.map((topic) => ({
       topicVersionId: topic.id,
       topicId: topic.id,
@@ -361,7 +373,13 @@ export async function carryClaimedTopics(
       metadata: { continuity: { status: "new", rule: "claim" } },
     })),
   ];
-  return { candidates, state };
+  const counts: ClaimCarryCounts = {
+    carried: retainedPrevious.length - successors.size,
+    added: added.length,
+    driftSuccessors: successors.size,
+    retired: previousTopics.length - retainedPrevious.length,
+  };
+  return { candidates, state, counts };
 }
 
 /** Every row's previous topic (within its radius) and fit topic. */

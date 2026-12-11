@@ -196,6 +196,8 @@ const EnvSchema = z.object({
   LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
+  // Comma-separated project IDs that use the claim rule while the global flag is off.
+  LANGFUSE_TOPICS_CLAIM_CARRY_PROJECT_IDS: projectIdList,
   // Rendered transcript characters per Topics summary request; ~200k-220k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
