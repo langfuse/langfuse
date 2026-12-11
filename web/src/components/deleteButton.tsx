@@ -45,6 +45,10 @@ type BaseDeleteButtonProps = Omit<DeleteButtonProps, "itemId"> & {
   customDeletePrompt?: string;
   executeDeleteMutation: (onSuccess: () => void) => Promise<void>;
   isDeleteMutationLoading: boolean;
+  renderTrigger?: (control: {
+    openDialog: () => void;
+    hasAccess: boolean;
+  }) => React.ReactNode;
 };
 
 export function DeleteButton({
@@ -65,6 +69,7 @@ export function DeleteButton({
   executeDeleteMutation,
   isDeleteMutationLoading,
   customDeletePrompt,
+  renderTrigger,
   "aria-label": ariaLabel,
 }: BaseDeleteButtonProps) {
   const [isDeleted, setIsDeleted] = useState(false);
@@ -104,7 +109,16 @@ export function DeleteButton({
       onConfirm={() => executeDeleteMutation(onDeleteSuccess)}
     >
       {({ openDialog }) =>
-        icon ? (
+        renderTrigger ? (
+          renderTrigger({
+            hasAccess,
+            openDialog: () => {
+              if (!hasAccess) return;
+              captureDeleteOpen(capture, isTableAction);
+              openDialog();
+            },
+          })
+        ) : icon ? (
           <IconOnlyButton
             icon={<TrashIcon size="base" />}
             label={title ?? "Delete"}
@@ -161,7 +175,8 @@ export function DeleteMonitorButton(
     | "variant"
     | "title"
     | "className"
-  >,
+  > &
+    Pick<BaseDeleteButtonProps, "renderTrigger">,
 ) {
   const utils = api.useUtils();
   const { itemId, projectId } = props;
