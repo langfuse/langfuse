@@ -379,15 +379,21 @@ function readableOrganization(
   org: PrincipalOrganization,
   policies: Policy[][],
 ): PrincipalOrganization {
-  const tenant = OrganizationId(org.orgId);
   return {
     ...org,
-    projectIds: org.projectIds.filter(
-      (projectId) =>
-        authorize({ policies }, tenant, "project:read", ProjectId(projectId))
-          .success,
-    ),
+    projectIds: org.projectIds.filter(hasProjectReadAccess(policies, org)),
   };
+}
+
+/** hasProjectReadAccess reports whether the policies grant project:read on a project of the org */
+function hasProjectReadAccess(
+  policies: Policy[][],
+  org: PrincipalOrganization,
+): (projectId: string) => boolean {
+  const tenant = OrganizationId(org.orgId);
+  return (projectId) =>
+    authorize({ policies }, tenant, "project:read", ProjectId(projectId))
+      .success;
 }
 
 /** getCloudConfig parses an org's raw cloud-config json, or undefined when unset. */
