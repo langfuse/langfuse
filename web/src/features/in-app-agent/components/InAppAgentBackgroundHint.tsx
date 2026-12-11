@@ -1,17 +1,8 @@
-import { type ComponentPropsWithoutRef, forwardRef } from "react";
-import { Minus, type IconComponent } from "@langfuse/icons";
+import { Minus } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
-import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
-
-// Halo's own mark in the slot where the notice draws its icon.
-const HaloNoticeIcon: IconComponent = forwardRef<
-  SVGSVGElement,
-  ComponentPropsWithoutRef<IconComponent>
->(function HaloNoticeIcon() {
-  return <HaloIcon variant="header" />;
-});
 
 /**
  * Transient nudge that the run keeps going without the drawer. Lives in the
@@ -26,7 +17,7 @@ export function InAppAgentBackgroundHint({
 }) {
   return (
     <InAppAgentNotice
-      icon={HaloNoticeIcon}
+      icon={HaloMark}
       isExpanded={isExpanded}
       role="status"
       tone="neutral"
