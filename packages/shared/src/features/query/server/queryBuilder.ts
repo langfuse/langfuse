@@ -115,6 +115,8 @@ export class QueryBuilder {
         ),
       );
     }
+    // SQL-text views read the v1 tables (`observations FINAL`, ...), with no
+    // events rows `e` to hold the conditions: throw instead of dropping them.
     assertTakesExtraEventsConditions(
       false,
       view,

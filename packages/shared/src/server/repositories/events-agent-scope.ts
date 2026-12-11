@@ -54,7 +54,11 @@ const AGENT_RUN_MARKERS = {
   openInference: { key: "attributes.openinference.span.kind", value: "AGENT" },
 } as const;
 
-/** The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run boundary. */
+/**
+ * The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run
+ * boundary. A producer missing here loses its runs silently; whoever ships
+ * agent support for a framework adds it.
+ */
 const GEN_AI_RUN_PRODUCERS = [
   "pydantic-ai",
   "gcp.vertex.agent",
@@ -145,6 +149,10 @@ export function agentScopeConditions(
     conditions.push(lowerEventsPredicate(eb, agentScopePredicate(scope.name)));
   }
   if (scope?.requireRun) {
+    // The marker predicate is redundant with the run condition but lowers to
+    // terms the metadata skip indexes can use; the run condition alone reads
+    // values by `indexOf` and prunes nothing. Pays only on parts without a
+    // marker token.
     conditions.push(
       lowerEventsPredicate(eb, agentRunMarkerPredicate),
       agentRunCondition(eb),

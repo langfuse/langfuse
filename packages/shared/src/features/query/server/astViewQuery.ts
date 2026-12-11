@@ -76,7 +76,9 @@ export type BuildContext = {
   /**
    * Row conditions over the events rows `e`, built by the caller; empty for
    * most calls. Only a view whose spec sets `takesEventsConditions` reads
-   * them; the driver rejects them for any other.   */
+   * them; the driver rejects them for any other.
+   * Each is any boolean expression, AND/OR trees included; the list is ANDed.
+   */
   extraEventsConditions: readonly Condition[];
   /** The project the query is compiled for (tenancy). */
   projectId: string;

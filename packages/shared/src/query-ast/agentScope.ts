@@ -5,7 +5,7 @@ import { z } from "zod";
  * markers. `name`: rows carrying that exact agent name. `requireRun: true`:
  * verified agent runs only; `false` or absent adds no restriction. Both set:
  * their AND. `{}` restricts nothing; an unknown key is rejected, never
- * dropped into `{}`.
+ * dropped into `{}`. A client with no agent selected omits `agentScope`.
  */
 export const agentScopeSchema = z.strictObject({
   name: z.string().min(1).optional(),
