@@ -33,7 +33,7 @@ import {
 
 import { env } from "../../../env";
 import type { Condition } from "../../../server/repositories/events-predicate";
-import { agentScopeConditions } from "../../../server/repositories/events-agent-scope";
+import { agentScopeConditions } from "../../agentScope/server/agentScopeConditions";
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,

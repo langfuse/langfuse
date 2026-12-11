@@ -53,7 +53,7 @@ import {
   getEventsFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
 } from "../../repositories/events";
-import { agentScopeConditions } from "../../repositories/events-agent-scope";
+import { agentScopeConditions } from "../../../features/agentScope/server/agentScopeConditions";
 import type { FilterState } from "../../../types";
 
 const FIXED_PROJECT_ID = "golden-project";

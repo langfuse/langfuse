@@ -4,8 +4,8 @@
  * server edge and hand the result to the query layer as generic extra
  * conditions, so the query layer never sees an agent scope.
  */
-import type { AgentScope } from "../../query-ast/agentScope";
-import type { PredicateOr } from "../../query-ast/predicate";
+import type { AgentScope } from "../agentScope";
+import type { PredicateOr } from "../../../query-ast/predicate";
 import {
   array,
   arrayDistinct,
@@ -14,13 +14,13 @@ import {
   arrayMap,
   firstMetadataValue,
   literal,
-} from "../query-ast/extensions";
+} from "../../../server/query-ast/extensions";
 import {
   type Condition,
   eventsExpressionBuilder,
   lowerEventsPredicate,
-} from "./events-predicate";
-import type { EventsExpressionBuilder } from "./events-selects";
+} from "../../../server/repositories/events-predicate";
+import type { EventsExpressionBuilder } from "../../../server/repositories/events-selects";
 
 /**
  * Metadata keys that carry an observation's agent name.

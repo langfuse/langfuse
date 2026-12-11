@@ -130,7 +130,7 @@ const SEARCH_PARAM_PREFIX = "evsearch_";
 /**
  * A builder typed like the one of `selectFrom("events as e")`, detached from
  * any query. The bridge hands each conjunct it builds to its own `where`;
- * a caller builds `extraEventsConditions` with it (e.g. `agentScopeConditions`).
+ * a caller builds `extraEventsConditions` with it, inside a function.
  * Those conditions must be `e.`-qualified and contain no subqueries.
  */
 export const eventsExpressionBuilder = (): EventsExpressionBuilder =>

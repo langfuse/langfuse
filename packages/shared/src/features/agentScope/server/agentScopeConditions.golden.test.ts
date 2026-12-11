@@ -8,10 +8,10 @@
 // row-selection snapshots live in `events.golden.test.ts`.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type AgentScope, agentScopeSchema } from "../../query-ast/agentScope";
-import type { FilterStateCondition } from "../../query-ast/filterStateCodec";
-import type { QueryType } from "../../features/query/types";
-import { compileEventsRowConditions } from "../queries/clickhouse-sql/events-observation-row-selection";
+import { type AgentScope, agentScopeSchema } from "../agentScope";
+import type { FilterStateCondition } from "../../../query-ast/filterStateCodec";
+import type { QueryType } from "../../query/types";
+import { compileEventsRowConditions } from "../../../server/queries/clickhouse-sql/events-observation-row-selection";
 import {
   capturedQueries,
   clickhouseFormatAvailable,
@@ -20,24 +20,28 @@ import {
   normalizeCapturedQueries,
   resetCaptures,
   substituteNamedParams,
-} from "./__tests__/goldenHarness";
-import { agentScopeConditions } from "./events-agent-scope";
+} from "../../../server/repositories/__tests__/goldenHarness";
+import { agentScopeConditions } from "./agentScopeConditions";
 
 // Record the exec seam instead of hitting ClickHouse.
-vi.mock("./clickhouse", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./clickhouse")>();
-  const { buildClickhouseMock } = await import("./__tests__/goldenHarness.js");
+vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../server/repositories/clickhouse")
+    >();
+  const { buildClickhouseMock } =
+    await import("../../../server/repositories/__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../clickhouse/queryOptions", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { QueryBuilder } from "../../features/query/server/queryBuilder";
-import { executeQuery } from "../../features/query/server/queryExecutor";
+import { QueryBuilder } from "../../query/server/queryBuilder";
+import { executeQuery } from "../../query/server/queryExecutor";
 
 const PROJECT_ID = "agent-scope-project";
 const NAME: AgentScope = { name: "Researcher" };

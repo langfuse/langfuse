@@ -81,7 +81,7 @@ import {
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
-import { agentScopeConditions } from "./events-agent-scope";
+import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
