@@ -8,7 +8,6 @@ import {
 } from "@/src/features/sessions/ModernSessionSidebar";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
 import { computeIdleGapSeconds } from "@/src/features/sessions/sessionIdleGap";
-import { type FilterState } from "@langfuse/shared";
 
 const traces = [
   {
@@ -203,39 +202,10 @@ const largeSessionSidebarTraces = toSidebarTraces(
   largeSessionObservationsByTraceId,
 );
 
-const activeFilters = [
-  {
-    column: "type",
-    type: "stringOptions",
-    operator: "any of",
-    value: ["GENERATION", "SPAN"],
-  },
-  {
-    column: "environment",
-    type: "stringOptions",
-    operator: "any of",
-    value: ["production"],
-  },
-] satisfies FilterState;
-
 const loadedArgs = {
   state: "loaded",
   traces: sidebarTraces,
   activeTraceId: "turn-2",
-  filterControls: {
-    activeFilterCount: 0,
-    activeFilters: [],
-    activeViewName: undefined,
-    selectedViewId: null,
-    matchingSystemPresetId: undefined,
-    matchingSavedViewId: undefined,
-    savedViews: [],
-    onApplyPreset: fn(),
-    onApplySavedView: fn(),
-    onManageViews: fn(),
-    onOpenFilterDialog: fn(),
-    onClearFilters: fn(),
-  },
   search: "",
   onSearchChange: fn(),
   expandedTraceIds: new Set(traces.map((trace) => trace.id)),
@@ -336,7 +306,6 @@ export const FlatObservations = meta.story({
   args: {
     ...loadedArgs,
     observationLayout: "flat",
-    filterControls: undefined,
     peekTraceId: "turn-1",
   },
   play: async ({ canvasElement, args }) => {
@@ -431,54 +400,9 @@ export const DarkMode = meta.story({
       { ...sidebarTraces[2]!, observations: [] },
     ],
     activeTraceId: "turn-1",
-    filterControls: {
-      ...loadedArgs.filterControls,
-      activeFilterCount: 2,
-      activeFilters: [
-        {
-          column: "hasInput",
-          type: "boolean",
-          operator: "=",
-          value: true,
-        },
-        {
-          column: "hasOutput",
-          type: "boolean",
-          operator: "=",
-          value: true,
-        },
-      ],
-      activeViewName: "All observations with I/O",
-      selectedViewId: "__langfuse_with_io__",
-      matchingSystemPresetId: "__langfuse_with_io__",
-    },
+    activeFilterCount: 2,
   },
   globals: { theme: "dark" },
-});
-
-export const ActiveFilters = meta.story({
-  args: {
-    ...loadedArgs,
-    filterControls: {
-      ...loadedArgs.filterControls,
-      activeFilterCount: 2,
-      activeFilters,
-    },
-  },
-});
-
-export const ActiveView = meta.story({
-  args: {
-    ...loadedArgs,
-    filterControls: {
-      ...loadedArgs.filterControls,
-      activeFilterCount: 2,
-      activeFilters,
-      activeViewName: "All observations with I/O",
-      selectedViewId: "__langfuse_with_io__",
-      matchingSystemPresetId: "__langfuse_with_io__",
-    },
-  },
 });
 
 export const TraceLevelIOOnly = meta.story({
@@ -493,27 +417,7 @@ export const TraceLevelIOOnly = meta.story({
     ],
     activeTraceId: "turn-1",
     expandedTraceIds: new Set(["turn-1"]),
-    filterControls: {
-      ...loadedArgs.filterControls,
-      activeFilterCount: 2,
-      activeFilters: [
-        {
-          column: "hasInput",
-          type: "boolean",
-          operator: "=",
-          value: true,
-        },
-        {
-          column: "hasOutput",
-          type: "boolean",
-          operator: "=",
-          value: true,
-        },
-      ],
-      activeViewName: "All observations with I/O",
-      selectedViewId: "__langfuse_with_io__",
-      matchingSystemPresetId: "__langfuse_with_io__",
-    },
+    activeFilterCount: 2,
   },
 });
 
@@ -671,10 +575,7 @@ export const TestDistinguishesTraceLevelIO = meta.story({
     ],
     activeTraceId: "turn-1",
     expandedTraceIds: new Set(["turn-1", "turn-2"]),
-    filterControls: {
-      ...loadedArgs.filterControls,
-      activeFilterCount: 1,
-    },
+    activeFilterCount: 1,
     onSelect: fn(),
   },
   play: async ({ args, canvasElement }) => {

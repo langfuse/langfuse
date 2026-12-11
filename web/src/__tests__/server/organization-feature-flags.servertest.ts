@@ -156,6 +156,11 @@ describe("organization feature preview defaults", () => {
 
   it("is idempotent and preserves unknown organization defaults", async () => {
     const { actor, caller, org } = await prepare();
+    const unknownDefaults = [
+      "futurePreview",
+      "unifiedTraceSessionView",
+      "feature-preview:unifiedTraceSessionView:disabled",
+    ];
     await Promise.all([
       prisma.user.update({
         where: { id: actor.id },
@@ -163,7 +168,7 @@ describe("organization feature preview defaults", () => {
       }),
       prisma.organization.update({
         where: { id: org.id },
-        data: { featureFlagOrgDefaults: ["futurePreview"] },
+        data: { featureFlagOrgDefaults: unknownDefaults },
       }),
     ]);
 
@@ -180,7 +185,7 @@ describe("organization feature preview defaults", () => {
         select: { featureFlagOrgDefaults: true },
       }),
     ).resolves.toEqual({
-      featureFlagOrgDefaults: ["futurePreview", "sessionViewV2"],
+      featureFlagOrgDefaults: [...unknownDefaults, "sessionViewV2"],
     });
 
     for (const enabled of [false, false]) {
@@ -197,7 +202,7 @@ describe("organization feature preview defaults", () => {
       }),
     ).resolves.toEqual({
       featureFlagOrgDefaults: [
-        "futurePreview",
+        ...unknownDefaults,
         getFeaturePreviewOptOutFlag("sessionViewV2"),
         getFeaturePreviewOptOutFlag("sessionViewV2Timeline"),
       ],
@@ -218,11 +223,7 @@ describe("organization feature preview defaults", () => {
     await expect(
       caller.organizations.getFeatureFlagOrgDefaults({ orgId: org.id }),
     ).resolves.toMatchObject({
-      defaults: [
-        "sessionViewV2",
-        "sessionViewV2Timeline",
-        "unifiedTraceSessionView",
-      ],
+      defaults: ["sessionViewV2", "sessionViewV2Timeline"],
     });
   });
 
@@ -269,7 +270,6 @@ describe("organization feature preview defaults", () => {
       // a second preview; add that half back with the next one.
       sessionViewV2: false,
       sessionViewV2Timeline: false,
-      unifiedTraceSessionView: false,
     });
   });
 
@@ -509,7 +509,6 @@ describe("organization member feature preview overrides", () => {
     expect(row?.featurePreviews).toEqual({
       sessionViewV2: true,
       sessionViewV2Timeline: false,
-      unifiedTraceSessionView: false,
     });
     expect(row?.user).not.toHaveProperty("featureFlags");
     expect(row).not.toHaveProperty("organizationIds");

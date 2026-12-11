@@ -6,7 +6,7 @@ export function SessionFiltersBanner({
   onSave,
   message,
 }: {
-  onEdit: () => void;
+  onEdit?: () => void;
   onClear?: () => void;
   onSave?: () => void;
   message: string;
@@ -18,12 +18,14 @@ export function SessionFiltersBanner({
     >
       <span className="min-w-56 flex-1">{message}</span>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          text="Edit filters"
-          onClick={onEdit}
-        />
+        {onEdit && (
+          <Button
+            variant="ghost"
+            size="sm"
+            text="Edit filters"
+            onClick={onEdit}
+          />
+        )}
         {onClear && (
           <Button
             variant="ghost"

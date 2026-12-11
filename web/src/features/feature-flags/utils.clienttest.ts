@@ -11,32 +11,20 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
-  it("defaults the unified preview on when v4 beta is available and honors opt-outs", () => {
+  it("ignores saved unified preview preferences and organization defaults", () => {
+    const legacyFlags = [
+      "unifiedTraceSessionView",
+      "feature-preview:unifiedTraceSessionView:disabled",
+    ];
     const context = { v4BetaEnabled: true };
-    const optOut = getFeaturePreviewOptOutFlag("unifiedTraceSessionView");
-    expect(parseFlags([], context).unifiedTraceSessionView).toBe(true);
+    expect(parseFlags(legacyFlags, context)).toEqual(parseFlags([], context));
     expect(
-      parseFlags([], { v4BetaEnabled: false }).unifiedTraceSessionView,
-    ).toBe(false);
-    expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
-    expect(
-      parseFlagsWithOrganizationDefaults([], [optOut], context)
-        .unifiedTraceSessionView,
-    ).toBe(false);
+      parseFlagsWithOrganizationDefaults(legacyFlags, legacyFlags, context),
+    ).toEqual(parseFlagsWithOrganizationDefaults([], [], context));
+    expect(getOrganizationFeaturePreviewDefaults(legacyFlags)).toEqual(
+      getOrganizationFeaturePreviewDefaults([]),
+    );
   });
-
-  it.each(["sessionViewV2", "sessionViewV2Timeline"] as const)(
-    "does not default the unified preview on after opting out of %s",
-    (flag) => {
-      const context = { v4BetaEnabled: true };
-      const optOut = getFeaturePreviewOptOutFlag(flag);
-      expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
-      expect(
-        parseFlagsWithOrganizationDefaults([], [optOut], context)
-          .unifiedTraceSessionView,
-      ).toBe(false);
-    },
-  );
 
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
@@ -58,7 +46,6 @@ describe("parseFlags", () => {
     expect(getOrganizationFeaturePreviewDefaults([])).toEqual([
       "sessionViewV2",
       "sessionViewV2Timeline",
-      "unifiedTraceSessionView",
     ]);
     expect(
       getOrganizationFeaturePreviewDefaults([

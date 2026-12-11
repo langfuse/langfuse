@@ -7,7 +7,6 @@ import type { AnnotationCommentFlush } from "@/src/features/scores/types";
 import { AnnotationDrawerSection } from "../shared/AnnotationDrawerSection";
 import { AnnotationProcessingLayout } from "../shared/AnnotationProcessingLayout";
 import { SessionIO } from "@/src/features/sessions/SessionPages";
-import { LazyTraceEventsRow } from "@/src/features/sessions/TraceEventsRow";
 import {
   asCommentCounts,
   type EventSessionTrace,
@@ -24,11 +23,9 @@ import Link from "next/link";
 import { Card } from "@/src/components/ui/card";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
-import { JsonSkeleton } from "@/src/components/ui/CodeJsonViewer";
 import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { getNumberFromMap } from "@/src/utils/map-utils";
 import { MessageSquare, MessageSquareOff } from "@langfuse/icons";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { ConnectedModernSessionBodyTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/ConnectedModernSessionBodyTimeline";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { ConnectedSessionOutputCorrectionsDialog } from "./components/ConnectedSessionOutputCorrectionsDialog/ConnectedSessionOutputCorrectionsDialog";
@@ -77,20 +74,13 @@ export const SessionAnnotationProcessor: React.FC<
     setVisibleTraces((prev) => prev + PAGE_SIZE);
   };
   const { isV4 } = useReadPath();
-  const isSessionTimelineEnabled = useIsFeatureEnabled(
-    "sessionViewV2Timeline",
-    {
-      projectId,
-    },
-  );
   const sessionFilters = sessionViewConfig?.filters ?? EMPTY_FILTER_STATE;
-  const traceListFilters =
-    isV4 && isSessionTimelineEnabled
-      ? sessionFilters.filter((filter) => {
-          if (filter.column === "traceName") return true;
-          return sessionViewConfig?.unmatchedTraces === "hide";
-        })
-      : EMPTY_FILTER_STATE;
+  const traceListFilters = isV4
+    ? sessionFilters.filter((filter) => {
+        if (filter.column === "traceName") return true;
+        return sessionViewConfig?.unmatchedTraces === "hide";
+      })
+    : EMPTY_FILTER_STATE;
 
   // Fetch traces separately when v4 beta is enabled (events table path)
   // The byIdWithScoresFromEvents endpoint doesn't include traces array
@@ -229,7 +219,7 @@ export const SessionAnnotationProcessor: React.FC<
                 color="outline"
                 text={`Total traces: ${totalTracesForBadge}`}
               />
-              {isV4 && isSessionTimelineEnabled && sessionViewConfig && (
+              {isV4 && sessionViewConfig && (
                 <Badge color="outline" text="Custom session view" />
               )}
             </div>
@@ -239,7 +229,7 @@ export const SessionAnnotationProcessor: React.FC<
       </div>
 
       {/* Scrollable Content */}
-      {isV4 && isSessionTimelineEnabled && !tracesFromEventsQuery.isError ? (
+      {isV4 && !tracesFromEventsQuery.isError ? (
         <DialogController<EventSessionTrace>
           key={`${projectId}:${item.objectId}`}
           renderDialog={({ state, isOpen }) => (
@@ -322,50 +312,12 @@ export const SessionAnnotationProcessor: React.FC<
       ) : (
         <div className="flex-1 overflow-y-auto">
           <div className="p-4">
-            {/* Loading state for v4 beta traces */}
-            {isV4 && tracesFromEventsQuery.isLoading && (
-              <div className="space-y-4">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Card
-                    key={i}
-                    className="border-border mb-2 grid gap-2 p-2 shadow-none"
-                  >
-                    <JsonSkeleton
-                      className="h-full w-full overflow-hidden"
-                      numRows={4}
-                    />
-                  </Card>
-                ))}
-              </div>
-            )}
             {/* Error state for v4 beta traces */}
             {isV4 && tracesFromEventsQuery.isError && (
               <div className="text-destructive p-2 text-sm">
                 Failed to load traces for this session.
               </div>
             )}
-            {/* Trace list - v4 path uses LazyTraceEventsRow for deferred loading */}
-            {isV4 &&
-              tracesFromEventsQuery.isSuccess &&
-              traces
-                .slice(0, visibleTraces)
-                .map((trace: any, index: number) => (
-                  <LazyTraceEventsRow
-                    key={trace.id}
-                    trace={trace}
-                    projectId={projectId}
-                    sessionId={item.objectId}
-                    openPeek={openPeek}
-                    traceCommentCounts={asCommentCounts(
-                      traceCommentCounts.data,
-                    )}
-                    showCorrections
-                    filterState={EMPTY_FILTER_STATE}
-                    viewLabel={null}
-                    hideTracePanel
-                    index={index}
-                  />
-                ))}
             {/* Trace list - v3 path uses SessionIO */}
             {!isV4 &&
               traces.slice(0, visibleTraces).map((trace: any) => (
@@ -393,17 +345,16 @@ export const SessionAnnotationProcessor: React.FC<
                   />
                 </Card>
               ))}
-            {(!isV4 || tracesFromEventsQuery.isSuccess) &&
-              traces.length > visibleTraces && (
-                <div className="flex justify-center py-4">
-                  <span className="inline-flex text-xs">
-                    <InlineButton
-                      text={`Load ${Math.min(traces.length - visibleTraces, PAGE_SIZE)} More`}
-                      onClick={handleLoadMoreTraces}
-                    />
-                  </span>
-                </div>
-              )}
+            {!isV4 && traces.length > visibleTraces && (
+              <div className="flex justify-center py-4">
+                <span className="inline-flex text-xs">
+                  <InlineButton
+                    text={`Load ${Math.min(traces.length - visibleTraces, PAGE_SIZE)} More`}
+                    onClick={handleLoadMoreTraces}
+                  />
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -2,8 +2,10 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   decodeFiltersGeneric,
+  encodeFiltersGeneric,
   SessionViewInputSchema,
   sessionTraceFilterSchema,
+  TableViewPresetTableName,
 } from "@langfuse/shared";
 import { useSessionViewSelection } from "./useSessionViewSelection";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -15,6 +17,12 @@ const mocks = vi.hoisted(() => ({
   viewExists: true,
   router: { asPath: "/project/project/sessions/session" },
   cachedViews: undefined as RouterOutputs["sessionViews"]["list"] | undefined,
+  legacyView: undefined as
+    | RouterOutputs["TableViewPresets"]["getById"]
+    | undefined,
+  canReadPresets: true,
+  legacyPending: false,
+  legacyQueryEnabled: false,
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -24,6 +32,9 @@ vi.mock("next-auth/react", () => ({
   }),
 }));
 vi.mock("next/router", () => ({ useRouter: () => mocks.router }));
+vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
+  useHasProjectAccess: () => mocks.canReadPresets,
+}));
 vi.mock("use-query-params", () => ({
   StringParam: {},
   useQueryParams: () => [mocks.query, mocks.setQuery],
@@ -81,6 +92,17 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
     },
+    TableViewPresets: {
+      getById: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => {
+          mocks.legacyQueryEnabled = options.enabled;
+          return {
+            data: mocks.legacyView,
+            isLoading: mocks.legacyPending,
+          };
+        },
+      },
+    },
   },
 }));
 
@@ -92,6 +114,10 @@ beforeEach(() => {
   mocks.pinnedIds = ["messages", "saved"];
   mocks.viewExists = true;
   mocks.cachedViews = undefined;
+  mocks.legacyView = undefined;
+  mocks.canReadPresets = true;
+  mocks.legacyPending = false;
+  mocks.legacyQueryEnabled = false;
   mocks.setQuery.mockClear();
 });
 
@@ -229,6 +255,204 @@ it("restores a custom session view from a unified trace link", () => {
 
   expect(result.current.selectedId).toBe("messages");
   expect(result.current.configuration.viewMode).toBe("conversational");
+});
+
+it("opens a legacy session filter link in list mode and clears it on selection", () => {
+  const filters = [
+    { column: "name", type: "string", operator: "=", value: "checkout" },
+  ] as const;
+  mocks.query = { filter: encodeFiltersGeneric([...filters]) };
+  const { result } = setup();
+  expect(result.current.configuration).toEqual({
+    filters,
+    viewMode: "list",
+    unmatchedTraces: "show",
+  });
+  expect(result.current.legacyFilterUnsupported).toBe(false);
+  act(() => result.current.select("messages"));
+  expect(mocks.setQuery).toHaveBeenLastCalledWith(
+    expect.objectContaining({ filter: undefined }),
+  );
+});
+
+it("prefers modern URL state over a legacy filter", () => {
+  mocks.query = {
+    filter: encodeFiltersGeneric([
+      { column: "name", type: "string", operator: "=", value: "old" },
+    ]),
+    sessionView: "list",
+  };
+  const { result } = setup();
+  expect(result.current.configuration.filters).toEqual([]);
+  expect(result.current.configuration.viewMode).toBe("list");
+});
+
+it("does not interpret trace page filters as legacy session filters", () => {
+  mocks.router.asPath = "/project/project/traces/trace?aggregation=session";
+  mocks.query = {
+    filter: encodeFiltersGeneric([
+      { column: "name", type: "string", operator: "=", value: "trace" },
+    ]),
+  };
+  const { result } = setup();
+  expect(result.current.configuration.filters).toEqual([]);
+  act(() => result.current.select("messages"));
+  expect(mocks.setQuery.mock.lastCall?.[0]).not.toHaveProperty("filter");
+});
+
+it("reports unknown legacy filters instead of silently showing all data", () => {
+  mocks.query = {
+    filter: encodeFiltersGeneric([
+      { column: "notAColumn", type: "boolean", operator: "=", value: true },
+    ]),
+  };
+  const { result } = setup();
+  expect(result.current.legacyFilterUnsupported).toBe(true);
+});
+
+it("restores legacy-only filters from a bookmarked link", () => {
+  const filters = [
+    { column: "hasInput", type: "boolean", operator: "=", value: true },
+    {
+      column: "positionInTrace",
+      type: "positionInTrace",
+      operator: "=",
+      key: "first",
+    },
+  ] as const;
+  mocks.query = { filter: encodeFiltersGeneric([...filters]) };
+  const { result } = setup();
+  expect(result.current.configuration.filters).toEqual(filters);
+  expect(result.current.configuration.viewMode).toBe("list");
+  expect(result.current.legacyFilterUnsupported).toBe(false);
+  expect(mocks.setQuery).not.toHaveBeenCalled();
+});
+
+it("persists legacy preset filters and restores them in an embedded trace workspace", () => {
+  mocks.router.asPath = "/project/project/traces/trace?aggregation=session";
+  const filters = [
+    { column: "hasInput", type: "boolean", operator: "=", value: true },
+  ] as const;
+  const { result, rerender } = setup();
+  act(() => result.current.selectLegacy([...filters]));
+  const url = mocks.setQuery.mock.lastCall?.[0];
+  expect(url.legacySessionFilter).toBe(encodeFiltersGeneric([...filters]));
+  expect(url.traceFilter).toBeUndefined();
+  expect(url).not.toHaveProperty("filter");
+  mocks.query = { legacySessionFilter: url.legacySessionFilter };
+  rerender();
+  expect(result.current.configuration.filters).toEqual(filters);
+  expect(result.current.configuration.viewMode).toBe("list");
+});
+
+it("restores legacy system presets and keeps Back navigation working", () => {
+  mocks.query = { viewId: "__langfuse_first_generation__" };
+  const { result, rerender } = setup();
+  expect(result.current.legacyFilterUnsupported).toBe(false);
+  expect(result.current.configuration.filters).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ column: "positionInTrace", key: "first" }),
+    ]),
+  );
+  mocks.query = { sessionView: "list" };
+  rerender();
+  expect(result.current.configuration.filters).toEqual([]);
+  mocks.query = { viewId: "__langfuse_first_generation__" };
+  rerender();
+  expect(result.current.configuration.filters).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ column: "positionInTrace", key: "first" }),
+    ]),
+  );
+});
+
+it("restores the old project filter on bare session links until cleared", () => {
+  const filters = [
+    { column: "name", type: "string", operator: "=", value: "checkout" },
+  ] as const;
+  sessionStorage.setItem(
+    "session-events-filter-query-project",
+    JSON.stringify({
+      contextId: "project",
+      query: encodeFiltersGeneric([...filters]),
+    }),
+  );
+  const { result, unmount } = setup();
+  expect(result.current.configuration).toMatchObject({
+    filters,
+    viewMode: "list",
+  });
+  unmount();
+
+  mocks.router.asPath = "/project/project/sessions/next";
+  const next = setup();
+  expect(next.result.current.configuration.filters).toEqual(filters);
+  act(() => next.result.current.select("messages"));
+  next.unmount();
+  expect(setup().result.current.configuration.filters).toEqual([]);
+});
+
+it("restores a linked legacy saved view after it loads", () => {
+  mocks.query = { viewId: "old" };
+  mocks.legacyPending = true;
+  const { result, rerender } = setup();
+  expect(result.current.isLoading).toBe(true);
+  mocks.legacyPending = false;
+  mocks.legacyView = {
+    id: "old",
+    projectId: "project",
+    name: "Old view",
+    tableName: TableViewPresetTableName.SessionDetail,
+    filters: [{ column: "name", type: "string", operator: "=", value: "old" }],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    createdBy: "user",
+    columnOrder: [],
+    columnVisibility: {},
+    searchQuery: null,
+    orderBy: null,
+  };
+  rerender();
+  expect(result.current.configuration).toEqual({
+    filters: mocks.legacyView.filters,
+    viewMode: "list",
+    unmatchedTraces: "show",
+  });
+  expect(result.current.legacyFilterUnsupported).toBe(false);
+  act(() => result.current.select("messages"));
+  expect(mocks.setQuery).toHaveBeenLastCalledWith(
+    expect.objectContaining({ viewId: undefined }),
+  );
+});
+
+it("does not apply a saved preset without read access", () => {
+  mocks.query = { viewId: "old" };
+  mocks.canReadPresets = false;
+  const { result } = setup();
+  expect(result.current.legacyFilterUnsupported).toBe(true);
+  expect(mocks.legacyQueryEnabled).toBe(false);
+  expect(mocks.setQuery).not.toHaveBeenCalled();
+});
+
+it("rejects a saved view from another table", () => {
+  mocks.query = { viewId: "old" };
+  mocks.legacyView = {
+    id: "old",
+    projectId: "project",
+    name: "Other table",
+    tableName: TableViewPresetTableName.Traces,
+    filters: [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    createdBy: "user",
+    columnOrder: [],
+    columnVisibility: {},
+    searchQuery: null,
+    orderBy: null,
+  };
+  const { result } = setup();
+  expect(result.current.legacyFilterUnsupported).toBe(true);
+  expect(mocks.setQuery).not.toHaveBeenCalled();
 });
 
 it.each([true, false])(

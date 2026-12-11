@@ -9,10 +9,7 @@ import {
 import { type z, z as zodSchema } from "zod";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
-import {
-  getContextualFeatureFlags,
-  hasInternalAccess,
-} from "@/src/features/feature-flags/utils";
+import { hasInternalAccess } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
@@ -517,8 +514,8 @@ export const eventsRouter = createTRPCRouter({
   ),
   /**
    * Assemble the message transcript of a trace from its generations and tools,
-   * see `loadTraceTranscript`. Available to internal users, Session Timeline
-   * preview users and users with trace transcript evals, only where the events
+   * see `loadTraceTranscript`. Available to events-backed view users, internal
+   * users, and users with trace transcript evals, only where the events
    * tables are written.
    */
   transcriptByTraceId: auditedQuery(
@@ -546,12 +543,8 @@ export const eventsRouter = createTRPCRouter({
     ),
     { resourceType: "trace", action: "read", idKey: "traceId" },
     async ({ input, ctx, audit }) => {
-      const isSessionTimelineEnabled =
-        getContextualFeatureFlags(ctx.session?.user, {
-          projectId: input.projectId,
-        })?.sessionViewV2Timeline === true;
       if (
-        !isSessionTimelineEnabled &&
+        ctx.session?.user?.v4BetaEnabled !== true &&
         !hasInternalAccess({
           email: ctx.session?.user?.email,
           isExperimentalFeaturesEnabled:
@@ -574,7 +567,7 @@ export const eventsRouter = createTRPCRouter({
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Transcripts require internal access, the Session Timeline preview, or trace evaluations.",
+            "Transcripts require the events-backed view, internal access, or trace evaluations.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {

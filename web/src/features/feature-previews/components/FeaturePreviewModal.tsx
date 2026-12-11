@@ -70,12 +70,6 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
       alt: "Redesigned Session View with a continuous session conversation feed.",
     },
   },
-  {
-    flag: "unifiedTraceSessionView",
-    description: "Explore traces and their full session in one unified view.",
-    details:
-      "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
-  },
 ];
 
 const FEATURE_PREVIEW_MODAL_TITLE = "Feature preview";

@@ -15,13 +15,13 @@ const mockSession = ({
   email,
   enableExperimentalFeatures = false,
   internalFeatures,
-  unifiedTraceSessionView = false,
+  sessionViewV2 = false,
 }: {
   aiGateway: boolean;
   email?: string;
   enableExperimentalFeatures?: boolean;
   internalFeatures?: boolean;
-  unifiedTraceSessionView?: boolean;
+  sessionViewV2?: boolean;
 }) => {
   vi.mocked(useSession).mockReturnValue({
     data: {
@@ -30,7 +30,7 @@ const mockSession = ({
         email,
         featureFlags: testFeatureFlags({
           aiGateway: false,
-          unifiedTraceSessionView,
+          sessionViewV2,
           [INTERNAL_FEATURE_FLAG]: internalFeatures,
         }),
         organizations: [
@@ -47,36 +47,34 @@ const mockSession = ({
 
 describe("useIsFeatureEnabled", () => {
   it.each([false, true])(
-    "honors unified trace/session opt-in (%s), independent of internal access",
-    (unifiedTraceSessionView) => {
+    "honors session view opt-in (%s), independent of internal access",
+    (sessionViewV2) => {
       mockSession({
         aiGateway: false,
         email: "staff@clickhouse.com",
         enableExperimentalFeatures: false,
         internalFeatures: true,
-        unifiedTraceSessionView,
+        sessionViewV2,
       });
       const { result, rerender } = renderHook(() =>
-        useIsFeatureEnabled("unifiedTraceSessionView", {
+        useIsFeatureEnabled("sessionViewV2", {
           projectId: "project-1",
         }),
       );
-      expect(result.current).toBe(unifiedTraceSessionView);
+      expect(result.current).toBe(sessionViewV2);
 
-      mockSession({ aiGateway: false, unifiedTraceSessionView });
+      mockSession({ aiGateway: false, sessionViewV2 });
       rerender();
-      expect(result.current).toBe(unifiedTraceSessionView);
+      expect(result.current).toBe(sessionViewV2);
     },
   );
-  it("enables the unified preview on experimental deployments", () => {
+  it("enables the session preview on experimental deployments", () => {
     mockSession({
       aiGateway: false,
       enableExperimentalFeatures: true,
-      unifiedTraceSessionView: false,
+      sessionViewV2: false,
     });
-    const { result } = renderHook(() =>
-      useIsFeatureEnabled("unifiedTraceSessionView"),
-    );
+    const { result } = renderHook(() => useIsFeatureEnabled("sessionViewV2"));
     expect(result.current).toBe(true);
   });
   it("honors preview preferences for internal users while preserving the deployment override", () => {

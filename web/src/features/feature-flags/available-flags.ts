@@ -3,7 +3,6 @@ import { assertUnreachable } from "@langfuse/shared";
 export const userFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
-  "unifiedTraceSessionView",
 ] as const;
 
 export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
@@ -11,7 +10,6 @@ export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
 export const defaultOnFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
-  "unifiedTraceSessionView",
 ] as const;
 
 export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
@@ -66,7 +64,6 @@ export const filterFeaturePreviewFlags = (
 export const featurePreviewLabels = {
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
-  unifiedTraceSessionView: "Unified Trace and Session View",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {
@@ -77,11 +74,7 @@ export const isFeaturePreviewAvailable = (
   flag: FeaturePreviewFlag,
   context: FeaturePreviewAvailabilityContext,
 ) => {
-  if (
-    flag === "sessionViewV2" ||
-    flag === "sessionViewV2Timeline" ||
-    flag === "unifiedTraceSessionView"
-  ) {
+  if (flag === "sessionViewV2" || flag === "sessionViewV2Timeline") {
     return context.v4BetaEnabled;
   }
 

@@ -217,7 +217,7 @@ function buildSystemFilterPresetState(
   };
 }
 
-export function TableViewPresetsDrawerRoot({
+function TableViewPresetsDrawerRoot({
   tableName,
   onOpenChange,
   ...props
@@ -292,26 +292,6 @@ export function TableViewPresetsDrawer({
         defaultAssignments={defaultAssignments}
       />
     </TableViewPresetsDrawerRoot>
-  );
-}
-
-export function TableViewPresetsDrawerContent({
-  viewConfig,
-  currentState,
-  systemFilterPresets,
-}: TableViewPresetsDrawerContentProps) {
-  const { tableName, projectId } = viewConfig;
-  const { TableViewPresetsList, defaultAssignments } =
-    useTableViewPresetsDrawerData({ tableName, projectId });
-
-  return (
-    <TableViewPresetsDrawerContentBody
-      viewConfig={viewConfig}
-      currentState={currentState}
-      systemFilterPresets={systemFilterPresets}
-      TableViewPresetsList={TableViewPresetsList}
-      defaultAssignments={defaultAssignments}
-    />
   );
 }
 

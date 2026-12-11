@@ -4,9 +4,8 @@
 import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { cva } from "class-variance-authority";
-import { Check, Minus, type IconComponent } from "@langfuse/icons";
+import { Check, Minus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import Link from "next/link";
 
 import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
@@ -286,9 +285,6 @@ const DropdownMenuController = ({
   );
 };
 
-/**
- * Prefer `DropdownMenuItemWithSecondaryAction` for items that do not require JSX content.
- */
 const DropdownMenuItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & {
@@ -308,198 +304,6 @@ const DropdownMenuItem = React.forwardRef<
   />
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
-
-type DropdownMenuItemAction = {
-  /**
-   * Use `onBeforeAction` to perform minor side effects such as capturing an event.
-   * Do not use `onBeforeAction` to perform the main action or prevent the default action.
-   */
-  onBeforeAction?: () => void;
-} & (
-  | {
-      href: React.ComponentProps<typeof Link>["href"];
-      target?: React.ComponentProps<typeof Link>["target"];
-      onClick?: never;
-    }
-  | {
-      href?: never;
-      target?: never;
-      onClick: () => void;
-    }
-);
-
-type DropdownMenuItemWithSecondaryActionProps = {
-  noCapture?: boolean;
-  disabled?: { reason: string };
-  icon?: IconComponent;
-  title: string;
-  secondaryAction?: DropdownMenuItemAction & {
-    ariaLabel?: string;
-    icon: IconComponent;
-  };
-} & DropdownMenuItemAction;
-
-const relForTarget = (target: React.ComponentProps<typeof Link>["target"]) =>
-  target === "_blank" ? "noopener noreferrer" : undefined;
-
-const dropdownMenuItemPrimaryActionVariants = cva(
-  "flex min-w-0 flex-1 cursor-pointer items-center px-2 py-1.5",
-);
-
-const dropdownMenuItemSecondaryActionVariants = cva(
-  "hover:bg-border dark:hover:bg-white/10 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded mr-1",
-);
-
-const DropdownMenuItemWithSecondaryAction = (
-  props: DropdownMenuItemWithSecondaryActionProps,
-) => {
-  const secondaryAction = props.secondaryAction;
-  const PrimaryActionIcon = props.icon;
-  const SecondaryActionIcon = secondaryAction?.icon;
-  const isDisabled = props.disabled !== undefined;
-  const primaryActionRef = React.useRef<HTMLAnchorElement | HTMLButtonElement>(
-    null,
-  );
-  const primaryContent = (
-    <>
-      {PrimaryActionIcon && (
-        <PrimaryActionIcon
-          size="base"
-          color="default"
-          __rawClassName="mr-1.5"
-          aria-hidden="true"
-        />
-      )}
-      <span
-        className="min-w-0 flex-1 overflow-hidden text-left text-ellipsis whitespace-nowrap"
-        title={props.disabled?.reason ?? props.title}
-      >
-        {props.title}
-      </span>
-    </>
-  );
-  const secondaryActionContent = React.useMemo(() => {
-    // The secondary action is intentionally pointer-only and cannot be targeted
-    // with the keyboard; the parent remains the row's sole menu item.
-    if (!secondaryAction || !SecondaryActionIcon) return null;
-    if (secondaryAction.href !== undefined) {
-      return (
-        <Link
-          href={secondaryAction.href}
-          target={secondaryAction.target}
-          rel={relForTarget(secondaryAction.target)}
-          aria-label={secondaryAction.ariaLabel}
-          aria-disabled={isDisabled}
-          tabIndex={isDisabled ? -1 : undefined}
-          className={dropdownMenuItemSecondaryActionVariants()}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (isDisabled) {
-              event.preventDefault();
-              return;
-            }
-            secondaryAction.onBeforeAction?.();
-          }}
-          onAuxClick={(event) => {
-            event.stopPropagation();
-            if (isDisabled) {
-              event.preventDefault();
-              return;
-            }
-            if (event.button === 1) {
-              secondaryAction.onBeforeAction?.();
-            }
-          }}
-        >
-          <SecondaryActionIcon size="sm" color="default" />
-        </Link>
-      );
-    }
-    return (
-      <button
-        type="button"
-        aria-label={secondaryAction.ariaLabel}
-        disabled={isDisabled}
-        className={dropdownMenuItemSecondaryActionVariants()}
-        onClick={(event) => {
-          event.stopPropagation();
-          secondaryAction.onBeforeAction?.();
-          secondaryAction.onClick();
-        }}
-      >
-        <SecondaryActionIcon size="sm" color="default" />
-      </button>
-    );
-  }, [secondaryAction, SecondaryActionIcon, isDisabled]);
-
-  return (
-    <DropdownMenuItem
-      allowPointerEventsWhenDisabled
-      className={cn(
-        "h-8 p-0 data-disabled:cursor-not-allowed",
-        props.noCapture && "ph-no-capture",
-      )}
-      disabled={isDisabled}
-      title={props.disabled?.reason}
-      onClick={(event) => {
-        if (isDisabled) return;
-        if (event.target !== event.currentTarget) return;
-
-        event.preventDefault();
-        primaryActionRef.current?.click();
-      }}
-    >
-      {props.href !== undefined ? (
-        <Link
-          ref={(element) => {
-            primaryActionRef.current = element;
-          }}
-          href={props.href}
-          target={props.target}
-          rel={relForTarget(props.target)}
-          aria-disabled={isDisabled}
-          tabIndex={isDisabled ? -1 : undefined}
-          className={dropdownMenuItemPrimaryActionVariants()}
-          onClick={(event) => {
-            if (isDisabled) {
-              event.preventDefault();
-              return;
-            }
-            props.onBeforeAction?.();
-          }}
-          onAuxClick={(event) => {
-            if (isDisabled) {
-              event.preventDefault();
-              return;
-            }
-            if (event.button === 1) {
-              props.onBeforeAction?.();
-            }
-          }}
-        >
-          {primaryContent}
-        </Link>
-      ) : (
-        <button
-          ref={(element) => {
-            primaryActionRef.current = element;
-          }}
-          type="button"
-          disabled={isDisabled}
-          className={dropdownMenuItemPrimaryActionVariants()}
-          onClick={() => {
-            props.onBeforeAction?.();
-            props.onClick();
-          }}
-        >
-          {primaryContent}
-        </button>
-      )}
-
-      {secondaryActionContent}
-    </DropdownMenuItem>
-  );
-};
 
 const DropdownMenuCheckboxItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.CheckboxItem>,
@@ -593,7 +397,6 @@ export {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuItemWithSecondaryAction,
   DropdownMenuCheckboxItem,
   DropdownMenuRadioItem,
   DropdownMenuLabel,

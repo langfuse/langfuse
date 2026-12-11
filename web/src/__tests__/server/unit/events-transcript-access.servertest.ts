@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import superjson from "superjson";
 import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
@@ -43,19 +45,21 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   loadTopicTranscript: mocks.loadTopicTranscript,
 }));
 
-function createCaller({
+function createContext({
   email,
   flags,
   defaults,
   role = "MEMBER",
+  v4BetaEnabled = true,
 }: {
   email: string;
   flags: string[];
   defaults: string[];
   role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
+  v4BetaEnabled?: boolean;
 }) {
   const session = createSession({
-    user: { id: "user-id", name: "Test User", email },
+    user: { id: "user-id", name: "Test User", email, v4BetaEnabled },
     organizations: [
       {
         id: "org-id",
@@ -67,9 +71,11 @@ function createCaller({
       },
     ],
   });
-  return appRouter.createCaller(
-    createInnerTRPCContext({ session, headers: {} }),
-  );
+  return createInnerTRPCContext({ session, headers: {} });
+}
+
+function createCaller(options: Parameters<typeof createContext>[0]) {
+  return appRouter.createCaller(createContext(options));
 }
 
 describe("events transcript access", () => {
@@ -97,25 +103,21 @@ describe("events transcript access", () => {
 
   it.each([
     {
-      name: "user preview",
-      flags: ["sessionViewV2", "sessionViewV2Timeline"],
-      defaults: [],
-      allowed: true,
-    },
-    { name: "default preview", flags: [], defaults: [], allowed: true },
-    {
-      name: "organization default",
-      flags: [],
-      defaults: ["sessionViewV2", "sessionViewV2Timeline"],
-      allowed: true,
-    },
-    {
-      name: "external user opt-out without evaluator access on self-hosted",
+      name: "events-backed user with a saved timeline opt-out",
       email: "user@example.com",
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: ["sessionViewV2", "sessionViewV2Timeline"],
       role: "NONE" as const,
       selfHosted: true,
+      allowed: true,
+    },
+    {
+      name: "legacy user without evaluator access on self-hosted",
+      flags: [],
+      defaults: [],
+      role: "NONE" as const,
+      selfHosted: true,
+      v4BetaEnabled: false,
       allowed: false,
     },
     {
@@ -124,6 +126,7 @@ describe("events transcript access", () => {
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: [],
       selfHosted: true,
+      v4BetaEnabled: false,
       allowed: true,
     },
     {
@@ -131,6 +134,7 @@ describe("events transcript access", () => {
       email: "member@clickhouse.com",
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: [],
+      v4BetaEnabled: false,
       allowed: true,
     },
   ])("transcriptByTraceId respects $name", async (testCase) => {
@@ -141,28 +145,44 @@ describe("events transcript access", () => {
       email = "user@example.com",
       role,
       selfHosted = false,
+      v4BetaEnabled,
     } = testCase;
     if (selfHosted) {
       Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
     }
-    const result = createCaller({
+    const options = {
       email,
       flags,
       defaults,
       role,
-    }).events.transcriptByTraceId({
-      context: "session",
+      v4BetaEnabled,
+    };
+    const input = {
+      context: "session" as const,
       projectId: "project-id",
       traceId: "trace-id",
-    });
+    };
     if (!allowed) {
-      await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const endpoint = "/api/trpc";
+      const url = new URL(
+        `http://localhost${endpoint}/events.transcriptByTraceId`,
+      );
+      url.searchParams.set("input", superjson.stringify(input));
+      const response = await fetchRequestHandler({
+        endpoint,
+        req: new Request(url),
+        router: appRouter,
+        createContext: () => createContext(options),
+      });
+      expect(response.status).toBe(403);
       expect(
         mocks.getObservationsForTraceFromEventsTable,
       ).not.toHaveBeenCalled();
       return;
     }
-    await expect(result).resolves.toEqual({
+    await expect(
+      createCaller(options).events.transcriptByTraceId(input),
+    ).resolves.toEqual({
       transcript: null,
       cutoff: false,
     });

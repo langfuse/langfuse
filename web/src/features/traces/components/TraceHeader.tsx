@@ -41,7 +41,6 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
 import { useSessionScopeHeaderData } from "@/src/features/traces/hooks/useSessionScopeHeaderData";
 import { useTraceHeaderWorkflowData } from "@/src/features/traces/hooks/useTraceHeaderWorkflowData";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { prepareTraceAnnotation } from "@/src/features/scores/lib/prepareTraceAnnotation";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
 import { SessionHeaderMetricsControl } from "@/src/features/sessions/SessionHeaderMetricsControl/SessionHeaderMetricsControl";
@@ -148,10 +147,6 @@ function LoadedTraceHeader({
 }: Pick<React.ComponentProps<typeof TraceHeader>, "header">) {
   const { trace, observations, mergedScores, corrections, isPlaceholderData } =
     useSingleTraceData();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: trace.projectId },
-  );
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(trace.projectId);
   const { traceContext } = useViewPreferences();
@@ -229,7 +224,6 @@ function LoadedTraceHeader({
   const sessionMetric = getTraceSessionLinkMetric({
     projectId: trace.projectId,
     header,
-    unifiedTraceSessionViewEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -326,10 +320,6 @@ function ConnectedTraceHeaderWorkflowActions({
     useTraceData();
   const { isAnnotationMode } = useViewPreferences();
   const { isV4 } = useReadPath();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
   const isMember = useIsAuthenticatedAndProjectMember(projectId);
   const sessionId = scope.type === "session" ? scope.sessionId : null;
   const objectId = sessionId ?? trace?.id ?? "";
@@ -343,8 +333,7 @@ function ConnectedTraceHeaderWorkflowActions({
   });
   const count = Number(counts.data?.get(objectId) ?? 0);
   // The unified view can show an observation instead of the trace detail pane.
-  if (!sessionId && (!unifiedTraceSessionViewEnabled || !isV4))
-    return children(header);
+  if (!sessionId && !isV4) return children(header);
   const renderHeader = (
     items: DropdownMenuItemDefinition[],
     totalCount: number | undefined,

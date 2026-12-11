@@ -38,9 +38,9 @@ export function SessionViewTabs({
   onUnpin: (id: string) => void;
   onRemoveUnsaved: () => void;
   onSaveUnsaved?: () => void;
-  onEditUnsaved: () => void;
+  onEditUnsaved?: () => void;
   onValueChange: (value: string) => void;
-  onCreate: () => void;
+  onCreate?: () => void;
   canManageViews: boolean;
   onSetDefaultPin?: (id: string, isPinnedByDefaultForProject: boolean) => void;
   onViewAction: (id: string, action: "edit" | "delete" | "duplicate") => void;
@@ -175,13 +175,17 @@ export function SessionViewTabs({
                             },
                           ]
                         : []),
-                      {
-                        type: "item" as const,
-                        id: "edit",
-                        title: "Edit",
-                        icon: Pencil,
-                        onClick: onEditUnsaved,
-                      },
+                      ...(onEditUnsaved
+                        ? [
+                            {
+                              type: "item" as const,
+                              id: "edit",
+                              title: "Edit",
+                              icon: Pencil,
+                              onClick: onEditUnsaved,
+                            },
+                          ]
+                        : []),
                       {
                         type: "item" as const,
                         id: "discard",
@@ -196,7 +200,11 @@ export function SessionViewTabs({
               ]
             : []),
         ]}
-        createAction={{ label: "Create custom view", onClick: onCreate }}
+        createAction={
+          onCreate
+            ? { label: "Create custom view", onClick: onCreate }
+            : undefined
+        }
         manageAction={{ label: "Manage views", onClick: onManageViews }}
       />
     </Tabs>

@@ -16,7 +16,6 @@ import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDet
 import { useRouter } from "next/router";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
 import { useSessionScopeActions } from "@/src/features/traces/hooks/useSessionScopeActions";
 
@@ -45,12 +44,7 @@ export function TraceDetailActions({
   const projectId = trace?.projectId ?? "";
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
   const { isSessionScope } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
     isV4,
     isProjectMember,
     sessionId: trace?.sessionId,
