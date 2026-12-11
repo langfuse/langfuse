@@ -68,7 +68,6 @@ export const PagedSettingsContainer = ({
     : (requestedPage ?? enabledContentPages[0]);
 
   const onChange = (newSlug: string) => {
-    router.push(settingsPath(router.asPath, newSlug));
   };
 
   const handleSelectPage = (key: string) => {
@@ -173,7 +172,6 @@ export const PagedSettingsContainer = ({
                     key={pageKey(page)}
                     page={page}
                     isActive={page === currentNavPage}
-                    contentHref={settingsPath(router.asPath, page.slug)}
                   />
                 ),
               )}
