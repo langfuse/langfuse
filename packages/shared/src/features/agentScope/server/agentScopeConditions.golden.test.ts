@@ -142,6 +142,23 @@ describeWithClickhouseLocal("agent scope row selection", () => {
           "attributes.openinference.span.kind": "AGENT",
         },
       },
+      // Shapes from the seeder's recorded framework traces: Microsoft Agent
+      // Framework (`microsoft-agent-2025-10-14.json`) marks its run with
+      // `invoke_agent`; pydantic-ai 1.26 (`pydantic-ai-tools-2025-12-04.json`)
+      // names its run span but sets no run marker, so it is not a verified run.
+      {
+        id: "agent-framework-run",
+        scope: "agent_framework",
+        metadata: {
+          [genAiKey]: "99981f6a-abd1-4d09-9fba-00e2ab172193",
+          ...invokeAgent,
+        },
+      },
+      {
+        id: "pydantic-ai-unmarked",
+        scope: "pydantic-ai",
+        metadata: { [genAiKey]: "joke_agent" },
+      },
       { id: "generation", metadata: { [langchainKey]: "Researcher" } },
       { id: "untagged-child", parentId: "run-one", metadata: {} },
       {
@@ -270,6 +287,7 @@ describeWithClickhouseLocal("agent scope row selection", () => {
     ]);
     expect(ids({ name: "Other" })).toEqual(["ambiguous"]);
     expect(ids(RUN)).toEqual([
+      "agent-framework-run",
       "oi-run",
       "other-run",
       "overlap-run",
@@ -285,7 +303,7 @@ describeWithClickhouseLocal("agent scope row selection", () => {
     expect(conditions({ name: "x".repeat(200) }, []).requiresEventsFull).toBe(
       true,
     );
-    expect(select(undefined, "count()")).toBe("16");
+    expect(select(undefined, "count()")).toBe("18");
     expect(select(NAME_AND_RUN, "count()")).toBe("3");
     expect(
       select(NAME_AND_RUN, "span_id", "ORDER BY span_id LIMIT 1 OFFSET 1"),
