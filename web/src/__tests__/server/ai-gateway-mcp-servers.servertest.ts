@@ -143,9 +143,9 @@ describe("AI Gateway MCP servers tRPC router", () => {
     const updated = await ownerCaller.aiGateway.mcp.update({
       orgId: orgA,
       id: docsServer.id,
-      disabledCapabilities: ["PROMPTS", "ELICITATION"],
+      disabledCapabilities: ["PROMPTS", "RESOURCES"],
     });
-    expect(updated.disabledCapabilities).toEqual(["PROMPTS", "ELICITATION"]);
+    expect(updated.disabledCapabilities).toEqual(["PROMPTS", "RESOURCES"]);
   });
 });
 

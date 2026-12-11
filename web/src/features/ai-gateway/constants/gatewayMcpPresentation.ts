@@ -28,7 +28,6 @@ export const GATEWAY_MCP_CAPABILITY_LABELS: Record<
   TOOLS: "Tools",
   PROMPTS: "Prompts",
   RESOURCES: "Resources",
-  ELICITATION: "Elicitation",
 };
 
 export const GATEWAY_MCP_CONNECT_CLIENTS = [
