@@ -3,6 +3,7 @@ import { v4 } from "uuid";
 import type Stripe from "stripe";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import { CloudConfigMigrationSchema } from "@langfuse/shared";
 import { handleSubscriptionChanged } from "@/src/ee/features/billing/server/stripe/stripeWebhookHandler";
 import { env } from "@/src/env.mjs";
 
@@ -122,6 +123,86 @@ describe("stripeWebhookHandler.handleSubscriptionChanged", () => {
       expect(updated.cloudFreeTierUsageThresholdState).toBe("BLOCKED");
     },
   );
+});
+
+describe("stripeWebhookHandler for an org moving to ClickHouse billing", () => {
+  let orgId: string;
+
+  beforeEach(() => {
+    orgId = v4();
+    mocks.traceException.mockClear();
+  });
+
+  afterEach(async () => {
+    await prisma.organization.delete({ where: { id: orgId } }).catch(() => {});
+  });
+
+  it("leaves the org to the switch, whichever side of it the old subscription's events land", async () => {
+    const subscription = buildSubscription({ orgId });
+    const customerId = subscription.customer as string;
+    const productId = subscription.items.data[0].price.product as string;
+    // A Stripe period end, and so a migration's start, falls on a whole second.
+    const startDate = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    const migration = CloudConfigMigrationSchema.parse({
+      status: "scheduled",
+      chbOrganizationId: v4(),
+      planCode: "LANGFUSE_CORE",
+      startDate: startDate.toISOString(),
+      scheduledAt: new Date(startDate.getTime() - 86_400_000).toISOString(),
+      fromStripe: { customerId, subscriptionId: subscription.id, productId },
+    });
+    const scheduled = await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: `test-org-${orgId}`,
+        cloudBillingCycleAnchor: new Date("2026-11-14T00:00:00.000Z"),
+        cloudConfig: {
+          stripe: {
+            customerId,
+            activeSubscriptionId: subscription.id,
+            activeProductId: productId,
+            subscriptionStatus: "active",
+          },
+          migration,
+        },
+      },
+    });
+    const readOrg = () =>
+      prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    const ended: Stripe.Subscription = {
+      ...subscription,
+      status: "canceled",
+      ended_at: Math.floor(startDate.getTime() / 1000),
+    };
+
+    // The subscription ends at the start, before CHB's event switches the org.
+    await handleSubscriptionChanged(ended, "deleted");
+    expect(await readOrg()).toEqual(scheduled);
+
+    // CHB's event switched the org first; the subscription's events follow.
+    const switched = await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        cloudConfig: {
+          stripe: null,
+          clickhouse: {
+            organizationId: migration.chbOrganizationId,
+            planCode: "LANGFUSE_CORE",
+          },
+          migration: {
+            ...migration,
+            status: "switched",
+            switchedAt: startDate.toISOString(),
+          },
+        },
+      },
+    });
+    await handleSubscriptionChanged(subscription, "updated");
+    await handleSubscriptionChanged(ended, "deleted");
+    expect(await readOrg()).toEqual(switched);
+
+    expect(mocks.traceException).not.toHaveBeenCalled();
+  });
 });
 
 describe("stripeWebhookHandler org lookup miss severity", () => {

@@ -521,6 +521,38 @@ export async function handleSubscriptionChanged(
   }
   const parsedOrg = lookup.org;
 
+  // An org moving to ClickHouse billing changes hands at the migration's
+  // start: the Stripe subscription ends then, and CHB's event switches the
+  // org. The two race, so the subscription it moves from may neither
+  // downgrade the org at its end nor write Stripe state back after the switch.
+  const migration = parsedOrg.cloudConfig?.migration;
+  if (migration?.fromStripe.subscriptionId === subscriptionId) {
+    if (migration.status === "switched") {
+      logger.info(
+        `[Stripe Webhook] (${currentEnvironment}) Ignoring subscription.${action} for ${subscriptionId}: org ${parsedOrg.id} moved to ClickHouse billing`,
+      );
+      return;
+    }
+    if (action === "deleted") {
+      // Set to cancel at its period end, which the migration took as its
+      // start, the subscription ends no earlier than that.
+      const endedAt = subscription.ended_at
+        ? subscription.ended_at * 1000
+        : Date.now();
+      if (endedAt >= Date.parse(migration.startDate)) {
+        logger.info(
+          `[Stripe Webhook] (${currentEnvironment}) Subscription ${subscriptionId} ended at the start of org ${parsedOrg.id}'s move to ClickHouse billing; the switch takes over`,
+        );
+        return;
+      }
+      // Cancelled early: the org drops to Hobby like any other, yet CHB still
+      // starts the plan at the migration's start, so a human has to look.
+      const message = `[Stripe Webhook] (${currentEnvironment}) Subscription ${subscriptionId} of org ${parsedOrg.id} ended before its move to ClickHouse billing starts at ${migration.startDate}`;
+      logger.error(message);
+      traceException(message);
+    }
+  }
+
   if (
     parsedOrg.cloudConfig?.stripe?.activeSubscriptionId &&
     parsedOrg.cloudConfig?.stripe?.activeSubscriptionId !== subscriptionId
