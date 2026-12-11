@@ -13,7 +13,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { toUserPrincipal } from "@/src/features/auth/policy/helpers/toUserPrincipal";
+import { toUserPrincipal } from "@/src/features/auth/policy/fns/toUserPrincipal";
 import { type Policy } from "@/src/features/rbac/types";
 
 /** createSession builds a signed-in session with the policies the user's roles on each organization and project bind, defaulting every field a test leaves out. */
@@ -36,16 +36,17 @@ export function createSession({
     ...user,
     organizations: organizations.map(sessionOrganization),
   };
+  const policies = [organizations.flatMap(organizationPolicies)];
   return {
     expires,
     user: sessionUser,
-    principal: toUserPrincipal(sessionUser),
+    principal: toUserPrincipal(sessionUser, policies),
     environment: {
       enableExperimentalFeatures: false,
       selfHostedInstancePlan: null,
       ...environment,
     },
-    policies: [organizations.flatMap(organizationPolicies)],
+    policies,
   };
 }
 

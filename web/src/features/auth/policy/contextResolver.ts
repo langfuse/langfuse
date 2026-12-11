@@ -41,7 +41,7 @@ import {
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
 import { infrastructureError } from "./infrastructureError";
-import { toUserPrincipal } from "./helpers/toUserPrincipal";
+import { toUserPrincipal } from "./fns/toUserPrincipal";
 import {
   type AuthorizationContext,
   type BoundResource,
@@ -49,7 +49,6 @@ import {
   type Principal,
   type PrincipalOrganization,
   type Success,
-  type UserPrincipal,
 } from "./types";
 
 /** ContextResolver materializes an authenticated credential into its `AuthorizationContext`, loading and enriching the org it implies. */
@@ -121,10 +120,7 @@ export class ContextResolver {
   }: SessionCredential): Promise<Resolved> {
     const userPolicies = await getPoliciesForUser(this.prisma, session.user.id);
     const policies = [userPolicies];
-    const principal = readablePrincipal(
-      toUserPrincipal(session.user),
-      policies,
-    );
+    const principal = toUserPrincipal(session.user, policies);
     return { success: true, context: { principal, policies } };
   }
 
@@ -309,28 +305,6 @@ function ephemeralPolicies(
       },
     ];
   });
-}
-
-/** readablePrincipal drops every project the policies don't let the principal read. */
-function readablePrincipal(
-  principal: UserPrincipal,
-  policies: Policy[][],
-): UserPrincipal {
-  return {
-    ...principal,
-    organizations: principal.organizations.map((org) => ({
-      ...org,
-      projectIds: org.projectIds.filter(
-        (projectId) =>
-          authorize(
-            { policies },
-            OrganizationId(org.orgId),
-            "project:read",
-            ProjectId(projectId),
-          ).success,
-      ),
-    })),
-  };
 }
 
 /** tenantOf is the tenant of the user org owning resource, or undefined for a wildcard or a resource outside them. */
