@@ -1,4 +1,3 @@
-import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
 import {
   GATEWAY_MCP_PROTOCOL_VERSION,
   type GatewayMcpConnectClient,
@@ -7,7 +6,6 @@ import {
 export type GatewayMcpConnectSnippet = {
   step: string;
   language: string;
-  /** Uses `GATEWAY_KEY_PLACEHOLDER` whenever a newly created key is substituted at render time. */
   code: string;
   note?: string;
 };
@@ -20,26 +18,19 @@ export function buildGatewayMcpConnectSnippet({
   client,
   serverName,
   endpointUrl,
-  useInlineKey = false,
 }: {
   client: GatewayMcpConnectClient;
   serverName: string;
   endpointUrl: string;
-  useInlineKey?: boolean;
 }): GatewayMcpConnectSnippet {
-  const bearerValue = useInlineKey
-    ? GATEWAY_KEY_PLACEHOLDER
-    : "$LANGFUSE_GATEWAY_KEY";
-  const shellPrefix = useInlineKey ? " " : "";
-
   switch (client) {
     case "claude-code":
       return {
         step: "Run in your terminal:",
         language: "sh",
         code: [
-          `${shellPrefix}claude mcp add --transport http ${serverName} ${endpointUrl} \\`,
-          `  --header "Authorization: Bearer ${bearerValue}" \\`,
+          `claude mcp add --transport http ${serverName} ${endpointUrl} \\`,
+          '  --header "Authorization: Bearer $LANGFUSE_GATEWAY_KEY" \\',
           `  --header "MCP-Protocol-Version: ${GATEWAY_MCP_PROTOCOL_VERSION}"`,
         ].join("\n"),
         note: "Add --scope project to share it with your repository via .mcp.json.",
@@ -64,9 +55,7 @@ export function buildGatewayMcpConnectSnippet({
                   `MCP-Protocol-Version:${GATEWAY_MCP_PROTOCOL_VERSION}`,
                 ],
                 env: {
-                  LANGFUSE_GATEWAY_KEY: useInlineKey
-                    ? GATEWAY_KEY_PLACEHOLDER
-                    : "<your-gateway-key>",
+                  LANGFUSE_GATEWAY_KEY: "<your-gateway-key>",
                 },
               },
             },
@@ -87,7 +76,7 @@ export function buildGatewayMcpConnectSnippet({
               [serverName]: {
                 url: endpointUrl,
                 headers: {
-                  Authorization: `Bearer ${useInlineKey ? GATEWAY_KEY_PLACEHOLDER : "${env:LANGFUSE_GATEWAY_KEY}"}`,
+                  Authorization: "Bearer ${env:LANGFUSE_GATEWAY_KEY}",
                   "MCP-Protocol-Version": GATEWAY_MCP_PROTOCOL_VERSION,
                 },
               },
@@ -125,30 +114,24 @@ export function buildGatewayMcpConnectSnippet({
                 type: "http",
                 url: endpointUrl,
                 headers: {
-                  Authorization: `Bearer ${useInlineKey ? GATEWAY_KEY_PLACEHOLDER : "${input:langfuse-gateway-key}"}`,
+                  Authorization: "Bearer ${input:langfuse-gateway-key}",
                   "MCP-Protocol-Version": GATEWAY_MCP_PROTOCOL_VERSION,
                 },
               },
             },
-            ...(useInlineKey
-              ? {}
-              : {
-                  inputs: [
-                    {
-                      type: "promptString",
-                      id: "langfuse-gateway-key",
-                      description: "Langfuse gateway key",
-                      password: true,
-                    },
-                  ],
-                }),
+            inputs: [
+              {
+                type: "promptString",
+                id: "langfuse-gateway-key",
+                description: "Langfuse gateway key",
+                password: true,
+              },
+            ],
           },
           null,
           2,
         ),
-        note: useInlineKey
-          ? undefined
-          : "VS Code asks for the key once and stores it securely.",
+        note: "VS Code asks for the key once and stores it securely.",
       };
 
     case "other":
@@ -156,8 +139,8 @@ export function buildGatewayMcpConnectSnippet({
         step: "Call any Streamable HTTP MCP client, for example:",
         language: "sh",
         code: [
-          `${shellPrefix}curl -X POST "${endpointUrl}" \\`,
-          `  -H "Authorization: Bearer ${bearerValue}" \\`,
+          `curl -X POST "${endpointUrl}" \\`,
+          '  -H "Authorization: Bearer $LANGFUSE_GATEWAY_KEY" \\',
           `  -H "MCP-Protocol-Version: ${GATEWAY_MCP_PROTOCOL_VERSION}" \\`,
           '  -H "Content-Type: application/json" \\',
           '  -H "Accept: application/json, text/event-stream" \\',

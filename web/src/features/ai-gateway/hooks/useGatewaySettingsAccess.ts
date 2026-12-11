@@ -62,7 +62,6 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
 
   return {
     canManageGateway,
-    canInvokeGateway,
     showNotDeployedNotice,
     showManagement,
     showModels,

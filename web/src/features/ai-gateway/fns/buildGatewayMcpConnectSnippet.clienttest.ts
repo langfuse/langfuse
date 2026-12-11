@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
 import {
   GATEWAY_MCP_CONNECT_CLIENTS,
   GATEWAY_MCP_PROTOCOL_VERSION,
@@ -34,7 +33,7 @@ describe("buildGatewayMcpConnectSnippet", () => {
   const endpointUrl = "https://gateway.cloud.langfuse.com/mcp/docs-mcp";
 
   it.each(GATEWAY_MCP_CONNECT_CLIENTS.map((client) => client.id))(
-    "includes endpoint URL and MCP protocol version for %s",
+    "includes endpoint URL, MCP protocol version, and gateway key reference for %s",
     (client) => {
       const snippet = buildGatewayMcpConnectSnippet({
         client,
@@ -44,27 +43,7 @@ describe("buildGatewayMcpConnectSnippet", () => {
 
       expect(snippet.code).toContain(endpointUrl);
       expect(snippet.code).toContain(GATEWAY_MCP_PROTOCOL_VERSION);
+      expect(snippet.code).toMatch(/LANGFUSE_GATEWAY_KEY|langfuse-gateway-key/);
     },
   );
-
-  it("emits the gateway key placeholder when an inline key is active", () => {
-    const claudeCode = buildGatewayMcpConnectSnippet({
-      client: "claude-code",
-      serverName: "docs-mcp",
-      endpointUrl,
-      useInlineKey: true,
-    });
-    expect(claudeCode.code).toContain(
-      `Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
-    );
-    expect(claudeCode.code.startsWith(" ")).toBe(true);
-
-    const cursor = buildGatewayMcpConnectSnippet({
-      client: "cursor",
-      serverName: "docs-mcp",
-      endpointUrl,
-      useInlineKey: true,
-    });
-    expect(cursor.code).toContain(`Bearer ${GATEWAY_KEY_PLACEHOLDER}`);
-  });
 });

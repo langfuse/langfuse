@@ -11,7 +11,6 @@ import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewa
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
-import { useCreateGatewayMcpKey } from "@/src/features/ai-gateway/hooks/useCreateGatewayMcpKey";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -36,7 +35,6 @@ export function ConnectedGatewayMcpServersTable({
 }: ConnectedGatewayMcpServersTableProps) {
   const router = useRouter();
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
-  const keyCreator = useCreateGatewayMcpKey(organizationId);
   const deleteMutation = api.aiGateway.mcp.delete.useMutation({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
@@ -82,7 +80,6 @@ export function ConnectedGatewayMcpServersTable({
 
   return (
     <DialogController<GatewayMcpServerRow>
-      onDismiss={keyCreator.reset}
       renderDialog={({ state: server }) => (
         <GatewayMcpConnectDialog
           serverName={server.name}
@@ -94,11 +91,6 @@ export function ConnectedGatewayMcpServersTable({
             organizationId,
             GATEWAY_PAGE_SLUGS.apiKeys,
           )}
-          canCreateKey={keyCreator.canCreateKey}
-          createdKey={keyCreator.createdKey}
-          isCreatingKey={keyCreator.isCreatingKey}
-          createKeyError={keyCreator.createKeyError}
-          onCreateKey={keyCreator.createKey}
         />
       )}
     >
