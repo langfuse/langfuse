@@ -7,11 +7,6 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const sessionView = vi.hoisted(() => ({
   isV4: false,
-  unifiedEnabled: false,
-}));
-
-vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
-  default: () => sessionView.unifiedEnabled,
 }));
 
 vi.mock(
@@ -36,9 +31,6 @@ vi.mock("@/src/features/traces/TracePage", () => ({
 vi.mock("@/src/features/sessions/SessionPages", () => ({
   SessionPage: ({ sessionId }: { sessionId: string }) => (
     <div data-testid="session-page">{sessionId}</div>
-  ),
-  SessionEventsPage: ({ sessionId }: { sessionId: string }) => (
-    <div data-testid="session-events-page">{sessionId}</div>
   ),
 }));
 
@@ -150,7 +142,6 @@ function renderNewWidgetRoute() {
 describe("detail page deep-link route params", () => {
   beforeEach(() => {
     sessionView.isV4 = false;
-    sessionView.unifiedEnabled = false;
   });
 
   test("trace detail does not mount the page while router.query is empty", () => {
@@ -171,15 +162,15 @@ describe("detail page deep-link route params", () => {
     expect(screen.queryByTestId("session-page")).toBeNull();
   });
 
-  test("session detail mounts once dynamic params are strings", () => {
+  test("legacy session detail mounts once dynamic params are strings", () => {
     mockRouterQuery({ projectId: "p1", sessionId: "s1" });
     render(<SessionPageRoute />);
     expect(screen.getByTestId("session-page")).toHaveTextContent("s1");
+    expect(screen.queryByTestId("unified-session-page")).toBeNull();
   });
 
-  test("session deep links use the unified workspace when enabled", () => {
+  test("v4 session deep links use the unified workspace", () => {
     sessionView.isV4 = true;
-    sessionView.unifiedEnabled = true;
     mockRouterQuery({
       projectId: "p1",
       sessionId: "s1",
@@ -187,23 +178,6 @@ describe("detail page deep-link route params", () => {
     });
     render(<SessionPageRoute />);
     expect(screen.getByTestId("unified-session-page")).toHaveTextContent("s1");
-    expect(screen.queryByTestId("session-events-page")).toBeNull();
-  });
-
-  test("session deep links retain the events page when the flag is off", () => {
-    sessionView.isV4 = true;
-    mockRouterQuery({ projectId: "p1", sessionId: "s1" });
-    render(<SessionPageRoute />);
-    expect(screen.getByTestId("session-events-page")).toHaveTextContent("s1");
-    expect(screen.queryByTestId("unified-session-page")).toBeNull();
-  });
-
-  test("legacy sessions retain their page when the unified flag is on", () => {
-    sessionView.unifiedEnabled = true;
-    mockRouterQuery({ projectId: "p1", sessionId: "s1" });
-    render(<SessionPageRoute />);
-    expect(screen.getByTestId("session-page")).toHaveTextContent("s1");
-    expect(screen.queryByTestId("unified-session-page")).toBeNull();
   });
 
   test("session detail waits inline, without the full-screen branded overlay", () => {

@@ -13,7 +13,6 @@ import { organizationRoleAccessRights } from "@langfuse/shared/rbac";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import useSessionStorage from "@/src/components/useSessionStorage";
-import { env } from "@/src/env.mjs";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
@@ -234,9 +233,7 @@ export function ConnectedMembersSettingsTable({
           isAiGatewayEnabled={isAiGatewayEnabled}
           isGroupsEnabled={isGroupsEnabled}
           projectRolesEntitlement={projectRolesEntitlement}
-          showFeaturePreviews={
-            !project && hasOrgCudAccess && orgId !== env.NEXT_PUBLIC_DEMO_ORG_ID
-          }
+          showFeaturePreviews={false}
           updatingOrgRoleMembershipIds={updatingOrgRoleMembershipIds}
           updatingProjectRoleMembershipIds={updatingProjectRoleMembershipIds}
           onDelete={(member) => {

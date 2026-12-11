@@ -10,7 +10,6 @@ import { deepParseJson, type FilterState } from "@langfuse/shared";
 import { SessionObservationIO } from "@/src/features/sessions/SessionObservationIO";
 import { useObservationCorrections } from "@/src/features/sessions/useObservationCorrections";
 import { FilterX } from "@langfuse/icons";
-import { SESSION_DETAIL_VIEW_TRIGGER_ID } from "@/src/features/sessions/session-detail-presets";
 import { SessionTraceActionButtons } from "@/src/features/sessions/SessionTraceActionButtons";
 import {
   getVisibleSessionObservations,
@@ -142,14 +141,6 @@ const ObservationHeader = ({
   </div>
 );
 
-// Opens the session-detail "View" drawer by activating its trigger — the empty
-// notice's action routes through the one shared View control (no per-card state).
-const openSessionViewMenu = () => {
-  if (typeof document === "undefined") return;
-  const trigger = document.getElementById(SESSION_DETAIL_VIEW_TRIGGER_ID);
-  if (trigger instanceof HTMLElement) trigger.click();
-};
-
 /**
  * LFE-10520 — replaces the silent "No observations match the current filter."
  * empty state. When the selected view (the single source of truth) matches
@@ -249,7 +240,7 @@ export const TraceEventsRow = React.memo(
     surface = "card",
     contentMode = "all",
     showSystemPrompt,
-    onCustomizeView = openSessionViewMenu,
+    onCustomizeView = null,
   }: {
     trace: RouterOutputs["sessions"]["tracesFromEvents"][number];
     projectId: string;

@@ -12,7 +12,6 @@ import Link from "next/link";
 import { stripBasePath } from "@/src/utils/redirect";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { getTraceScopeTabs } from "./fns/getTraceScopeTabs";
 import { getTraceScopeQuery } from "./fns/getTraceScopeQuery";
 import { resolveTraceScope } from "./fns/resolveTraceScope";
@@ -30,10 +29,6 @@ export function TracePage({
   const session = useSession();
   const { isV4 } = useReadPath();
   const routeProjectId = (router.query.projectId as string) ?? "";
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: routeProjectId },
-  );
 
   // Shared, beta-aware fetch (same hook the peek uses).
   const trace = useTraceDetailData({
@@ -105,7 +100,6 @@ export function TracePage({
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
       isV4,
       isProjectMember: hasProjectAccess,
       sessionId,

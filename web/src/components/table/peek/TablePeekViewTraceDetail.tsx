@@ -13,7 +13,6 @@ import { buildTracePath } from "@langfuse/shared";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
 import { getTraceScopeTabs } from "@/src/features/traces/fns/getTraceScopeTabs";
 import { getTraceScopeQuery } from "@/src/features/traces/fns/getTraceScopeQuery";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { api } from "@/src/utils/api";
@@ -33,10 +32,6 @@ export const TablePeekViewTraceDetail = (
 
   const router = useRouter();
   const utils = api.useUtils();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
   const { isV4 } = useReadPath();
   const { traceId, timestamp } = resolvePeekTraceParams({
     reader: "trace",
@@ -60,7 +55,6 @@ export const TablePeekViewTraceDetail = (
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
       isV4,
       isProjectMember,
       sessionId,

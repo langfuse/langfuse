@@ -19,6 +19,17 @@ import {
   type AsyncTableData,
 } from "@/src/components/design-system/table/Table";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { Button } from "@/src/components/design-system/Button/Button";
+
+type LegacyViews = {
+  views: Pick<
+    RouterOutputs["TableViewPresets"]["getByTableName"][number],
+    "id" | "name"
+  >[];
+  isLoading: boolean;
+  error: string | undefined;
+  onApply: (id: string) => void;
+};
 
 type SessionViewRow = ComponentProps<
   typeof SessionManageViewsList
@@ -252,6 +263,7 @@ function SessionManageViewsList({
   onDelete,
   onMove,
   onSetDefaultPin,
+  legacy,
 }: {
   views: (Pick<
     RouterOutputs["sessionViews"]["list"][number],
@@ -276,6 +288,7 @@ function SessionManageViewsList({
   onDelete: (id: string) => void;
   onMove: (id: string, direction: "up" | "down") => void;
   onSetDefaultPin?: (id: string, isPinnedByDefaultForProject: boolean) => void;
+  legacy?: LegacyViews;
 }) {
   const [tab, setTab] = useState("all");
   const reorderableViews = views.filter(
@@ -339,19 +352,48 @@ function SessionManageViewsList({
           <Tabs.Trigger value="all" label="All views" />
           <Tabs.Trigger value="private" label="Private views" />
           <Tabs.Trigger value="project" label="Project views" />
+          {legacy && <Tabs.Trigger value="legacy" label="Legacy views" />}
         </Tabs.List>
       </Tabs>
-      <div className="overflow-hidden rounded-md border">
-        <Table
-          tableName="Session views"
-          data={data}
-          noResultsMessage={noResultsMessage}
-          columns={columns}
-          actions={getViewActions}
-          actionsVisibility="belowMd"
-          topBorder={false}
-        />
-      </div>
+      {tab === "legacy" && legacy ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-muted-foreground text-sm">
+            Apply legacy filters as an unsaved list view. Table columns and
+            sorting are not transferred.
+          </p>
+          {legacy.isLoading && <p>Loading legacy views...</p>}
+          {legacy.error && <p role="alert">{legacy.error}</p>}
+          {!legacy.isLoading && !legacy.error && legacy.views.length === 0 && (
+            <p>No legacy views found.</p>
+          )}
+          {legacy.views.map((view) => (
+            <div
+              key={view.id}
+              className="flex items-center justify-between gap-2"
+            >
+              <span className="truncate">{view.name}</span>
+              <Button
+                text={`Apply ${view.name}`}
+                variant="outline"
+                size="sm"
+                onClick={() => legacy.onApply(view.id)}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-md border">
+          <Table
+            tableName="Session views"
+            data={data}
+            noResultsMessage={noResultsMessage}
+            columns={columns}
+            actions={getViewActions}
+            actionsVisibility="belowMd"
+            topBorder={false}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -368,6 +410,7 @@ export function SessionManageViewsDialog({
   onEditView,
   onDeleteView,
   onSetDefaultPin,
+  legacy,
 }: {
   views: ComponentProps<typeof SessionManageViewsList>["views"];
   canEdit: boolean;
@@ -380,6 +423,7 @@ export function SessionManageViewsDialog({
   onEditView: (id: string) => void;
   onDeleteView: (id: string) => void;
   onSetDefaultPin?: (id: string, isPinnedByDefaultForProject: boolean) => void;
+  legacy?: LegacyViews;
 }) {
   const customViews = [...views].sort((left, right) => {
     const leftIndex = pinnedViewIds.indexOf(left.id);
@@ -401,6 +445,7 @@ export function SessionManageViewsDialog({
           canEdit={canEdit}
           isLoading={isLoading}
           error={error}
+          legacy={legacy}
           onPin={onPin}
           onUnpin={onUnpin}
           onSetDefaultPin={onSetDefaultPin}

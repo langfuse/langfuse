@@ -10,7 +10,6 @@ export type Flags = {
       Flag,
       | "sessionViewV2"
       | "aiGateway"
-      | "unifiedTraceSessionView"
       | "sessionViewV2Timeline"
       | typeof INTERNAL_FEATURE_FLAG
     >
@@ -19,7 +18,6 @@ export type Flags = {
   // Optional while older sessions and test fixtures roll across new flags.
   sessionViewV2?: boolean;
   aiGateway?: boolean;
-  unifiedTraceSessionView?: boolean;
   sessionViewV2Timeline?: boolean;
   [INTERNAL_FEATURE_FLAG]?: boolean;
 };

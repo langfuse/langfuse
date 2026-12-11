@@ -5,9 +5,7 @@ import { SessionViewTabs } from "@/src/features/sessions/SessionViewTabs";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { type FilterState } from "@langfuse/shared";
 
-import { ConnectedModernSessionBodyLegacy } from "@/src/features/sessions/ConnectedModernSessionBodyLegacy";
 import { ConnectedModernSessionBodyTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/ConnectedModernSessionBodyTimeline";
-import { ModernSessionFilterControls } from "@/src/features/sessions/ModernSessionFilterControls";
 import {
   type EventSession,
   type EventSessionTrace,
@@ -33,12 +31,12 @@ type ModernSessionProps = {
   viewMode: "conversational" | "list";
   viewTabs: ComponentProps<typeof SessionViewTabs>;
   onSaveView?: () => void;
+  canEditFilters?: boolean;
   customization?: NonNullable<
     ComponentProps<typeof ConnectedModernSessionBodyTimeline>["customization"]
   > & {
     onClearFilters: () => void;
   };
-  isTimelineEnabled: boolean;
   session: Pick<EventSession, "minTimestamp" | "maxTimestamp">;
   tracesState:
     | { type: "loading" }
@@ -49,13 +47,6 @@ type ModernSessionProps = {
   traceCommentCounts: Map<string, number> | undefined;
   filterState: FilterState;
   filterMeasurementKey: string;
-  viewLabel: string | null;
-  showInlineToolCalls: boolean;
-  showSystemPrompt: boolean;
-  filterControlsProps: Omit<
-    ComponentProps<typeof ModernSessionFilterControls>,
-    "children"
-  >;
   onFilterObservationByName: (
     name: string,
     operator: "any of" | "none of",
@@ -66,8 +57,8 @@ export function ModernSession({
   viewMode,
   viewTabs,
   onSaveView,
+  canEditFilters = true,
   customization,
-  isTimelineEnabled,
   session,
   tracesState,
   projectId,
@@ -76,10 +67,6 @@ export function ModernSession({
   traceCommentCounts,
   filterState,
   filterMeasurementKey,
-  viewLabel,
-  showInlineToolCalls,
-  showSystemPrompt,
-  filterControlsProps,
   onFilterObservationByName,
   navigation,
   activePeek,
@@ -94,12 +81,14 @@ export function ModernSession({
     openPeek,
     filterState,
     filterMeasurementKey,
-    viewLabel,
     onFilterObservationByName,
   };
   const emptyViewHeading =
     viewTabs.savedViews.length > 0 ? "Choose a view" : "No pinned views";
   const filterBannerMessage = (() => {
+    if (!canEditFilters) {
+      return "Legacy filters are active. Clear them to edit or save this view.";
+    }
     if (viewTabs.value !== "messages" && viewTabs.value !== "unsaved") {
       return "A custom view is active. Some session data may be hidden.";
     }
@@ -111,7 +100,7 @@ export function ModernSession({
 
   const content = (() => {
     if (navigation?.activeView === "trace") return treeContent;
-    if (isTimelineEnabled && viewTabs.value === "") {
+    if (viewTabs.value === "") {
       return (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <h2 className="text-lg font-bold">{emptyViewHeading}</h2>
@@ -133,7 +122,9 @@ export function ModernSession({
           (customization.activeFilterCount > 0 ||
             viewTabs.value !== "messages") && (
             <SessionFiltersBanner
-              onEdit={customization.onCustomizeView}
+              onEdit={
+                canEditFilters ? customization.onCustomizeView : undefined
+              }
               onClear={
                 viewTabs.value === "unsaved"
                   ? customization.onClearFilters
@@ -143,7 +134,7 @@ export function ModernSession({
               message={filterBannerMessage}
             />
           )}
-        {isTimelineEnabled && viewMode === "list" && (
+        {viewMode === "list" && (
           <ConnectedSessionListBody
             peekTraceId={activePeek?.traceId}
             {...sharedBodyProps}
@@ -154,13 +145,15 @@ export function ModernSession({
             viewLabel={null}
             showInlineToolCalls={true}
             showSystemPrompt={true}
-            onCustomizeView={customization?.onCustomizeView}
+            onCustomizeView={
+              canEditFilters ? customization?.onCustomizeView : undefined
+            }
             activeFilterCount={
               customization?.activeFilterCount ?? filterState.length
             }
           />
         )}
-        {isTimelineEnabled && viewMode === "conversational" && (
+        {viewMode === "conversational" && (
           <ConnectedModernSessionBodyTimeline
             sidebarMode="fixed"
             customization={customization}
@@ -173,44 +166,29 @@ export function ModernSession({
             filterState={filterState}
           />
         )}
-        {!isTimelineEnabled && (
-          <ModernSessionFilterControls {...filterControlsProps}>
-            {(sidebarFilterControls) => (
-              <ConnectedModernSessionBodyLegacy
-                {...sharedBodyProps}
-                traceCommentCounts={traceCommentCounts}
-                showInlineToolCalls={showInlineToolCalls}
-                showSystemPrompt={showSystemPrompt}
-                sidebarFilterControls={sidebarFilterControls}
-              />
-            )}
-          </ModernSessionFilterControls>
-        )}
       </>
     );
   })();
 
   return (
     <>
-      {isTimelineEnabled && (
-        <SessionViewTabs
-          {...viewTabs}
-          leadingTab={
-            navigation ? { value: "session-tree", label: "Session" } : undefined
+      <SessionViewTabs
+        {...viewTabs}
+        leadingTab={
+          navigation ? { value: "session-tree", label: "Session" } : undefined
+        }
+        value={
+          navigation?.activeView === "trace" ? "session-tree" : viewTabs.value
+        }
+        onValueChange={(value) => {
+          if (navigation && value === "session-tree") {
+            navigation.onViewChange("trace");
+            return;
           }
-          value={
-            navigation?.activeView === "trace" ? "session-tree" : viewTabs.value
-          }
-          onValueChange={(value) => {
-            if (navigation && value === "session-tree") {
-              navigation.onViewChange("trace");
-              return;
-            }
-            viewTabs.onValueChange(value);
-            navigation?.onViewChange("messages");
-          }}
-        />
-      )}
+          viewTabs.onValueChange(value);
+          navigation?.onViewChange("messages");
+        }}
+      />
       {content}
     </>
   );

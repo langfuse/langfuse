@@ -6,15 +6,19 @@ import {
   decodeFiltersGeneric,
   encodeFiltersGeneric,
   sessionTraceFilterSchema,
+  type FilterState,
 } from "@langfuse/shared";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { useHistoryEntryRevisit } from "../useHistoryEntryRevisit";
+import { writePersistedSidebarFilterQuery } from "@/src/features/filters/lib/persistedSidebarFilterQuery";
+import { getLegacySessionFilterStorageKey } from "../fns/getLegacySessionFilterStorageKey";
+import { useLegacySessionView } from "./useLegacySessionView";
 
 type Configuration = Pick<
   RouterOutputs["sessionViews"]["list"][number],
-  "filters" | "viewMode" | "unmatchedTraces"
->;
+  "viewMode" | "unmatchedTraces"
+> & { filters: FilterState };
 
 type Selection =
   | { type: "none" }
@@ -29,6 +33,17 @@ const messagesConfiguration: Configuration = {
 };
 const defaultPinnedIds = ["messages"];
 
+function parseTraceFilters(query: string | null | undefined): FilterState {
+  try {
+    const result = sessionTraceFilterSchema.safeParse(
+      decodeFiltersGeneric(query ?? ""),
+    );
+    return result.success ? result.data : [];
+  } catch {
+    return [];
+  }
+}
+
 export function useSessionViewSelection({
   projectId,
   sessionId,
@@ -41,6 +56,9 @@ export function useSessionViewSelection({
   const userSession = useSession();
   const viewUtils = api.useUtils();
   const [query, setQuery] = useQueryParams({
+    filter: StringParam,
+    viewId: StringParam,
+    legacySessionFilter: StringParam,
     traceFilter: StringParam,
     tracesWithoutMatches: StringParam,
     sessionView: StringParam,
@@ -61,22 +79,30 @@ export function useSessionViewSelection({
     { enabled: enabled && userSession.status === "authenticated" },
   );
   const pinnedIds = preferences.data?.pinnedViewIds ?? defaultPinnedIds;
-  const initialConfiguration = (() => {
-    let filters: Configuration["filters"] = [];
-    try {
-      const parsed = sessionTraceFilterSchema.safeParse(
-        decodeFiltersGeneric(query.traceFilter ?? ""),
-      );
-      if (parsed.success) filters = parsed.data;
-    } catch {
-      // Invalid shared-link filters must not prevent opening the session.
-    }
-    return {
-      filters,
-      viewMode: query.sessionView === "list" ? "list" : "conversational",
-      unmatchedTraces: query.tracesWithoutMatches === "hide" ? "hide" : "show",
-    } satisfies Configuration;
-  })();
+  const {
+    filters: legacyFilters,
+    isPending: legacyViewPending,
+    isUnsupported: legacyFilterUnsupported,
+    isSessionDetailPath,
+    retry: retryLegacyView,
+    source: legacySource,
+  } = useLegacySessionView({
+    projectId,
+    enabled,
+    status: userSession.status,
+    query,
+  });
+  const initialConfiguration: Configuration = {
+    filters: legacyFilters ?? parseTraceFilters(query.traceFilter),
+    viewMode:
+      query.sessionView === "list" || legacyFilters !== null
+        ? "list"
+        : "conversational",
+    unmatchedTraces:
+      legacyFilters === null && query.tracesWithoutMatches === "hide"
+        ? "hide"
+        : "show",
+  };
   const hasCustomization =
     initialConfiguration.filters.length > 0 ||
     initialConfiguration.viewMode === "list" ||
@@ -85,6 +111,8 @@ export function useSessionViewSelection({
     query.traceFilter,
     query.tracesWithoutMatches,
     query.sessionView,
+    legacySource,
+    legacyFilters,
   ]);
   const initialState = {
     context,
@@ -199,12 +227,33 @@ export function useSessionViewSelection({
   };
 
   const persist = useCallback(
-    (selection: Selection, configuration: Configuration) => {
+    (
+      selection: Selection,
+      configuration: Configuration,
+      preferLegacy = false,
+    ) => {
+      if (isSessionDetailPath) {
+        writePersistedSidebarFilterQuery({
+          storageKey: getLegacySessionFilterStorageKey(projectId),
+          contextId: projectId,
+          query: "",
+        });
+      }
+      const encodedFilters = encodeFiltersGeneric(configuration.filters);
+      const useLegacy =
+        !!encodedFilters &&
+        (preferLegacy ||
+          !sessionTraceFilterSchema.safeParse(configuration.filters).success);
       setQuery({
-        traceFilter: encodeFiltersGeneric(configuration.filters) || undefined,
+        traceFilter: useLegacy ? undefined : encodedFilters || undefined,
+        legacySessionFilter: useLegacy ? encodedFilters : undefined,
         tracesWithoutMatches:
           configuration.unmatchedTraces === "hide" ? "hide" : undefined,
-        sessionView: configuration.viewMode === "list" ? "list" : undefined,
+        sessionView:
+          !useLegacy && configuration.viewMode === "list" ? "list" : undefined,
+        ...(isSessionDetailPath
+          ? { filter: undefined, viewId: undefined }
+          : {}),
       });
       setRemembered((current) => ({
         ...current,
@@ -217,13 +266,14 @@ export function useSessionViewSelection({
         })(),
       }));
     },
-    [setQuery, setRemembered, storageKey],
+    [setQuery, setRemembered, storageKey, isSessionDetailPath, projectId],
   );
   const transition = useCallback(
     (
       selection: Selection,
       configuration: Configuration,
       retainedDraft: Configuration | null,
+      preferLegacy = false,
     ) => {
       const next = {
         context,
@@ -234,7 +284,7 @@ export function useSessionViewSelection({
       };
       completionState.current.state = next;
       setState(next);
-      persist(selection, configuration);
+      persist(selection, configuration, preferLegacy);
     },
     [context, queryKey, persist],
   );
@@ -259,6 +309,8 @@ export function useSessionViewSelection({
   useEffect(() => {
     if (
       !enabled ||
+      legacyViewPending ||
+      legacyFilterUnsupported ||
       state.restored ||
       !savedViews.data ||
       !preferences.isSuccess
@@ -319,6 +371,8 @@ export function useSessionViewSelection({
     transition({ type: "messages" }, messagesConfiguration, null);
   }, [
     enabled,
+    legacyViewPending,
+    legacyFilterUnsupported,
     state.restored,
     savedViews.data,
     preferences.isSuccess,
@@ -339,13 +393,25 @@ export function useSessionViewSelection({
     configuration,
     selectedId,
     draft,
-    isLoading: state.selection.type === "saved" && !selectedSavedView,
+    isLoading:
+      legacyViewPending ||
+      (state.selection.type === "saved" && !selectedSavedView),
+    legacyFilterUnsupported,
+    retryLegacyView,
     select,
     selectIfUnchanged: (id: string) => {
       if (isCurrentSelection()) select(id);
     },
     customize: (configuration: Configuration) =>
       transition({ type: "draft", configuration }, configuration, null),
+    selectLegacy: (filters: FilterState) => {
+      const configuration: Configuration = {
+        filters,
+        viewMode: "list",
+        unmatchedTraces: "show",
+      };
+      transition({ type: "draft", configuration }, configuration, null, true);
+    },
     filterObservationByName: (name: string, operator: "any of" | "none of") => {
       const next: Configuration = {
         ...configuration,

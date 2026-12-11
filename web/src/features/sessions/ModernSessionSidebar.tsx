@@ -4,25 +4,11 @@ import React, { useCallback, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SessionSidebar } from "@/src/features/sessions/components/SessionSidebar/SessionSidebar";
 import { SessionSidebarTraceCard } from "@/src/features/sessions/components/SessionSidebarTraceCard/SessionSidebarTraceCard";
-import {
-  ChevronDown,
-  ListFilter,
-  MoreHorizontal,
-  Pencil,
-  Save,
-  Search,
-  X,
-} from "@langfuse/icons";
-import { type FilterState } from "@langfuse/shared";
+import { ChevronDown, MoreHorizontal, Search } from "@langfuse/icons";
 
 import { renderFilterIcon } from "@/src/components/ItemBadge";
 import { SessionVirtualizedRow } from "@/src/features/sessions/SessionVirtualizedRow";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
-import {
-  ModernSessionViewDropdownMenu,
-  type ModernSessionViewDropdownMenuControls,
-} from "@/src/features/sessions/ModernSessionViewDropdownMenu";
-import { SESSION_DETAIL_VIEW_TRIGGER_ID } from "@/src/features/sessions/session-detail-presets";
 import {
   formatIdleGap,
   IDLE_GAP_THRESHOLD_SECONDS,
@@ -35,13 +21,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
-import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { FilterSummary } from "@/src/features/filters/components/FilterSummary";
-import { QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
-import { deriveQueryTokens } from "@/src/features/search-bar/lib/fns/deriveQueryTokens";
-import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
-import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
@@ -72,15 +51,6 @@ export type ModernSessionSidebarTrace = {
 };
 
 const EMPTY_TRACES: ModernSessionSidebarTrace[] = [];
-
-export type ModernSessionSidebarFilterControls =
-  ModernSessionViewDropdownMenuControls & {
-    activeFilterCount: number;
-    activeFilters: FilterState;
-    activeViewName: string | undefined;
-    selectedViewId: string | null;
-    onClearFilters: () => void;
-  };
 
 function ObservationListRows({
   state,
@@ -322,33 +292,6 @@ const TurnCard = React.memo(
 );
 TurnCard.displayName = "TurnCard";
 
-function FilterSummaryTooltip({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <CustomTooltip
-      placement="bottom"
-      padding="uniform"
-      width="spacious"
-      content={<div className="ph-no-capture max-w-[19rem]">{children}</div>}
-    >
-      {({ getTriggerProps }) => (
-        <span
-          {...getTriggerProps()}
-          className="ph-no-capture text-muted-foreground min-w-0 overflow-hidden font-mono text-[10px] text-ellipsis whitespace-nowrap"
-          tabIndex={0}
-        >
-          {label}
-        </span>
-      )}
-    </CustomTooltip>
-  );
-}
-
 export function ModernSessionSidebar(
   props: (
     | { state: "loading" }
@@ -368,7 +311,6 @@ export function ModernSessionSidebar(
         observationLoadError: boolean;
         onLoadMoreObservations: () => void;
         onViewportUnderfilled?: () => void;
-        filterControls?: ModernSessionSidebarFilterControls;
         onFilterObservationByName?: (
           name: string,
           operator: "any of" | "none of",
@@ -510,7 +452,6 @@ export function ModernSessionSidebar(
   }
 
   const {
-    filterControls,
     search,
     onSearchChange,
     expandedTraceIds,
@@ -522,22 +463,7 @@ export function ModernSessionSidebar(
     virtualizer.scrollToOffset(0);
     onSearchChange(nextSearch);
   };
-  const showFilterSummary = Boolean(
-    (filterControls?.activeFilterCount ?? 0) > 0 ||
-    filterControls?.activeViewName ||
-    filterControls?.selectedViewId,
-  );
-  const filterSummaryLabel = filterControls?.activeViewName
-    ? `View: ${filterControls.activeViewName}`
-    : `${filterControls?.activeFilterCount ?? 0} active filter${filterControls?.activeFilterCount === 1 ? "" : "s"}`;
-  const activeFilterQuery = filterStateToQueryText(
-    filterControls?.activeFilters ?? [],
-  );
-  const hasFilterRepresentation = Boolean(
-    activeFilterQuery.text || activeFilterQuery.skippedFilters.length > 0,
-  );
-  const activeFilterCount =
-    props.activeFilterCount ?? filterControls?.activeFilterCount ?? 0;
+  const activeFilterCount = props.activeFilterCount ?? 0;
   const sidebarSearch =
     props.observationLayout === "flat"
       ? { search, onSearchChange: handleSearchChange }
@@ -569,107 +495,7 @@ export function ModernSessionSidebar(
                 className="h-7 rounded-sm bg-transparent pl-7 font-mono text-xs"
               />
             </div>
-            {filterControls && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    id={SESSION_DETAIL_VIEW_TRIGGER_ID}
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="relative h-7 w-7 shrink-0 rounded-sm"
-                    aria-label="Filter observations"
-                  >
-                    <ListFilter size="base" color="default" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <ModernSessionViewDropdownMenu controls={filterControls} />
-              </DropdownMenu>
-            )}
           </div>
-          {filterControls && showFilterSummary ? (
-            <div className="border-t px-2 py-2.5">
-              <div className="border-border/80 bg-muted/30 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-md border py-2 pr-1 pl-2.5">
-                <FilterSummaryTooltip label={filterSummaryLabel}>
-                  {hasFilterRepresentation ? (
-                    <div className="flex flex-wrap gap-1">
-                      {activeFilterQuery.text ? (
-                        <span className="min-w-0 font-mono text-xs leading-6">
-                          <QueryTokens
-                            value={activeFilterQuery.text}
-                            tokens={deriveQueryTokens({
-                              draft: activeFilterQuery.text,
-                              showDiagnostics: false,
-                              registry: EVENTS_FIELD_REGISTRY,
-                              scoreTypes: undefined,
-                              fieldReason: undefined,
-                              freeTextReason: undefined,
-                            })}
-                          />
-                        </span>
-                      ) : null}
-                      <FilterSummary
-                        filterState={activeFilterQuery.skippedFilters}
-                      />
-                    </div>
-                  ) : (
-                    <span className="text-muted-foreground text-xs">
-                      No filters
-                    </span>
-                  )}
-                </FilterSummaryTooltip>
-                <div className="flex shrink-0 items-center">
-                  {!filterControls.activeViewName ? (
-                    <Tooltip label="Save as view">
-                      {({ getTriggerProps }) => (
-                        <Button
-                          {...getTriggerProps()}
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          className="text-muted-foreground hover:text-foreground h-5 w-5"
-                          aria-label="Save filters as view"
-                          onClick={filterControls.onOpenFilterDialog}
-                        >
-                          <Save size="sm" color="default" />
-                        </Button>
-                      )}
-                    </Tooltip>
-                  ) : null}
-                  <Tooltip label="Edit filters">
-                    {({ getTriggerProps }) => (
-                      <Button
-                        {...getTriggerProps()}
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-muted-foreground hover:text-foreground h-5 w-5"
-                        aria-label="Edit filters"
-                        onClick={filterControls.onOpenFilterDialog}
-                      >
-                        <Pencil size="sm" color="default" />
-                      </Button>
-                    )}
-                  </Tooltip>
-                  <Tooltip label="Clear filters">
-                    {({ getTriggerProps }) => (
-                      <Button
-                        {...getTriggerProps()}
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-muted-foreground hover:text-foreground h-5 w-5"
-                        aria-label="Clear filters"
-                        onClick={filterControls.onClearFilters}
-                      >
-                        <X size="sm" color="default" />
-                      </Button>
-                    )}
-                  </Tooltip>
-                </div>
-              </div>
-            </div>
-          ) : null}
         </div>
       )}
       <div
@@ -795,8 +621,7 @@ export function ModernSessionSidebar(
                         onToggleCollapse={onToggleTraceExpanded}
                         onSelect={onSelect}
                         hasFilters={
-                          search.trim() !== "" ||
-                          (filterControls?.activeFilterCount ?? 0) > 0
+                          search.trim() !== "" || activeFilterCount > 0
                         }
                         onFilterObservationByName={onFilterObservationByName}
                       />

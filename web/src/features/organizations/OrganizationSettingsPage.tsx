@@ -30,7 +30,6 @@ import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCl
 import { env } from "@/src/env.mjs";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
-import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
@@ -62,10 +61,6 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationSettings:read",
-  });
-  const canUpdateOrganization = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organization:update",
   });
   const canReadOrganizationLlmConnections = useHasOrganizationAccess({
     organizationId: organization?.id,
@@ -110,8 +105,6 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showProjects: canReadSettings || organization.projects.length > 0,
     showOrganizationLlmConnections: canReadOrganizationLlmConnections,
     showOrganizationModels: canReadOrganizationModels,
-    showFeaturePreviews:
-      canUpdateOrganization && organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID,
   });
 }
 
@@ -129,7 +122,6 @@ const getOrganizationSettingsPages = ({
   showProjects,
   showOrganizationLlmConnections,
   showOrganizationModels,
-  showFeaturePreviews,
   adminApiLock,
 }: {
   organization: {
@@ -155,7 +147,6 @@ const getOrganizationSettingsPages = ({
   showProjects: boolean;
   showOrganizationLlmConnections: boolean;
   showOrganizationModels: boolean;
-  showFeaturePreviews: boolean;
   /** Set when the plan lacks the admin API: the API keys page shows its lock instead. */
   adminApiLock: Omit<ComponentProps<typeof LockedPage>, "id"> | null;
 }): OrganizationSettingsPage[] => [
@@ -223,14 +214,6 @@ const getOrganizationSettingsPages = ({
       </div>
     ),
     show: showGeneralSettings,
-  },
-  {
-    title: "Feature Previews",
-    slug: "feature-previews",
-    section: "Organization",
-    cmdKKeywords: ["feature", "preview", "flags", "beta"],
-    content: <OrganizationFeaturePreviewsSettings orgId={organization.id} />,
-    show: showFeaturePreviews,
   },
   {
     title: "API Keys",

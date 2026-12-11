@@ -86,7 +86,6 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewSessionDetail } from "@/src/components/table/peek/TablePeekViewSessionDetail/TablePeekViewSessionDetail";
 
@@ -147,11 +146,6 @@ export default function SessionsTable({
   isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
-  const useSessionPeek = isV4 && unifiedTraceSessionViewEnabled;
   const { openPeek, closePeek, expandPeek, resolveDetailNavigationPath } =
     usePeekNavigation({
       tableName: "sessions",
@@ -619,7 +613,7 @@ export default function SessionsTable({
     // A row with an empty id has no detail page, and the ID cell renders no
     // link for it either.
     if (!row.id) return;
-    if (useSessionPeek) {
+    if (isV4) {
       openPeek(row.id, undefined, { queryParams: { traceView: "messages" } });
       return;
     }
@@ -641,7 +635,7 @@ export default function SessionsTable({
           props: {
             path: sessionDetailPath(value),
             value,
-            onClick: useSessionPeek
+            onClick: isV4
               ? (event) => {
                   if (
                     event.metaKey ||
@@ -1091,7 +1085,7 @@ export default function SessionsTable({
           </div>
         </StickySearchableTableFilterLayout>
       </div>
-      {useSessionPeek && !isPeekHeld && (
+      {isV4 && !isPeekHeld && (
         <TablePeekViewSessionDetail
           projectId={projectId}
           tableName="sessions"

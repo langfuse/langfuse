@@ -30,15 +30,12 @@ import type { Session } from "next-auth";
 import type { NavigationItem } from "@/src/components/layouts/utilities/routes";
 import type { RouteGroup } from "@/src/components/layouts/routes";
 import dynamic from "next/dynamic";
-import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/canOpenPersonalFeaturePreviews";
-import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
 import { InAppAgentWindowHost } from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import { findCurrentInstance } from "@/src/ee/features/ui-customization/instanceLinks";
 import { env } from "@/src/env.mjs";
-import { useSession } from "next-auth/react";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { CustomerDataWarningBannerView } from "@/src/features/customer-data-warning/CustomerDataWarningBannerView";
 import { getCustomerDataWarning } from "@/src/features/customer-data-warning/getCustomerDataWarning";
@@ -117,11 +114,9 @@ export function AuthenticatedLayout({
   onSignOut,
 }: AuthenticatedLayoutProps) {
   const { isLangfuseCloud, region: currentRegion } = useLangfuseCloudRegion();
-  const [featurePreviewOpen, setFeaturePreviewOpen] = useState(false);
   const [internalViewModeOpen, setInternalViewModeOpen] = useState(false);
   const internalViewMode = useInternalViewMode();
   const router = useRouter();
-  const { data: session } = useSession();
   useProjectCookie(router);
   const uiCustomization = useUiCustomization();
   // Account-level entry: use the raw flag (same as account settings tabs), not
@@ -163,11 +158,6 @@ export function AuthenticatedLayout({
     },
   }));
 
-  const hasFeaturePreviews = canOpenPersonalFeaturePreviews({
-    session,
-    isLangfuseCloud,
-  });
-
   // User navigation items for sidebar dropdown
   const sidebarUser = {
     name: user.name ?? "",
@@ -205,16 +195,6 @@ export function AuthenticatedLayout({
       onClick: () => {},
       content: <ThemeToggle />,
     },
-    ...(hasFeaturePreviews
-      ? [
-          {
-            type: "action" as const,
-            name: "Feature preview",
-            handoff: "dialog" as const,
-            onClick: () => setFeaturePreviewOpen(true),
-          },
-        ]
-      : []),
     ...(isLangfuseCloud
       ? [
           {
@@ -316,12 +296,6 @@ export function AuthenticatedLayout({
           onOpenChange={setInternalViewModeOpen}
         />
       )}
-      {hasFeaturePreviews ? (
-        <ControlledFeaturePreviewModal
-          open={featurePreviewOpen}
-          onOpenChange={setFeaturePreviewOpen}
-        />
-      ) : null}
     </>
   );
 }
