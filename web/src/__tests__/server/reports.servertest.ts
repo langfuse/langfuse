@@ -407,13 +407,19 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
   const { revision } = snapshot as { revision: number };
   const firstBlock = {
     id: "first",
-    schema: "button@1",
-    props: { label: "First" },
+    schema: "text@1",
+    props: {},
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "First" }] },
+    ],
   };
   const secondBlock = {
     id: "second",
-    schema: "button@1",
-    props: { label: "Second" },
+    schema: "text@1",
+    props: {},
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Second" }] },
+    ],
   };
   const first = await handlePatchReportDraft(
     {

@@ -73,8 +73,6 @@ export function ConnectedReportBlock({
   block: DelegatedReportBlock;
   snapshot: Snapshot;
 }) {
-  if (block.schema === "button@1")
-    return <ReportBlock kind="button" label={block.props.label} />;
   if (block.schema === "chart@1")
     return <ConnectedReportLiveChart snapshot={snapshot} block={block} />;
   if (block.schema === "table@1") {

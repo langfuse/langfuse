@@ -10,7 +10,7 @@ import {
 
 export type DelegatedReportBlock = Extract<
   ReportBlockDefinition,
-  { schema: "button@1" | "chart@1" | "table@1" | "embed@1" }
+  { schema: "chart@1" | "table@1" | "embed@1" }
 >;
 
 type RenderBlock = (block: DelegatedReportBlock) => ReactNode;
@@ -183,7 +183,6 @@ function DocumentBlock({
         ) : (
           <Card
             className={
-              parsed.data.schema === "button@1" ||
               parsed.data.schema === "chart@1"
                 ? "min-w-0 flex-1 p-4"
                 : "min-w-0 flex-1 overflow-hidden"

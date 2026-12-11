@@ -352,14 +352,6 @@ const StoredEmbedBlockSchema = z.strictObject({
   }),
 });
 
-const StoredButtonBlockSchema = z.strictObject({
-  id: ReportDocumentIdSchema,
-  schema: z.literal("button@1"),
-  props: z.strictObject({
-    label: z.string().trim().min(1).max(100),
-  }),
-});
-
 const RowBlockSchema = z.strictObject({
   id: ReportDocumentIdSchema,
   schema: z.literal("row@1"),
@@ -371,7 +363,6 @@ export type ReportBlock =
       | typeof StoredChartBlockSchema
       | typeof StoredTableBlockSchema
       | typeof StoredEmbedBlockSchema
-      | typeof StoredButtonBlockSchema
     >
   | (z.infer<typeof RowBlockSchema> & {
       props: {
@@ -385,7 +376,6 @@ export const StoredReportBlockSchema: z.ZodType<ReportBlock> =
     StoredChartBlockSchema,
     StoredTableBlockSchema,
     StoredEmbedBlockSchema,
-    StoredButtonBlockSchema,
     RowBlockSchema.extend({
       props: z.strictObject({
         get children(): z.ZodType<ReportBlock[]> {
