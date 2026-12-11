@@ -64,7 +64,7 @@ const HOME_PRESETS: Record<
   "home-traces": (ctx) => (
     <TracesBarListCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -77,7 +77,7 @@ const HOME_PRESETS: Record<
   "home-model-costs": (ctx) => (
     <ModelCostTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}

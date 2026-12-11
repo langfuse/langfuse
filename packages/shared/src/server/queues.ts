@@ -90,6 +90,7 @@ export const BatchExportJobSchema = z.object({
 export const InAppAgentRunQueueEventSchema = z.object({
   projectId: z.string(),
   runId: z.string(),
+  automationRunId: z.string().optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),

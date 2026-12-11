@@ -71,6 +71,7 @@ const entityLabels = {
   TableViewPresets: "Table view presets",
   SessionViews: "Session views",
   automations: "Automations",
+  haloAutomations: "Halo automations",
   alerts: "Alerts",
   gateway: "AI Gateway",
   experiments: "Experiments",

@@ -3,7 +3,8 @@
 "use client";
 
 import * as React from "react";
-import { Calendar as CalendarIcon } from "@langfuse/icons";
+import { Calendar as CalendarIcon, Lock } from "@langfuse/icons";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { addMinutes } from "date-fns";
 import { Button } from "@/src/components/ui/button";
@@ -78,6 +79,10 @@ export type TimeRangePickerProps = {
   maxRangeMs?: number;
   /** Called after the presets/calendar popover opened or closed. */
   onAfterOpenChange?: (open: boolean) => void;
+  /** The plan that lifts a locked preset, e.g. "Core"; null when the preset is open. Locked presets can't be picked. */
+  presetLockedOn?: (presetKey: string) => string | null;
+  /** Shown under the presets, e.g. how far back the plan reads. */
+  presetsFooter?: React.ReactNode;
 };
 
 export function TimeRangePicker({
@@ -90,6 +95,8 @@ export function TimeRangePicker({
   disabled,
   maxRangeMs,
   onAfterOpenChange,
+  presetLockedOn,
+  presetsFooter,
 }: TimeRangePickerProps) {
   // Determine the range type
   const rangeType: "named" | "custom" | null = timeRange
@@ -379,7 +386,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.from}
                       setDate={onStartTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -387,7 +393,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.to}
                       setDate={onEndTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                 </div>
@@ -399,11 +404,19 @@ export function TimeRangePicker({
               {timeRangePresets.map((presetKey) => {
                 const setting =
                   TIME_RANGES[presetKey as keyof typeof TIME_RANGES];
+                const lockedOn = presetLockedOn?.(presetKey) ?? null;
                 return (
                   <div
                     key={presetKey}
-                    className="hover:bg-accent hover:text-accent-foreground flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+                    aria-disabled={lockedOn !== null}
+                    className={cn(
+                      "flex items-center gap-2 rounded px-2 py-1.5 text-sm",
+                      lockedOn === null
+                        ? "hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                        : "text-muted-foreground cursor-not-allowed",
+                    )}
                     onClick={() => {
+                      if (lockedOn !== null) return;
                       onPresetSelection(presetKey);
                       handleOpenChange(false);
                     }}
@@ -412,6 +425,11 @@ export function TimeRangePicker({
                       {setting.abbreviation}
                     </span>
                     <span>{setting.label}</span>
+                    {lockedOn !== null && (
+                      <span className="ml-auto pl-3">
+                        <Tag text={lockedOn} icon={Lock} />
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -426,6 +444,7 @@ export function TimeRangePicker({
                 </span>
                 <span>Select from calendar</span>
               </div>
+              {presetsFooter}
             </div>
           )}
         </PopoverContent>

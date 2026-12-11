@@ -7,7 +7,10 @@ import {
   EXCEPTION_TAG_HEADER_NAME,
   resolveClickhouseService,
 } from "../clickhouse/client";
-import { ClickhouseExecExceptionTagTransform } from "./clickhouseExecExceptionTag";
+import {
+  ClickhouseExecExceptionTagTransform,
+  trackExceptionTrailer,
+} from "./clickhouseExecExceptionTag";
 import { logger } from "../logger";
 import { getTracer, instrumentAsync } from "../instrumentation";
 import { randomUUID } from "crypto";
@@ -509,27 +512,22 @@ export async function queryClickhouseExecRaw(
       | string
       | undefined;
 
+    const wrapError = (error: Error) =>
+      ClickHouseResourceError.wrapIfResourceError(
+        enrichWithQueryId(error, queryId),
+        normalizedTags,
+      );
     const guardedStream = res.stream.pipe(
-      new ClickhouseExecExceptionTagTransform({
-        exceptionTag,
-        wrapError: (error) =>
-          ClickHouseResourceError.wrapIfResourceError(
-            enrichWithQueryId(error, queryId),
-            normalizedTags,
-          ),
-      }),
+      new ClickhouseExecExceptionTagTransform({ exceptionTag, wrapError }),
     );
+    const serverError = trackExceptionTrailer(res.stream, exceptionTag);
 
     // The span outlives this function (it covers the consumer's read). Forward
     // source errors (e.g. mid-transfer connection resets) so the consumer sees
-    // them, enriched like the other error paths of this function.
+    // them, enriched like the other error paths of this function. A connection
+    // dropped after an exception trailer surfaces as the server's error.
     res.stream.on("error", (error) =>
-      guardedStream.destroy(
-        ClickHouseResourceError.wrapIfResourceError(
-          enrichWithQueryId(error, queryId),
-          normalizedTags,
-        ),
-      ),
+      guardedStream.destroy(wrapError(serverError() ?? error)),
     );
     // `.pipe()` only wires src→dest, so destroying guardedStream (e.g. the
     // worker's pipeline aborting on an upload failure) would leave the live CH

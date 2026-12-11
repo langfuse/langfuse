@@ -31,11 +31,14 @@ export function topicAssignmentRows(input: {
     run.config.embeddingModel !== embeddingConfig.embeddingModel
   )
     throw new Error("Target map is incompatible with this facet version.");
-  const prototypes = run.topics.map((topic) => ({
-    id: topic.topicVersionId,
-    centroid: topic.centroid,
-    radius: topic.radius,
-  }));
+  // Parents only group topics; traces go to leaves.
+  const prototypes = run.topics
+    .filter((topic) => topic.type !== "parent")
+    .map((topic) => ({
+      id: topic.topicVersionId,
+      centroid: topic.centroid,
+      radius: topic.radius,
+    }));
   return input.summaries.map((summary) => {
     if (summary.traceId === null)
       throw new Error("Topics processing requires a trace summary.");

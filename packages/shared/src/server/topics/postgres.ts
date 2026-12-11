@@ -841,6 +841,17 @@ function definitionDifferences(
     )
   )
     differences.push("costDetails");
+  // Tree fields compare as written: "" and absent are top level, any non-parent is a leaf.
+  if (
+    fields.delete("parentTopicId") &&
+    (stored.parentTopicId || "") !== (candidate.parentTopicId || "")
+  )
+    differences.push("parentTopicId");
+  if (
+    fields.delete("type") &&
+    (stored.type === "parent") !== (candidate.type === "parent")
+  )
+    differences.push("type");
   for (const field of fields) {
     if (field === "centroid" || field === "radius" || field === "metadata")
       continue;

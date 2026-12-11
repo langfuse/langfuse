@@ -17,6 +17,7 @@ import {
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { topicExecutionInputSchema } from "@langfuse/shared/topics";
+import { env } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
   topicSourceKey: (
@@ -1090,6 +1091,326 @@ describe("Topics execution", () => {
       });
     },
   );
+
+  it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+
+      // The refit splits the first group in two and finds a new, separate group.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[2] = 1;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(3);
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[2]).toBeGreaterThan(0.9);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+
+      // The second group moves outside its frozen radius but stays at least 0.9 similar.
+      for (const summary of state.summaries.values())
+        if (summary.embedding[1] > 0.5) summary.embedding[5] = 0.4;
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(2);
+      expect(second.topics).toContainEqual(
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      );
+      const successor = second.topics.find(
+        (topic) => topic.topicId === drifted.topicId,
+      )!;
+      expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+      expect(state.name.mock.calls[2][0]).toMatchObject({
+        previousTopic: { name: drifted.name },
+      });
+      const assignments = [...state.assignments.values()].filter(
+        (row) => row.runId === second.id,
+      );
+      expect(assignments.filter((row) => row.topicVersionId === null)).toEqual(
+        [],
+      );
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, retires a topic after three refits whose fit no longer finds its pattern and whose share halved", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+      // Carried topics track their peak share from the first refit under the rule.
+      await refitContinuing("peak");
+
+      // The second pattern stops: its traces move to the first, except three stray rows too few for the fit.
+      const second = [...state.summaries.values()].filter(
+        (summary) => summary.embedding[1] > 0.5,
+      );
+      for (const summary of second.slice(3)) {
+        summary.embedding[1] = 0;
+        summary.embedding[0] = 1;
+      }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : -1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // One fit can miss a pattern, so the topic survives two misses and is retired on the third.
+      for (const id of ["second", "third"]) {
+        await refitContinuing(id);
+        expect([...state.runs.values()].at(-1)!.topics).toEqual(first.topics);
+      }
+      await refitContinuing("fourth");
+
+      const refit = [...state.runs.values()].at(-1)!;
+      expect(refit.topics).toEqual([
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      ]);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a collapsed map", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 2 topics, one holding 91%: a collapsed fit.
+      seedSummaries(600);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.topics).toHaveLength(2);
+      expect(first.config.collapsed).toBe(true);
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(3);
+      expect(second.config.claimState).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, keeps the carried map and its state through a collapsed fit and an empty fit", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 6 topics: not collapsed.
+      seedSummaries(600);
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector, index) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 + (index % 5) : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.config.collapsed).toBe(false);
+
+      // A collapsed fit (2 topics, 91%) publishes the carried map, which is not collapsed.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("collapsed");
+      const collapsed = [...state.runs.values()].at(-1)!;
+      expect(collapsed.topics).toEqual(first.topics);
+      expect(collapsed.config.collapsed).toBe(false);
+
+      // An empty fit counts as a miss for every carried topic instead of publishing an empty map.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("empty");
+      const empty = [...state.runs.values()].at(-1)!;
+      expect(empty.topics).toEqual(first.topics);
+      expect(
+        Object.values(
+          empty.config.claimState as Record<string, { misses: number }>,
+        ).every(({ misses }) => misses >= 1),
+      ).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a map saved without the collapse marker", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      delete first.config.collapsed;
+      await refitContinuing("second");
+      expect(
+        [...state.runs.values()].at(-1)!.config.claimState,
+      ).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, publishes when one of a few newly named topics times out", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // Twelve topics, then a thirteenth group appears: the only topic the refit names.
+      seedSummaries(130);
+      for (const [i, summary] of [...state.summaries.values()].entries()) {
+        summary.embedding.fill(0);
+        summary.embedding[i < 120 ? i % 12 : 12] = 1;
+        summary.embedding[20] = Math.sin(i) * 0.03;
+      }
+      const byDimension = async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector.findIndex((value) => value > 0.5),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      });
+      state.numeric.mockImplementation(async (vectors: number[][]) =>
+        byDimension(vectors.filter((vector) => vector[12] < 0.5)),
+      );
+      const newGroup = [...state.summaries.entries()].filter(
+        ([, summary]) => summary.embedding[12] > 0.5,
+      );
+      for (const [key] of newGroup) state.summaries.delete(key);
+      await updateSelection("first");
+      for (const [key, summary] of newGroup) state.summaries.set(key, summary);
+      state.numeric.mockImplementation(byDimension);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Naming timed out", "timeout"),
+      );
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(13);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, adds an outlying group next to a topic the fit still finds and tracks its share", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      // An outlying group at least 0.9 similar to the second topic, outside its radius; the topic itself stays.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[1] = 1;
+          summary.embedding[5] = 0.4;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[5] > 0.2 ? 2 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[5]).toBeGreaterThan(0.3);
+      expect(
+        (second.config.claimState as Record<string, { peakShare: number }>)[
+          added.topicId
+        ].peakShare,
+      ).toBeGreaterThan(0);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered.", "content_filter"),
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const failed = first.topics.find(
+        (topic) => topic.metadata.namingFailure === "content_filter",
+      )!;
+
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      const renamed = second.topics.find(
+        (topic) => topic.topicId === failed.topicId,
+      )!;
+      expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
+      expect(renamed.metadata.namingFailure).toBeUndefined();
+      expect(renamed.name).not.toBe(failed.name);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
 
   it.each(["renamed", "repeated", "failed"] as const)(
     "publishes a changed definition whose name repeats a reused topic (retry %s)",

@@ -440,6 +440,8 @@ const TABLE_REGISTRY = {
       centroid: "Array(Float64)",
       representative_summaries:
         "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+      parent_stable_id: "String",
+      type: "String",
     },
   }),
   // No dedup: the latest-summary key spans facet versions and is computed
@@ -460,6 +462,7 @@ const TABLE_REGISTRY = {
       trigger_type: "String",
       execution_id: "String",
       summary: "String",
+      labels: "Array(String)",
       transcript_id: "String",
       transcript_version: "String",
       transcript_bytes: "UInt32",

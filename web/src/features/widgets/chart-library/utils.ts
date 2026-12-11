@@ -10,9 +10,14 @@ import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
 export function parseMetricUnit(
   unit: string | undefined,
 ): MetricUnit | undefined {
+  // Per-count costs and durations share the numerator's display format.
   switch (unit) {
     case "USD":
+    case "USD/integer":
+      return "USD";
     case "milliseconds":
+    case "milliseconds/integer":
+      return "milliseconds";
     case "tokens":
     case "traces":
       return unit;

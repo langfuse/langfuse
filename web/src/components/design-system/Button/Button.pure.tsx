@@ -91,6 +91,8 @@ type ButtonProps = {
     } & Pick<
       ButtonHTMLAttributes<HTMLButtonElement>,
       | "id"
+      | "onKeyDown"
+      | "tabIndex"
       | "aria-controls"
       | "aria-expanded"
       | "aria-haspopup"
@@ -154,6 +156,8 @@ export function Button(props: ButtonProps) {
       form={props.form}
       disabled={props.disabled || props.loading}
       onClick={props.loading || props.disabled ? undefined : props.onClick}
+      onKeyDown={props.onKeyDown}
+      tabIndex={props.tabIndex}
       aria-busy={props.loading}
       aria-label={props.text}
       id={props.id}

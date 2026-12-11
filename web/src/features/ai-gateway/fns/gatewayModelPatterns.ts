@@ -1,11 +1,12 @@
 /* eslint-disable @repo/export-rules */
+import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 
 const EXCLUDE_PREFIX = "-";
 
 /**
  * The pattern for typed text: wrapped in `*` unless it already names a
- * connection or uses a wildcard, keeping a leading `-`. Null for blank text.
+ * connection, virtual model, or uses a wildcard, keeping a leading `-`. Null for blank text.
  */
 export function toTypedGatewayModelPattern(text: string) {
   const trimmed = text.trim();
@@ -32,6 +33,15 @@ export function describeGatewayModelPattern(pattern: string) {
 
 function describeGatewayModelPatternTerm(term: string) {
   if (term === "*") return "all models";
+  const lowerTerm = term.toLowerCase();
+  if (lowerTerm === `${GATEWAY_VIRTUAL_MODEL_PREFIX}*`) {
+    return "all virtual models";
+  }
+  if (lowerTerm.startsWith(GATEWAY_VIRTUAL_MODEL_PREFIX)) {
+    return term.includes("*")
+      ? `virtual models matching ${term}`
+      : `virtual model ${term}`;
+  }
   const separator = term.indexOf(":");
   if (separator === -1) return `models matching ${term} from any connection`;
   const connection = term.slice(0, separator);
