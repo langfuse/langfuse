@@ -387,24 +387,18 @@ async fn enforces_disabled_capabilities_across_discover_list_execute_and_elicita
             .is_some()
     );
 
-    let elicitation_retry = send_mcp_2026(
-        &client,
-        &endpoint,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {
-                "name": "deploy",
-                "arguments": {},
-                "_meta": {
-                    "io.modelcontextprotocol/inputResponses": {"confirm": true}
-                }
-            }
-        }),
-    )
-    .await;
-    assert_eq!(elicitation_retry["error"]["code"], -32021);
+    for params in [
+        json!({"name": "deploy", "arguments": {}, "_meta": {"io.modelcontextprotocol/inputResponses": {"confirm": true}}}),
+        json!({"name": "deploy", "arguments": {}, "inputResponses": {"confirm": true}}),
+    ] {
+        let res = send_mcp_2026(
+            &client,
+            &endpoint,
+            &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": params}),
+        )
+        .await;
+        assert_eq!(res["error"]["code"], -32021);
+    }
 }
 
 async fn start_trace_test_servers(

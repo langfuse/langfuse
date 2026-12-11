@@ -265,6 +265,7 @@ async fn forward_mcp_request(
             resolved.server().clone(),
             reservation,
             telemetry_session,
+            inference.cpu(),
             execution_limits.max_execution_time,
             execution_limits.stall_timeout,
         );

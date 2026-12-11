@@ -336,6 +336,10 @@ impl InferenceService {
     ///
     /// # Errors
     /// Returns [`ResolutionError::Busy`] when the work did not complete.
+    pub(crate) fn cpu(&self) -> CpuWork {
+        self.cpu.clone()
+    }
+
     pub(crate) async fn run_cpu<T: Send + 'static>(
         &self,
         job: CpuJob,

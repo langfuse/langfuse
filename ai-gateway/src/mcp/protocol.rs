@@ -72,6 +72,8 @@ struct JsonRpcEnvelope {
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
+    #[serde(rename = "inputResponses")]
+    input_responses: Option<Box<RawValue>>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
@@ -240,8 +242,8 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
-    let has_input_responses =
-        params_meta.is_some_and(|meta| meta.contains_key(META_INPUT_RESPONSES_KEY));
+    let has_input_responses = params_head.input_responses.is_some()
+        || params_meta.is_some_and(|meta| meta.contains_key(META_INPUT_RESPONSES_KEY));
     let has_client_elicitation = params_meta
         .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
         .and_then(Value::as_object)

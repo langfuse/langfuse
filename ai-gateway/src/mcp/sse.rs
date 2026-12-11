@@ -9,7 +9,8 @@ use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 
 use crate::{
-    capture::{RelayOutcome, sse::SseDecoder},
+    capture::{MAX_OUTPUT_CAPTURE_BYTES, RelayOutcome, sse::SseDecoder},
+    cpu::{CpuClass, CpuJob, CpuWork},
     inference::MemoryReservation,
     resolution::McpServerTarget,
     telemetry::McpObservationLevel,
@@ -37,14 +38,19 @@ struct McpSseObserver {
 
 impl StreamObserver for McpSseObserver {
     fn push_bytes(&mut self, bytes: &[u8]) {
-        self.decoder.push(bytes, MAX_MCP_RESPONSE_BYTES, |payload| {
-            if let Ok(mut value) = serde_json::from_slice::<Value>(payload)
-                && (value.get("result").is_some() || value.get("error").is_some())
-            {
-                self.final_outcome =
-                    Some(extract_response_outcome(&mut value, self.include_content));
-            }
-        });
+        if !self.telemetry_session.is_active() {
+            return;
+        }
+        // Bound telemetry capture to the per-request fixed reservation cap.
+        self.decoder
+            .push(bytes, MAX_OUTPUT_CAPTURE_BYTES, |payload| {
+                if let Ok(mut value) = serde_json::from_slice::<Value>(payload)
+                    && (value.get("result").is_some() || value.get("error").is_some())
+                {
+                    self.final_outcome =
+                        Some(extract_response_outcome(&mut value, self.include_content));
+                }
+            });
     }
 
     fn finish(self, outcome: RelayOutcome) {
@@ -83,12 +89,17 @@ impl StreamObserver for McpSseObserver {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "relays SSE upstream MCP response with capability filtering, CPU offloading, and telemetry"
+)]
 pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     method: String,
     server: McpServerTarget,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
+    cpu: CpuWork,
     max_execution_time: Duration,
     stall_timeout: Duration,
 ) -> Response {
@@ -114,7 +125,7 @@ pub(super) fn relay_sse_response(
     });
 
     let body = if status.is_success() && needs_response_filtering(&method, &server) {
-        let filtered = filtered_sse_stream(upstream_chunks, method, server, reservation);
+        let filtered = filtered_sse_stream(upstream_chunks, method, server, reservation, cpu);
         transport::relay_observed_stream(
             filtered,
             "mcp",
@@ -160,6 +171,7 @@ struct FilteredSseState<S> {
     method: String,
     server: McpServerTarget,
     reservation: MemoryReservation,
+    cpu: CpuWork,
     buffer: Vec<u8>,
     reserved_capacity: usize,
     scanned: usize,
@@ -175,6 +187,7 @@ fn filtered_sse_stream<S>(
     method: String,
     server: McpServerTarget,
     reservation: MemoryReservation,
+    cpu: CpuWork,
 ) -> impl Stream<Item = Result<Bytes, ProviderError>> + Send + 'static
 where
     S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
@@ -184,6 +197,7 @@ where
         method,
         server,
         reservation,
+        cpu,
         buffer: Vec::new(),
         reserved_capacity: 0,
         scanned: 0,
@@ -211,7 +225,17 @@ where
                     while let Some(frame) =
                         take_next_sse_frame(&mut state.buffer, &mut state.scanned)
                     {
-                        let transformed = transform_sse_frame(&frame, &state.method, &state.server);
+                        let Some(transformed) = transform_sse_frame_offloaded(
+                            &state.cpu,
+                            frame,
+                            &state.method,
+                            &state.server,
+                        )
+                        .await
+                        else {
+                            state.done = true;
+                            return Some((Err(ProviderError::Transport), state));
+                        };
                         state.pending.push_back(Bytes::from(transformed));
                     }
                 }
@@ -230,7 +254,16 @@ where
                     }
                     if !state.buffer.is_empty() {
                         let tail = std::mem::take(&mut state.buffer);
-                        let transformed = transform_sse_frame(&tail, &state.method, &state.server);
+                        let Some(transformed) = transform_sse_frame_offloaded(
+                            &state.cpu,
+                            tail,
+                            &state.method,
+                            &state.server,
+                        )
+                        .await
+                        else {
+                            return Some((Err(ProviderError::Transport), state));
+                        };
                         return Some((Ok(Bytes::from(transformed)), state));
                     }
                     return None;
@@ -238,6 +271,24 @@ where
             }
         }
     })
+}
+
+async fn transform_sse_frame_offloaded(
+    cpu: &CpuWork,
+    frame: Vec<u8>,
+    method: &str,
+    server: &McpServerTarget,
+) -> Option<Vec<u8>> {
+    let frame_len = frame.len();
+    let method_owned = method.to_owned();
+    let server_owned = server.clone();
+    cpu.run(
+        CpuJob::ParseRequest,
+        CpuClass::Standard,
+        frame_len,
+        move || transform_sse_frame(&frame, &method_owned, &server_owned),
+    )
+    .await
 }
 
 fn append_normalized_sse_chunk<S>(state: &mut FilteredSseState<S>, chunk: &[u8]) -> Result<(), ()> {
