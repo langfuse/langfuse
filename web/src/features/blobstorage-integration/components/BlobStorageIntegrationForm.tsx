@@ -116,11 +116,15 @@ export const BlobStorageIntegrationForm = ({
     },
     () => {
       requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(
-            '[id^="blob-storage-"][aria-invalid="true"]',
-          )
-          ?.focus();
+        const target = document.querySelector<HTMLElement>(
+          '[id^="blob-storage-"][aria-invalid="true"]',
+        );
+        if (!target) return;
+        const header = document.querySelector("header.sticky");
+        const headerHeight = header?.getBoundingClientRect().height ?? 0;
+        target.style.scrollMarginTop =
+          headerHeight > 0 ? `calc(${headerHeight}px + 1rem)` : "1rem";
+        target.focus();
       });
     },
   );
