@@ -309,6 +309,25 @@ Sentry instrumentation skill first and decide whether it should capture at all
   gap markers (`query.execute` / `mutation.execute`, `isOperationFallback=true`),
   not an inferred intent from customer-controlled query keys.
 
+### Error and success feedback
+
+Show as few toasts as possible. Render errors and confirmations in context where the user is looking, and never imply the user did something wrong when the cause is on our side.
+
+- **Global tRPC seam ([`api.ts`](src/utils/api.ts)):** Unhandled query failures flow through `QueryCache.onError` and unhandled mutation failures flow through default `mutations.onError`, both calling `handleTrpcError` → [`trpcErrorToast`](src/utils/trpcErrorToast.tsx). Silence query toasts per call site with `meta: { silentHttpCodes: [...] }` or `meta: { silentAllErrors: true }`. Silence mutation toasts with a mutation-level `onError` (call `reportTrpcErrorWithoutToast` in `onError` so unexpected errors still flow through Sentry classification without toasting).
+- **Available primitives:** Full-page [`ErrorPage`](src/components/ErrorPage.tsx) and [design-system](src/components/design-system/README.md) primitives `Banner`, `Callout`, `StatusMessage`, `FormError` (also `Form.Error`), `DisabledActionTooltip`, `CopyIconButton`, and `Spinner`. A compact inline error state with Retry is planned in the design system, not yet available.
+- **Primary entity missing or forbidden:** Render a full-page `ErrorPage` for the page's main resource and silence the toast on that query with `meta.silentHttpCodes` (e.g. `[401, 403, 404]`).
+- **Background or secondary query failures:** For columns, polls, metrics, filter options, and sub-panels, fail quietly inline (e.g. `"Couldn't load X"` plus Retry in that component, or `"–"`) with no toast (`meta.silentAllErrors` or `meta.silentHttpCodes`).
+- **422 resource limit:** Treat like a background or secondary failure with neutral inline copy; never tell the user to narrow a query they didn't write.
+- **Background refetch with stale data:** Keep the existing rows visible and show a small inline `"Couldn't refresh"` note instead of a toast.
+- **Failed user actions (mutations):** Show the error inline where the action happened (field `FormError`, dialog error, or next to the button) with Retry where it makes sense, using a mutation-level `onError` instead of the global toast. Keep the error visible if the user dismisses a dialog (block close while pending, or fall back to a toast). Use an error toast only as a fallback when no inline surface exists or the originating UI is gone.
+- **Known permissions:** Render a disabled control with `DisabledActionTooltip` explaining the reason instead of letting the request fail.
+- **Slow or async backend jobs:** Use optimistic UI or an inline pending state (e.g. `Spinner` or a loading button), not a success toast.
+- **Success:** Drop the success toast when the result is visible on screen; otherwise show an inline micro-confirmation (button reads `"Saved"`, copy icon turns into a check as in `CopyIconButton`). Keep a success toast only when the result is off-screen and the toast carries a useful link.
+- **Global events:** Truly global events (offline, session expired) may still toast.
+- **Copy:** Use plain words and sentence case — never tRPC code titles like `"Forbidden"`, `"Not Found"`, or `"Precondition Failed"`. Say what happened and what to do, never blame the user for our failure, and omit exclamation marks. Examples: `"Couldn't load scores"` with Retry; `"This trace doesn't exist or is still being processed"`.
+- **Sentry reporting:** Expected preconditions (user lacks access, resource gone) are not reported to Sentry as errors; prefer `ErrorPage` over `ErrorPageWithSentry` for expected missing/forbidden states and follow the [Sentry instrumentation skill](../.agents/skills/sentry-instrumentation/SKILL.md).
+- **Toast cleanup:** When removing a toast, also remove its now-unused entry in [`toastOperations.ts`](src/features/notifications/toastOperations.ts) and dead imports.
+
 ### Add frontend feature
 
 1. Prefer `src/features/<feature>/*` for feature-local code.
