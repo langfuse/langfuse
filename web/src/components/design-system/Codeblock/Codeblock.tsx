@@ -15,8 +15,7 @@ import markdown from "highlight.js/lib/languages/markdown";
 import { SyntaxHighlight } from "@/src/components/design-system/SyntaxHighlight/SyntaxHighlight";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-// eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
-import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
+import { SelectDropdown } from "@/src/components/design-system/internal/SelectDropdown/SelectDropdown";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 import { formatJson } from "@/src/utils/formatJson";
