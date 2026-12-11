@@ -23,6 +23,7 @@ import {
   type GatewayMcpServerRecord,
   GatewayMcpServerRepository,
 } from "./gatewayMcpServerRepository";
+import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const DUPLICATE_NAME_MESSAGE = GATEWAY_MCP_SERVER_NAME_ERRORS.duplicate;
 
@@ -151,6 +152,9 @@ export class GatewayMcpServerService {
       existing.name,
       updated.name,
     ]);
+    if (existing.url !== updated.url) {
+      await invalidateGatewayMcpToolsCache(params.organizationId, updated.id);
+    }
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -185,6 +189,7 @@ export class GatewayMcpServerService {
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
     ]);
+    await invalidateGatewayMcpToolsCache(params.organizationId, existing.id);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,

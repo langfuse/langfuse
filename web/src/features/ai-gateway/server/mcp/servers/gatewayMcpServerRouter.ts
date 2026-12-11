@@ -6,6 +6,7 @@ import {
   requireGatewayMcpRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
+import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   GatewayMcpCapabilitySchema,
   GatewayMcpServerNameSchema,
@@ -97,6 +98,27 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         organizationId: input.orgId,
         id: input.id,
         session: ctx.session,
+      });
+    }),
+
+  listTools: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
+        organizationId: input.orgId,
+        serverId: input.id,
+      });
+    }),
+
+  refreshTools: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
+        organizationId: input.orgId,
+        serverId: input.id,
+        forceRefresh: true,
       });
     }),
 });

@@ -1,0 +1,484 @@
+import { LangfuseNotFoundError } from "@langfuse/shared";
+import type { PrismaClient } from "@langfuse/shared/src/db";
+import {
+  createSecureLlmFetch,
+  LLMValidationError,
+  logger,
+  redis as defaultRedis,
+  safeMultiDel,
+} from "@langfuse/shared/src/server";
+import type { Cluster, Redis } from "ioredis";
+import { z } from "zod/v4";
+
+import {
+  type GatewayMcpTool,
+  type GatewayMcpToolParameter,
+  type GatewayMcpToolsResult,
+  type GatewayMcpToolType,
+} from "@/src/features/ai-gateway/types/gatewayMcpTool";
+import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
+
+const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v1";
+const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
+const MCP_PROTOCOL_VERSION = "2026-07-28";
+const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_PAGES = 10;
+const MAX_TOOLS = 1000;
+const MAX_PARAMS_PER_TOOL = 100;
+const MAX_TOOL_NAME_LENGTH = 256;
+const MAX_TOOL_DESCRIPTION_LENGTH = 2000;
+const MAX_ERROR_MESSAGE_LENGTH = 240;
+
+const cachedToolsEntrySchema = z.object({
+  tools: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string().nullable(),
+      type: z.enum(["read_only", "write", "destructive", "unspecified"]),
+      parameters: z.array(
+        z.object({
+          name: z.string(),
+          required: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  syncedAt: z.string(),
+  serverUpdatedAt: z.string(),
+});
+
+type CachedToolsEntry = z.infer<typeof cachedToolsEntrySchema>;
+
+function toolsCacheKey(organizationId: string, serverId: string): string {
+  return `${MCP_TOOLS_CACHE_PREFIX}:${organizationId}:${serverId}`;
+}
+
+export async function invalidateGatewayMcpToolsCache(
+  organizationId: string,
+  serverId: string,
+  redis: Redis | Cluster | null = defaultRedis,
+): Promise<void> {
+  if (!redis) return;
+  try {
+    await safeMultiDel(redis, [toolsCacheKey(organizationId, serverId)]);
+  } catch (error) {
+    logger.warn("Failed to invalidate AI Gateway MCP tools cache", {
+      organizationId,
+      serverId,
+      error,
+    });
+  }
+}
+
+export class GatewayMcpToolCatalogService {
+  private readonly repo: GatewayMcpServerRepository;
+  private readonly fetchFn: typeof fetch;
+
+  constructor(
+    prisma: PrismaClient,
+    private readonly redis: Redis | Cluster | null = defaultRedis,
+    fetchFn?: typeof fetch,
+  ) {
+    this.repo = new GatewayMcpServerRepository(prisma);
+    this.fetchFn =
+      fetchFn ??
+      createSecureLlmFetch({
+        logContext: "GatewayMcpToolCatalogService",
+      });
+  }
+
+  async listTools(params: {
+    organizationId: string;
+    serverId: string;
+    forceRefresh?: boolean;
+  }): Promise<GatewayMcpToolsResult> {
+    const server = await this.repo.findById({
+      organizationId: params.organizationId,
+      id: params.serverId,
+    });
+    if (!server) {
+      throw new LangfuseNotFoundError("MCP server not found");
+    }
+
+    const serverUpdatedAt = server.updatedAt.toISOString();
+    const cached = await this.readCache(
+      params.organizationId,
+      server.id,
+      serverUpdatedAt,
+    );
+
+    if (cached && !params.forceRefresh) {
+      return {
+        tools: cached.tools,
+        syncedAt: cached.syncedAt,
+        error: null,
+      };
+    }
+
+    try {
+      const tools = await this.fetchUpstreamTools(server.url);
+      const syncedAt = new Date().toISOString();
+
+      const latest = await this.repo.findById({
+        organizationId: params.organizationId,
+        id: server.id,
+      });
+      if (latest && latest.updatedAt.toISOString() === serverUpdatedAt) {
+        await this.writeCache(params.organizationId, server.id, {
+          tools,
+          syncedAt,
+          serverUpdatedAt,
+        });
+      }
+
+      return {
+        tools,
+        syncedAt,
+        error: null,
+      };
+    } catch (error) {
+      logger.warn("Failed to discover upstream MCP tools", {
+        organizationId: params.organizationId,
+        serverId: server.id,
+        error,
+      });
+      return {
+        tools: cached?.tools ?? [],
+        syncedAt: cached?.syncedAt ?? null,
+        error: formatDiscoveryError(error),
+      };
+    }
+  }
+
+  private async fetchUpstreamTools(url: string): Promise<GatewayMcpTool[]> {
+    const tools: GatewayMcpTool[] = [];
+    const seenToolNames = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const rpcParams = cursor ? { cursor } : {};
+      const response = await this.fetchFn(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: page,
+          method: "tools/list",
+          params: rpcParams,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        throw new McpToolDiscoveryError(
+          `Upstream MCP server returned HTTP ${response.status}`,
+        );
+      }
+
+      const rawText = await readBoundedText(response, MAX_RESPONSE_BYTES);
+      const contentType = response.headers.get("content-type") ?? "";
+      const payload = parseJsonRpcPayload(rawText, contentType, page);
+
+      if (payload.error !== undefined) {
+        const message = extractJsonRpcErrorMessage(payload.error);
+        throw new McpToolDiscoveryError(
+          message
+            ? `Upstream MCP server returned error: ${message}`
+            : "Upstream MCP server returned a JSON-RPC error",
+        );
+      }
+
+      const result = isPlainObject(payload.result) ? payload.result : null;
+      if (!result || !Array.isArray(result.tools)) {
+        throw new McpToolDiscoveryError(
+          "Upstream MCP server returned an invalid tools/list response",
+        );
+      }
+
+      for (const rawTool of result.tools) {
+        if (tools.length >= MAX_TOOLS) {
+          return tools;
+        }
+        const normalized = normalizeTool(rawTool);
+        if (!normalized || seenToolNames.has(normalized.name)) {
+          continue;
+        }
+        seenToolNames.add(normalized.name);
+        tools.push(normalized);
+      }
+
+      const nextCursor =
+        typeof result.nextCursor === "string" && result.nextCursor.length > 0
+          ? result.nextCursor
+          : undefined;
+      if (!nextCursor || seenCursors.has(nextCursor)) {
+        break;
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+
+    return tools;
+  }
+
+  private async readCache(
+    organizationId: string,
+    serverId: string,
+    expectedServerUpdatedAt: string,
+  ): Promise<CachedToolsEntry | null> {
+    if (!this.redis) return null;
+    try {
+      const raw = await this.redis.get(toolsCacheKey(organizationId, serverId));
+      if (!raw) return null;
+      const parsed = cachedToolsEntrySchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) return null;
+      if (parsed.data.serverUpdatedAt !== expectedServerUpdatedAt) {
+        return null;
+      }
+      return parsed.data;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeCache(
+    organizationId: string,
+    serverId: string,
+    entry: CachedToolsEntry,
+  ): Promise<void> {
+    if (!this.redis) return;
+    try {
+      await this.redis.setex(
+        toolsCacheKey(organizationId, serverId),
+        MCP_TOOLS_CACHE_TTL_SECONDS,
+        JSON.stringify(entry),
+      );
+    } catch {
+      // Redis is optional; tool discovery still succeeds when caching fails.
+    }
+  }
+}
+
+class McpToolDiscoveryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpToolDiscoveryError";
+  }
+}
+
+async function readBoundedText(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  if (!response.body) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw new McpToolDiscoveryError(
+        "Upstream MCP server response exceeded the 2 MB size limit",
+      );
+    }
+    return new TextDecoder().decode(buffer);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new McpToolDiscoveryError(
+          "Upstream MCP server response exceeded the 2 MB size limit",
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+}
+
+function parseJsonRpcPayload(
+  rawText: string,
+  contentType: string,
+  expectedId: number,
+): Record<string, unknown> {
+  const isSse = contentType
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase()
+    .startsWith("text/event-stream");
+
+  if (isSse) {
+    return parseSseJsonRpcPayload(rawText, expectedId);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new McpToolDiscoveryError(
+      "Upstream MCP server returned a non-JSON response",
+    );
+  }
+  if (!isPlainObject(parsed)) {
+    throw new McpToolDiscoveryError(
+      "Upstream MCP server returned an invalid JSON-RPC payload",
+    );
+  }
+  return parsed;
+}
+
+function parseSseJsonRpcPayload(
+  rawText: string,
+  expectedId: number,
+): Record<string, unknown> {
+  const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const events = normalized.split("\n\n");
+  let fallback: Record<string, unknown> | null = null;
+
+  for (const event of events) {
+    const dataLines: string[] = [];
+    for (const line of event.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const value = line.slice(5);
+      dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
+    }
+    if (dataLines.length === 0) continue;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(dataLines.join("\n"));
+    } catch {
+      continue;
+    }
+    if (!isPlainObject(parsed)) continue;
+    if (parsed.result === undefined && parsed.error === undefined) continue;
+
+    if (parsed.id === expectedId) {
+      return parsed;
+    }
+    if (!fallback) {
+      fallback = parsed;
+    }
+  }
+
+  if (fallback) {
+    return fallback;
+  }
+
+  throw new McpToolDiscoveryError(
+    "Upstream MCP SSE stream ended without a tools/list response",
+  );
+}
+
+function normalizeTool(raw: unknown): GatewayMcpTool | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.name !== "string") return null;
+  const name = raw.name.trim().slice(0, MAX_TOOL_NAME_LENGTH);
+  if (name.length === 0) return null;
+
+  const description =
+    typeof raw.description === "string" && raw.description.trim().length > 0
+      ? raw.description.trim().slice(0, MAX_TOOL_DESCRIPTION_LENGTH)
+      : null;
+
+  return {
+    name,
+    description,
+    type: classifyToolType(raw.annotations),
+    parameters: extractParameters(raw.inputSchema),
+  };
+}
+
+function classifyToolType(annotations: unknown): GatewayMcpToolType {
+  if (!isPlainObject(annotations)) return "unspecified";
+  if (annotations.readOnlyHint === true) return "read_only";
+  if (annotations.destructiveHint === true) return "destructive";
+  if (
+    annotations.readOnlyHint === false ||
+    annotations.destructiveHint === false ||
+    typeof annotations.idempotentHint === "boolean"
+  ) {
+    return "write";
+  }
+  return "unspecified";
+}
+
+function extractParameters(inputSchema: unknown): GatewayMcpToolParameter[] {
+  if (!isPlainObject(inputSchema)) return [];
+  const properties = isPlainObject(inputSchema.properties)
+    ? inputSchema.properties
+    : null;
+  if (!properties) return [];
+
+  const requiredSet = new Set<string>(
+    Array.isArray(inputSchema.required)
+      ? inputSchema.required.filter(
+          (entry): entry is string => typeof entry === "string",
+        )
+      : [],
+  );
+
+  const requiredParams: GatewayMcpToolParameter[] = [];
+  const optionalParams: GatewayMcpToolParameter[] = [];
+
+  for (const name of Object.keys(properties)) {
+    if (requiredParams.length + optionalParams.length >= MAX_PARAMS_PER_TOOL) {
+      break;
+    }
+    if (requiredSet.has(name)) {
+      requiredParams.push({ name, required: true });
+    } else {
+      optionalParams.push({ name, required: false });
+    }
+  }
+
+  return [...requiredParams, ...optionalParams];
+}
+
+function extractJsonRpcErrorMessage(error: unknown): string | null {
+  if (!isPlainObject(error) || typeof error.message !== "string") {
+    return null;
+  }
+  const trimmed = error.message.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, MAX_ERROR_MESSAGE_LENGTH) : null;
+}
+
+function formatDiscoveryError(error: unknown): string {
+  if (error instanceof McpToolDiscoveryError) {
+    return error.message;
+  }
+  if (error instanceof LLMValidationError) {
+    return "Configured MCP server URL is blocked or unreachable";
+  }
+  if (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  ) {
+    return "Timed out waiting for upstream MCP server";
+  }
+  return "Failed to fetch tools from upstream MCP server";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
