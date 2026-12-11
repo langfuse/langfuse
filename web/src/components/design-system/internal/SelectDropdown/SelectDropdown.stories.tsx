@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import preview from "../../../../../../.storybook/preview";
-import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator";
+import preview from "../../../../../.storybook/preview";
+import { DropdownIndicator } from "../../DropdownIndicator/DropdownIndicator";
 import { SelectDropdown } from "./SelectDropdown";
 
 const meta = preview.meta({
