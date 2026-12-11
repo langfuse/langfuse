@@ -1,4 +1,5 @@
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 
@@ -6,7 +7,10 @@ import { env } from "@/src/env.mjs";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
-import { findOAuthApplicationMetadata } from "./applications";
+import {
+  API_SCOPES_METADATA,
+  findOAuthApplicationMetadata,
+} from "./applications";
 
 /**
  * Models whose id is a bearer credential. They are stored under a hash of it,
@@ -84,7 +88,19 @@ export class PrismaOidcAdapter implements Adapter {
     expiresIn: number,
   ): Promise<void> {
     if (this.model === "Client") {
-      throw new Error("OAuth clients are registered through the admin API");
+      // Only dynamic registration stores clients; the admin API writes
+      // oauth_applications itself.
+      await prisma.oAuthApplication.create({
+        data: {
+          clientId: id,
+          clientSecretHash: null,
+          name: payload.client_name as string,
+          redirectUris: payload.redirect_uris as string[],
+          scopes: payload[API_SCOPES_METADATA] as string[],
+        },
+      });
+      logger.info("OAuth client registered itself", { clientId: id });
+      return;
     }
     // The payload repeats the token as jti; find() puts it back.
     const { jti: _jti, ...rest } = payload;

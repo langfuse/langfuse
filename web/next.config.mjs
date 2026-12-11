@@ -303,6 +303,12 @@ const nextConfig = {
           value: host,
         })),
       },
+      // The OAuth consent page is never framed, even where Langfuse is embedded,
+      // so an approval cannot be clickjacked.
+      {
+        source: "/oauth/consent/:path*",
+        headers: [{ key: "x-frame-options", value: "DENY" }],
+      },
       // CSP header
       {
         source: "/:path((?!api).*)*",

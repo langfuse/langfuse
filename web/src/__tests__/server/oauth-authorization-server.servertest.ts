@@ -37,7 +37,6 @@ import adminApplicationRoute from "@/src/pages/api/admin/oauth-applications/[cli
 import adminApplicationsRoute from "@/src/pages/api/admin/oauth-applications/index";
 import mcpRoute from "@/src/pages/api/public/mcp/index";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
-import registerRoute from "@/src/pages/api/oauth/register";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
 import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
@@ -77,7 +76,6 @@ const INTERACTION_STEPS: Record<string, Route> = {
 };
 
 const JSON_ROUTES: Record<string, Route> = {
-  "/api/oauth/register": registerRoute,
   "/api/public/mcp": mcpRoute,
   "/api/admin/oauth-applications": adminApplicationsRoute,
 };
