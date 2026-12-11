@@ -1,7 +1,7 @@
 import { useSession } from "next-auth/react";
 
 import { env } from "@/src/env.mjs";
-import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/components/useRequestFeatureFromAdmins";
+import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { InAppAgentDisabledDialogView } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogView";
 import { type InAppAgentEntryPoint } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useCopyAdminRequest } from "@/src/features/in-app-agent/lib/useCopyAdminRequest";
