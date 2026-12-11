@@ -63,6 +63,19 @@ export const sdkVersionNeedsRefresh = (
   );
 };
 
+// PEP 440 spells pre-releases without a separator (`4.0.0rc1`, `4.0.0.dev2`),
+// while `.post` and `.rev` describe a version after the release the core
+// names. A leading `+` is build metadata and never a pre-release.
+const PEP440_PRERELEASE =
+  /^(?:a|b|c|rc|alpha|beta|pre|preview|dev)(?:[.-]?\d+)?(?:[.+-].*)?$/i;
+
+const isPrereleaseSuffix = (suffix: string) => {
+  if (!suffix) return false;
+  if (suffix.startsWith("+")) return false;
+  if (suffix.startsWith("-")) return true;
+  return PEP440_PRERELEASE.test(suffix.replace(/^\./, ""));
+};
+
 const parseVersionCore = (version?: string | null) => {
   const match = version
     ?.trim()
@@ -74,9 +87,9 @@ const parseVersionCore = (version?: string | null) => {
 
   return {
     core: parsed,
-    // `5.10.0-beta.1` has not reached the `5.10.0` release yet; `+build`
-    // metadata does not change the version it describes.
-    prerelease: match[4]?.startsWith("-") ?? false,
+    // `5.10.0-beta.1` and `4.0.0rc1` have not reached the `5.10.0`/`4.0.0`
+    // release yet; `+build` metadata does not change the version it describes.
+    prerelease: isPrereleaseSuffix(match[4] ?? ""),
   };
 };
 

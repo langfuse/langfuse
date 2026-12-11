@@ -36,12 +36,31 @@ describe("experiment instrumentation SDK capability", () => {
     ).toBe(expected);
   });
 
-  it("does not treat a pre-release as having reached its minimum version", () => {
+  it.each([
+    ["javascript", "5.10.0-beta.1", "unsupported"],
+    ["javascript", "5.10.0+build.7", "supported"],
+    ["python", "4.0.0rc1", "unsupported"],
+    ["python", "4.0.0b2", "unsupported"],
+    ["python", "4.0.0.dev1", "unsupported"],
+    ["python", "4.0.0.post1", "supported"],
+  ] as const)(
+    "classifies %s %s at the minimum version as %s",
+    (language, version, expected) => {
+      expect(
+        getSdkVersionCapabilityStatus(
+          { language, version },
+          "experimentLinkDeprecation",
+        ),
+      ).toBe(expected);
+    },
+  );
+
+  it("does not demote a pre-release above the minimum version", () => {
     expect(
       getSdkVersionCapabilityStatus(
-        { language: "javascript", version: "5.10.0-beta.1" },
+        { language: "python", version: "4.1.0rc1" },
         "experimentLinkDeprecation",
       ),
-    ).toBe("unsupported");
+    ).toBe("supported");
   });
 });
