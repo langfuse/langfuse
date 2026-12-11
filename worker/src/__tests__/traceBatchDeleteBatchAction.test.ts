@@ -24,7 +24,10 @@ import {
   deleteScoresByTraceIds,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
-import { processTraceDeleteBatchAction } from "../features/batchAction/processTraceDeleteBatchAction";
+import {
+  processTraceDeleteBatchAction,
+  TRACE_DELETE_BATCH_ACTION_MAX_FAILURES,
+} from "../features/batchAction/processTraceDeleteBatchAction";
 import { TraceDeleteBatchActionRunner } from "../features/trace-delete-batch-action-runner";
 import { skipUnlessClickhouseTablesExist } from "./helpers/clickhouseTables";
 
@@ -116,6 +119,23 @@ const createTraceDeleteBatchAction = async (opts: {
     },
   });
 };
+
+// The runner picks from every active trace-delete action in the database.
+const closeActiveTraceDeleteBatchActions = () =>
+  prisma.batchAction.updateMany({
+    where: {
+      actionType: ActionId.TraceDelete,
+      tableName: BatchExportTableName.Traces,
+      status: {
+        in: [BatchActionStatus.Queued, BatchActionStatus.Processing],
+      },
+    },
+    data: {
+      status: BatchActionStatus.Failed,
+      finishedAt: new Date(),
+      log: "Closed by trace delete batch action runner test setup",
+    },
+  });
 
 const createLegacyArtifacts = async (opts: {
   projectId: string;
@@ -690,7 +710,7 @@ describe("trace delete batch action worker processor", suiteOptions, () => {
     });
   });
 
-  it("fails a persisted batch action after ten consecutive failures", async () => {
+  it("backs off a failing batch action before marking it failed", async () => {
     const { projectId } = await createOrgProjectAndApiKey({ plan: "Team" });
     const batchActionId = randomUUID();
 
@@ -717,14 +737,34 @@ describe("trace delete batch action worker processor", suiteOptions, () => {
       },
     });
 
-    for (let i = 0; i < 10; i += 1) {
-      await expect(
+    const processFailingAction = () =>
+      expect(
         processTraceDeleteBatchAction({
           batchActionId,
           projectId,
           batchSize: 1,
         }),
       ).rejects.toThrow();
+
+    await processFailingAction();
+
+    const retryingBatchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchActionId },
+    });
+    const retryingConfig = TraceDeleteBatchActionConfigSchema.parse(
+      retryingBatchAction.config,
+    );
+    expect(retryingBatchAction.status).toBe(BatchActionStatus.Queued);
+    expect(retryingBatchAction.log).toContain(
+      `failure 1/${TRACE_DELETE_BATCH_ACTION_MAX_FAILURES}, retrying after`,
+    );
+    expect(retryingConfig.failureCount).toBe(1);
+    expect(new Date(retryingConfig.retryAfter!).getTime()).toBeGreaterThan(
+      Date.now(),
+    );
+
+    for (let i = 1; i < TRACE_DELETE_BATCH_ACTION_MAX_FAILURES; i += 1) {
+      await processFailingAction();
     }
 
     const updatedBatchAction = await prisma.batchAction.findUniqueOrThrow({
@@ -732,15 +772,82 @@ describe("trace delete batch action worker processor", suiteOptions, () => {
     });
     expect(updatedBatchAction.status).toBe(BatchActionStatus.Failed);
     expect(updatedBatchAction.log).toContain(
-      "failed after 10 consecutive failures",
+      `failed after ${TRACE_DELETE_BATCH_ACTION_MAX_FAILURES} consecutive failures`,
     );
     expect(
       TraceDeleteBatchActionConfigSchema.parse(updatedBatchAction.config),
     ).toMatchObject({
-      failureCount: 10,
+      failureCount: TRACE_DELETE_BATCH_ACTION_MAX_FAILURES,
+      retryAfter: null,
       inFlightBatch: null,
     });
   });
+
+  it("runner skips a batch action until its retry time has passed", async () => {
+    const { projectId } = await createOrgProjectAndApiKey({ plan: "Team" });
+    const deleteUserId = `delete-user-${randomUUID()}`;
+    const beforeCutoff = new Date(Date.now() - 60_000);
+    const selectedTraceIds = [randomUUID()];
+
+    await closeActiveTraceDeleteBatchActions();
+    await createLegacyArtifacts({
+      projectId,
+      traceIds: selectedTraceIds,
+      userId: deleteUserId,
+      timestamp: beforeCutoff,
+    });
+
+    const batchAction = await createTraceDeleteBatchAction({
+      projectId,
+      userId: `user-${randomUUID()}`,
+      useEventsTable: false,
+      cutoffCreatedAt: new Date(),
+      query: traceDeleteQuery(deleteUserId),
+    });
+    const setRetryAfter = (retryAfter: Date) =>
+      prisma.batchAction.update({
+        where: { id: batchAction.id },
+        data: {
+          config: {
+            ...TraceDeleteBatchActionConfigSchema.parse(batchAction.config),
+            failureCount: 1,
+            retryAfter: retryAfter.toISOString(),
+          },
+        },
+      });
+
+    const runner = new TraceDeleteBatchActionRunner({
+      batchSize: 10,
+      maxBatchesPerRun: 1,
+      intervalMs: 1_000,
+      lockTtlSeconds: 60,
+    });
+
+    await setRetryAfter(new Date(Date.now() + 60 * 60_000));
+    await runner.processBatch();
+
+    const backingOffBatchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchAction.id },
+    });
+    expect(backingOffBatchAction.status).toBe(BatchActionStatus.Queued);
+    expect(backingOffBatchAction.processedCount).toBe(0);
+
+    await setRetryAfter(new Date(Date.now() - 1_000));
+    await runner.processBatch();
+
+    await expectCountsEventually(projectId, selectedTraceIds, { traces: 0 });
+    const completedBatchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchAction.id },
+    });
+    expect(completedBatchAction.status).toBe(BatchActionStatus.Completed);
+    expect(completedBatchAction.processedCount).toBe(1);
+    expect(
+      TraceDeleteBatchActionConfigSchema.parse(completedBatchAction.config),
+    ).toMatchObject({
+      failureCount: 0,
+      retryAfter: null,
+    });
+  }, 30_000);
 
   it("runner advances a bounded batch action without queue continuation", async () => {
     const { projectId } = await createOrgProjectAndApiKey({ plan: "Team" });
@@ -749,21 +856,7 @@ describe("trace delete batch action worker processor", suiteOptions, () => {
     const selectedTraceIds = [randomUUID(), randomUUID()];
     const query = traceDeleteQuery(deleteUserId);
 
-    await prisma.batchAction.updateMany({
-      where: {
-        actionType: ActionId.TraceDelete,
-        tableName: BatchExportTableName.Traces,
-        status: {
-          in: [BatchActionStatus.Queued, BatchActionStatus.Processing],
-        },
-      },
-      data: {
-        status: BatchActionStatus.Failed,
-        finishedAt: new Date(),
-        log: "Closed by trace delete batch action runner test setup",
-      },
-    });
-
+    await closeActiveTraceDeleteBatchActions();
     await createLegacyArtifacts({
       projectId,
       traceIds: selectedTraceIds,
