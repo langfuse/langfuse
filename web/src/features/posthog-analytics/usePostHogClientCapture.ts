@@ -519,6 +519,7 @@ const events = {
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
     "entry_point_click",
+    "layout_changed",
     "new_chat_started",
     "new_chat_turn",
     "quick_action_started",

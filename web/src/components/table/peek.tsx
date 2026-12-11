@@ -279,6 +279,10 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     // Open is driven by row clicks / detail-page navigation; we only react to
     // close requests (Escape, swipe-down, click-outside, the close button).
     if (open) return;
+    // Hidden behind the full-page assistant, there is nothing on screen to
+    // dismiss.
+    if (document.documentElement.hasAttribute("data-in-app-agent-full-page"))
+      return;
     // A stale URL parameter alone must not block dismissal.
     if (
       typeof router.query.sessionPeek === "string" &&
@@ -410,6 +414,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 "shadow-[-12px_0_32px_-16px_hsl(var(--foreground)/0.3)] dark:shadow-[-12px_0_32px_-16px_hsl(var(--background)/0.3)]",
                 "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-100 data-[state=open]:duration-100",
                 "has-[[data-peek-layout=review-navigation]]:min-w-[min(1120px,var(--peek-max-width))] has-[[data-peek-layout=review]]:min-w-[min(800px,var(--peek-max-width))]",
+                // The full-page assistant replaces the page content, this
+                // panel included.
+                "in-data-in-app-agent-full-page:hidden",
                 panel.isResizing && "select-none",
               )}
             >

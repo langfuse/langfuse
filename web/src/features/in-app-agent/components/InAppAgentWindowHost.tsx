@@ -1,82 +1,96 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
 import type { InAppAgentWindowConversation } from "@/src/features/in-app-agent/components/InAppAgentWindow";
 import {
-  InAppAgentWindowShell,
-  useInAppAgentWindowShellPanelControl,
-} from "@/src/features/in-app-agent/components/InAppAgentWindowShell";
-import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+  IN_APP_AGENT_DOCK_WIDTH,
+  InAppAgentWindowFrame,
+} from "@/src/features/in-app-agent/components/InAppAgentWindowFrame";
+import { InAppAgentWindowShell } from "@/src/features/in-app-agent/components/InAppAgentWindowShell";
+import {
+  useInAppAiAgent,
+  useIsInAppAgentLauncherVisible,
+} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback";
 
 /**
- * Hosts the floating assistant window and its drag/resize geometry. Must be
+ * The layout the window currently takes inline with the page content, or null
+ * while it is closed or shown as the handheld drawer. A phone has one
+ * presentation, so the layout mode only applies on desktop.
+ */
+export function useInAppAgentInlinePresentation(): InAppAgentLayoutMode | null {
+  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+  const { open, layoutMode } = useInAppAiAgent();
+  const isHandheld = useIsHandheld();
+
+  if (!isInAppAgentLauncherVisible || !open || isHandheld) {
+    return null;
+  }
+
+  return layoutMode;
+}
+
+/**
+ * Hosts the assistant window: inline beside the page content on desktop
+ * (docked right or full page), a full-screen drawer on a phone. Must be
  * rendered from a scope that survives route changes (the authenticated
  * layout), NOT from per-page chrome like PageHeader — otherwise the open
- * window unmounts and its geometry resets on every navigation.
+ * window unmounts on every navigation.
  */
 export function InAppAgentWindowHost() {
-  const { deleteConversation, open, setOpen, isExpanded, setIsExpanded } =
+  const capture = usePostHogClientCapture();
+  const { deleteConversation, open, setOpen, setLayoutMode } =
     useInAppAiAgent();
+  const inlinePresentation = useInAppAgentInlinePresentation();
+  const isHandheld = useIsHandheld();
   const [deleteConversationWithLoading, isDeletingConversation] =
     useWatchedPromiseCallback(deleteConversation, [deleteConversation]);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const previousPanelRectRef = useRef<DOMRect | null>(null);
 
-  const floatingPanelHandle = useInAppAgentWindowShellPanelControl();
-
+  // External system: the document root. Panels pinned to the window's right
+  // edge (the table peek) portal outside the app tree. They read the variable
+  // to stop at the dock instead of covering it, and the attribute to hide
+  // with the page content while the assistant takes the full page.
   useLayoutEffect(() => {
-    const previousRect = previousPanelRectRef.current;
-    const panel = panelRef.current;
-
-    previousPanelRectRef.current = null;
-
-    if (!previousRect || !panel) {
+    if (!inlinePresentation) {
       return;
     }
 
-    const nextRect = panel.getBoundingClientRect();
+    const root = document.documentElement;
 
-    panel.animate(
-      [
-        {
-          transform: `translate(${previousRect.left - nextRect.left}px, ${previousRect.top - nextRect.top}px) scale(${nextRect.width > 0 ? previousRect.width / nextRect.width : 1}, ${nextRect.height > 0 ? previousRect.height / nextRect.height : 1})`,
-        },
-        { transform: "translate(0, 0) scale(1, 1)" },
-      ],
-      {
-        duration: 180,
-        easing: "cubic-bezier(0.2, 0, 0, 1)",
-      },
+    if (inlinePresentation === "full") {
+      root.setAttribute("data-in-app-agent-full-page", "");
+
+      return () => {
+        root.removeAttribute("data-in-app-agent-full-page");
+      };
+    }
+
+    root.style.setProperty(
+      "--in-app-agent-dock-width",
+      IN_APP_AGENT_DOCK_WIDTH,
     );
-  }, [isExpanded]);
 
-  // Captures the outgoing rect so the layout effect above can animate the
-  // floating <-> expanded swap from where the window actually was.
+    return () => {
+      root.style.removeProperty("--in-app-agent-dock-width");
+    };
+  }, [inlinePresentation]);
+
   const handleExpandedChange = (nextIsExpanded: boolean) => {
-    previousPanelRectRef.current =
-      panelRef.current?.getBoundingClientRect() ?? null;
-    setIsExpanded(nextIsExpanded);
+    const nextLayoutMode = nextIsExpanded ? "full" : "dock-right";
+
+    capture("in_app_agent:layout_changed", { layoutMode: nextLayoutMode });
+    setLayoutMode(nextLayoutMode);
   };
 
-  // Geometry follows the open state: cleared on close so every open starts
-  // from the default placement, initialized on open for the floating panel.
-  useLayoutEffect(() => {
-    if (!open) {
-      floatingPanelHandle.clearGeometry();
-      return;
-    }
-
-    if (isExpanded || floatingPanelHandle.geometry) {
-      return;
-    }
-
-    floatingPanelHandle.initializeGeometry();
-  }, [floatingPanelHandle, isExpanded, open]);
+  const handleClose = () => {
+    setOpen(false);
+  };
 
   return (
     <ConfirmationDialogController<InAppAgentWindowConversation>
@@ -89,40 +103,32 @@ export function InAppAgentWindowHost() {
         deleteConversationWithLoading(conversation.id)
       }
     >
-      {(deleteConversationDialog) => (
-        // The assistant window lives in the `agent` overlay layer — a
-        // <body>-level layer container that floats above page content and
-        // panel surfaces, but below true modals and transient overlays by DOM
-        // order alone. No z-index: layer ORDER stacks it (see
-        // context/LayerContext/LayerContext.tsx). This replaces the old body portal + z-51,
-        // which fought the nav-user dropdown's z-60 at <body> level.
-        <Layer name="agent">
-          <InAppAgentWindowShell
-            floatingPanelHandle={floatingPanelHandle}
+      {(deleteConversationDialog) => {
+        const renderWindow = (isExpanded: boolean) => (
+          <ControlledInAppAgentWindow
             isExpanded={isExpanded}
-            onClose={() => {
-              setOpen(false);
+            onDeleteConversation={(conversation) => {
+              deleteConversationDialog.openDialog(conversation);
             }}
             onExpandedChange={handleExpandedChange}
-            open={open}
-            panelRef={panelRef}
-          >
-            {({ isHeaderDragHandleEnabled }) => (
-              <ControlledInAppAgentWindow
-                isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-                isExpanded={isExpanded}
-                onDeleteConversation={(conversation) => {
-                  deleteConversationDialog.openDialog(conversation);
-                }}
-                onExpandedChange={handleExpandedChange}
-                onClose={() => {
-                  setOpen(false);
-                }}
-              />
-            )}
-          </InAppAgentWindowShell>
-        </Layer>
-      )}
+            onClose={handleClose}
+          />
+        );
+
+        if (isHandheld) {
+          return (
+            <InAppAgentWindowShell open={open} onClose={handleClose}>
+              {renderWindow(false)}
+            </InAppAgentWindowShell>
+          );
+        }
+
+        return inlinePresentation ? (
+          <InAppAgentWindowFrame layoutMode={inlinePresentation}>
+            {renderWindow(inlinePresentation === "full")}
+          </InAppAgentWindowFrame>
+        ) : null;
+      }}
     </ConfirmationDialogController>
   );
 }

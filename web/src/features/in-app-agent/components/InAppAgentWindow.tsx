@@ -500,7 +500,8 @@ export type InAppAgentWindowProps = {
   /** The run has stopped on a tool approval, so the open turn is parked on the
    * user rather than working. */
   isAwaitingApproval?: boolean;
-  isHeaderDragHandleEnabled?: boolean;
+  /** Full page rather than docked: the conversation sits in a centered
+   * reading column and the main header actions carry their labels. */
   isExpanded: boolean;
   isConversationInteractionDisabled: boolean;
   /** Distinguishes a loading transcript from an empty conversation. */
@@ -598,7 +599,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     isAssistantTurnInProgress,
     isRunUnsettled = isAssistantTurnInProgress,
     isAwaitingApproval = false,
-    isHeaderDragHandleEnabled = false,
     isConversationInteractionDisabled,
     isLoadingMoreConversations,
     isSelectedConversationHydrating,
@@ -628,13 +628,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   );
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
-  // it drops the window chrome and never auto-focuses — that springs the
-  // keyboard over the conversation.
+  // it never auto-focuses — that springs the keyboard over the conversation.
   const isHandheld = useIsHandheld();
-  // Full-screen has no expanded variant. Narrowing a desktop window into
-  // handheld while expanded would otherwise keep the desktop-expanded layout
-  // with no toggle left to undo it; the prop survives, so widening restores it.
+  // Full-screen has no full-page variant. Narrowing a desktop window into
+  // handheld while full page would otherwise keep the full-page layout with
+  // no toggle left to undo it; the prop survives, so widening restores it.
   const isExpanded = props.isExpanded && !isHandheld;
+  const layoutToggleLabel = isExpanded ? "Dock to side" : "Open full page";
   const isRateLimited = isInAppAgentRateLimited(error);
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
@@ -764,19 +764,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   return (
     <section
       aria-label="Halo"
-      className={cn(
-        "bg-background flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border shadow/5",
-        // Full-bleed on mobile: the drawer owns the edge, so drop the window chrome.
-        isHandheld && "rounded-none border-0 shadow-none",
-      )}
+      // No chrome of its own: the dock, the full page and the phone drawer
+      // each supply the frame.
+      className="bg-background flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
     >
       <header
-        data-in-app-agent-window-drag-handle={
-          isHeaderDragHandleEnabled ? "true" : undefined
-        }
         className={cn(
           "bg-card flex min-h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
-          isHeaderDragHandleEnabled && "cursor-move touch-none",
           // Double-click toggles, so never let it select the title instead.
           !isHandheld && "select-none",
         )}
@@ -808,18 +802,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             <p className="shrink-0 text-base font-bold">New chat</p>
           )}
           {titleActions ? (
-            <div
-              className="flex shrink-0 items-center"
-              data-movable-resizable-panel-ignore-drag="true"
-            >
-              {titleActions}
-            </div>
+            <div className="flex shrink-0 items-center">{titleActions}</div>
           ) : null}
         </div>
-        <div
-          className="flex shrink-0 items-center gap-1"
-          data-movable-resizable-panel-ignore-drag="true"
-        >
+        <div className="flex shrink-0 items-center gap-1">
           {hasConversation ? (
             <Tooltip
               label="Start new conversation"
@@ -831,12 +817,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   {...getTriggerProps()}
                   type="button"
                   variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0"
+                  size={isExpanded ? "sm" : "icon"}
+                  className={cn(
+                    "shrink-0",
+                    isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
+                  )}
                   onClick={onNewConversation}
                   aria-label="Start new conversation"
                 >
                   <Plus size="base" color="default" />
+                  {isExpanded ? <span>New</span> : null}
                 </Button>
               )}
             </Tooltip>
@@ -862,12 +852,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     {...getTriggerProps()}
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0"
+                    size={isExpanded ? "sm" : "icon"}
+                    className={cn(
+                      "shrink-0",
+                      isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
+                    )}
                     // Conversations owed a look are counted in the name only.
                     aria-label={`Conversation history${historyAttentionSuffix}`}
                   >
                     <History size="base" color="default" />
+                    {isExpanded ? <span>History</span> : null}
                   </Button>
                 </DropdownMenuTrigger>
               )}
@@ -946,10 +940,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          {/* Mobile is always full-screen, so there is nothing to expand. */}
+          {/* Mobile is always full-screen, so there is no layout to switch. */}
           {!isHandheld ? (
             <Tooltip
-              label={isExpanded ? "Collapse window" : "Expand window"}
+              label={layoutToggleLabel}
               delay={100}
               hoverableContent={false}
             >
@@ -960,7 +954,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   variant="ghost"
                   size="icon"
                   className="size-7"
-                  aria-label={isExpanded ? "Collapse window" : "Expand window"}
+                  aria-label={layoutToggleLabel}
                   onClick={() => {
                     onExpandedChange(!isExpanded);
                   }}
@@ -1134,7 +1128,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         ) : null}
         <div
           className={cn(
-            "px-3 pt-1.5 pb-3",
+            "px-3 pt-1.5",
+            isExpanded ? "pb-6" : "pb-3",
             (isExpanded || isAssistantTurnInProgress) && "pt-0",
           )}
         >

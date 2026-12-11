@@ -61,6 +61,13 @@ describe("usePeekPanelState", () => {
     expect(String(result.current.panelStyle.width)).toContain("calc(100vw");
   });
 
+  it("stops at the docked assistant instead of covering it", () => {
+    const dock = "var(--in-app-agent-dock-width, 0px)";
+    const { result } = setup(true);
+    expect(result.current.panelStyle.right).toBe(dock);
+    expect(result.current.panelStyle.width).toBe(`calc(100vw - 0px - ${dock})`);
+  });
+
   it("measures a late layout target, follows its resize, and preserves a user resize", () => {
     window.localStorage.setItem(STORAGE_KEY, "0.8");
     let resized: (() => void) | undefined;

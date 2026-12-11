@@ -48,6 +48,9 @@ export type PeekPanelView = {
   };
 };
 
+/** Set on the document root while the assistant is docked to the right. */
+const DOCKED_ASSISTANT_WIDTH = "var(--in-app-agent-dock-width, 0px)";
+
 /** Right edge of the (left-docked) sidebar = its current width, in px. */
 function readSidebarOffsetPx(): number {
   if (typeof document === "undefined") return 0;
@@ -201,9 +204,12 @@ export function usePeekPanelState({
   // (`viewport − sidebar`). Capping the widget too means dragging to the max
   // lands on the exact same width as expanded — no snap-back jump — and the
   // panel never paints over the sidebar even if a stored fraction is large.
-  const maxWidth = `calc(100vw - ${sidebarOffset}px)`;
+  // The docked assistant keeps its place at the right edge: the panel starts
+  // left of it and gives up that much of its maximum width.
+  const maxWidth = `calc(100vw - ${sidebarOffset}px - ${DOCKED_ASSISTANT_WIDTH})`;
   const panelStyle: CSSProperties & { "--peek-max-width": string } = {
     "--peek-max-width": maxWidth,
+    right: DOCKED_ASSISTANT_WIDTH,
     width: effectiveExpanded ? maxWidth : `min(${widgetWidth}, ${maxWidth})`,
   };
   const getPanelWidthPx = useCallback(() => {
