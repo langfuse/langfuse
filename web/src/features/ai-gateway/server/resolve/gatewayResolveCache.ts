@@ -370,14 +370,27 @@ export class GatewayResolveCache {
 
     const key = mcpServerCacheKey(params.organizationId, params.name);
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
-    const index = organizationIndexKey(params.organizationId);
-    const payload = params.server ?? GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT;
     try {
+      // Negative entries are invalidated directly by name on create and must
+      // not be indexed on the organization set, or unique missing names would
+      // grow the index without bound.
+      if (params.server === null) {
+        await this.redis!.set(
+          key,
+          JSON.stringify(GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT),
+          "EX",
+          configuredTtl,
+          "NX",
+        );
+        return;
+      }
+
+      const index = organizationIndexKey(params.organizationId);
       // NX so a stale read cannot overwrite an invalidation marker.
       await Promise.all([
         this.redis!.set(
           key,
-          JSON.stringify(payload),
+          JSON.stringify(params.server),
           "EX",
           configuredTtl,
           "NX",
