@@ -458,6 +458,26 @@ describe("virtual model schemas, API format compatibility, and access policy pat
             },
           ],
         },
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 100,
+              config: {
+                headers: {
+                  set: {
+                    "X-Secret-Tag": {
+                      secret: true,
+                      value: "fallback-secret-99",
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
       ],
       session: { user: { id: "user-1", role: "OWNER" } } as never,
     });
@@ -466,25 +486,31 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     expect(JSON.stringify(auditLogMock.mock.calls)).not.toContain(
       "top-secret-42",
     );
+    expect(JSON.stringify(auditLogMock.mock.calls)).not.toContain(
+      "fallback-secret-99",
+    );
 
     // Stored DB value is encrypted ciphertext, decrypting back to the plaintext.
-    const storedSet = (
-      persistedSteps as Array<{
-        targets: Array<{
-          config?: {
-            headers?: {
-              set?: Record<string, { secret: boolean; value: string }>;
-            };
+    const storedSteps = persistedSteps as Array<{
+      targets: Array<{
+        config?: {
+          headers?: {
+            set?: Record<string, { secret: boolean; value: string }>;
           };
-        }>;
-      }>
-    )[0]?.targets[0]?.config?.headers?.set;
+        };
+      }>;
+    }>;
+    const storedSet = storedSteps[0]?.targets[0]?.config?.headers?.set;
+    const storedFallbackSet = storedSteps[1]?.targets[0]?.config?.headers?.set;
     expect(storedSet?.["x-secret-tag"]?.secret).toBe(true);
     expect(storedSet?.["x-secret-tag"]?.value).not.toBe("top-secret-42");
     expect(JSON.stringify(auditLogMock.mock.calls)).not.toContain(
       storedSet!["x-secret-tag"]!.value,
     );
     expect(decrypt(storedSet!["x-secret-tag"]!.value)).toBe("top-secret-42");
+    expect(decrypt(storedFallbackSet!["x-secret-tag"]!.value)).toBe(
+      "fallback-secret-99",
+    );
     expect(storedSet?.["x-plain-tag"]).toEqual({
       secret: false,
       value: "visible",
@@ -507,8 +533,10 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       "x-plain-tag": { secret: false, value: "visible" },
     });
 
-    // Updating the same target with empty secret value preserves ciphertext.
-    const previousCiphertext = storedSet!["x-secret-tag"]!.value;
+    // Updating both steps with empty secret values preserves each step's own ciphertext.
+    const previousPrimaryCiphertext = storedSet!["x-secret-tag"]!.value;
+    const previousFallbackCiphertext =
+      storedFallbackSet!["x-secret-tag"]!.value;
     await service.update({
       organizationId: "org-1",
       id: "vm-secret-1",
@@ -532,21 +560,35 @@ describe("virtual model schemas, API format compatibility, and access policy pat
             },
           ],
         },
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 100,
+              config: {
+                headers: {
+                  set: {
+                    "x-secret-tag": { secret: true, value: "" },
+                  },
+                },
+              },
+            },
+          ],
+        },
       ],
       session: { user: { id: "user-1", role: "OWNER" } } as never,
     });
-    const afterUpdateSet = (
-      persistedSteps as Array<{
-        targets: Array<{
-          config?: {
-            headers?: {
-              set?: Record<string, { secret: boolean; value: string }>;
-            };
-          };
-        }>;
-      }>
-    )[0]?.targets[0]?.config?.headers?.set;
-    expect(afterUpdateSet?.["x-secret-tag"]?.value).toBe(previousCiphertext);
+    const afterUpdateSteps = persistedSteps as typeof storedSteps;
+    expect(
+      afterUpdateSteps[0]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
+        ?.value,
+    ).toBe(previousPrimaryCiphertext);
+    expect(
+      afterUpdateSteps[1]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
+        ?.value,
+    ).toBe(previousFallbackCiphertext);
 
     // Repointing to a different model refuses to silently carry over the secret.
     await expect(

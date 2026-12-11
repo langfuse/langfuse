@@ -386,38 +386,49 @@ function prepareStepsForStorage(
   steps: GatewayVirtualModelStep[],
   existingSteps: readonly GatewayVirtualModelStep[] | undefined,
 ): GatewayVirtualModelStep[] {
-  // Index previously stored headers by target destination `(connectionId, model)`
-  // so secret values cannot silently carry over if a target is repointed to a
-  // different connection or model.
-  const existingHeadersByTarget = new Map<
+  // Index previously stored headers by `(stepIndex, connectionId, model)` so
+  // repeated destinations across steps never overwrite each other's secrets,
+  // with a fallback for unique `(connectionId, model)` targets when a step is
+  // reordered without changing destination.
+  const existingByStepAndTarget = new Map<
     string,
     Map<string, GatewayVirtualModelHeaderValue>
   >();
-  for (const step of existingSteps ?? []) {
+  const existingByUniqueTarget = new Map<
+    string,
+    Map<string, GatewayVirtualModelHeaderValue> | "ambiguous"
+  >();
+  for (const [stepIndex, step] of (existingSteps ?? []).entries()) {
     for (const target of step.targets) {
       const set = target.config?.headers?.set;
       if (!set) continue;
-      const targetKey = `${target.connectionId}\0${target.model.trim()}`;
-      const map =
-        existingHeadersByTarget.get(targetKey) ??
-        new Map<string, GatewayVirtualModelHeaderValue>();
+      const model = target.model.trim();
+      const targetKey = `${target.connectionId}\0${model}`;
+      const stepTargetKey = `${stepIndex}\0${targetKey}`;
+      const headerMap = new Map<string, GatewayVirtualModelHeaderValue>();
       for (const [name, headerObj] of Object.entries(set)) {
-        map.set(name.trim().toLowerCase(), headerObj);
+        headerMap.set(name.trim().toLowerCase(), headerObj);
       }
-      existingHeadersByTarget.set(targetKey, map);
+      existingByStepAndTarget.set(stepTargetKey, headerMap);
+      existingByUniqueTarget.set(
+        targetKey,
+        existingByUniqueTarget.has(targetKey) ? "ambiguous" : headerMap,
+      );
     }
   }
 
-  return steps.map((step) => ({
+  return steps.map((step, stepIndex) => ({
     strategy: step.strategy,
     targets: step.targets.map((target) => {
       const model = target.model.trim();
+      const targetKey = `${target.connectionId}\0${model}`;
       const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
         target.config,
       );
-      const existingHeaders = existingHeadersByTarget.get(
-        `${target.connectionId}\0${model}`,
-      );
+      const uniqueMatch = existingByUniqueTarget.get(targetKey);
+      const existingHeaders =
+        existingByStepAndTarget.get(`${stepIndex}\0${targetKey}`) ??
+        (uniqueMatch && uniqueMatch !== "ambiguous" ? uniqueMatch : undefined);
       const storedConfig = encryptConfigHeadersForStorage(
         normalizedConfig,
         existingHeaders,

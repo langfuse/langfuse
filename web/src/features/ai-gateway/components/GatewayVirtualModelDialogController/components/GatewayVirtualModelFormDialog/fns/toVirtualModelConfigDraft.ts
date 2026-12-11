@@ -70,7 +70,7 @@ function toTypedRuleValue(value: GatewayVirtualModelJsonValue): {
   valueType: VirtualModelBodyValueType;
   value: string;
 } {
-  if (typeof value === "string") {
+  if (typeof value === "string" && value.length > 0) {
     return { valueType: "string", value };
   }
   if (typeof value === "number") {
