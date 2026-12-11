@@ -25,6 +25,7 @@ export const GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH = 128;
 export const GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN =
   /^[^.[\]\s]+(?:\[\*\])?(?:\.[^.[\]\s]+(?:\[\*\])?)*$/;
 
+/** Aligned with `ai-gateway` defaults (`DEFAULT_MAX_EXECUTION_SECONDS` = 600s, `DEFAULT_STALL_TIMEOUT_SECONDS` = 120s); runtime further clamps to the gateway's configured limits. */
 export const GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS = 1_000;
 export const GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS = 600_000;
 export const GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS = 120_000;

@@ -363,8 +363,9 @@ const MAX_TARGET_PARAM_JSON_BYTES: usize = 16 * 1024;
 const MAX_TARGET_DROP_PARAMS: usize = 32;
 const MAX_TARGET_DROP_PARAM_BYTES: usize = 128;
 const MIN_TARGET_TIMEOUT_MS: u64 = 1_000;
-const MAX_TARGET_TIMEOUT_MS: u64 = 600_000;
-const MAX_TARGET_TTFT_TIMEOUT_MS: u64 = 120_000;
+const MAX_TARGET_TIMEOUT_MS: u64 = (crate::config::DEFAULT_MAX_EXECUTION_SECONDS as u64) * 1_000;
+const MAX_TARGET_TTFT_TIMEOUT_MS: u64 =
+    (crate::config::DEFAULT_STALL_TIMEOUT_SECONDS as u64) * 1_000;
 const MAX_TARGET_RETRIES: u8 = 3;
 const MAX_FALLBACK_STATUS_CODES: usize = 20;
 const MAX_TARGET_HEADERS: usize = 20;
@@ -1152,6 +1153,11 @@ fn valid_target_request_config(config: &TargetRequestConfig) -> bool {
     }
     if let Some(ttft_timeout_ms) = config.ttft_timeout_ms
         && !(MIN_TARGET_TIMEOUT_MS..=MAX_TARGET_TTFT_TIMEOUT_MS).contains(&ttft_timeout_ms)
+    {
+        return false;
+    }
+    if let (Some(timeout_ms), Some(ttft_timeout_ms)) = (config.timeout_ms, config.ttft_timeout_ms)
+        && ttft_timeout_ms > timeout_ms
     {
         return false;
     }

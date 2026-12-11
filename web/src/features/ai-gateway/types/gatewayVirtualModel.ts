@@ -253,7 +253,20 @@ export const GatewayVirtualModelConfigSchema = z
       .optional(),
     headers: GatewayVirtualModelHeaderConfigSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((config, ctx) => {
+    if (
+      config.timeoutMs !== undefined &&
+      config.ttftTimeoutMs !== undefined &&
+      config.ttftTimeoutMs > config.timeoutMs
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ttftTimeoutMs"],
+        message: "First-token timeout cannot exceed request timeout",
+      });
+    }
+  });
 export type GatewayVirtualModelConfig = z.infer<
   typeof GatewayVirtualModelConfigSchema
 >;

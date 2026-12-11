@@ -16,6 +16,7 @@ import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
+  GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
@@ -381,6 +382,9 @@ function RetriesSection({
   const addCodes = (raw: string) => {
     let nextCodes = [...draft.fallbackOn];
     for (const token of raw.split(/[\s,]+/)) {
+      if (nextCodes.length >= GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES) {
+        break;
+      }
       const normalized = token.trim().toLowerCase();
       const valid = /^[45]\d{2}$/.test(normalized) || normalized === "5xx";
       const coveredBy5xx =
@@ -525,8 +529,11 @@ function RetriesSection({
       </div>
 
       <p className="text-muted-foreground text-xs">
-        First-token timeout is for streaming and skipped on the last fallback.
-        Retries back off exponentially and honor Retry-After up to 5 s.
+        Timeouts cannot exceed the gateway&apos;s configured limits (default 600
+        s request / 120 s first-token). First-token timeout applies to streaming
+        and is skipped on the last fallback. Up to{" "}
+        {GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries per step with exponential
+        backoff honoring Retry-After up to 5 s.
       </p>
     </div>
   );

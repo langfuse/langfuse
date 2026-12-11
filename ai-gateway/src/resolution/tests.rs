@@ -2469,6 +2469,7 @@ fn rejects_v3_forbidden_headers_reserved_params_and_invalid_bounds() {
         serde_json::json!({ "timeout_ms": 500 }),
         serde_json::json!({ "timeout_ms": 700_000 }),
         serde_json::json!({ "ttft_timeout_ms": 200_000 }),
+        serde_json::json!({ "timeout_ms": 5_000, "ttft_timeout_ms": 10_000 }),
         serde_json::json!({ "retries": 4 }),
         serde_json::json!({ "fallback_status_codes": [] }),
         serde_json::json!({ "fallback_status_codes": [200] }),

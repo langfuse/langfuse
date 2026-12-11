@@ -725,18 +725,16 @@ async fn execute_single_attempt(
     let fallback_status_codes =
         request_config.and_then(|config| config.fallback_status_codes.as_deref());
     let attempt_started = Instant::now();
+    let default_deadline = default_attempt_headers_deadline(attempts, execution, attempt_started);
     let timeout_deadline =
-        attempt_headers_deadline(attempts, execution, request_config, attempt_started);
+        attempt_headers_deadline(default_deadline, request_config, attempt_started);
     // Final fallback attempt keeps the full timeout (never cut off by TTFT).
+    // TTFT is clamped by the gateway's already-configured deadline so a virtual
+    // model can only tighten timeouts, never extend them.
     let ttft_deadline = (attempts.streaming && has_next_attempt)
         .then(|| request_config.and_then(|config| config.ttft_timeout_ms))
         .flatten()
-        .map(|ms| {
-            execution
-                .permit
-                .deadline
-                .min(attempt_started + Duration::from_millis(ms))
-        });
+        .map(|ms| default_deadline.min(attempt_started + Duration::from_millis(ms)));
     let headers_deadline =
         ttft_deadline.map_or(timeout_deadline, |ttft| timeout_deadline.min(ttft));
 
@@ -963,20 +961,12 @@ fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) 
 
 /// A stream, or a call that does not generate, that goes quiet before its
 /// headers is stalled. A non-streamed generation sends nothing until the whole
-/// response is generated, so it uses the remaining `permit.deadline` unless
-/// the target configures an explicit `timeout_ms`.
-fn attempt_headers_deadline(
+/// response is generated, so it uses the remaining `permit.deadline`.
+fn default_attempt_headers_deadline(
     attempts: &ForwardAttempts,
     execution: &InFlight,
-    request_config: Option<&TargetRequestConfig>,
     attempt_started: Instant,
 ) -> Instant {
-    if let Some(timeout_ms) = request_config.and_then(|config| config.timeout_ms) {
-        return execution
-            .permit
-            .deadline
-            .min(attempt_started + Duration::from_millis(timeout_ms));
-    }
     if attempts.streaming || !attempts.route.captures_generation() {
         execution
             .permit
@@ -985,6 +975,20 @@ fn attempt_headers_deadline(
     } else {
         execution.permit.deadline
     }
+}
+
+/// Target `timeout_ms` can only tighten the attempt deadline below the
+/// gateway's already-configured `stall_timeout` / `max_execution_time`.
+fn attempt_headers_deadline(
+    default_deadline: Instant,
+    request_config: Option<&TargetRequestConfig>,
+    attempt_started: Instant,
+) -> Instant {
+    request_config
+        .and_then(|config| config.timeout_ms)
+        .map_or(default_deadline, |timeout_ms| {
+            default_deadline.min(attempt_started + Duration::from_millis(timeout_ms))
+        })
 }
 
 async fn send_one_attempt(

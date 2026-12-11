@@ -265,6 +265,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       { dropParams: ["stream"] },
       { timeoutMs: 500 },
       { ttftTimeoutMs: 200_000 },
+      { timeoutMs: 5_000, ttftTimeoutMs: 10_000 },
       { retries: 4 },
       { fallbackStatusCodes: [200] },
     ]) {

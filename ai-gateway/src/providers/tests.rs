@@ -2298,3 +2298,72 @@ async fn virtual_model_v3_last_target_with_retries_returns_upstream_429_when_ret
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     assert_eq!(body.as_ref(), br#"{"error":"rate_limited"}"#);
 }
+
+#[tokio::test]
+async fn virtual_model_v3_streaming_timeout_cannot_exceed_configured_gateway_stall_timeout() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] =
+        br#"{"model":"route:coding","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |request| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            let _ = to_bytes(request.into_body(), 4096).await.unwrap();
+            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                // Primary stalls before sending headers.
+                pending::<()>().await;
+            }
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "text/event-stream")
+                .body(Body::from(
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+
+    // Target requests a 60s timeout, but the gateway is configured with a 150ms
+    // stall_timeout; the gateway's configured timeout must win and fail over promptly.
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::AnthropicMessages,
+        json!([
+            anthropic_v3_step(
+                "conn-1",
+                "claude-primary",
+                Some(json!({ "timeout_ms": 60_000 }))
+            ),
+            anthropic_v3_step("conn-2", "claude-fallback", None),
+        ]),
+    )
+    .await;
+
+    let limits = ProviderLimits {
+        execution: ExecutionLimits {
+            max_execution_time: Duration::from_secs(10),
+            stall_timeout: Duration::from_millis(150),
+        },
+    };
+    let relay = ProviderTransport::for_test(format!("{}/v1", upstream.url), limits);
+    let started = Instant::now();
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::AnthropicMessages,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        true,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "expected stall_timeout clamp, took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
