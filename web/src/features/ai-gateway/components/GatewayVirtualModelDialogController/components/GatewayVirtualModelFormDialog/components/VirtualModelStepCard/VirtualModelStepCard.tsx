@@ -1,4 +1,5 @@
 import { type ChangeEvent } from "react";
+import { clsx } from "clsx";
 import {
   ChevronDown,
   ChevronUp,
@@ -11,7 +12,6 @@ import { TextActionButton } from "@/src/components/TextActionButton/TextActionBu
 import { Card } from "@/src/components/design-system/Card/Card";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
@@ -244,42 +244,27 @@ export function VirtualModelStepCard({
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-1">
-            {isWeightedSplit ? (
-              <div className="flex items-center gap-2">
-                <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-                  Model
-                </span>
-                <span className="text-muted-foreground w-24 text-left text-xs">
-                  Traffic
-                </span>
-                <span className="w-14 shrink-0" aria-hidden />
-              </div>
-            ) : null}
-
-            <div className="flex flex-col gap-2">
-              {step.targets.map((target, targetIndex) => (
-                <VirtualModelTargetRow
-                  key={targetIndex}
-                  targetIndex={targetIndex}
-                  targetCount={step.targets.length}
-                  target={target}
-                  isWeightedSplit={isWeightedSplit}
-                  isOverridesOpen={openTargetIndex === targetIndex}
-                  optionByValue={optionByValue}
-                  selectOptions={selectOptions}
-                  selectedKeys={selectedKeys}
-                  targetError={targetErrors?.[targetIndex]}
-                  weightSumError={weightSumError}
-                  configState={targetConfigStates?.[targetIndex]}
-                  onModelChange={handleTargetModelChange}
-                  onWeightChange={handleWeightChange}
-                  onConfigChange={handleTargetConfigChange}
-                  onToggleOverrides={onToggleTargetOverrides}
-                  onRemoveTarget={handleRemoveTarget}
-                />
-              ))}
-            </div>
+          <div className="flex flex-col gap-2">
+            {step.targets.map((target, targetIndex) => (
+              <VirtualModelTargetRow
+                key={targetIndex}
+                targetIndex={targetIndex}
+                target={target}
+                isWeightedSplit={isWeightedSplit}
+                isOverridesOpen={openTargetIndex === targetIndex}
+                optionByValue={optionByValue}
+                selectOptions={selectOptions}
+                selectedKeys={selectedKeys}
+                targetError={targetErrors?.[targetIndex]}
+                weightSumError={weightSumError}
+                configState={targetConfigStates?.[targetIndex]}
+                onModelChange={handleTargetModelChange}
+                onWeightChange={handleWeightChange}
+                onConfigChange={handleTargetConfigChange}
+                onToggleOverrides={onToggleTargetOverrides}
+                onRemoveTarget={handleRemoveTarget}
+              />
+            ))}
           </div>
 
           {(weightSumError ?? errorMessage) ? (
@@ -307,7 +292,6 @@ export function VirtualModelStepCard({
 
 function VirtualModelTargetRow({
   targetIndex,
-  targetCount,
   target,
   isWeightedSplit,
   isOverridesOpen,
@@ -324,7 +308,6 @@ function VirtualModelTargetRow({
   onRemoveTarget,
 }: {
   targetIndex: number;
-  targetCount: number;
   target: VirtualModelStepTargetDraft;
   isWeightedSplit: boolean;
   isOverridesOpen: boolean;
@@ -398,58 +381,76 @@ function VirtualModelTargetRow({
     onConfigChange(targetIndex, nextDraft);
   };
 
+  const hasFieldError = Boolean(targetError || weightSumError);
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <SelectInput
-            value={currentValue}
-            options={effectiveOptions}
-            placeholder="Select a model"
-            search={{ placeholder: "Search models..." }}
-            emptyMessage="No models available."
-            error={Boolean(targetError)}
-            noCapture
-            onValueChange={handleModelValueChange}
-          />
-        </div>
-
-        {isWeightedSplit ? (
-          <div className="flex w-24 shrink-0 items-center gap-1">
-            <Input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={targetCount === 2 ? 99 : 100}
-              step={1}
-              aria-label={`Traffic percentage for model ${targetIndex + 1}`}
-              value={target.weight === 0 ? "" : String(target.weight)}
-              onChange={handleWeightInputChange}
-              error={Boolean(weightSumError)}
+    <div className="flex flex-col gap-1">
+      <div
+        className={clsx(
+          "grid items-center",
+          isWeightedSplit
+            ? "grid-cols-[minmax(0,1fr)_auto] gap-x-2"
+            : "grid-cols-1",
+        )}
+      >
+        <div
+          className={clsx(
+            "bg-background flex h-8 min-w-0 items-stretch overflow-hidden border focus-within:ring-3",
+            hasFieldError
+              ? "border-destructive focus-within:ring-destructive/40"
+              : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
+            isOverridesOpen ? "rounded-t-md" : "rounded-md",
+          )}
+        >
+          <div className="min-w-0 flex-1 [&>*]:h-full [&>*]:rounded-none [&>*]:border-0 [&>*]:shadow-none [&>*]:ring-0 [&>*]:focus-within:ring-0">
+            <SelectInput
+              value={currentValue}
+              options={effectiveOptions}
+              placeholder="Select a model"
+              search={{ placeholder: "Search models..." }}
+              emptyMessage="No models available."
+              noCapture
+              onValueChange={handleModelValueChange}
             />
-            <span className="text-muted-foreground shrink-0 text-xs">%</span>
           </div>
-        ) : null}
 
-        <div className="relative flex shrink-0 items-center">
-          <IconButton
-            type="button"
-            icon={SlidersHorizontal}
-            label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
-            variant={isOverridesOpen ? "subtle" : "ghost"}
-            size="sm"
-            onClick={handleToggleClick}
-          />
-          {showDot ? (
-            <span
-              aria-hidden
-              className={
-                hasConfigError
-                  ? "bg-destructive pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
-                  : "bg-primary-accent pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
-              }
-            />
+          {isWeightedSplit ? (
+            <label className="border-input focus-within:bg-accent/50 flex shrink-0 cursor-text items-center gap-1 border-l px-2.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label={`Traffic percentage for model ${targetIndex + 1}`}
+                value={target.weight === 0 ? "" : String(target.weight)}
+                onChange={handleWeightInputChange}
+                className="text-foreground w-7 border-0 bg-transparent p-0 text-right font-mono text-sm tabular-nums outline-hidden"
+              />
+              <span className="text-muted-foreground text-sm">%</span>
+            </label>
           ) : null}
+
+          <button
+            type="button"
+            aria-label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
+            aria-expanded={isOverridesOpen}
+            onClick={handleToggleClick}
+            className={clsx(
+              "border-input focus-visible:ring-ring relative flex h-full shrink-0 cursor-pointer items-center justify-center border-l px-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset",
+              isOverridesOpen
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            <SlidersHorizontal size="base" aria-hidden />
+            {showDot ? (
+              <span
+                aria-hidden
+                className={clsx(
+                  "pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full",
+                  hasConfigError ? "bg-destructive" : "bg-primary-accent",
+                )}
+              />
+            ) : null}
+          </button>
         </div>
 
         {isWeightedSplit ? (
@@ -462,19 +463,22 @@ function VirtualModelTargetRow({
             onClick={handleRemoveClick}
           />
         ) : null}
+
+        {isOverridesOpen ? (
+          <div className="col-start-1">
+            <VirtualModelConfigEditor
+              attached
+              draft={target.configDraft}
+              errors={configState?.errors ?? {}}
+              hasOverrides={hasOverrides}
+              onChange={handleConfigDraftChange}
+              onCollapse={handleToggleClick}
+            />
+          </div>
+        ) : null}
       </div>
 
       {targetError ? <FormError message={targetError} /> : null}
-
-      {isOverridesOpen ? (
-        <VirtualModelConfigEditor
-          draft={target.configDraft}
-          errors={configState?.errors ?? {}}
-          hasOverrides={hasOverrides}
-          onChange={handleConfigDraftChange}
-          onCollapse={handleToggleClick}
-        />
-      ) : null}
     </div>
   );
 }

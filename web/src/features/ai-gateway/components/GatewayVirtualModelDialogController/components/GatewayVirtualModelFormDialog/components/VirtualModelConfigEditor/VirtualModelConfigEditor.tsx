@@ -90,6 +90,7 @@ export type VirtualModelConfigEditorProps = {
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
   hasOverrides: boolean;
+  attached?: boolean;
   defaultOpenSection?: SectionKey | null;
   onChange: (nextDraft: VirtualModelConfigDraft) => void;
   onCollapse: () => void;
@@ -99,6 +100,7 @@ export function VirtualModelConfigEditor({
   draft,
   errors,
   hasOverrides,
+  attached = false,
   defaultOpenSection = "body",
   onChange,
   onCollapse,
@@ -143,7 +145,13 @@ export function VirtualModelConfigEditor({
   };
 
   return (
-    <div className="border-input bg-background flex flex-col overflow-hidden rounded-md border">
+    <div
+      className={
+        attached
+          ? "border-input bg-background flex flex-col overflow-hidden rounded-b-md border border-t-0"
+          : "border-input bg-background flex flex-col overflow-hidden rounded-md border"
+      }
+    >
       <div className="border-border flex items-center gap-1 border-b py-1 pr-1 pl-3">
         <span className="text-muted-foreground flex-1 text-xs">
           Overrides for this model only
