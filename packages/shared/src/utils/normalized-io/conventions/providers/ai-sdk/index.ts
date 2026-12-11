@@ -11,8 +11,10 @@ import {
 import {
   filePartFromMediaReference,
   mediaTypeFromDataUri,
+  normalizeMediaPartsFromString,
   parseMediaReference,
 } from "../../../core/normalize/message-parts/media";
+import { reasoningPart } from "../../../core/normalize/message-parts/reasoning";
 import { toolCallPart } from "../../../core/normalize/message-parts/tool-calls";
 import { toolResultOutput } from "../../../core/normalize/message-parts/tool-results";
 import {
@@ -22,6 +24,7 @@ import {
 import type {
   FilePart,
   FinishReason,
+  NormalizedMessagePart,
   ToolResultPart,
   ToolResultOutput,
 } from "../../../types";
@@ -29,6 +32,7 @@ import type {
   IOConvention,
   MessageSource,
   PartHandler,
+  SiblingPartContribution,
   ToolDefinitionCarrier,
   ToolDefinitionSource,
 } from "../../io-convention";
@@ -268,6 +272,37 @@ function aiSdkToolDefinitionSources(
   ];
 }
 
+/**
+ * AI SDK `generateText` results and steps (also logged by Mastra) carry the answer as a top-level `text`,
+ * with `reasoningText` / `reasoning` beside it, next to `toolCalls`. Read them only when `content` or
+ * `parts` gave no text, so shapes that carry both are unchanged.
+ */
+function aiSdkResultText(
+  value: Record<string, unknown>,
+  baseParts: readonly NormalizedMessagePart[],
+): SiblingPartContribution[] {
+  const resultShaped =
+    Array.isArray(value.toolCalls) ||
+    Array.isArray(value.tool_calls) ||
+    typeof value.role === "string";
+  const text = optionalString(value.text);
+  if (!resultShaped || !text || baseParts.some((part) => part.type === "text"))
+    return [];
+  const reasoning =
+    optionalString(value.reasoningText) ?? optionalString(value.reasoning);
+  const hasReasoning = baseParts.some((part) => part.type === "reasoning");
+  return [
+    {
+      sourceKey: "text",
+      slot: "before-content",
+      parts: [
+        ...(reasoning && !hasReasoning ? [reasoningPart(reasoning)] : []),
+        ...normalizeMediaPartsFromString(text),
+      ],
+    },
+  ];
+}
+
 export const aiSdkProvider = {
   name: "ai-sdk",
   claimMessages: (root, kind): MessageSource[] => {
@@ -302,6 +337,7 @@ export const aiSdkProvider = {
   // UIMessages carry a `parts` array; camelCase `toolCalls` siblings appear
   // in AI-SDK-flavored (and koog) logging.
   messageLikeKeys: new Set(["parts", "toolCalls"]),
+  collectSiblingParts: aiSdkResultText,
   typedParts: AI_SDK_PART_HANDLERS,
   collectToolDefinitionSources: aiSdkToolDefinitionSources,
 } satisfies IOConvention;
