@@ -8,12 +8,13 @@ import {
 
 export default withMiddlewares({
   DELETE: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationLlmApiKeys:CUD",
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const query = DeleteLlmConnectionV1Query.parse(req.query);
     await new LlmConnectionService().delete({

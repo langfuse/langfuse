@@ -33,13 +33,14 @@ function parseQuery(req: NextApiRequest, res: NextApiResponse) {
 
 export default withStablePublicApiMiddlewares({
   GET: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationModels:read",
       { errorContract: structuredPublicApiErrorContract },
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
     const query = parseQuery(req, res);
     if (!query) return;
 
@@ -55,13 +56,14 @@ export default withStablePublicApiMiddlewares({
   },
 
   DELETE: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationModels:CUD",
       { errorContract: structuredPublicApiErrorContract },
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
     const query = parseQuery(req, res);
     if (!query) return;
 

@@ -1,10 +1,11 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
+import { BaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { deleteApiKey } from "@/src/features/apiKey/apiKeyService";
+import { type ServiceContext } from "@/src/features/context/service";
+import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export const validateQueryParams = (
   query: unknown,
@@ -20,22 +21,19 @@ export const validateQueryParams = (
   return validation.data;
 };
 
-/** handleDeleteApiKey revokes a project key and records the authenticating actor. */
+/** handleDeleteApiKey deletes a project's API key as the caller */
 export async function handleDeleteApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   projectId: string,
   apiKeyId: string,
-  ctx: AuthorizationContext,
+  ctx: ServiceContext,
 ) {
-  const [deleted] = await deleteApiKeys(withPrisma(ctx), {
-    id: apiKeyId,
-    isInAppAgentKey: false,
-    projectId,
-  });
-
-  if (!deleted) {
-    return res.status(404).json({ message: "API key not found" });
+  try {
+    await deleteApiKey({ ctx, input: { id: apiKeyId, owner: { projectId } } });
+  } catch (error) {
+    if (!(error instanceof BaseError) || error.httpCode >= 500) throw error;
+    return writeProjectError(res, error);
   }
 
   logger.info(

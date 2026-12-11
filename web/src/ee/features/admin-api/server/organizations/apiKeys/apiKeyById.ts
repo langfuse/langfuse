@@ -1,10 +1,12 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
+import { BaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKey } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
+import { writeOrgError } from "@/src/features/public-api/server/writeError";
 
 export const validateQueryParams = (
   query: unknown,
@@ -20,20 +22,21 @@ export const validateQueryParams = (
   return validation.data;
 };
 
+/** handleDeleteApiKey deletes an organization's API key as the instance admin */
 export async function handleDeleteApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   organizationId: string,
   apiKeyId: string,
 ) {
-  const [deleted] = await deleteApiKeys(withPrisma(adminContext()), {
-    id: apiKeyId,
-    isInAppAgentKey: false,
-    orgId: organizationId,
-  });
-
-  if (!deleted) {
-    return res.status(404).json({ error: "API key not found" });
+  try {
+    await deleteApiKey({
+      ctx: withPrisma(adminContext()),
+      input: { id: apiKeyId, owner: { orgId: organizationId } },
+    });
+  } catch (error) {
+    if (!(error instanceof BaseError) || error.httpCode >= 500) throw error;
+    return writeOrgError(res, error);
   }
 
   logger.info(

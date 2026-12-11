@@ -31,7 +31,7 @@ import {
   type AuthorizationContext,
   type PrincipalOrganization,
 } from "@/src/features/auth/policy/types";
-import { type PrismaContext } from "@/src/features/context/withPrisma";
+import { type PrismaContext } from "@/src/features/context/prisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
 

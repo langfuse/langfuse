@@ -2,14 +2,14 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
-import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import {
   validateQueryParams,
   handleDeleteApiKey,
 } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys/apiKeyById";
-import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
-import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import {
+  authenticateOrganizationApiRequest,
+  projectErrorContract,
+} from "@/src/features/public-api/server/authenticateOrganizationApiRequest";
 
 /** handler deletes project keys for authorized organization credentials. */
 export default async function handler(
@@ -24,13 +24,13 @@ export default async function handler(
       return;
     }
 
-    const authCheck = await enforceAuth({
+    const auth = await authenticateOrganizationApiRequest(
       req,
-      action: "apiKeys:CUD",
-    });
-    if (!authCheck.success) {
-      return writeProjectError(res, authCheck.error);
-    }
+      res,
+      "apiKeys:CUD",
+      { errorContract: projectErrorContract },
+    );
+    if (!auth) return;
 
     const params = validateQueryParams(req.query);
     if (!params) {
@@ -39,30 +39,10 @@ export default async function handler(
 
     const { projectId, apiKeyId } = params;
 
-    if (
-      !hasEntitlementBasedOnPlan({
-        plan: authCheck.scope.plan,
-        entitlement: "admin-api",
-      })
-    ) {
-      return res.status(403).json({
-        error: "This feature is not available on your current plan.",
-      });
-    }
-
-    const rateLimitCheck =
-      await RateLimitService.getInstance().rateLimitRequest(
-        authCheck.scope,
-        "public-api",
-      );
-    if (rateLimitCheck?.isRateLimited()) {
-      return rateLimitCheck.sendRestResponseIfLimited(res);
-    }
-
     const project = await prisma.project.findFirst({
       where: {
         id: projectId,
-        orgId: authCheck.scope.orgId,
+        orgId: auth.scope.orgId,
       },
     });
 
@@ -79,7 +59,7 @@ export default async function handler(
           res,
           projectId,
           apiKeyId,
-          authCheck.ctx,
+          auth.ctx,
         );
       default:
         res.status(405).json({ message: "Method Not Allowed" });

@@ -53,7 +53,7 @@ export function ConnectedGatewayApiKeysTable({
   });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
-  const revoke = api.aiGateway.revokeApiKey.useMutation();
+  const revoke = api.apiKeys.delete.useMutation();
   const organization = useQueryOrganization();
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
 
@@ -121,7 +121,7 @@ export function ConnectedGatewayApiKeysTable({
       error={revoke.error?.message}
       onAfterDismiss={revoke.reset}
       onConfirm={async (apiKeyId) => {
-        await revoke.mutateAsync({ orgId: organizationId, id: apiKeyId });
+        await revoke.mutateAsync({ id: apiKeyId });
         capture("ai_gateway:api_key_revoked", { orgId: organizationId });
         const remainingCount = (apiKeysQuery.data?.totalCount ?? 1) - 1;
         const lastPageIndex = Math.max(
