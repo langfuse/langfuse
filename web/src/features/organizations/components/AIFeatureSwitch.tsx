@@ -124,8 +124,6 @@ export default function AIFeatureSwitch() {
           title="Enable AI powered features for your organization"
           description={dataUseText.map((segment, index) => {
             switch (segment.type) {
-              case "text":
-                return segment.content;
               case "emphasis":
                 return <i key={index}>{segment.content}</i>;
               case "link":
@@ -141,6 +139,8 @@ export default function AIFeatureSwitch() {
                     <SquareArrowOutUpRight size="sm" />
                   </a>
                 );
+              default:
+                return segment.content;
             }
           })}
           checked={isAIFeatureSwitchEnabled}
