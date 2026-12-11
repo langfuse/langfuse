@@ -8,6 +8,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
+import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import {
   GATEWAY_MCP_DETAIL_TABS,
@@ -62,19 +63,33 @@ export function GatewayMcpServerDetailPage() {
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
   });
 
+  const isServerQueryEnabled =
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    access.showMcp &&
+    !access.showNotDeployedNotice &&
+    !deleteMutation.isSuccess &&
+    (access.canManageGateway || access.isIngestionConfigured !== false);
+
   const serverQuery = api.aiGateway.mcp.getById.useQuery(
     {
       orgId: organizationId ?? "",
       id: serverId ?? "",
     },
     {
-      enabled:
-        organizationId !== undefined &&
-        serverId !== undefined &&
-        access.showMcp &&
-        !access.showNotDeployedNotice &&
-        !deleteMutation.isSuccess &&
-        (access.canManageGateway || access.isIngestionConfigured !== false),
+      enabled: isServerQueryEnabled,
+      retry: false,
+      meta: { silentHttpCodes: [404] },
+    },
+  );
+
+  const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
+    {
+      orgId: organizationId ?? "",
+      id: serverId ?? "",
+    },
+    {
+      enabled: isServerQueryEnabled && Boolean(serverQuery.data),
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
@@ -148,7 +163,13 @@ export function GatewayMcpServerDetailPage() {
   }
 
   const { server, gatewayBaseUrl } = serverQuery.data;
-  const tabsProps = buildDetailTabs(organizationId, server.id, activeTab);
+  const toolsCount = toolsQuery.data ? toolsQuery.data.tools.length : undefined;
+  const tabsProps = buildDetailTabs(
+    organizationId,
+    server.id,
+    activeTab,
+    toolsCount,
+  );
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
@@ -215,6 +236,24 @@ export function GatewayMcpServerDetailPage() {
         tabsProps,
       }}
     >
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.tools ? (
+        <ConnectedGatewayMcpServerToolsTab
+          organizationId={organizationId}
+          serverId={server.id}
+          isLoading={toolsQuery.isPending}
+          data={toolsQuery.data}
+          queryError={
+            toolsQuery.isError
+              ? (toolsQuery.error?.message ?? "Could not load tools.")
+              : null
+          }
+          isToolsCapabilityDisabled={server.disabledCapabilities.includes(
+            "TOOLS",
+          )}
+          canManage={access.canManageGateway}
+        />
+      ) : null}
+
       {activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="max-w-3xl">
@@ -231,7 +270,9 @@ export function GatewayMcpServerDetailPage() {
             />
           </div>
         </div>
-      ) : (
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.settings ? (
         <ConfirmationDialogController
           title={`Delete ${server.name}`}
           text={`Delete the "${server.name}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`}
@@ -269,7 +310,7 @@ export function GatewayMcpServerDetailPage() {
             />
           )}
         </ConfirmationDialogController>
-      )}
+      ) : null}
     </Page>
   );
 }
@@ -284,10 +325,13 @@ function ServerDetailSkeleton() {
 }
 
 function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {
+  if (tab === GATEWAY_MCP_DETAIL_TABS.connect) {
+    return GATEWAY_MCP_DETAIL_TABS.connect;
+  }
   if (tab === GATEWAY_MCP_DETAIL_TABS.settings) {
     return GATEWAY_MCP_DETAIL_TABS.settings;
   }
-  return GATEWAY_MCP_DETAIL_TABS.connect;
+  return GATEWAY_MCP_DETAIL_TABS.tools;
 }
 
 function haveSameCapabilities(
@@ -303,12 +347,24 @@ function buildDetailTabs(
   organizationId: string,
   serverId: string,
   activeTab: GatewayMcpDetailTab,
+  toolsCount: number | undefined,
 ): PageTabsProps {
   const href = buildGatewayMcpServerPath(organizationId, serverId);
   return {
     activeTab,
     tabs: [
-      { value: GATEWAY_MCP_DETAIL_TABS.connect, label: "Connect", href },
+      {
+        value: GATEWAY_MCP_DETAIL_TABS.tools,
+        label: "Tools",
+        count: toolsCount,
+        href,
+      },
+      {
+        value: GATEWAY_MCP_DETAIL_TABS.connect,
+        label: "Connect",
+        href,
+        querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
+      },
       {
         value: GATEWAY_MCP_DETAIL_TABS.settings,
         label: "Settings",
