@@ -362,14 +362,14 @@ async function createProvider(): Promise<Provider> {
       // Discovery may be cached, so its URLs take the configured issuer's
       // origin, never the request's (possibly forwarded) host.
       const { origin } = new URL(getIssuer());
-      for (const [key, value] of Object.entries(body)) {
-        if (
+      ctx.body = Object.fromEntries(
+        Object.entries(body).map(([key, value]) =>
           typeof value === "string" &&
           (key.endsWith("_endpoint") || key === "jwks_uri")
-        ) {
-          body[key] = `${origin}${new URL(value).pathname}`;
-        }
-      }
+            ? [key, `${origin}${new URL(value).pathname}`]
+            : [key, value],
+        ),
+      );
     }
   });
   provider.on("server_error", (_ctx, error) => {
