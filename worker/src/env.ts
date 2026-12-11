@@ -183,6 +183,11 @@ const EnvSchema = z.object({
     .positive()
     .max(1_000)
     .default(120),
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRACE_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(50 * 1024 * 1024),
   QUEUE_CONSUMER_TOPICS_TRACE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
