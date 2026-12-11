@@ -19,7 +19,9 @@ export const formatIntervalSeconds = (seconds: number, scale = 2) => {
 
   if (hrs > 0) return `${hrs}h ${pad(mins)}m ${pad(secs)}s`;
   if (mins > 0) return `${mins}m ${pad(secs)}s`;
-  return `${seconds.toFixed(scale)}s`;
+  const roundedSeconds = Number(seconds.toFixed(scale));
+  if (roundedSeconds >= 60) return "1m 00s";
+  return `${roundedSeconds.toFixed(scale)}s`;
 };
 
 export const formatApproximateDuration = (secondsRemaining: number) => {
