@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type {
   EarlySetupOutcome,
   SetupPageName,
 } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
+import {
+  selectVisit,
+  useSetupVisitStore,
+} from "@/src/features/onboarding/tracingSetup/store/setupVisitStore";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
@@ -50,7 +54,7 @@ export function useTracingPageView(
   return tracingPageView({ isPending, hasTracingConfigured, isWaitOver });
 }
 
-/** Whether this project's first answer has taken longer than the wait; when such an answer lands, one event says how the early setup ended. */
+/** Whether this project's first answer has taken longer than the wait, counted from when any tracing page first saw the check run; when such an answer lands, one event says how the early setup ended. */
 function useCheckWait(check: {
   projectId: string;
   pageName: SetupPageName;
@@ -59,25 +63,40 @@ function useCheckWait(check: {
 }) {
   const { projectId, pageName, isPending, outcome } = check;
   const capture = usePostHogClientCapture();
-  const [waitOverFor, setWaitOverFor] = useState<string | null>(null);
-  const startedAt = useRef(0);
+  const startedAt = useSetupVisitStore(
+    (store) => selectVisit(projectId)(store).checkStartedAt,
+  );
+  const { startCheck, endCheck } = useSetupVisitStore((store) => store.actions);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!isPending) return;
-    startedAt.current = performance.now();
-    const timer = setTimeout(
-      () => setWaitOverFor(projectId),
-      EARLY_ONBOARDING_AFTER_MS,
-    );
+    if (!isPending || !projectId) return;
+    startCheck(projectId, Date.now());
+    const began =
+      selectVisit(projectId)(useSetupVisitStore.getState()).checkStartedAt ??
+      Date.now();
+    const remaining = began + EARLY_ONBOARDING_AFTER_MS - Date.now();
+    // another page, or the project's earlier visit, already waited it out
+    if (remaining <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), remaining);
     return () => clearTimeout(timer);
-  }, [isPending, projectId]);
+  }, [isPending, projectId, startCheck]);
   useEffect(() => {
-    if (isPending || waitOverFor !== projectId) return;
-    setWaitOverFor(null);
+    if (isPending || startedAt === null) return;
+    endCheck(projectId);
+    const checkMs = Date.now() - startedAt;
+    if (checkMs < EARLY_ONBOARDING_AFTER_MS) return;
     capture("onboarding:tracing_setup_early_resolved", {
       pageName,
       outcome,
-      checkMs: Math.round(performance.now() - startedAt.current),
+      checkMs,
     });
-  }, [isPending, waitOverFor, projectId, pageName, outcome, capture]);
-  return waitOverFor === projectId;
+  }, [isPending, startedAt, projectId, pageName, outcome, endCheck, capture]);
+  return (
+    isPending &&
+    startedAt !== null &&
+    now - startedAt >= EARLY_ONBOARDING_AFTER_MS
+  );
 }

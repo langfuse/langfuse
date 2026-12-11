@@ -7,6 +7,10 @@ import type { ApiKeys, TracingSetupAction, TracingSetupState } from "../types";
 type ProjectVisit = {
   /** The setup was on screen in this visit, so a first trace now earns "First trace received". */
   isSetupShown: boolean;
+  /** "Setup viewed" went out for this project in this visit; a pick before the check answers sends it without marking the setup shown. */
+  isViewReported: boolean;
+  /** When a tracing page first saw this project's first-trace check without an answer, so every tracing page waits from the same moment; null once it answers. */
+  checkStartedAt: number | null;
   /** Where the setup is: leaving the page and coming back shows it as it was. */
   setup: TracingSetupState;
   /** The keys made in this visit, secret included; Langfuse shows a secret only once, so leaving the page keeps them. */
@@ -21,6 +25,10 @@ type SetupVisitState = {
   visits: Record<string, ProjectVisit>;
   actions: {
     markSetupShown: (projectId: string) => void;
+    markViewReported: (projectId: string) => void;
+    /** Keeps the first start: a second page on the same running check waits from it. */
+    startCheck: (projectId: string, at: number) => void;
+    endCheck: (projectId: string) => void;
     dispatch: (projectId: string, action: TracingSetupAction) => void;
     saveKeys: (projectId: string, keys: ApiKeys) => void;
     markFirstTraceReported: (projectId: string) => void;
@@ -30,6 +38,8 @@ type SetupVisitState = {
 
 const EMPTY_VISIT: ProjectVisit = {
   isSetupShown: false,
+  isViewReported: false,
+  checkStartedAt: null,
   setup: INITIAL_TRACING_SETUP,
   keys: null,
   isFirstTraceReported: false,
@@ -56,6 +66,14 @@ export const useSetupVisitStore = create<SetupVisitState>()((set) => {
     actions: {
       markSetupShown: (projectId) =>
         update(projectId, () => ({ isSetupShown: true })),
+      markViewReported: (projectId) =>
+        update(projectId, () => ({ isViewReported: true })),
+      startCheck: (projectId, at) =>
+        update(projectId, (visit) => ({
+          checkStartedAt: visit.checkStartedAt ?? at,
+        })),
+      endCheck: (projectId) =>
+        update(projectId, () => ({ checkStartedAt: null })),
       dispatch: (projectId, action) =>
         update(projectId, (visit) => ({
           setup: tracingSetupReducer(visit.setup, action),

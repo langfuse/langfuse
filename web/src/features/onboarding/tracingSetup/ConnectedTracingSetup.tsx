@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
@@ -50,29 +50,39 @@ export function ConnectedTracingSetup({
   const prompt = tracingSetupPrompt.build({});
   const setupPath = state.step === "setup" ? state.path : null;
 
-  /** Marks the setup shown and sends "setup viewed", once per project per visit. */
-  const reportViewed = () => {
-    // Read the store, not the render's copy: strict mode runs the effect below twice on mount.
-    if (selectVisit(projectId)(useSetupVisitStore.getState()).isSetupShown)
-      return;
-    markSetupShown(projectId);
-    capture("onboarding:tracing_setup_viewed", {
-      // null when the key list is unknown: no right to read it, the read failed, or it hasn't landed yet
-      hasApiKeys:
-        keys.status === "noAccess" ||
-        keys.status === "error" ||
-        keys.status === "loading"
-          ? null
-          : keys.status === "existing" || keys.status === "ready",
-      pageName,
-    });
-  };
+  const markViewReported = useSetupVisitStore(
+    (store) => store.actions.markViewReported,
+  );
+  const hasApiKeys =
+    keys.status === "noAccess" ||
+    keys.status === "error" ||
+    keys.status === "loading"
+      ? null
+      : keys.status === "existing" || keys.status === "ready";
 
-  // After the keys are known, so "hasApiKeys" is true to what the user sees; a pick before the check answers reports it first.
+  /** Sends "setup viewed", once per project per visit; reads the store, not the render's copy, as strict mode runs the effect below twice on mount. */
+  const reportViewed = useCallback(() => {
+    if (selectVisit(projectId)(useSetupVisitStore.getState()).isViewReported)
+      return;
+    markViewReported(projectId);
+    // hasApiKeys is null when the key list is unknown: no right to read it, the read failed, or it hasn't landed yet
+    capture("onboarding:tracing_setup_viewed", { hasApiKeys, pageName });
+  }, [projectId, hasApiKeys, pageName, markViewReported, capture]);
+
+  // Once the check says no traces and the keys are known, so "hasApiKeys" is true to what the user sees. Only then does the setup count as shown for "First trace received"; a pick before that sends "setup viewed" alone.
   const isKeysKnown = keys.status !== "loading";
   useEffect(() => {
-    if (isKeysKnown && isNoTracesConfirmed) reportViewed();
-  });
+    if (!isKeysKnown || !isNoTracesConfirmed) return;
+    reportViewed();
+    if (!selectVisit(projectId)(useSetupVisitStore.getState()).isSetupShown)
+      markSetupShown(projectId);
+  }, [
+    isKeysKnown,
+    isNoTracesConfirmed,
+    projectId,
+    reportViewed,
+    markSetupShown,
+  ]);
 
   const createKeysIfNone = () => {
     if (keys.status === "none") return createKeys("pathPick");
