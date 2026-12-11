@@ -41,7 +41,7 @@
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
 - Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
-- Session evals gate: `src/server/evals/sessionEvalsConfig.ts` holds the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
+- Session evals gate: `isSessionEvalsProjectEnabled` checks the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first
