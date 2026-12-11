@@ -993,7 +993,7 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          const { principal, policies } = await toAuthorizationContext(
+          const { principal, policies } = await getAuthorizationContext(
             dbUser,
             organizationMemberships,
           );
@@ -1415,8 +1415,8 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** toAuthorizationContext resolves a session user's principal and policies */
-async function toAuthorizationContext(
+/** getAuthorizationContext resolves a session user's principal and policies */
+async function getAuthorizationContext(
   user: Omit<SessionCredential["user"], "organizationMemberships"> | null,
   organizationMemberships: SessionCredential["user"]["organizationMemberships"],
 ): Promise<Pick<Session, "principal" | "policies">> {
