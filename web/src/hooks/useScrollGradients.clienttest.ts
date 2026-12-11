@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useScrollGradients } from "./useScrollGradients";
@@ -39,9 +40,14 @@ describe("useScrollGradients", () => {
     expect(result.current.bottom).toBe(true);
   });
 
-  it("keeps measuring through a transient callback-ref detach", () => {
-    vi.stubGlobal("ResizeObserver", Observer);
-    vi.stubGlobal("MutationObserver", Observer);
+  it("keeps measuring through a same-turn callback-ref detach and reattach", async () => {
+    const disconnect = vi.fn();
+    class TrackingObserver {
+      observe() {}
+      disconnect = disconnect;
+    }
+    vi.stubGlobal("ResizeObserver", TrackingObserver);
+    vi.stubGlobal("MutationObserver", TrackingObserver);
 
     const { result } = renderHook(() =>
       useScrollGradients<HTMLDivElement>(true),
@@ -53,10 +59,17 @@ describe("useScrollGradients", () => {
     });
     expect(result.current.bottom).toBe(true);
     expect(result.current.top).toBe(false);
+    disconnect.mockClear();
 
-    act(() => {
-      result.current.register(null);
+    await act(async () => {
+      flushSync(() => {
+        result.current.register(null);
+      });
+      result.current.register(viewport);
+      await Promise.resolve();
     });
+
+    expect(disconnect).not.toHaveBeenCalled();
 
     viewport.scrollTop = 50;
     act(() => {
