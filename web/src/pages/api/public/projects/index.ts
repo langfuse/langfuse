@@ -5,14 +5,15 @@ import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import {
-  OAUTH_INVALID_TOKEN_CHALLENGE,
-  presentsOAuthAccessToken,
-} from "@/src/features/oauth/server/config";
   __dangerouslySkipAuthz,
   enforceAuth,
   type AccessResult,
 } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import {
+  OAUTH_INVALID_TOKEN_CHALLENGE,
+  presentsOAuthAccessToken,
+} from "@/src/features/oauth/server/config";
 import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 export default async function handler(
@@ -29,13 +30,16 @@ export default async function handler(
   }
 
   if (req.method === "GET") {
-      const oauth = presentsOAuthAccessToken(req.headers.authorization);
-      if (oauth && status === 401) {
+    const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
+    if (!auth.success) {
+      if (
+        auth.error.httpCode === 401 &&
+        presentsOAuthAccessToken(req.headers.authorization)
+      ) {
         res.setHeader("WWW-Authenticate", OAUTH_INVALID_TOKEN_CHALLENGE);
       }
-        message:
-          status === 403 && !oauth ? projectKeyRequired : auth.error.message,
-    const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
+      return writeProjectError(res, auth.error);
+    }
     if (!auth.success) return writeProjectError(res, auth.error);
     if (auth.scope.projectId) {
       const access = checkAccess({
@@ -45,7 +49,6 @@ export default async function handler(
       });
       if (!access.success) return writeProjectError(res, access.error);
     }
-    // project:read guarantees a project-scoped credential, so projectId is always set.
 
     try {
       // Do not apply rate limits as it can break applications on lower tier plans when using auth_check in prod

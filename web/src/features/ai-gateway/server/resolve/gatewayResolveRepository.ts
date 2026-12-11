@@ -212,6 +212,7 @@ export class GatewayResolveRepository {
       organization,
     };
   }
+
   }
 
   findVirtualModelsForOrganization(organizationId: string) {

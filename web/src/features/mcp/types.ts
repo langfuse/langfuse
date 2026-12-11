@@ -33,8 +33,7 @@ import type { TasksExtension } from "@modelcontextprotocol/server/ext/tasks";
  * @see /web/src/features/rbac/README.md - RBAC patterns
  */
 export interface ServerContext {
-   * The project a tool call runs against: the API key's project, the one the
-   * connection pins, or the one the call names.
+  /** The project the credential pins: an API key's project, or the one an OAuth connection names; absent for organization keys and organization-wide OAuth connections until a tool call names one */
   projectId?: string;
 
   /** Organization ID from authenticated API key */
@@ -77,15 +76,6 @@ export interface ServerContext {
   auth: AuthorizationContext;
 }
 
-/**
- * The context of a connection, before a tool call picks its project. A
- * project API key or a pinned OAuth connection (`?projectId=` or the
- * `langfuse-project-id` header) fixes `projectId`; an OAuth token that covers
- * an organization leaves it unset, and each tool call names its project.
- */
-export type McpConnectionContext = Omit<ServerContext, "projectId"> & {
-  projectId?: string;
-};
 /** AuthorizedServerContext is a ServerContext whose tool call was authorized in projectId. */
 export type AuthorizedServerContext = ServerContext & { projectId: string };
 

@@ -9,7 +9,6 @@ import { canCallWithoutWriteApproval } from "@langfuse/shared/in-app-agent/serve
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
-import type { McpConnectionContext } from "../types";
 import type { McpTaskKind } from "../core/tasks";
 import type { ServerContext } from "../types";
 import type { McpToolset } from "./toolsets";
@@ -79,7 +78,6 @@ export interface McpFeatureModule {
   tools: readonly RegisteredTool[];
 
   /** Whether the feature is offered in the given context (entitlements, flags). */
-  isEnabled?: (context: McpConnectionContext) => boolean | Promise<boolean>;
   isEnabled?: (context: ServerContext) => boolean | Promise<boolean>;
 
   /** Tasks this feature's tools start, served through tasks/get and tasks/cancel. */
@@ -157,7 +155,6 @@ if (reservedProjectIdTool) {
 
 /** getEnabledTools lists the tools enabled in context, adding a projectId argument when no project is bound. */
 export async function getEnabledTools(
-  context: McpConnectionContext,
   context: ServerContext,
 ): Promise<RegisteredTool[]> {
   const enabled = await Promise.all(
@@ -242,7 +239,6 @@ function listedProjectIds(context: ServerContext): string[] {
  */
 export async function getEnabledTool(
   name: string,
-  context: McpConnectionContext,
   context: ServerContext,
 ): Promise<RegisteredTool | undefined> {
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
@@ -264,7 +260,6 @@ export async function getEnabledTool(
  */
 export function canCallTool(
   tool: RegisteredTool,
-  context: McpConnectionContext,
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
