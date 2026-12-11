@@ -11,11 +11,9 @@ import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_MCP_AUTH_LABELS,
   GATEWAY_MCP_CAPABILITY_LABELS,
-  GATEWAY_MCP_STATUS_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import { getGatewayMcpServerInitials } from "@/src/features/ai-gateway/fns/getGatewayMcpServerInitials";
-import { getGatewayMcpStatusBadgeColor } from "@/src/features/ai-gateway/fns/getGatewayMcpStatusBadgeColor";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export type GatewayMcpServersTableProps = {
@@ -127,34 +125,10 @@ const capabilitiesColumn = createTableColumn<
   },
 });
 
-const statusColumn = createTableColumn<
-  GatewayMcpServerRow,
-  GatewayMcpServerRow["status"]
->({
-  accessorFn: (row) => row.status,
-  id: "status",
-  header: "Status",
-  size: 120,
-  minSize: 100,
-  enableResizing: false,
-  loadingCell: <SkeletonText length={8} />,
-  renderCell: (status) => {
-    if (!status) return null;
-    return (
-      <Badge
-        color={getGatewayMcpStatusBadgeColor(status)}
-        size="md"
-        text={GATEWAY_MCP_STATUS_LABELS[status]}
-      />
-    );
-  },
-});
-
 const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
   serverColumn,
   authColumn,
   capabilitiesColumn,
-  statusColumn,
 ];
 
 export function GatewayMcpServersTable({

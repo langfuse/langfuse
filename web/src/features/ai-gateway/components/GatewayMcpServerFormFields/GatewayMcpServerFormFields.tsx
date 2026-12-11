@@ -6,8 +6,8 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import {
@@ -21,14 +21,14 @@ import {
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import { toggleGatewayMcpCapability } from "@/src/features/ai-gateway/fns/toggleGatewayMcpCapability";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
-import type { GatewayMcpServerStatus } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 type SectionKey = "server" | "auth" | "capabilities";
 
 const DEFAULT_AUTH_METHOD = GATEWAY_MCP_AUTH_METHODS[0]!;
+const SERVER_SLUG_HINT =
+  "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __).";
 
 export type GatewayMcpServerFormFieldsProps = {
-  mode: "create" | "edit";
   form: UseFormReturn<GatewayMcpServerFormValues>;
   endpointUrl: string;
   readOnly?: boolean;
@@ -41,7 +41,6 @@ export type GatewayMcpServerFormFieldsProps = {
  * into section 2 without changing the surrounding form.
  */
 export function GatewayMcpServerFormFields({
-  mode,
   form,
   endpointUrl,
   readOnly = false,
@@ -85,25 +84,25 @@ export function GatewayMcpServerFormFields({
         open={openSections.server}
         onOpenChange={(nextOpen) => toggleSection("server", nextOpen)}
         headerEnd={
-          openSections.server ? undefined : (
-            <span
-              className="ph-no-capture text-muted-foreground truncate text-xs"
-              title={serverSummary}
-            >
-              {serverSummary}
-            </span>
-          )
+          <span className="flex min-w-0 items-center gap-1.5">
+            <InfoHint
+              label="Server name requirements"
+              content={SERVER_SLUG_HINT}
+            />
+            {openSections.server ? null : (
+              <span
+                className="ph-no-capture text-muted-foreground truncate text-xs"
+                title={serverSummary}
+              >
+                {serverSummary}
+              </span>
+            )}
+          </span>
         }
       >
         <div className="flex flex-col gap-4 pt-2">
           <div className="flex flex-col gap-1.5">
-            <FormField
-              control={form.control}
-              name="name"
-              label="Name"
-              required
-              description="URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __)."
-            >
+            <FormField control={form.control} name="name" label="Name" required>
               {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
                 <Input
                   id={id}
@@ -150,24 +149,6 @@ export function GatewayMcpServerFormFields({
               />
             )}
           </FormField>
-
-          {mode === "edit" ? (
-            <FormField control={form.control} name="status" label="Status">
-              {({ id, inputDescribedById, value, onChange, onBlur }) => (
-                <SwitchInput
-                  id={id}
-                  aria-describedby={inputDescribedById}
-                  checked={value === "ENABLED"}
-                  disabled={readOnly}
-                  description={getStatusDescription(value)}
-                  onBlur={onBlur}
-                  onCheckedChange={(checked) =>
-                    onChange(checked ? "ENABLED" : "DISABLED")
-                  }
-                />
-              )}
-            </FormField>
-          ) : null}
         </div>
       </Stepper>
 
@@ -287,15 +268,4 @@ export function GatewayMcpServerFormFields({
       ) : null}
     </div>
   );
-}
-
-function getStatusDescription(status: GatewayMcpServerStatus) {
-  switch (status) {
-    case "ENABLED":
-      return "Enabled. The gateway forwards requests to this MCP server.";
-    case "DISABLED":
-      return "Disabled. Requests to this MCP server are rejected until re-enabled.";
-    case "ERROR":
-      return "Server is in an error state. Enable to resume forwarding requests.";
-  }
 }

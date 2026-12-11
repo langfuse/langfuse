@@ -7,7 +7,6 @@ import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getG
 import {
   GatewayMcpCapabilitySchema,
   GatewayMcpServerNameSchema,
-  GatewayMcpServerStatusSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
@@ -44,7 +43,6 @@ const gatewayMcpServerFormSchema = z.object({
       });
     }
   }),
-  status: GatewayMcpServerStatusSchema,
   disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
 });
 

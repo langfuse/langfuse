@@ -16,7 +16,6 @@ import {
 const DEFAULT_FORM_VALUES: GatewayMcpServerFormValues = {
   name: "",
   url: "",
-  status: "ENABLED",
   disabledCapabilities: [],
 };
 
@@ -60,16 +59,13 @@ export function GatewayMcpServerDialogController({
               orgId: organizationId,
               name: values.name.trim(),
               url: values.url.trim(),
-              status: "ENABLED",
               disabledCapabilities: values.disabledCapabilities,
             });
             await invalidateMcpServers({ updatedServerId: created.id });
             closeDialog();
             resetMutation();
             await router.push(
-              buildGatewayMcpServerPath(organizationId, created.id, {
-                created: true,
-              }),
+              buildGatewayMcpServerPath(organizationId, created.id),
             );
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-mcp-servers");

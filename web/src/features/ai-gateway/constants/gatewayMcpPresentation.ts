@@ -1,7 +1,6 @@
 import type {
   GatewayMcpAuthType,
   GatewayMcpCapability,
-  GatewayMcpServerStatus,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export const GATEWAY_MCP_PROTOCOL_VERSION = "2026-07-28";
@@ -13,21 +12,14 @@ export const GATEWAY_MCP_AUTH_METHODS: ReadonlyArray<{
 }> = [
   {
     value: "NONE",
-    label: "None",
+    label: "Public",
     description: "Public server, no credentials sent.",
   },
 ];
 
 export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
-  NONE: "None",
+  NONE: "Public",
 };
-
-export const GATEWAY_MCP_STATUS_LABELS: Record<GatewayMcpServerStatus, string> =
-  {
-    ENABLED: "Enabled",
-    DISABLED: "Disabled",
-    ERROR: "Error",
-  };
 
 export const GATEWAY_MCP_CAPABILITY_LABELS: Record<
   GatewayMcpCapability,

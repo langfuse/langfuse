@@ -1,20 +1,6 @@
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 
-const SAMPLE_SOURCES = [
-  {
-    initials: "GH",
-    toneClass: "bg-category-blue-highlight/30 text-category-blue-foreground",
-  },
-  {
-    initials: "LI",
-    toneClass:
-      "bg-category-violet-highlight/30 text-category-violet-foreground",
-  },
-  {
-    initials: "SE",
-    toneClass: "bg-category-amber-highlight/30 text-category-amber-foreground",
-  },
-] as const;
+const SAMPLE_SOURCES = ["GH", "LI", "SE"] as const;
 
 /** Empty state for the Virtual servers tab until virtual MCP servers are supported. */
 export function GatewayMcpVirtualServersEmptyState() {
@@ -29,12 +15,12 @@ export function GatewayMcpVirtualServersEmptyState() {
           aria-hidden="true"
         >
           <div className="flex flex-col gap-2">
-            {SAMPLE_SOURCES.map((source) => (
+            {SAMPLE_SOURCES.map((initials) => (
               <span
-                key={source.initials}
-                className={`flex size-8 items-center justify-center rounded-md font-mono text-xs font-bold ${source.toneClass}`}
+                key={initials}
+                className="bg-muted text-foreground flex size-8 items-center justify-center rounded-md border font-mono text-xs font-bold"
               >
-                {source.initials}
+                {initials}
               </span>
             ))}
           </div>

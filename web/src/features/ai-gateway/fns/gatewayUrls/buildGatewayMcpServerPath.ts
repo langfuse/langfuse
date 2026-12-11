@@ -7,17 +7,10 @@ export function buildGatewayMcpServerPath(
   serverId: string,
   options?: {
     tab?: GatewayMcpDetailTab;
-    created?: boolean;
   },
 ) {
   const basePath = `${buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.mcp)}/${encodeURIComponent(serverId)}`;
-  const params = new URLSearchParams();
-  if (options?.tab) {
-    params.set("tab", options.tab);
-  }
-  if (options?.created) {
-    params.set("created", "1");
-  }
-  const query = params.toString();
-  return query ? `${basePath}?${query}` : basePath;
+  if (!options?.tab) return basePath;
+  const params = new URLSearchParams({ tab: options.tab });
+  return `${basePath}?${params.toString()}`;
 }
