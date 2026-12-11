@@ -1,43 +1,16 @@
 import { useMemo } from "react";
-import { X } from "@langfuse/icons";
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import {
-  DropdownMenu,
-  type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
-import { ScoreTag } from "@/src/components/ScoreTag";
 import { WidgetContent } from "@/src/features/widgets/components/InlineWidget";
 import { type QueryType } from "@langfuse/shared/query";
 import { type MetricOption } from "@/src/features/experiments/types/charts";
 import { buildWidgetConfigFromId } from "@/src/features/experiments/utils/charts";
-import { SCORE_LEVEL_TAGS } from "@/src/features/experiments/constants/charts";
 import { MetricStripMessage } from "@/src/components/metric-strip/MetricStripMessage";
-import {
-  METRIC_STRIP_TRIGGER_CLASS,
-  MetricStripTrigger,
-  metricStripTriggerClasses,
-} from "@/src/components/metric-strip/MetricStripTrigger";
-import { cn } from "@/src/utils/tailwind";
 import { type ExperimentChartSlot } from "@/src/features/experiments/hooks/useExperimentCharts";
-
-const CHART_TYPE_LABELS: Record<ExperimentChartSlot["chartType"], string> = {
-  line: "Line",
-  bar: "Bar",
-};
+import { ExperimentMetricStripHeader } from "./ExperimentMetricStripHeader";
 
 const EMPTY_PLOT = (
   <MetricStripMessage message="No values for these experiments" />
 );
+
 export function ExperimentMetricStrip({
   projectId,
   experiments,
@@ -142,112 +115,25 @@ export function ExperimentMetricStrip({
     };
   }, [widgetConfig, orderedExperiments, fromTimestamp, toTimestamp]);
 
-  const chartTypeItems: DropdownMenuItemDefinition[] = [
-    {
-      type: "radio",
-      id: "line",
-      title: CHART_TYPE_LABELS.line,
-      checked: slot.chartType === "line",
-      onSelect: () => onChartTypeChange("line"),
-    },
-    {
-      type: "radio",
-      id: "bar",
-      title: CHART_TYPE_LABELS.bar,
-      checked: slot.chartType === "bar",
-      onSelect: () => onChartTypeChange("bar"),
-    },
-  ];
-
   return (
     <section
       className="group/chart flex h-full min-h-[130px] min-w-0 flex-col"
       aria-label={`Chart: ${label}`}
     >
-      <div className="flex min-h-8 min-w-0 items-center gap-1.5 pr-1 pl-2">
-        <div className="min-w-0 flex-1">
-          <Select value={slot.metricId} onValueChange={onMetricChange}>
-            <SelectTrigger
-              aria-label="Chart metric"
-              className={cn(
-                METRIC_STRIP_TRIGGER_CLASS,
-                metricStripTriggerClasses.metric,
-                "h-auto w-auto max-w-full justify-start border-0 bg-transparent p-0 shadow-none focus:ring-0 focus:ring-offset-0",
-              )}
-              hideDownIcon
-            >
-              <SelectValue>
-                <span className="truncate" title={label}>
-                  {label}
-                </span>
-              </SelectValue>
-              {showLevels && selectedOption?.level && (
-                <ScoreTag level={SCORE_LEVEL_TAGS[selectedOption.level]} />
-              )}
-              <DropdownIndicator size="sm" nudge />
-            </SelectTrigger>
-            <SelectContent>
-              {!selectedOption && (
-                <SelectItem value={slot.metricId} disabled>
-                  {label} (unavailable)
-                </SelectItem>
-              )}
-              {(["Scores", "Base Metrics"] as const).map((group) => (
-                <SelectGroup key={group}>
-                  <SelectLabel className="text-xs font-bold">
-                    {group}
-                  </SelectLabel>
-                  {availableMetricOptions
-                    .filter((option) => option.group === group)
-                    .map((option) => (
-                      <SelectItem
-                        key={option.id}
-                        value={option.id}
-                        textValue={option.label}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          {showLevels && option.level && (
-                            <ScoreTag level={SCORE_LEVEL_TAGS[option.level]} />
-                          )}
-                          {option.label}
-                        </span>
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {!isCategorical && (
-          <DropdownMenu
-            ariaLabel="Chart type"
-            placement="bottom-end"
-            items={chartTypeItems}
-          >
-            {({ getTriggerProps }) => (
-              <div className="flex shrink-0 items-center opacity-0 group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100">
-                <MetricStripTrigger
-                  {...getTriggerProps()}
-                  ariaLabel="Chart type"
-                  label={CHART_TYPE_LABELS[slot.chartType]}
-                  variant="aggregation"
-                />
-              </div>
-            )}
-          </DropdownMenu>
-        )}
-        {canRemove && (
-          <div className="flex shrink-0 items-center opacity-0 group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100">
-            <IconButton
-              icon={X}
-              label={`Remove ${label} chart`}
-              size="sm"
-              onClick={onRemove}
-            />
-          </div>
-        )}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <ExperimentMetricStripHeader
+        availableMetricOptions={availableMetricOptions}
+        selectedOption={selectedOption}
+        metricId={slot.metricId}
+        label={label}
+        chartType={slot.chartType}
+        isCategorical={isCategorical}
+        showLevels={showLevels}
+        canRemove={canRemove}
+        onMetricChange={onMetricChange}
+        onChartTypeChange={onChartTypeChange}
+        onRemove={onRemove}
+      />
+      <div className="flex min-h-0 flex-1 flex-col px-4">
         {selectedOption && query && widgetConfig && experiments.length > 0 ? (
           <WidgetContent
             projectId={projectId}
