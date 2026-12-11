@@ -45,12 +45,14 @@ export function ReportReader({
   state,
   renderBlock,
   reportsPath,
+  search,
 }: {
   reportPath: string;
   revision?: number;
   state: ReaderState;
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
   reportsPath?: string;
+  search?: string;
 }) {
   const headerActions = state.type === "ready" && state.history.length > 0 && (
     <Sheet>
@@ -59,6 +61,7 @@ export function ReportReader({
       </SheetTrigger>
       <ReportRevisionHistorySheet
         reportPath={reportPath}
+        search={search}
         revision={state.report.number}
         history={state.history}
         documentId={state.document?.id}
@@ -109,6 +112,7 @@ export function ReportReader({
                   documents={state.report.documents}
                   documentId={state.document?.id}
                   reportPath={reportPath}
+                  search={search}
                   revision={revision}
                 />
               )}

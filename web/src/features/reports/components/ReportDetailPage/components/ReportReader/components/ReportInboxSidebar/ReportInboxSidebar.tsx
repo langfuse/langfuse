@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import Link from "next/link";
 import { ArrowUpDown } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -25,12 +26,14 @@ export function ReportInboxSidebar({
   documentId,
   reportPath,
   revision,
+  search,
 }: {
   layout: InboxLayout;
   documents: Report["documents"];
   documentId?: string;
   reportPath: string;
   revision?: number;
+  search?: string;
 }) {
   const [sort, setSort] = useState("");
   const propertyDisplay = layout.propertyDisplay;
@@ -98,7 +101,7 @@ export function ReportInboxSidebar({
           return (
             <li key={id}>
               <Link
-                href={`${reportPath}/${encodeURIComponent(id)}${revision ? `?revision=${revision}` : ""}`}
+                href={reportDocumentHref(reportPath, id, revision, search)}
                 aria-current={id === documentId ? "page" : undefined}
                 className="hover:bg-accent/60 focus-visible:ring-ring aria-[current=page]:bg-accent block w-full rounded-md px-2.5 py-2 text-sm focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >

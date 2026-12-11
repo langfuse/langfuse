@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import Link from "next/link";
 import {
   SheetClose,
@@ -12,6 +13,7 @@ export function ReportRevisionHistorySheet({
   revision,
   history,
   documentId,
+  search,
 }: {
   reportPath: string;
   revision?: number;
@@ -22,6 +24,7 @@ export function ReportRevisionHistorySheet({
     documentIds?: string[];
   }[];
   documentId?: string;
+  search?: string;
 }) {
   return (
     <SheetContent
@@ -36,7 +39,14 @@ export function ReportRevisionHistorySheet({
           <li key={number}>
             <SheetClose asChild>
               <Link
-                href={`${reportPath}${documentId && documentIds?.includes(documentId) ? `/${encodeURIComponent(documentId)}` : ""}?revision=${number}`}
+                href={reportDocumentHref(
+                  reportPath,
+                  documentId && documentIds?.includes(documentId)
+                    ? documentId
+                    : undefined,
+                  number,
+                  search,
+                )}
                 aria-current={number === revision ? "page" : undefined}
                 className="hover:bg-accent aria-[current=page]:bg-accent flex min-h-11 items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
               >

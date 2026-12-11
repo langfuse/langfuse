@@ -1,3 +1,4 @@
+import { useRouter } from "next/router";
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
@@ -17,6 +18,8 @@ export function ConnectedReportReader({
   revision?: number;
   readPath: ResolvedReadPath;
 }) {
+  const { asPath } = useRouter();
+  const search = asPath.split("#", 1)[0].split("?").slice(1).join("?");
   const ref = { projectId, reportId };
   const { view, history } = useReportReader(ref, documentId, revision);
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
@@ -43,6 +46,7 @@ export function ConnectedReportReader({
   return (
     <ReportReader
       reportsPath={reportsPath}
+      search={search}
       reportPath={reportPath}
       revision={revision}
       state={state}
