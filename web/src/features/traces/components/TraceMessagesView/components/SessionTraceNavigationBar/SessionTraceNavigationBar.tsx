@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
 import { ChevronLeft, ChevronRight } from "@langfuse/icons";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
 import {
@@ -73,7 +72,6 @@ export function SessionTraceNavigationBar({
       <div className="flex shrink-0 items-center gap-0.5">
         <SessionArrow
           label="Previous trace in session"
-          shortcut={["Shift", "K"]}
           icon={<ChevronLeft size="sm" />}
           href={previousHref}
           shallow={previousShallow}
@@ -81,7 +79,6 @@ export function SessionTraceNavigationBar({
         />
         <SessionArrow
           label="Next trace in session"
-          shortcut={["Shift", "J"]}
           icon={<ChevronRight size="sm" />}
           href={nextHref}
           shallow={nextShallow}
@@ -94,14 +91,12 @@ export function SessionTraceNavigationBar({
 
 function SessionArrow({
   label,
-  shortcut,
   icon,
   href,
   shallow,
   onClick,
 }: {
   label: string;
-  shortcut: readonly ["Shift", "K" | "J"];
   icon: ReactNode;
   href?: LinkProps["href"];
   shallow?: boolean;
@@ -109,34 +104,23 @@ function SessionArrow({
 }) {
   const className =
     "text-foreground-secondary hover:text-foreground-secondary h-6 w-6";
-  return (
-    <Tooltip label={label} shortcut={{ keys: [...shortcut] }}>
-      {({ getTriggerProps }) =>
-        href ? (
-          <Button asChild variant="ghost" size="icon" className={className}>
-            <Link
-              href={href}
-              shallow={shallow}
-              aria-label={label}
-              {...getTriggerProps()}
-            >
-              {icon}
-            </Link>
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={label}
-            disabled={!onClick}
-            className={className}
-            {...getTriggerProps({ onClick })}
-          >
-            {icon}
-          </Button>
-        )
-      }
-    </Tooltip>
+  return href ? (
+    <Button asChild variant="ghost" size="icon" className={className}>
+      <Link href={href} shallow={shallow} aria-label={label}>
+        {icon}
+      </Link>
+    </Button>
+  ) : (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      disabled={!onClick}
+      className={className}
+      onClick={onClick}
+    >
+      {icon}
+    </Button>
   );
 }
 
