@@ -6,7 +6,6 @@ import {
   type AsyncTableData,
 } from "@/src/components/design-system/table/Table";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
-import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, type RouterOutputs } from "@/src/utils/api";
@@ -38,14 +37,6 @@ export function ConnectedReportTable() {
             value: title ?? "",
           },
         }),
-      }),
-      createBadgeTableColumn<ReportRow>({
-        id: "status",
-        header: "Status",
-        accessorFn: ({ revisions: [latest] }) => {
-          if (!latest) return undefined;
-          return latest.publishedAt ? "Published" : "Draft";
-        },
       }),
       createDateTableColumn<ReportRow>({
         accessorKey: "createdAt",

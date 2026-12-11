@@ -89,7 +89,6 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   loadSkill: "Loading skill",
   loadSkillResource: "Loading skill resource",
   patchReportDraft: "Updating report draft",
-  publishReport: "Publishing report",
   queryMetrics: "Checking metrics",
   read: "Reading file",
   renderWidget: "Charting metrics",

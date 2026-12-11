@@ -10,7 +10,7 @@ export const [validateReportTool, handleValidateReport] = defineHaloOnlyTool({
   name: "validateReport",
   action: "reports:read",
   description:
-    "Check whether the latest draft can be published. If valid, pass the returned revision to publishReport.",
+    "Validate the latest saved report revision and return its revision number.",
   baseSchema: schema,
   inputSchema: schema,
   annotations: { readOnlyHint: true },

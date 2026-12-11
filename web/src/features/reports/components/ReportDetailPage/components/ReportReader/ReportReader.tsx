@@ -30,10 +30,7 @@ type ReaderState =
   | { type: "unavailable" }
   | {
       type: "ready";
-      report: Pick<
-        Report,
-        "title" | "number" | "publishedAt" | "layout" | "documents"
-      >;
+      report: Pick<Report, "title" | "number" | "layout" | "documents">;
       history: Revision[];
       refreshFailed?: boolean;
       documentLoading?: boolean;

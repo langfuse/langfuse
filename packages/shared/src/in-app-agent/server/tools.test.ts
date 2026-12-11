@@ -9,22 +9,22 @@ import {
 } from "./mcpPolicy";
 
 describe("createInAppAgentToolPolicy", () => {
-  it("allows readers to inspect reports and owners to publish without approval", () => {
+  it("allows readers to inspect reports and owners to edit without approval", () => {
     const viewer = createInAppAgentToolPolicy({
       userAccess: { projectRole: "VIEWER" },
     });
     expect(viewer.available.has("getReport")).toBe(true);
     expect(viewer.available.has("validateReport")).toBe(true);
-    expect(viewer.available.has("publishReport")).toBe(false);
+    expect(viewer.available.has("patchReportDraft")).toBe(false);
     const owner = createInAppAgentToolPolicy({
       userAccess: { projectRole: "OWNER" },
     });
-    expect(owner.available.has("publishReport")).toBe(true);
-    expect(owner.autoApproved.has("publishReport")).toBe(true);
-    expect(canCallWithoutWriteApproval("publishReport")).toBe(true);
+    expect(owner.available.has("patchReportDraft")).toBe(true);
+    expect(owner.autoApproved.has("patchReportDraft")).toBe(true);
+    expect(canCallWithoutWriteApproval("patchReportDraft")).toBe(true);
     expect(
-      withInAppAgentToolApproval({ langfuse_publishReport: {} }, owner)
-        .langfuse_publishReport,
+      withInAppAgentToolApproval({ langfuse_patchReportDraft: {} }, owner)
+        .langfuse_patchReportDraft,
     ).toEqual({});
   });
   it("lists experiments with promptExperiments:read", () => {

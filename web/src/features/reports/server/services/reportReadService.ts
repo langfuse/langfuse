@@ -28,7 +28,6 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
         take: 1,
         select: {
           number: true,
-          publishedAt: true,
           layout: true,
           documents: {
             select: {
@@ -59,7 +58,6 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   return {
     title: report.title,
     number: revision.number,
-    publishedAt: revision.publishedAt,
     layout,
     selected,
     documents: visible.map(({ documentId, title, properties }) => ({

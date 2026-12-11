@@ -12,7 +12,6 @@ import {
   getReportDocumentTool,
   handleGetReportDocument,
 } from "./tools/getReportDocument";
-import { handlePublishReport, publishReportTool } from "./tools/publishReport";
 import {
   handlePatchReportDraft,
   patchReportDraftTool,
@@ -52,12 +51,11 @@ async function canUseReports(context: ServerContext) {
 export const reportsFeature = {
   name: "reports",
   isEnabled: canUseReports,
-  description: "Author and publish Halo reports.",
+  description: "Author and validate Halo reports.",
   tools: [
     { definition: getReportTool, handler: handleGetReport },
     { definition: getReportDocumentTool, handler: handleGetReportDocument },
     { definition: patchReportDraftTool, handler: handlePatchReportDraft },
     { definition: validateReportTool, handler: handleValidateReport },
-    { definition: publishReportTool, handler: handlePublishReport },
   ],
 } as const satisfies McpFeatureModule;

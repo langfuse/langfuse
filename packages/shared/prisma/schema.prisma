@@ -2855,9 +2855,6 @@ model ReportRevision {
   number      Int
   authorId    String?                    @map("author_id")
   editedAt    DateTime?                  @map("edited_at")
-  /// Null until published. Application code must treat a published revision and its documents as immutable.
-  /// Further edits go into an unpublished revision.
-  publishedAt DateTime?                  @map("published_at")
   layout      Json                       @default("{\"kind\":\"default\"}")
   documents   ReportRevisionDocument[]
 

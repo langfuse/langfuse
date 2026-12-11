@@ -50,11 +50,6 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "reports:read" },
   },
-  publishReport: {
-    approval: "auto",
-    allowWithoutWriteApproval: true,
-    availability: { scope: "reports:CUD" },
-  },
   listAnnotationQueues: {
     approval: "auto",
     availability: { scope: "annotationQueues:read" },

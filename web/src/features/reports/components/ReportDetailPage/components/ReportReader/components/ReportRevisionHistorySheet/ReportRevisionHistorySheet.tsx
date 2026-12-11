@@ -20,7 +20,6 @@ export function ReportRevisionHistorySheet({
   history: {
     number: number;
     editedAt: Date | null;
-    publishedAt: Date | null;
     documentIds?: string[];
   }[];
   documentId?: string;
@@ -53,7 +52,7 @@ export function ReportRevisionHistorySheet({
             </Link>
           </SheetClose>
         </li>
-        {history.map(({ number, editedAt, publishedAt, documentIds }) => (
+        {history.map(({ number, editedAt, documentIds }) => (
           <li key={number}>
             <SheetClose asChild>
               <Link
@@ -69,27 +68,14 @@ export function ReportRevisionHistorySheet({
                 className="hover:bg-accent aria-[current=page]:bg-accent flex min-h-11 items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-bold">
-                    {publishedAt
-                      ? `Published revision ${number}`
-                      : `Draft revision ${number}`}
-                  </span>
-                  {publishedAt ? (
+                  <span className="font-bold">Revision {number}</span>
+                  {editedAt && (
                     <time
-                      dateTime={publishedAt.toISOString()}
+                      dateTime={editedAt.toISOString()}
                       className="text-muted-foreground text-xs"
                     >
-                      {format(publishedAt, "PPp")}
+                      Edited {format(editedAt, "PPp")}
                     </time>
-                  ) : (
-                    editedAt && (
-                      <time
-                        dateTime={editedAt.toISOString()}
-                        className="text-muted-foreground text-xs"
-                      >
-                        Edited {format(editedAt, "PPp")}
-                      </time>
-                    )
                   )}
                 </span>
               </Link>

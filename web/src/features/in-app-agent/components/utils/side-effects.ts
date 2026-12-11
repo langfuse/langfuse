@@ -36,7 +36,6 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getReportDocument: [],
   langfuse_patchReportDraft: ["reports"],
   langfuse_validateReport: [],
-  langfuse_publishReport: ["reports"],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],

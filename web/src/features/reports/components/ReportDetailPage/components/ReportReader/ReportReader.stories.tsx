@@ -117,20 +117,17 @@ export const IssueTracker = meta.story({
             {
               number: 2,
               editedAt: new Date("2026-12-02T12:00:00Z"),
-              publishedAt: null,
               documentIds: documents.map(({ documentId }) => documentId),
             },
             {
               number: 1,
               editedAt: new Date("2026-12-01T11:00:00Z"),
-              publishedAt: new Date("2026-12-01T12:00:00Z"),
               documentIds: ["main"],
             },
           ],
           report: {
             title: "Support issue tracker",
             number: 2,
-            publishedAt: null,
             layout: {
               kind: "inbox",
               documents: documents.map(({ documentId }) => documentId),
@@ -295,14 +292,12 @@ export const ToolLoopRootCause = meta.story({
           {
             number: 1,
             editedAt: new Date("2026-12-01T10:00:00Z"),
-            publishedAt: null,
             documentIds: ["main"],
           },
         ],
         report: {
           title: "Tool loop investigation",
           number: 1,
-          publishedAt: null,
           layout: { kind: "default" },
           documents: [],
         },
@@ -357,7 +352,6 @@ export const SortReplayPrivacy = meta.story({
           report: {
             title: "Private report title sentinel",
             number: 1,
-            publishedAt: null,
             layout: {
               kind: "inbox",
               documents: ["issue"],
@@ -437,26 +431,22 @@ export const RevisionDocumentLinks = meta.story({
           {
             number: 3,
             editedAt: null,
-            publishedAt: null,
             documentIds: ["issue"],
           },
           {
             number: 2,
             editedAt: null,
-            publishedAt: new Date("2026-12-02"),
             documentIds: ["issue"],
           },
           {
             number: 1,
             editedAt: null,
-            publishedAt: new Date("2026-12-01"),
             documentIds: [],
           },
         ],
         report: {
           title: "Report",
           number: 3,
-          publishedAt: null,
           layout: { kind: "inbox", documents: ["issue"] },
           documents: [{ documentId: "issue", title: "Issue", properties: {} }],
         },
@@ -471,13 +461,13 @@ export const RevisionDocumentLinks = meta.story({
     );
     const body = within(document.body);
     await expect(
-      body.getByRole("link", { name: /Draft revision 3/ }),
+      body.getByRole("link", { name: /Revision 3/ }),
     ).toHaveAttribute("href", "/report/issue?revision=3");
     await expect(
-      body.getByRole("link", { name: /Published revision 2/ }),
+      body.getByRole("link", { name: /Revision 2/ }),
     ).toHaveAttribute("href", "/report/issue?revision=2");
     await expect(
-      body.getByRole("link", { name: /Published revision 1/ }),
+      body.getByRole("link", { name: /Revision 1/ }),
     ).toHaveAttribute("href", "/report?revision=1");
   },
 });

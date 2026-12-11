@@ -61,7 +61,6 @@ export async function getReportOverview({
     orderBy: { number: "desc" },
     select: {
       number: true,
-      publishedAt: true,
       layout: true,
       report: { select: { title: true } },
       documents: {
@@ -75,7 +74,6 @@ export async function getReportOverview({
     reportId,
     title: revision.report.title,
     revision: revision.number,
-    publishedAt: revision.publishedAt,
     layout: ReportLayoutSchema.parse(revision.layout),
     documents: revision.documents,
   };

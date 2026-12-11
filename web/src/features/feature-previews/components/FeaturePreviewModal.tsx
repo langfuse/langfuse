@@ -81,7 +81,7 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     description:
       "Show Reports in the project sidebar and enable Halo report tools.",
     details:
-      "Requires Internal view. Halo can read, edit, validate, and publish your reports where you have permission.",
+      "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
   },
 ];
 

@@ -510,7 +510,6 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
   const storedDraft = await caller.draft({ projectId, reportId });
   expect(storedDraft).toMatchObject({
     layout: { kind: "inbox", documents: ["main"], propertyDisplay: display },
-    publishedAt: null,
     documents: [{ documentId: "hidden", jsonl: "" }, { documentId: "main" }],
   });
   const main = storedDraft.documents.find(
@@ -586,7 +585,6 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
     caller.view({ ...ref, revision: approval.revision }),
   ).resolves.toMatchObject({
     number: approval.revision,
-    publishedAt: null,
     document: { title: "Report" },
   });
   await expect(caller.publish({ ...ref, ...approved })).rejects.toMatchObject({
@@ -646,18 +644,17 @@ it("hides report tools from ordinary project credentials", async () => {
     "getReportDocument",
     "patchReportDraft",
     "validateReport",
-    "publishReport",
   ]) {
     expect(listedTools).not.toContain(name);
     await expect(getEnabledTool(name, context)).resolves.toBeUndefined();
   }
 });
 
-it("requires an MCP tool grant to publish a report", () => {
+it("requires an MCP tool grant to edit a report", () => {
   const tool = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "publishReport",
+    ({ definition }) => definition.name === "patchReportDraft",
   );
-  if (!tool) throw new Error("Publication tool is missing");
+  if (!tool) throw new Error("Report editing tool is missing");
   const context: ServerContext = {
     projectId: "project",
     orgId: "organization",
@@ -672,7 +669,7 @@ it("requires an MCP tool grant to publish a report", () => {
     },
     inAppAgent: {
       permissions: "tool-allowlist",
-      allowedToolNames: ["publishReport"],
+      allowedToolNames: ["patchReportDraft"],
     },
   };
   expect(canCallTool(tool, context)).toBe(true);

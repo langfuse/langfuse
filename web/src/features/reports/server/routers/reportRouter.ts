@@ -22,11 +22,7 @@ import {
   ReportLayoutSchema,
   ReportVersionSchema,
 } from "../../schema";
-import {
-  publishReport,
-  readLatestDraft,
-  validateReport,
-} from "../services/reportService";
+import { readLatestDraft, validateReport } from "../services/reportService";
 import {
   queryReportChart,
   queryReportTable,
@@ -107,11 +103,6 @@ export const reportRouter = createTRPCRouter({
         title: true,
         createdAt: true,
         updatedAt: true,
-        revisions: {
-          orderBy: { number: "desc" },
-          take: 1,
-          select: { publishedAt: true },
-        },
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     }),
@@ -123,9 +114,9 @@ export const reportRouter = createTRPCRouter({
     ),
   history: read.input(ref).query(async ({ ctx, input }) => {
     const revisions = await ctx.prisma.$queryRaw<
-      Pick<ReportRevision, "number" | "editedAt" | "publishedAt" | "layout">[]
+      Pick<ReportRevision, "number" | "editedAt" | "layout">[]
     >`
-      SELECT r.number, r.edited_at AS "editedAt", r.published_at AS "publishedAt", r.layout
+      SELECT r.number, r.edited_at AS "editedAt", r.layout
       FROM report_revisions r
       JOIN reports n ON n.id = r.report_id
       WHERE n.id = ${input.reportId} AND n.project_id = ${input.projectId} AND n.owner_id = ${ctx.session.user.id}
@@ -153,15 +144,6 @@ export const reportRouter = createTRPCRouter({
     .input(ref)
     .mutation(({ ctx, input }) =>
       validateReport({ ...input, ownerId: ctx.session.user.id }),
-    ),
-  publish: write
-    .input(ref.extend({ revision: ReportVersionSchema }))
-    .mutation(({ ctx, input }) =>
-      publishReport({
-        ...input,
-        ownerId: ctx.session.user.id,
-        actor: { session: ctx.session },
-      }),
     ),
   chart: read.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({

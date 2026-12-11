@@ -155,7 +155,7 @@ function latestRevisionNumber(tx: Prisma.TransactionClient, ref: ReportRef) {
   });
 }
 
-async function validatePublication(
+async function validateRevision(
   revision: Awaited<ReturnType<typeof readLatestDraft>>,
   projectId: string,
 ) {
@@ -166,7 +166,7 @@ async function validatePublication(
     revision.documents.some(({ documentId }) => !visible.has(documentId))
   ) {
     throw new InvalidRequestError(
-      "All documents must be reachable before publication.",
+      "All documents must be reachable in the report layout.",
     );
   }
   for (const { blocks } of revision.documents) {
@@ -359,7 +359,7 @@ export async function saveDraft(
 
 export async function validateReport(ref: ReportRef) {
   const revision = await readLatestDraft(ref);
-  await validatePublication(revision, ref.projectId);
+  await validateRevision(revision, ref.projectId);
   return { revision: revision.number };
 }
 
@@ -374,57 +374,4 @@ export async function readLatestDraft(ref: ReportRef) {
   });
   if (!revision) throw new LangfuseNotFoundError("Report not found.");
   return revision;
-}
-
-export async function publishReport(
-  ref: ReportRef & {
-    revision: number;
-    actor: AuditLogActor;
-  },
-) {
-  return prisma.$transaction(async (tx) => {
-    await lockReport(tx, ref);
-    const revision = await tx.reportRevision.findUnique({
-      where: {
-        reportId_number: { reportId: ref.reportId, number: ref.revision },
-        report: { projectId: ref.projectId, ownerId: ref.ownerId },
-      },
-      include: { documents },
-    });
-    if (!revision) throw new LangfuseNotFoundError();
-    const result = {
-      revision: revision.number,
-      url: `/project/${encodeURIComponent(ref.projectId)}/reports/${encodeURIComponent(ref.reportId)}?revision=${revision.number}`,
-    };
-    const latest = await latestRevisionNumber(tx, ref);
-    if (revision.number !== latest.number) {
-      throw new LangfuseConflictError(
-        "The draft has changed. Validate it before publishing again.",
-      );
-    }
-    if (revision.publishedAt) return result;
-    await validatePublication(revision, ref.projectId);
-    await tx.reportRevision.update({
-      where: {
-        reportId_number: {
-          reportId: ref.reportId,
-          number: revision.number,
-        },
-        report: { projectId: ref.projectId, ownerId: ref.ownerId },
-      },
-      data: { publishedAt: new Date() },
-    });
-    await auditLog(
-      {
-        ...ref.actor,
-        projectId: ref.projectId,
-        resourceType: "report",
-        resourceId: ref.reportId,
-        action: "publish",
-        after: { revision: ref.revision },
-      },
-      tx,
-    );
-    return result;
-  });
 }
