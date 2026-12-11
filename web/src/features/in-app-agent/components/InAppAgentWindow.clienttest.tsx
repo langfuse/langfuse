@@ -828,7 +828,6 @@ describe("InAppAgentWindow composer", () => {
   it("tags the field with the page on screen, except on project home", () => {
     const { rerender } = render(
       windowElement({
-        currentPagePath: "/project/project-1/sessions/session-1",
         screenContextDescription: { type: "session", id: "session-1" },
       }),
     );
@@ -838,12 +837,7 @@ describe("InAppAgentWindow composer", () => {
     ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
 
     // Project home adds nothing beyond the project.
-    rerender(
-      windowElement({
-        currentPagePath: "/project/project-1",
-        screenContextDescription: { type: "page" },
-      }),
-    );
+    rerender(windowElement({ screenContextDescription: { type: "home" } }));
 
     const homeField = screen.getByRole("textbox", { name: "Message Halo" });
     expect(homeField).not.toHaveAccessibleDescription();
@@ -853,41 +847,34 @@ describe("InAppAgentWindow composer", () => {
     );
   });
 
-  it("does not name a page its caller describes as a plain page", () => {
-    render(
-      windowElement({
-        currentPagePath: "/project/project-1/topics",
-        screenContextDescription: { type: "page" },
-      }),
-    );
-
-    expect(
-      screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAccessibleDescription(/^Page in context:\s*This page$/);
-  });
-
-  it("names a page without its own name as the sidebar does", () => {
+  it("names a plain page by its project section, else by its route, else not at all", () => {
     const { rerender } = render(
       windowElement({
-        currentPagePath: "/project/project-1/annotation-queues",
-        screenContextDescription: { type: "page" },
+        screenContextDescription: {
+          type: "page",
+          section: "annotation-queues",
+        },
       }),
     );
+    const field = () => screen.getByRole("textbox", { name: "Message Halo" });
 
-    expect(
-      screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAccessibleDescription(/^Page in context:\s*Human annotation$/);
+    expect(field()).toHaveAccessibleDescription(
+      /^Page in context:\s*Human annotation$/,
+    );
 
     rerender(
       windowElement({
-        currentPagePath: "/project/project-1/evals",
-        screenContextDescription: { type: "page" },
+        screenContextDescription: { type: "page", section: "foo-bar" },
       }),
     );
 
-    expect(
-      screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAccessibleDescription(/^Page in context:\s*Evaluators$/);
+    expect(field()).toHaveAccessibleDescription(/^Page in context:\s*Foo bar$/);
+
+    rerender(windowElement({ screenContextDescription: { type: "page" } }));
+
+    expect(field()).toHaveAccessibleDescription(
+      /^Page in context:\s*This page$/,
+    );
   });
 
   it("does not settle mid-turn assistant text while the run is still working", () => {

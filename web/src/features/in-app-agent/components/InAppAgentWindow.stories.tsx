@@ -937,7 +937,6 @@ export const Empty = meta.story({
 export const PageTag = meta.story({
   args: {
     messages: [],
-    currentPagePath: "/project/project-1/traces",
     screenContextDescription: { type: "trace-list" as const },
   },
 });
@@ -945,7 +944,6 @@ export const PageTag = meta.story({
 export const PageTagLongName = meta.story({
   args: {
     messages: [],
-    currentPagePath: "/project/project-1/datasets/dataset-1/runs/run-1",
     screenContextDescription: { type: "experimentRun" as const },
   },
 });
@@ -954,7 +952,7 @@ export const PageTagLongName = meta.story({
 export const NoPageTag = meta.story({
   args: {
     messages: [],
-    currentPagePath: "/project/project-1",
+    screenContextDescription: { type: "home" as const },
   },
 });
 
@@ -963,8 +961,10 @@ export const PageTagFollowUp = meta.story({
   args: {
     selectedConversationId: "conversation-1",
     selectedConversationTitle: "Latency outliers",
-    currentPagePath: "/project/project-1/annotation-queues",
-    screenContextDescription: { type: "page" as const },
+    screenContextDescription: {
+      type: "page" as const,
+      section: "annotation-queues",
+    },
     messages: [
       {
         id: "user-1",

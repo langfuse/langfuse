@@ -118,8 +118,23 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "topics" },
     },
     {
-      name: "unknown project page",
-      url: "/project/project-1/scores",
+      name: "project home",
+      url: "/project/project-1?dateRange=7d",
+      expected: { type: "home" },
+    },
+    {
+      name: "dashboard detail",
+      url: "/project/project-1/dashboards/dashboard-1",
+      expected: { type: "dashboard" },
+    },
+    {
+      name: "project page without a type of its own",
+      url: "/project/project-1/scores/analytics",
+      expected: { type: "page", section: "scores" },
+    },
+    {
+      name: "page outside a project",
+      url: "/organization/org-1/settings",
       expected: { type: "page" },
     },
     {

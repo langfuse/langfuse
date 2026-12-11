@@ -12,16 +12,34 @@ import {
   useRef,
   useState,
 } from "react";
+import capitalize from "lodash/capitalize";
 import {
+  AppWindow,
   ArrowDown,
+  Beaker,
+  BellRing,
   ChevronRight,
+  ClipboardPen,
+  Clock,
+  Database,
+  FileJson,
+  FolderCode,
+  Grid2X2,
   History,
+  type IconComponent,
+  LayoutDashboard,
+  Lightbulb,
+  ListTree,
   Maximize2,
   Minimize2,
   Minus,
   Plus,
+  Settings,
   Square,
+  SquarePercent,
+  TerminalIcon,
   Trash2,
+  UsersIcon,
   X,
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
@@ -51,7 +69,6 @@ import {
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
 import type { InAppAgentScreenContextDescription } from "@/src/features/in-app-agent/context";
-import { getInAppAgentPageContext } from "@/src/features/in-app-agent/pageContext";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
@@ -225,6 +242,89 @@ function getComposerPlaceholder({
     return "Ask a follow-up…";
   }
   return pagePlaceholder;
+}
+
+type PageTag = { label: string; icon: IconComponent };
+
+type PageContext = {
+  /** Names the page. Absent where the page adds nothing beyond the project. */
+  tag?: PageTag;
+  placeholder: string;
+};
+
+function entityPage(noun: string, icon: IconComponent): PageContext {
+  return {
+    tag: { label: `This ${noun}`, icon },
+    placeholder: `Ask about this ${noun}…`,
+  };
+}
+
+function listPage(plural: string, icon: IconComponent): PageContext {
+  return {
+    tag: { label: capitalize(plural), icon },
+    placeholder: `Ask about these ${plural}…`,
+  };
+}
+
+const PAGE_CONTEXTS: Record<
+  Exclude<InAppAgentScreenContextDescription["type"], "page">,
+  PageContext
+> = {
+  home: { placeholder: "Ask about your traces, costs or scores…" },
+  dashboard: entityPage("dashboard", LayoutDashboard),
+  trace: entityPage("trace", ListTree),
+  observation: entityPage("observation", ListTree),
+  prompt: entityPage("prompt", FileJson),
+  session: entityPage("session", Clock),
+  dataset: entityPage("dataset", Database),
+  datasetItem: entityPage("dataset item", Database),
+  experimentRun: entityPage("experiment run", Beaker),
+  "trace-list": listPage("traces", ListTree),
+  "observations-list": listPage("observations", ListTree),
+  "sessions-list": listPage("sessions", Clock),
+  "prompts-list": listPage("prompts", FileJson),
+  "datasets-list": listPage("datasets", Database),
+  topics: listPage("topics", Grid2X2),
+};
+
+// Project sections without a page type of their own, by route.
+const SECTION_TAGS = new Map<string, PageTag>([
+  ["dashboards", { label: "Dashboards", icon: LayoutDashboard }],
+  ["widgets", { label: "Dashboards", icon: LayoutDashboard }],
+  ["observations", { label: "Tracing", icon: ListTree }],
+  ["users", { label: "Users", icon: UsersIcon }],
+  ["alerts", { label: "Alerts", icon: BellRing }],
+  ["skills", { label: "Skills", icon: FolderCode }],
+  ["prompts", { label: "Prompts", icon: FileJson }],
+  ["playground", { label: "Playground", icon: TerminalIcon }],
+  ["scores", { label: "Scores", icon: SquarePercent }],
+  ["evals", { label: "Evaluators", icon: Lightbulb }],
+  ["annotation-queues", { label: "Human annotation", icon: ClipboardPen }],
+  ["experiments", { label: "Experiments", icon: Beaker }],
+  ["settings", { label: "Settings", icon: Settings }],
+]);
+
+function getPageContext(
+  description: InAppAgentScreenContextDescription,
+): PageContext {
+  if (description.type !== "page") {
+    return PAGE_CONTEXTS[description.type];
+  }
+
+  const { section } = description;
+  // A section without an entry is named by its route.
+  const routeName =
+    section && /^[a-z][a-z-]*$/.test(section)
+      ? capitalize(section.replaceAll("-", " "))
+      : undefined;
+
+  return {
+    tag: (section ? SECTION_TAGS.get(section) : undefined) ?? {
+      label: routeName ?? "This page",
+      icon: AppWindow,
+    },
+    placeholder: "Ask about this page…",
+  };
 }
 
 export type InAppAgentWindowMessage = {
@@ -474,8 +574,6 @@ export type InAppAgentWindowProps = {
     comment?: string | null;
   }) => Promise<void>;
   screenContextDescription: InAppAgentScreenContextDescription;
-  /** Path of the page behind the assistant, which names the page tag. */
-  currentPagePath?: string;
   quickActionContext: InAppAgentQuickActionContext;
   focusedQuickActions?: readonly InAppAgentQuickAction[];
   quickActionResetKey: string;
@@ -564,15 +662,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     quickActionContext,
     quickActionResetKey,
     screenContextDescription,
-    currentPagePath,
     selectedConversationId,
     selectedConversationTitle,
     titleActions,
   } = props;
-  const pageContext = getInAppAgentPageContext(
-    currentPagePath,
-    screenContextDescription,
-  );
+  const pageContext = getPageContext(screenContextDescription);
   const pageTagId = useId();
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentWindowShell), so

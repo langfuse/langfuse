@@ -5,7 +5,11 @@ import type { FilterState } from "@langfuse/shared";
 type InAppAgentContext = AgUiContext;
 
 export type InAppAgentScreenContextDescription =
-  | { type: "page" }
+  // A page without a type of its own. `section` is its project route, e.g.
+  // "evals"; absent outside a project or where the page must stay unnamed.
+  | { type: "page"; section?: string }
+  | { type: "home" }
+  | { type: "dashboard" }
   | { type: "observation" }
   | { type: "trace" }
   | {
@@ -55,6 +59,11 @@ export function getInAppAgentScreenContextDescription(
 
   const section = routeSegments[0];
   const detailId = routeSegments[1];
+
+  if (!section) {
+    return { type: "home" };
+  }
+
   const peekId = parsedUrl.searchParams.get("peek");
   const observationId = parsedUrl.searchParams.get("observation");
 
@@ -144,7 +153,11 @@ export function getInAppAgentScreenContextDescription(
     return { type: "topics" };
   }
 
-  return { type: "page" };
+  if (section === "dashboards" && detailId) {
+    return { type: "dashboard" };
+  }
+
+  return { type: "page", section };
 }
 
 export function createInAppAgentScreenContext(params: {
