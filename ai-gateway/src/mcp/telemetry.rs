@@ -1,6 +1,6 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, value::RawValue};
 
 use crate::{
     correlation::RequestCorrelation,
@@ -30,7 +30,7 @@ struct PendingTelemetry {
     request_id: String,
     ingestion_mode: IngestionMode,
     start_time_unix_ms: u64,
-    input: Option<Value>,
+    input: Option<Box<RawValue>>,
 }
 
 pub(super) struct McpTelemetrySession {

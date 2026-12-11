@@ -47,7 +47,7 @@ const cachedToolsEntrySchema = z.object({
     }),
   ),
   syncedAt: z.string(),
-  serverUpdatedAt: z.string(),
+  serverUrl: z.string(),
 });
 
 type CachedToolsEntry = z.infer<typeof cachedToolsEntrySchema>;
@@ -106,11 +106,10 @@ export class GatewayMcpToolCatalogService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
 
-    const serverUpdatedAt = server.updatedAt.toISOString();
     const cached = await this.readCache(
       params.organizationId,
       server.id,
-      serverUpdatedAt,
+      server.url,
     );
 
     if (cached && !params.forceRefresh) {
@@ -141,11 +140,11 @@ export class GatewayMcpToolCatalogService {
         organizationId: params.organizationId,
         id: server.id,
       });
-      if (latest && latest.updatedAt.toISOString() === serverUpdatedAt) {
+      if (latest && latest.url === server.url) {
         await this.writeCache(params.organizationId, server.id, {
           tools,
           syncedAt,
-          serverUpdatedAt,
+          serverUrl: server.url,
         });
       }
 
@@ -182,6 +181,7 @@ export class GatewayMcpToolCatalogService {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+          "mcp-method": "tools/list",
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
@@ -198,9 +198,10 @@ export class GatewayMcpToolCatalogService {
         );
       }
 
-      const rawText = await readBoundedText(response, MAX_RESPONSE_BYTES);
       const contentType = response.headers.get("content-type") ?? "";
-      const payload = parseJsonRpcPayload(rawText, contentType, page);
+      const payload = isSseContentType(contentType)
+        ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
+        : parseJsonPayload(await readBoundedText(response, MAX_RESPONSE_BYTES));
 
       if (payload.error !== undefined) {
         const message = extractJsonRpcErrorMessage(payload.error);
@@ -247,7 +248,7 @@ export class GatewayMcpToolCatalogService {
   private async readCache(
     organizationId: string,
     serverId: string,
-    expectedServerUpdatedAt: string,
+    expectedServerUrl: string,
   ): Promise<CachedToolsEntry | null> {
     if (!this.redis) return null;
     try {
@@ -255,7 +256,7 @@ export class GatewayMcpToolCatalogService {
       if (!raw) return null;
       const parsed = cachedToolsEntrySchema.safeParse(JSON.parse(raw));
       if (!parsed.success) return null;
-      if (parsed.data.serverUpdatedAt !== expectedServerUpdatedAt) {
+      if (parsed.data.serverUrl !== expectedServerUrl) {
         return null;
       }
       return parsed.data;
@@ -353,21 +354,17 @@ async function readBoundedText(
   return new TextDecoder().decode(combined);
 }
 
-function parseJsonRpcPayload(
-  rawText: string,
-  contentType: string,
-  expectedId: number,
-): Record<string, unknown> {
-  const isSse = contentType
-    .split(";")[0]
-    ?.trim()
-    .toLowerCase()
-    .startsWith("text/event-stream");
+function isSseContentType(contentType: string): boolean {
+  return (
+    contentType
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase()
+      .startsWith("text/event-stream") ?? false
+  );
+}
 
-  if (isSse) {
-    return parseSseJsonRpcPayload(rawText, expectedId);
-  }
-
+function parseJsonPayload(rawText: string): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -384,37 +381,96 @@ function parseJsonRpcPayload(
   return parsed;
 }
 
+/**
+ * Streams SSE events incrementally and cancels the upstream body as soon as the
+ * matching JSON-RPC response arrives, so keep-alive streams do not stall until timeout.
+ */
+async function readSseJsonRpcPayload(
+  response: Response,
+  maxBytes: number,
+  expectedId: number,
+): Promise<Record<string, unknown>> {
+  if (!response.body) {
+    const rawText = await readBoundedText(response, maxBytes);
+    return parseSseJsonRpcPayload(rawText, expectedId);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let pending = "";
+  let fallback: Record<string, unknown> | null = null;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new McpToolDiscoveryError(
+          "Upstream MCP server response exceeded the 2 MB size limit",
+        );
+      }
+
+      pending += decoder.decode(value, { stream: true });
+      const hasTrailingCr = pending.endsWith("\r");
+      const toProcess = hasTrailingCr ? pending.slice(0, -1) : pending;
+      const normalized = toProcess.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      const parts = normalized.split("\n\n");
+      pending = (parts.pop() ?? "") + (hasTrailingCr ? "\r" : "");
+
+      for (const event of parts) {
+        const candidate = parseSingleSseEvent(event);
+        if (!candidate) continue;
+        if (candidate.id === expectedId) {
+          await reader.cancel();
+          return candidate;
+        }
+        if (!fallback) {
+          fallback = candidate;
+        }
+      }
+    }
+
+    pending += decoder.decode();
+    if (pending.trim().length > 0) {
+      const candidate = parseSingleSseEvent(
+        pending.replace(/\r\n/g, "\n").replace(/\r/g, "\n"),
+      );
+      if (candidate) {
+        if (candidate.id === expectedId) return candidate;
+        if (!fallback) fallback = candidate;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (fallback) {
+    return fallback;
+  }
+
+  throw new McpToolDiscoveryError(
+    "Upstream MCP SSE stream ended without a tools/list response",
+  );
+}
+
 function parseSseJsonRpcPayload(
   rawText: string,
   expectedId: number,
 ): Record<string, unknown> {
   const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const events = normalized.split("\n\n");
   let fallback: Record<string, unknown> | null = null;
 
-  for (const event of events) {
-    const dataLines: string[] = [];
-    for (const line of event.split("\n")) {
-      if (!line.startsWith("data:")) continue;
-      const value = line.slice(5);
-      dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
-    }
-    if (dataLines.length === 0) continue;
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(dataLines.join("\n"));
-    } catch {
-      continue;
-    }
-    if (!isPlainObject(parsed)) continue;
-    if (parsed.result === undefined && parsed.error === undefined) continue;
-
-    if (parsed.id === expectedId) {
-      return parsed;
+  for (const event of normalized.split("\n\n")) {
+    const candidate = parseSingleSseEvent(event);
+    if (!candidate) continue;
+    if (candidate.id === expectedId) {
+      return candidate;
     }
     if (!fallback) {
-      fallback = parsed;
+      fallback = candidate;
     }
   }
 
@@ -425,6 +481,26 @@ function parseSseJsonRpcPayload(
   throw new McpToolDiscoveryError(
     "Upstream MCP SSE stream ended without a tools/list response",
   );
+}
+
+function parseSingleSseEvent(event: string): Record<string, unknown> | null {
+  const dataLines: string[] = [];
+  for (const line of event.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const value = line.slice(5);
+    dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
+  }
+  if (dataLines.length === 0) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(dataLines.join("\n"));
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  if (parsed.result === undefined && parsed.error === undefined) return null;
+  return parsed;
 }
 
 function normalizeTool(raw: unknown): GatewayMcpTool | null {

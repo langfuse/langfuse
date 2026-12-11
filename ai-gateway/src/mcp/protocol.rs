@@ -100,17 +100,9 @@ impl ParsedMcpRequest {
         }
     }
 
-    pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Value> {
+    pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Box<RawValue>> {
         let raw = self.params_raw.take()?;
-        let mut parsed = serde_json::from_str::<Value>(raw.get()).ok()?;
-        let Some(object) = parsed.as_object_mut() else {
-            return Some(parsed);
-        };
-        if self.method == "tools/call" {
-            return Some(object.remove("arguments").unwrap_or_else(|| json!({})));
-        }
-        object.remove("_meta");
-        Some(parsed)
+        (raw.get().len() <= crate::capture::MAX_INPUT_CAPTURE_BYTES).then_some(raw)
     }
 
     pub(crate) fn drop_params_raw(&mut self) {

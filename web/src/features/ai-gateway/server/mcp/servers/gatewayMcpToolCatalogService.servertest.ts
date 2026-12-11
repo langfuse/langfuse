@@ -1,5 +1,8 @@
 import { LangfuseNotFoundError } from "@langfuse/shared";
-import type { PrismaClient } from "@langfuse/shared/src/db";
+import type {
+  GatewayMcpCapability,
+  PrismaClient,
+} from "@langfuse/shared/src/db";
 import type { Redis } from "ioredis";
 import { describe, expect, it, vi } from "vitest";
 
@@ -15,7 +18,7 @@ const BASE_SERVER = {
   url: "https://mcp.example.com/v1",
   status: "ENABLED" as const,
   authType: "NONE" as const,
-  disabledCapabilities: [],
+  disabledCapabilities: [] as GatewayMcpCapability[],
   createdBy: "user-1",
   createdAt: new Date("2026-12-10T00:00:00.000Z"),
   updatedAt: new Date("2026-12-10T00:00:00.000Z"),
@@ -189,6 +192,7 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
       "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "tools/list",
     });
 
     // Second call serves from Redis cache without hitting upstream.
@@ -213,10 +217,17 @@ describe("GatewayMcpToolCatalogService", () => {
       "",
     ].join("\r\n");
 
+    // Stream never closes on its own: discovery must resolve immediately once id=1 arrives.
+    const openSseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sseBody));
+      },
+    });
+
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        new Response(sseBody, {
+        new Response(openSseStream, {
           status: 200,
           headers: { "content-type": "text/event-stream; charset=utf-8" },
         }),
@@ -286,6 +297,18 @@ describe("GatewayMcpToolCatalogService", () => {
       serverId: "srv-1",
     });
     expect(initial.tools.map((t) => t.name)).toEqual(["v1_tool"]);
+
+    // Non-URL edit (e.g. capability toggle) still hits cache without re-fetching.
+    setServer({
+      ...BASE_SERVER,
+      disabledCapabilities: ["PROMPTS"],
+      updatedAt: new Date("2026-12-10T12:00:00.000Z"),
+    });
+    const afterCapabilityEdit = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+    expect(afterCapabilityEdit).toEqual(initial);
 
     // Force refresh fails -> returns error while keeping cached tools & syncedAt.
     const failedRefresh = await service.listTools({

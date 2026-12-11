@@ -1,5 +1,5 @@
 //! Pure mapping from finalized MCP call facts to a Langfuse OTLP span.
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, value::RawValue};
 
 use super::{
     context::GenerationContext,
@@ -59,7 +59,7 @@ pub(crate) struct McpCallFacts {
     pub(crate) http_status: Option<u16>,
     pub(crate) level: McpObservationLevel,
     pub(crate) error_message: Option<String>,
-    pub(crate) input: Option<Value>,
+    pub(crate) input: Option<Box<RawValue>>,
     pub(crate) output: Option<Value>,
 }
 
@@ -114,8 +114,12 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         attributes.push(attribute(USER_ID_ATTRIBUTE, user_id));
     }
     if full {
-        if let Some(input) = facts.input {
-            attributes.push(attribute("langfuse.observation.input", input.to_string()));
+        if let Some(input) = facts
+            .input
+            .as_deref()
+            .and_then(|raw| format_mcp_input(&facts.method, raw))
+        {
+            attributes.push(attribute("langfuse.observation.input", input));
         }
         if let Some(output) = facts.output {
             attributes.push(attribute("langfuse.observation.output", output.to_string()));
@@ -154,6 +158,23 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         }
     }
     span
+}
+
+fn format_mcp_input(method: &str, raw: &RawValue) -> Option<String> {
+    let mut parsed = serde_json::from_str::<Value>(raw.get()).ok()?;
+    let Some(object) = parsed.as_object_mut() else {
+        return Some(parsed.to_string());
+    };
+    if method == "tools/call" {
+        return Some(
+            object
+                .remove("arguments")
+                .unwrap_or_else(|| json!({}))
+                .to_string(),
+        );
+    }
+    object.remove("_meta");
+    Some(parsed.to_string())
 }
 
 fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String, Value> {

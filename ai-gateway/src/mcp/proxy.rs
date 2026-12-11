@@ -7,6 +7,7 @@ use axum::{
     response::Response,
 };
 use reqwest::Url;
+use reqwest_tracing::DisableOtelPropagation;
 use serde_json::Value;
 
 use crate::{
@@ -314,6 +315,7 @@ async fn send_upstream_request(
     let upstream_request = inference
         .mcp_client()
         .post(upstream_url)
+        .with_extension(DisableOtelPropagation)
         .headers(upstream_headers)
         .body(forward_body);
     match tokio::time::timeout(timeout, upstream_request.send()).await {

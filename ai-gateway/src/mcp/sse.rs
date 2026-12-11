@@ -358,12 +358,18 @@ fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> 
         return render_sse_lines(&non_data_lines, None);
     }
     let payload = data_lines.join("\n");
+    if payload.trim().is_empty() {
+        return render_sse_lines(&non_data_lines, Some(""));
+    }
     let Ok(mut json_value) = serde_json::from_str::<Value>(&payload) else {
         return unparseable_sse_error_frame();
     };
 
-    filter_upstream_json_response(&mut json_value, method, server);
-    render_sse_lines(&non_data_lines, Some(&json_value.to_string()))
+    if filter_upstream_json_response(&mut json_value, method, server) {
+        render_sse_lines(&non_data_lines, Some(&json_value.to_string()))
+    } else {
+        render_sse_lines(&non_data_lines, Some(&payload))
+    }
 }
 
 fn render_sse_lines(non_data_lines: &[&str], data: Option<&str>) -> Vec<u8> {
@@ -373,9 +379,15 @@ fn render_sse_lines(non_data_lines: &[&str], data: Option<&str>) -> Vec<u8> {
         rendered.push('\n');
     }
     if let Some(data) = data {
-        rendered.push_str("data: ");
-        rendered.push_str(data);
-        rendered.push('\n');
+        for line in data.split('\n') {
+            if line.is_empty() {
+                rendered.push_str("data:\n");
+            } else {
+                rendered.push_str("data: ");
+                rendered.push_str(line);
+                rendered.push('\n');
+            }
+        }
     }
     rendered.push('\n');
     rendered.into_bytes()
