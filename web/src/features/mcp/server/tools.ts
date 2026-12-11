@@ -6,7 +6,7 @@
  */
 
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
-import type { ServerContext } from "../types";
+import type { McpConnectionContext } from "../types";
 import { promptsFeature } from "./prompts";
 import { skillsFeature } from "./skills";
 import { observationsFeature } from "./observations";
@@ -62,7 +62,7 @@ export interface McpFeatureModule {
   tools: readonly RegisteredTool[];
 
   /** Whether the feature is offered in the given context (entitlements, flags). */
-  isEnabled?: (context: ServerContext) => boolean | Promise<boolean>;
+  isEnabled?: (context: McpConnectionContext) => boolean | Promise<boolean>;
 }
 
 const MCP_FEATURES = [
@@ -116,7 +116,7 @@ if (duplicate) {
 
 /** The tools a request in this context lists. */
 export async function getEnabledTools(
-  context: ServerContext,
+  context: McpConnectionContext,
 ): Promise<RegisteredTool[]> {
   const enabled = await Promise.all(
     MCP_FEATURES.map(async (feature: McpFeatureModule) =>
@@ -134,7 +134,7 @@ export async function getEnabledTools(
  */
 export async function getEnabledTool(
   name: string,
-  context: ServerContext,
+  context: McpConnectionContext,
 ): Promise<RegisteredTool | undefined> {
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
     const tool = feature.tools.find((t) => t.definition.name === name);
@@ -154,7 +154,7 @@ export async function getEnabledTool(
  */
 export function canCallTool(
   tool: RegisteredTool,
-  context: ServerContext,
+  context: McpConnectionContext,
 ): boolean {
   const { inAppAgent } = context;
   return (

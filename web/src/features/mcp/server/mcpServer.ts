@@ -19,10 +19,14 @@ import {
   type ClientCapabilities,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  authorizeOAuthProject,
+  listOAuthProjects,
+} from "@/src/features/public-api/server/enforceAuth";
 import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
 import { formatErrorForUser } from "../core/error-formatting";
-import type { ServerContext } from "../types";
+import type { McpConnectionContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
 import { canCallTool, getEnabledTool, getEnabledTools } from "./tools";
 import {
@@ -52,11 +56,91 @@ const MCP_SERVER_INSTRUCTIONS = [
 const MCP_FEEDBACK_INSTRUCTION =
   "To send feedback about Langfuse skills, MCP tools, CLI, docs, or public API, ask the user for permission and show the exact feedback payload; if they want a reply, include only an email address they explicitly provide in the feedback text; exclude secrets, customer/project data, trace payloads, and unrelated context, then call submitFeedback.";
 
+const MCP_ORG_WIDE_INSTRUCTION =
+  "This connection covers an organization: call listProjects to find its projects, then pass the project's id as projectId to every other tool.";
+
 /** @internal */
-export const getMcpServerInstructions = (): string =>
-  isProductFeedbackAvailable()
-    ? [...MCP_SERVER_INSTRUCTIONS, MCP_FEEDBACK_INSTRUCTION].join("\n")
-    : MCP_SERVER_INSTRUCTIONS.join("\n");
+export const getMcpServerInstructions = (orgWide = false): string =>
+  [
+    ...MCP_SERVER_INSTRUCTIONS,
+    ...(orgWide ? [MCP_ORG_WIDE_INSTRUCTION] : []),
+    ...(isProductFeedbackAvailable() ? [MCP_FEEDBACK_INSTRUCTION] : []),
+  ].join("\n");
+
+/**
+ * listProjects is offered only on organization-wide connections, which have
+ * no project of their own; its result is what the other tools take as
+ * projectId.
+ */
+const LIST_PROJECTS_TOOL = {
+  name: "listProjects",
+  description:
+    "List the projects of this organization you can use, with their ids. Pass a project's id as projectId to the other tools.",
+  inputSchema: { type: "object" as const, properties: {} },
+  annotations: { title: "List projects", readOnlyHint: true },
+};
+
+const PROJECT_ID_ARGUMENT = {
+  type: "string",
+  description:
+    "Id of the project to run against, from listProjects. May be left out when you can use only one project.",
+};
+
+/** withProjectIdArgument adds the projectId argument organization-wide connections pass to every tool. */
+function withProjectIdArgument(
+  schema: ToolDefinition["inputSchema"],
+): ToolDefinition["inputSchema"] {
+  return {
+    ...schema,
+    properties: { ...schema.properties, projectId: PROJECT_ID_ARGUMENT },
+  };
+}
+
+/**
+ * resolveToolCall picks the project a tool call runs against: the one the
+ * connection fixes, or, on an organization-wide connection, the projectId
+ * argument, which it removes from the tool's arguments. The project must be
+ * one the user can read in the token's organization; each tool then checks its
+ * own action there.
+ */
+async function resolveToolCall(
+  connection: McpConnectionContext,
+  args: Record<string, unknown> | undefined,
+): Promise<{
+  context: ServerContext;
+  args: Record<string, unknown> | undefined;
+}> {
+  if (connection.projectId !== undefined) {
+    return {
+      context: { ...connection, projectId: connection.projectId },
+      args,
+    };
+  }
+  const { projectId: requested, ...rest } = args ?? {};
+  let projectId = typeof requested === "string" ? requested.trim() : "";
+  if (!projectId) {
+    const projects = await listOAuthProjects(connection.auth, 11);
+    if (projects.length !== 1) {
+      const list = projects
+        .slice(0, 10)
+        .map(({ id, name }) => `${name} (${id})`)
+        .join(", ");
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        list
+          ? `projectId is required: this connection covers an organization. Projects you can use: ${list}.`
+          : "projectId is required: this connection covers an organization. Pass the id of a project you can use; listProjects needs the project:read scope to name them.",
+      );
+    }
+    projectId = projects[0].id;
+  }
+  const access = authorizeOAuthProject(connection.auth, projectId);
+  if (!access.success) {
+    const { code, message } = formatErrorForUser(access.error);
+    throw new ProtocolError(code, message);
+  }
+  return { context: { ...connection, projectId }, args: rest };
+}
 
 /**
  * Create and configure the MCP server instance.
@@ -79,9 +163,10 @@ export const getMcpServerInstructions = (): string =>
  * // Server discarded after request
  */
 export async function createMcpServer(
-  context: ServerContext,
+  connection: McpConnectionContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
+  const orgWide = connection.projectId === undefined;
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -97,7 +182,7 @@ export async function createMcpServer(
         resources: { listChanged: false },
         extensions: MCP_APPS_EXTENSION,
       },
-      instructions: getMcpServerInstructions(),
+      instructions: getMcpServerInstructions(orgWide),
       // A stateless 2025-era request carries no client capabilities (those
       // are only declared in `initialize`), so there is nothing to check a
       // server-to-client prompt against; tools never ask for input there.
@@ -117,23 +202,28 @@ export async function createMcpServer(
   // ListTools handler - dynamically load from registry
   server.server.setRequestHandler("tools/list", async () => {
     // Protocol fields only: `action` is for the server's permission check.
-    const definitions = (await getEnabledTools(context)).map(
+    const definitions = (await getEnabledTools(connection)).map(
       ({ definition }) => ({
         name: definition.name,
         description: definition.description,
-        inputSchema: definition.inputSchema,
+        inputSchema: orgWide
+          ? withProjectIdArgument(definition.inputSchema)
+          : definition.inputSchema,
         annotations: definition.annotations,
         _meta: definition._meta,
       }),
     );
     // The in-app agent renders app tool results natively from their `_meta`.
-    const tools =
-      context.inAppAgent || clientMayRenderApps(clientCapabilities)
+    const tools = [
+      ...(orgWide ? [LIST_PROJECTS_TOOL] : []),
+      ...(connection.inAppAgent || clientMayRenderApps(clientCapabilities)
         ? definitions
-        : definitions.filter((definition) => !isAppTool(definition));
+        : definitions.filter((definition) => !isAppTool(definition))),
+    ];
 
     logger.debug("MCP ListTools", {
-      projectId: context.projectId,
+      projectId: connection.projectId,
+      orgId: connection.orgId,
       toolCount: tools.length,
       toolNames: tools.map((t) => t.name),
     });
@@ -143,15 +233,37 @@ export async function createMcpServer(
 
   // CallTool handler - route to registered tool handlers
   server.server.setRequestHandler("tools/call", async (request, ctx) => {
-    const { name, arguments: args } = request.params;
+    const { name } = request.params;
+
+    if (orgWide && name === LIST_PROJECTS_TOOL.name) {
+      const projects = await listOAuthProjects(connection.auth);
+      return {
+        content: [
+          { type: "text", text: JSON.stringify({ projects }, null, 2) },
+        ],
+      };
+    }
+
+    // On an organization-wide connection, tools of disabled features fail the
+    // same way as absent tools before a project is picked.
+    if (orgWide && !(await getEnabledTool(name, connection))) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Unknown tool: ${name}`,
+      );
+    }
+    const { context, args } = await resolveToolCall(
+      connection,
+      request.params.arguments,
+    );
 
     logger.debug("MCP CallTool", {
       projectId: context.projectId,
       toolName: name,
     });
 
-    // Tools of disabled features and tools the context may not call fail the
-    // same way as absent tools.
+    // With the project known, tools of features disabled there and tools the
+    // context may not call fail the same way as absent tools.
     const registeredTool = await getEnabledTool(name, context);
 
     if (!registeredTool || !canCallTool(registeredTool, context)) {

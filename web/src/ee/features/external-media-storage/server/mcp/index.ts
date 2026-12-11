@@ -36,7 +36,10 @@ export const externalMediaStorageFeature = {
       handler: handleTestExternalMediaStorage,
     },
   ],
+  // An organization-wide connection lists the tools; each call checks its
+  // project again once it is known.
   isEnabled: (context) =>
+    context.projectId === undefined ||
     createExternalMediaStorageService(prisma).isFeatureEnabled(
       context.projectId,
     ),

@@ -28,7 +28,10 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
-import { type ServerContext } from "@/src/features/mcp/types";
+import {
+  type McpConnectionContext,
+  type ServerContext,
+} from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { addUserToSpan, logger } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
@@ -92,6 +95,7 @@ export default async function handler(
       action: __dangerouslySkipAuthz,
       allowInAppAgentKey: true,
       oauthResource: getMcpResource(),
+      allowOrgWideOAuth: true,
     });
 
     if (!authResult.success) {
@@ -100,16 +104,15 @@ export default async function handler(
 
     const { scope, ctx } = authResult;
 
-    // MCP requires a secret key resolved to a project, or an OAuth access
-    // token with the project named in the URL or a header: public keys and
+    // MCP takes a secret key resolved to a project, or an OAuth access
+    // token. A token that names no project in the URL or a header covers its
+    // organization, and each tool call names its project. Public keys and
     // org keys without a target project are rejected.
+    const isOAuth = ctx.principal.kind === "oauth";
     const isProjectSecretKey =
       ctx.principal.kind === "apiKey" &&
       ctx.principal.presentation === "privateKey";
-    if (
-      !(isProjectSecretKey || ctx.principal.kind === "oauth") ||
-      !scope.projectId
-    ) {
+    if (!(isProjectSecretKey || isOAuth) || (!scope.projectId && !isOAuth)) {
       throw new ForbiddenError(
         "Access denied: MCP requires a project-scoped API key with BasicAuth or an OAuth access token",
       );
@@ -118,7 +121,7 @@ export default async function handler(
     addUserToSpan({
       apiKeyId: scope.apiKeyId,
       publicKey: scope.publicKey,
-      projectId: scope.projectId,
+      projectId: scope.projectId ?? undefined,
       orgId: scope.orgId,
       plan: scope.plan,
     });
@@ -144,8 +147,8 @@ export default async function handler(
     // Build ServerContext from authenticated scope. In-app-agent keys need a
     // run override for mutating tools; read-only tools remain available
     // without it via their MCP readOnlyHint annotation.
-    const context: ServerContext = {
-      projectId: scope.projectId,
+    const context: McpConnectionContext = {
+      projectId: scope.projectId ?? undefined,
       orgId: scope.orgId,
       userId: ctx.principal.kind === "oauth" ? ctx.principal.userId : undefined,
       apiKeyId: scope.apiKeyId,

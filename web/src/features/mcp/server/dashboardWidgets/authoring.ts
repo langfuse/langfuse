@@ -200,8 +200,16 @@ const [guideTool, guideHandler] = defineTool({
 export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
   description: "Dashboard chart and Markdown authoring",
+  // In-app agent keys are project keys, so their connections have a project.
   isEnabled: async (context) =>
-    !context.inAppAgent || Boolean(await getDashboardAuthoringUser(context)),
+    !context.inAppAgent ||
+    (context.projectId !== undefined &&
+      Boolean(
+        await getDashboardAuthoringUser({
+          ...context,
+          projectId: context.projectId,
+        }),
+      )),
   tools: [
     { definition: guideTool, handler: guideHandler },
     { definition: saveTool, handler: saveHandler },

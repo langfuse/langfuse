@@ -32,8 +32,8 @@ import type { McpToolName } from "./server/tools";
  */
 export interface ServerContext {
   /**
-   * Project ID from authenticated API key
-   * MCP requires project-scoped access only (never null)
+   * The project a tool call runs against: the API key's project, the one the
+   * connection pins, or the one the call names.
    */
   projectId: string;
 
@@ -70,6 +70,16 @@ export interface ServerContext {
   /** Resolved policy context that authorized the connection; each tool call is checked against it. */
   auth: AuthorizationContext;
 }
+
+/**
+ * The context of a connection, before a tool call picks its project. A
+ * project API key or a pinned OAuth connection (`?projectId=` or the
+ * `langfuse-project-id` header) fixes `projectId`; an OAuth token that covers
+ * an organization leaves it unset, and each tool call names its project.
+ */
+export type McpConnectionContext = Omit<ServerContext, "projectId"> & {
+  projectId?: string;
+};
 
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */
 type InAppAgentContext =

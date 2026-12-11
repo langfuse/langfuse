@@ -37,7 +37,10 @@ import {
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
-import { isRegistrableRedirectUri } from "./redirectUris";
+import {
+  isRegistrableRedirectUri,
+  isSameLoopbackCallback,
+} from "./redirectUris";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
@@ -318,6 +321,22 @@ async function createProvider(): Promise<Provider> {
     return this.clientSecret
       ? clientSecretMatches(actual, this.clientSecret)
       : Promise.resolve(false);
+  };
+  // Public clients may use their loopback callbacks on any port (RFC 8252
+  // §7.3), whatever application_type they declare: MCP clients declare none.
+  // Confidential applications keep exact matching.
+  const redirectUriAllowed = provider.Client.prototype.redirectUriAllowed;
+  provider.Client.prototype.redirectUriAllowed = function (
+    this: InstanceType<typeof provider.Client>,
+    value: string,
+  ) {
+    return (
+      redirectUriAllowed.call(this, value) ||
+      (this.tokenEndpointAuthMethod === "none" &&
+        (this.redirectUris ?? []).some((registered) =>
+          isSameLoopbackCallback(registered, value),
+        ))
+    );
   };
   for (const [Token, prefix] of [
     [provider.AccessToken, ACCESS_TOKEN_PREFIX],
