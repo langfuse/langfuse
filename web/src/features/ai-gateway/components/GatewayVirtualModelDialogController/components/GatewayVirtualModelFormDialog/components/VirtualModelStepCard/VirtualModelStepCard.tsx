@@ -399,7 +399,7 @@ function VirtualModelTargetRow({
   };
 
   return (
-    <div className="group/target flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <SelectInput
@@ -431,13 +431,7 @@ function VirtualModelTargetRow({
           </div>
         ) : null}
 
-        <div
-          className={
-            hasOverrides || hasConfigError || isOverridesOpen
-              ? "relative flex shrink-0 items-center opacity-100 transition-opacity"
-              : "relative flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/target:opacity-100 group-hover/target:opacity-100"
-          }
-        >
+        <div className="relative flex shrink-0 items-center">
           <IconButton
             type="button"
             icon={SlidersHorizontal}
