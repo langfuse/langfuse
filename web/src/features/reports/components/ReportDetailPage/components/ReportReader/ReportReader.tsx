@@ -36,6 +36,8 @@ type ReaderState =
       >;
       history: Revision[];
       refreshFailed?: boolean;
+      documentLoading?: boolean;
+      pendingDocumentId?: string;
       document?: { id: string; title: string; jsonl: string };
     };
 
@@ -64,7 +66,7 @@ export function ReportReader({
         search={search}
         revision={state.report.number}
         history={state.history}
-        documentId={state.document?.id}
+        documentId={state.pendingDocumentId ?? state.document?.id}
       />
     </Sheet>
   );
@@ -121,7 +123,7 @@ export function ReportReader({
                 <div
                   className={cn(
                     state.report.layout.kind === "inbox"
-                      ? "mx-auto w-full max-w-5xl px-4 sm:px-6"
+                      ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
                       : readingColumnClassName,
                     "py-6 wrap-break-word",
                   )}
@@ -173,9 +175,7 @@ export function ReportReader({
                 </div>
               </article>
             ) : (
-              <p className="text-muted-foreground w-full rounded-lg border border-dashed px-4 py-10 text-center text-sm">
-                This Inbox has no visible documents.
-              </p>
+              <ReportDocumentFallback loading={state.documentLoading} />
             )}
           </div>
         </div>
@@ -221,5 +221,24 @@ export function ReportReader({
         </div>
       )}
     </div>
+  );
+}
+
+function ReportDocumentFallback({ loading }: { loading?: boolean }) {
+  if (loading) {
+    return (
+      <div
+        className="flex flex-1 justify-center py-12"
+        role="status"
+        aria-label="Loading document"
+      >
+        <Spinner size="md" />
+      </div>
+    );
+  }
+  return (
+    <p className="text-muted-foreground w-full rounded-lg border border-dashed px-4 py-10 text-center text-sm">
+      This Inbox has no visible documents.
+    </p>
   );
 }

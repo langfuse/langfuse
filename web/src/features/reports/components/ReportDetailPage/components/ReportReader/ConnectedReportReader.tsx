@@ -32,12 +32,14 @@ export function ConnectedReportReader({
     if (view.isPending) return { type: "loading" };
     const report = view.data;
     if (!report) return { type: "unavailable" };
-    const document = report.document;
+    const document = view.isPlaceholderData ? undefined : report.document;
     return {
       type: "ready",
       report,
       refreshFailed: view.isRefetchError,
       history: history.data ?? [],
+      pendingDocumentId: view.isPlaceholderData ? documentId : undefined,
+      documentLoading: view.isPlaceholderData,
       document: document && {
         id: document.documentId,
         title: document.title,
