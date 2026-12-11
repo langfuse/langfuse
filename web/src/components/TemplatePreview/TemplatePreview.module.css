@@ -76,15 +76,16 @@
   --mesh-hue: var(--category-peach-highlight);
 }
 
-/* For logos: a lighter base and a fainter grey mesh. */
+/* For logos: a lighter base with a white mesh; dark keeps its base with a faint grey mesh. */
 .neutral {
   --preview-base: hsl(var(--muted));
-  --mesh-hue: hsl(var(--muted-foreground));
-  --mesh-top-left: 11%;
-  --mesh-bottom-right: 7%;
+  --mesh-hue: hsl(var(--background));
+  --mesh-top-left: 70%;
+  --mesh-bottom-right: 45%;
 }
 
 :global(.dark) .neutral {
+  --mesh-hue: hsl(var(--muted-foreground));
   --mesh-top-left: 22%;
   --mesh-bottom-right: 15%;
 }
