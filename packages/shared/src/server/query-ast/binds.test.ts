@@ -207,6 +207,14 @@ describe("typed params from the column registry", () => {
       /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
     ],
     [
+      "an enum on the by-trace assignments copy",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments_by_trace as a")
+        .select("a.topic_id")
+        .where("a.origin", "=", "online"),
+      /a\.project_id = \{p\d+:String\}.*a\.origin = \{p\d+:String\}/,
+    ],
+    [
       "a Nullable(Float32) compared to a number",
       getClickhouseKysely()
         .selectFrom("topic_assignments as a")

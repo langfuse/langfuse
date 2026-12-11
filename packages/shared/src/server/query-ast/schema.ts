@@ -505,6 +505,24 @@ const TABLE_REGISTRY = {
       coordinates: "Array(Float32)",
     },
   }),
+  // Narrow copy of `topic_assignments` ordered by unit time, filled by
+  // `topic_assignments_by_trace_mv`. No dedup: the reads key the latest row
+  // per facet, rule and trace themselves (`LIMIT 1 BY`).
+  topic_assignments_by_trace: defineTable({
+    columns: {
+      project_id: "String",
+      unit_start_time: "DateTime64(3, 'UTC')",
+      facet_id: "String",
+      rule_id: "String",
+      trace_id: "String",
+      session_id: "String",
+      clustering_run_id: "String",
+      topic_stable_id: "String",
+      topic_id: "String",
+      origin: "Enum8('initial' = 1, 'online' = 2)",
+      created_at: "DateTime64(3, 'UTC')",
+    },
+  }),
   // Append-only billing ledger, one row per ingestion of a billable unit
   // (`0057_create_billable_events`). No dedup: readers that count units
   // deduplicate themselves (`uniq` over event type and id). Only the columns
@@ -553,6 +571,7 @@ export interface ScoresRow extends RowOfTable<"scores"> {}
 export interface TopicsRow extends RowOfTable<"topics"> {}
 export interface TopicFacetSummariesRow extends RowOfTable<"topic_facet_summaries"> {}
 export interface TopicAssignmentsRow extends RowOfTable<"topic_assignments"> {}
+export interface TopicAssignmentsByTraceRow extends RowOfTable<"topic_assignments_by_trace"> {}
 export interface BillableEventsRow extends RowOfTable<"billable_events"> {}
 
 type DatabaseTable = Exclude<
@@ -570,6 +589,7 @@ export type ClickHouseDatabase = {
   topics: TopicsRow;
   topic_facet_summaries: TopicFacetSummariesRow;
   topic_assignments: TopicAssignmentsRow;
+  topic_assignments_by_trace: TopicAssignmentsByTraceRow;
   billable_events: BillableEventsRow;
 };
 
@@ -677,6 +697,7 @@ export const UNMODELED_COLUMNS: Record<
     "calculated_total_cost",
   ],
   topic_assignments: [],
+  topic_assignments_by_trace: [],
   billable_events: ["event_time", "event_bytes"],
 };
 
