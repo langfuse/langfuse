@@ -6,7 +6,7 @@ import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { ConnectedGatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/ConnectedGatewayMcpConnectPanel";
+import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import {
@@ -14,6 +14,7 @@ import {
   type GatewayMcpDetailTab,
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
@@ -217,10 +218,16 @@ export function GatewayMcpServerDetailPage() {
       {activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="max-w-3xl">
-            <ConnectedGatewayMcpConnectPanel
-              organizationId={organizationId}
+            <GatewayMcpConnectPanel
               serverName={server.name}
-              gatewayBaseUrl={gatewayBaseUrl}
+              endpointUrl={buildGatewayMcpEndpointUrl(
+                gatewayBaseUrl,
+                server.name,
+              )}
+              manageApiKeysHref={buildGatewayPagePath(
+                organizationId,
+                GATEWAY_PAGE_SLUGS.apiKeys,
+              )}
             />
           </div>
         </div>
