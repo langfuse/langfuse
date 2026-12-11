@@ -168,12 +168,8 @@ fn build_chunked_object(
                     .ok_or(ProviderError::Configuration)?;
                 chunks.push(base_body.slice(start..end));
             }
-            MemberValue::Borrowed(raw) => {
-                glue.extend_from_slice(raw.get().as_bytes());
-            }
-            MemberValue::Owned(raw) => {
-                glue.extend_from_slice(raw.get().as_bytes());
-            }
+            MemberValue::Borrowed(raw) => glue.extend_from_slice(raw.get().as_bytes()),
+            MemberValue::Owned(raw) => glue.extend_from_slice(raw.get().as_bytes()),
         }
     }
     glue.push(b'}');

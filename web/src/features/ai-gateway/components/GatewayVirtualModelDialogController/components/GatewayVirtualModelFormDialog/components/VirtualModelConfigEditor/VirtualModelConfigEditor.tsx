@@ -1,4 +1,5 @@
 import { type ChangeEvent, useState } from "react";
+import { clsx } from "clsx";
 import {
   Braces,
   Check,
@@ -37,17 +38,16 @@ import {
 import {
   emptyVirtualModelConfigDraft,
   type VirtualModelBodyRuleDraft,
-  type VirtualModelBodyRuleOp,
   type VirtualModelBodyValueType,
   type VirtualModelConfigDraft,
   type VirtualModelHeaderRuleDraft,
-  type VirtualModelHeaderRuleOp,
+  type VirtualModelRuleOp,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
 import type { VirtualModelConfigDraftErrors } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/parseVirtualModelConfigDraft";
 
 type SectionKey = "body" | "retries" | "headers";
 
-const BODY_OP_OPTIONS: { value: VirtualModelBodyRuleOp; label: string }[] = [
+const RULE_OP_OPTIONS: { value: VirtualModelRuleOp; label: string }[] = [
   { value: "set", label: "Set" },
   { value: "remove", label: "Remove" },
 ];
@@ -73,13 +73,7 @@ const BODY_VALUE_TYPE_ORDER: readonly VirtualModelBodyValueType[] = [
   "json",
 ];
 
-const HEADER_OP_OPTIONS: { value: VirtualModelHeaderRuleOp; label: string }[] =
-  [
-    { value: "set", label: "Set" },
-    { value: "remove", label: "Remove" },
-  ];
-
-const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelHeaderRuleOp, string> = {
+const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelRuleOp, string> = {
   set: "x-team",
   remove: "anthropic-beta",
 };
@@ -139,11 +133,10 @@ export function VirtualModelConfigEditor({
 
   return (
     <div
-      className={
-        attached
-          ? "ph-no-capture border-input bg-background flex flex-col overflow-hidden rounded-b-md border border-t-0"
-          : "ph-no-capture border-input bg-background flex flex-col overflow-hidden rounded-md border"
-      }
+      className={clsx(
+        "ph-no-capture border-input bg-background flex flex-col overflow-hidden border",
+        attached ? "rounded-b-md border-t-0" : "rounded-md",
+      )}
     >
       <div className="border-border flex items-center gap-1 border-b py-1 pr-1 pl-3">
         <span className="text-muted-foreground flex-1 text-xs">
@@ -321,7 +314,7 @@ function BodyRuleRow({
   onPatch: (id: string, patch: Partial<VirtualModelBodyRuleDraft>) => void;
   onDelete: (id: string) => void;
 }) {
-  const handleOpChange = (op: VirtualModelBodyRuleOp) => {
+  const handleOpChange = (op: VirtualModelRuleOp) => {
     onPatch(rule.id, { op });
   };
 
@@ -397,10 +390,10 @@ function BodyRuleRow({
   return (
     <div className="flex items-center gap-2">
       <div className="w-28 shrink-0">
-        <SelectInput<VirtualModelBodyRuleOp>
+        <SelectInput<VirtualModelRuleOp>
           aria-label="Body action"
           value={rule.op}
-          options={BODY_OP_OPTIONS}
+          options={RULE_OP_OPTIONS}
           placeholder="Action"
           emptyMessage="No actions"
           noCapture
@@ -673,7 +666,7 @@ function HeaderRuleRow({
   onPatch: (id: string, patch: Partial<VirtualModelHeaderRuleDraft>) => void;
   onDelete: (id: string) => void;
 }) {
-  const handleOpChange = (op: VirtualModelHeaderRuleOp) => {
+  const handleOpChange = (op: VirtualModelRuleOp) => {
     onPatch(rule.id, { op });
   };
 
@@ -704,10 +697,10 @@ function HeaderRuleRow({
   return (
     <div className="flex items-center gap-2">
       <div className="w-28 shrink-0">
-        <SelectInput<VirtualModelHeaderRuleOp>
+        <SelectInput<VirtualModelRuleOp>
           aria-label="Header action"
           value={rule.op}
-          options={HEADER_OP_OPTIONS}
+          options={RULE_OP_OPTIONS}
           placeholder="Action"
           emptyMessage="No actions"
           noCapture

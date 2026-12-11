@@ -1,4 +1,4 @@
-export type VirtualModelBodyRuleOp = "set" | "remove";
+export type VirtualModelRuleOp = "set" | "remove";
 
 export type VirtualModelBodyValueType =
   | "string"
@@ -8,17 +8,15 @@ export type VirtualModelBodyValueType =
 
 export type VirtualModelBodyRuleDraft = {
   id: string;
-  op: VirtualModelBodyRuleOp;
+  op: VirtualModelRuleOp;
   key: string;
   valueType: VirtualModelBodyValueType;
   value: string;
 };
 
-export type VirtualModelHeaderRuleOp = "set" | "remove";
-
 export type VirtualModelHeaderRuleDraft = {
   id: string;
-  op: VirtualModelHeaderRuleOp;
+  op: VirtualModelRuleOp;
   name: string;
   value: string;
   secret: boolean;

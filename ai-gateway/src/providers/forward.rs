@@ -565,13 +565,7 @@ async fn send_attempts(
             Ok(body) => body,
             Err(error) => {
                 last_prepare_error = Some(error);
-                if !is_last_candidate {
-                    continue;
-                }
-                return Err((
-                    ForwardError::Provider(error),
-                    Box::new(current_attempt_meta(last_upstream, &execution)),
-                ));
+                continue;
             }
         };
 

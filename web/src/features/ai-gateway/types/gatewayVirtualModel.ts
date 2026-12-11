@@ -62,36 +62,9 @@ const GatewayVirtualModelParamsMapSchema = z
       return;
     }
     for (const key of keys) {
-      const trimmed = key.trim();
-      if (!trimmed || trimmed !== key) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message:
-            "Parameter names must be non-empty without surrounding spaces",
-        });
-      } else if (key.length > GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message: `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
-        });
-      } else if (
-        GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key) ||
-        !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message:
-            "Use a top-level parameter name (for example, max_tokens or thinking)",
-        });
-      } else if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message: `The "${key}" parameter cannot be overridden`,
-        });
+      const error = getVirtualModelParamKeyError(key, "override");
+      if (error) {
+        ctx.addIssue({ code: "custom", path: [key], message: error });
       }
     }
     const serializedBytes = utf8Encoder.encode(
@@ -108,27 +81,10 @@ const GatewayVirtualModelParamsMapSchema = z
 const GatewayVirtualModelDropParamSchema = z
   .string()
   .trim()
-  .min(1, "Parameter name cannot be empty")
-  .max(
-    GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH,
-    `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
-  )
-  .regex(
-    GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
-    "Use a top-level parameter name (for example, thinking or reasoning)",
-  )
   .superRefine((key, ctx) => {
-    if (GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key)) {
-      ctx.addIssue({
-        code: "custom",
-        message:
-          "Use a top-level parameter name (for example, thinking or reasoning)",
-      });
-    } else if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `The "${key}" parameter cannot be dropped`,
-      });
+    const error = getVirtualModelParamKeyError(key, "drop");
+    if (error) {
+      ctx.addIssue({ code: "custom", message: error });
     }
   });
 
@@ -277,9 +233,16 @@ export const GatewayVirtualModelStoredConfigSchema = z
   })
   .strict();
 
+export const GatewayVirtualModelStepStrategySchema = z.enum(
+  GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,
+);
+export type GatewayVirtualModelStepStrategy = z.infer<
+  typeof GatewayVirtualModelStepStrategySchema
+>;
+
 export const GatewayVirtualModelStoredStepsSchema = z.array(
   z.object({
-    strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
+    strategy: GatewayVirtualModelStepStrategySchema,
     targets: z.array(
       z.object({
         id: z.string().optional(),
@@ -291,13 +254,6 @@ export const GatewayVirtualModelStoredStepsSchema = z.array(
     ),
   }),
 );
-
-export const GatewayVirtualModelStepStrategySchema = z.enum(
-  GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,
-);
-export type GatewayVirtualModelStepStrategy = z.infer<
-  typeof GatewayVirtualModelStepStrategySchema
->;
 
 export const GatewayVirtualModelSlugSchema = z
   .string()
@@ -391,6 +347,31 @@ export type GatewayVirtualModelRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+function getVirtualModelParamKeyError(
+  key: string,
+  action: "override" | "drop",
+): string | null {
+  const trimmed = key.trim();
+  if (!trimmed || trimmed !== key) {
+    return "Parameter names must be non-empty without surrounding spaces";
+  }
+  if (key.length > GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH) {
+    return `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`;
+  }
+  if (
+    GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key) ||
+    !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
+  ) {
+    return "Use a top-level parameter name (for example, max_tokens or thinking)";
+  }
+  if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
+    return action === "override"
+      ? `The "${key}" parameter cannot be overridden`
+      : `The "${key}" parameter cannot be dropped`;
+  }
+  return null;
+}
 
 function getVirtualModelHeaderError(params: {
   name: string;
