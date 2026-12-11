@@ -1,5 +1,4 @@
 import { ReportBlock } from "./ReportBlock";
-import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type RouterInputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
@@ -51,18 +50,30 @@ function ConnectedReportLiveChart({
   block: Extract<DelegatedReportBlock, { schema: "chart@1" }>;
 }) {
   const result = useReportChart(snapshot, block.id);
-  const state: Extract<
-    ComponentProps<typeof ReportBlock>,
-    { kind: "chart" }
-  >["state"] =
-    snapshot.readPath === "v3"
-      ? { type: "unavailable" }
-      : result.isSuccess
-        ? { type: "ready", rows: result.data }
-        : result.isError
-          ? { type: "error", onRetry: () => result.refetch() }
-          : { type: "loading" };
-  return <ReportBlock kind="chart" block={block} state={state} />;
+  if (snapshot.readPath === "v3") {
+    return (
+      <ReportBlock kind="chart" block={block} state={{ type: "unavailable" }} />
+    );
+  }
+  if (result.isSuccess) {
+    return (
+      <ReportBlock
+        kind="chart"
+        block={block}
+        state={{ type: "ready", rows: result.data }}
+      />
+    );
+  }
+  if (result.isError) {
+    return (
+      <ReportBlock
+        kind="chart"
+        block={block}
+        state={{ type: "error", onRetry: () => result.refetch() }}
+      />
+    );
+  }
+  return <ReportBlock kind="chart" block={block} state={{ type: "loading" }} />;
 }
 
 export function ConnectedReportBlock({

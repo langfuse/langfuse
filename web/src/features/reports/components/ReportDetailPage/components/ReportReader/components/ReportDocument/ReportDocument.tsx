@@ -174,26 +174,39 @@ function DocumentBlock({
       className="flex min-w-0 flex-1 scroll-mt-20 flex-col"
     >
       {parsed.success && parsed.data.schema !== "row@1" ? (
-        parsed.data.schema === "text@1" ? (
-          <div className="prose prose-sm dark:prose-invert prose-li:my-1 prose-li:[&>p]:my-1 max-w-none">
-            {parsed.data.content.map((node, index) => (
-              <Fragment key={index}>{renderText(node)}</Fragment>
-            ))}
-          </div>
-        ) : (
-          <div className="min-w-0 flex-1">
-            <Card>
-              <div
-                className={parsed.data.schema === "chart@1" ? "p-4" : undefined}
-              >
-                {renderBlock(parsed.data)}
-              </div>
-            </Card>
-          </div>
-        )
+        <DocumentBlockContent block={parsed.data} renderBlock={renderBlock} />
       ) : (
         <p>Unsupported block.</p>
       )}
     </section>
+  );
+}
+
+function DocumentBlockContent({
+  block,
+  renderBlock,
+}: {
+  block:
+    | Extract<ReportBlockDefinition, { schema: "text@1" }>
+    | DelegatedReportBlock;
+  renderBlock: RenderBlock;
+}) {
+  if (block.schema === "text@1") {
+    return (
+      <div className="prose prose-sm dark:prose-invert prose-li:my-1 prose-li:[&>p]:my-1 max-w-none">
+        {block.content.map((node, index) => (
+          <Fragment key={index}>{renderText(node)}</Fragment>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="min-w-0 flex-1">
+      <Card>
+        <div className={block.schema === "chart@1" ? "p-4" : undefined}>
+          {renderBlock(block)}
+        </div>
+      </Card>
+    </div>
   );
 }
