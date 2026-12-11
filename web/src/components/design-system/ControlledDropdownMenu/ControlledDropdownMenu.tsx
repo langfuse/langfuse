@@ -318,7 +318,11 @@ type DropdownMenuProps = {
   /** Marks an internal-only menu with the Internal badge in the header. */
   internal?: boolean;
   description?: string;
-  /** Reports the item under the pointer or keyboard focus; null when there is none, as after the menu closes. */
+  /**
+   * Reports the item under the pointer or keyboard focus, once per change;
+   * null when there is none, as after the menu closes. Items inside a submenu
+   * are not reported.
+   */
   onActiveItemChange?: (itemId: string | null) => void;
 };
 
@@ -416,12 +420,16 @@ function DropdownMenuNode({
     () => [...bodyItems, ...(footerItems ?? [])],
     [bodyItems, footerItems],
   );
+  const reportedItemIdRef = React.useRef<string | null>(null);
   const setActiveIndex = React.useCallback(
     (index: number | null) => {
       setActiveIndexState(index);
-      onActiveItemChange?.(
-        index === null ? null : (visibleItems[index]?.id ?? null),
-      );
+
+      const itemId = index === null ? null : (visibleItems[index]?.id ?? null);
+      if (itemId !== reportedItemIdRef.current) {
+        reportedItemIdRef.current = itemId;
+        onActiveItemChange?.(itemId);
+      }
     },
     [onActiveItemChange, visibleItems],
   );
