@@ -10642,6 +10642,58 @@ WHERE (e.project_id = {param1:String})
 ]
 `;
 
+exports[`golden: events row-selection planner family > planner select=count agentScope=name+run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": "attributes.openinference.span.kind",
+      "param11": "AGENT",
+      "param2": "golden-project",
+      "param3": [
+        "GENERATION",
+      ],
+      "param4": "attributes.agent.name",
+      "param5": "Researcher",
+      "param6": "lc_agent_name",
+      "param7": "attributes.gen_ai.agent.name",
+      "param8": "attributes.gen_ai.operation.name",
+      "param9": "invoke_agent",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(*) AS count
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))) AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param11:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param11:String}))) AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND ((((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') AND (e.scope_name IN ('pydantic-ai', 'gcp.vertex.agent', 'strands.telemetry.tracer', 'eve.agent'))) OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != '')))))",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner select=count agentScope=run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-project",
+      "param3": [
+        "GENERATION",
+      ],
+      "param4": "attributes.gen_ai.operation.name",
+      "param5": "invoke_agent",
+      "param6": "attributes.openinference.span.kind",
+      "param7": "AGENT",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(*) AS count
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param7:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param7:String}))) AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND ((((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') AND (e.scope_name IN ('pydantic-ai', 'gcp.vertex.agent', 'strands.telemetry.tracer', 'eve.agent'))) OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != '')))))",
+  },
+]
+`;
+
 exports[`golden: events row-selection planner family > planner select=count agentScope=set 1`] = `
 [
   {
