@@ -16,7 +16,6 @@ const BASE_SERVER = {
   organizationId: "org-1",
   name: "github",
   url: "https://mcp.example.com/v1",
-  status: "ENABLED" as const,
   authType: "NONE" as const,
   disabledCapabilities: [] as GatewayMcpCapability[],
   createdBy: "user-1",

@@ -162,9 +162,7 @@ export class GatewayMcpResolveService {
     cached: Awaited<ReturnType<GatewayResolveCache["getMcpServer"]>>;
   }): Promise<CachedMcpServer | null> {
     if (params.cached.hit) {
-      return params.cached.server?.status === "ENABLED"
-        ? params.cached.server
-        : null;
+      return params.cached.server;
     }
 
     const server = await this.repo.findByName({
@@ -184,7 +182,6 @@ export class GatewayMcpResolveService {
       id: server.id,
       name: server.name,
       url: server.url,
-      status: server.status,
       authType: server.authType,
       disabledCapabilities: server.disabledCapabilities,
     };
@@ -194,6 +191,6 @@ export class GatewayMcpResolveService {
       server: cacheEntry,
     });
 
-    return cacheEntry.status === "ENABLED" ? cacheEntry : null;
+    return cacheEntry;
   }
 }

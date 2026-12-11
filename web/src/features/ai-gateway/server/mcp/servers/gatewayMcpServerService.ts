@@ -21,7 +21,6 @@ import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/serve
 import type {
   GatewayMcpCapability,
   GatewayMcpServerRow,
-  GatewayMcpServerStatus,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -118,7 +117,6 @@ export class GatewayMcpServerService {
     organizationId: string;
     name: string;
     url: string;
-    status?: GatewayMcpServerStatus;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
@@ -143,7 +141,6 @@ export class GatewayMcpServerService {
         organizationId: params.organizationId,
         name: normalizedName,
         url: normalizedUrl,
-        status: params.status ?? "ENABLED",
         authType: "NONE",
         disabledCapabilities,
         createdBy: params.session.user.id,
@@ -175,7 +172,6 @@ export class GatewayMcpServerService {
     id: string;
     name?: string;
     url?: string;
-    status?: GatewayMcpServerStatus;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
@@ -205,7 +201,6 @@ export class GatewayMcpServerService {
         id: params.id,
         name: normalizedName,
         url: normalizedUrl,
-        status: params.status,
         disabledCapabilities,
       });
     } catch (error) {
@@ -326,7 +321,6 @@ function toRow(record: GatewayMcpServerRecord): GatewayMcpServerRow {
     id: record.id,
     name: record.name,
     url: record.url,
-    status: record.status,
     authType: record.authType,
     disabledCapabilities: record.disabledCapabilities,
     createdBy: record.createdBy,
@@ -340,7 +334,6 @@ function toAuditPayload(record: GatewayMcpServerRecord) {
     id: record.id,
     name: record.name,
     url: record.url,
-    status: record.status,
     authType: record.authType,
     disabledCapabilities: record.disabledCapabilities,
   };

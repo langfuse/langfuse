@@ -1,5 +1,4 @@
 import type {
-  GatewayConnectionStatus,
   GatewayMcpAuthType,
   GatewayMcpCapability,
   Prisma,
@@ -12,7 +11,6 @@ const mcpServerSelect = {
   organizationId: true,
   name: true,
   url: true,
-  status: true,
   authType: true,
   disabledCapabilities: true,
   createdBy: true,
@@ -99,7 +97,6 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     name: string;
     url: string;
-    status: GatewayConnectionStatus;
     authType: GatewayMcpAuthType;
     disabledCapabilities: GatewayMcpCapability[];
     createdBy: string | null;
@@ -109,7 +106,6 @@ export class GatewayMcpServerRepository {
         organizationId: params.organizationId,
         name: params.name,
         url: params.url,
-        status: params.status,
         authType: params.authType,
         disabledCapabilities: params.disabledCapabilities,
         createdBy: params.createdBy,
@@ -123,7 +119,6 @@ export class GatewayMcpServerRepository {
     id: string;
     name?: string;
     url?: string;
-    status?: GatewayConnectionStatus;
     disabledCapabilities?: GatewayMcpCapability[];
   }): Promise<GatewayMcpServerRecord> {
     return this.prisma.gatewayMcpServer.update({
@@ -134,7 +129,6 @@ export class GatewayMcpServerRepository {
       data: {
         ...(params.name !== undefined ? { name: params.name } : {}),
         ...(params.url !== undefined ? { url: params.url } : {}),
-        ...(params.status !== undefined ? { status: params.status } : {}),
         ...(params.disabledCapabilities !== undefined
           ? { disabledCapabilities: params.disabledCapabilities }
           : {}),

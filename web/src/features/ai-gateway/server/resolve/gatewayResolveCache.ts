@@ -29,7 +29,6 @@ import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway
 import {
   GatewayMcpAuthTypeSchema,
   GatewayMcpCapabilitySchema,
-  GatewayMcpServerStatusSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
@@ -68,7 +67,6 @@ const CachedMcpServerSchema = z.object({
   id: z.string(),
   name: z.string(),
   url: z.string(),
-  status: GatewayMcpServerStatusSchema,
   authType: GatewayMcpAuthTypeSchema,
   disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
 });

@@ -13,15 +13,6 @@ export type GatewayMcpCapability = z.infer<typeof GatewayMcpCapabilitySchema>;
 export const GatewayMcpAuthTypeSchema = z.enum(GATEWAY_MCP_AUTH_TYPES);
 type GatewayMcpAuthType = z.infer<typeof GatewayMcpAuthTypeSchema>;
 
-export const GatewayMcpServerStatusSchema = z.enum([
-  "ENABLED",
-  "DISABLED",
-  "ERROR",
-]);
-export type GatewayMcpServerStatus = z.infer<
-  typeof GatewayMcpServerStatusSchema
->;
-
 export const GatewayMcpServerNameSchema = z
   .string()
   .trim()
@@ -43,7 +34,6 @@ export type GatewayMcpServerRow = {
   id: string;
   name: string;
   url: string;
-  status: GatewayMcpServerStatus;
   authType: GatewayMcpAuthType;
   disabledCapabilities: GatewayMcpCapability[];
   createdBy: string | null;

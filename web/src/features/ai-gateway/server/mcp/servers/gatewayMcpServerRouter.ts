@@ -10,7 +10,6 @@ import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/m
 import {
   GatewayMcpCapabilitySchema,
   GatewayMcpServerNameSchema,
-  GatewayMcpServerStatusSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -54,7 +53,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       organizationInput.extend({
         name: GatewayMcpServerNameSchema,
         url: GatewayMcpServerUrlSchema,
-        status: GatewayMcpServerStatusSchema.optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -64,7 +62,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         organizationId: input.orgId,
         name: input.name,
         url: input.url,
-        status: input.status,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });
@@ -75,7 +72,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       mcpServerIdInput.extend({
         name: GatewayMcpServerNameSchema.optional(),
         url: GatewayMcpServerUrlSchema.optional(),
-        status: GatewayMcpServerStatusSchema.optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -86,7 +82,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         id: input.id,
         name: input.name,
         url: input.url,
-        status: input.status,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });

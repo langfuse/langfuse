@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS "gateway_mcp_servers" (
     "organization_id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "url" TEXT NOT NULL,
-    "status" "GatewayConnectionStatus" NOT NULL DEFAULT 'enabled',
     "auth_type" "GatewayMcpAuthType" NOT NULL DEFAULT 'NONE',
     "disabled_capabilities" "GatewayMcpCapability"[] NOT NULL DEFAULT ARRAY[]::"GatewayMcpCapability"[],
     "created_by" TEXT,

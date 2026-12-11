@@ -722,7 +722,6 @@ model GatewayMcpServer {
   organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                 String
   url                  String
-  status               GatewayConnectionStatus @default(ENABLED)
   authType             GatewayMcpAuthType      @default(NONE) @map("auth_type")
   disabledCapabilities GatewayMcpCapability[]  @default([]) @map("disabled_capabilities")
   createdBy            String?                 @map("created_by")
