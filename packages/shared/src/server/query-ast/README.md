@@ -110,8 +110,12 @@ must carry the `.golden.test.ts` suffix to run there.
 - **Inline code constants with `literal(...)`, bind everything else.**
   `eb("level", "=", literal("ERROR"))` renders `level = 'ERROR'`; a value that
   comes from a caller is a plain bind, `eb("level", "=", level)`. `literal`
-  rejects backslashes and must never receive user input. For a constant `IN`
-  list, wrap each item: `eb("data_type", "in", TYPES.map((t) => literal(t)))`
+  accepts only literal types, so a `string`, `number` or `boolean` argument
+  fails `tsc` and request data cannot reach the SQL text; a computed integer
+  (`PREFIX.length + 1`) goes through `literalInt`, which throws on anything
+  but a safe integer. `literal` also rejects backslashes when compiled. For a
+  constant `IN` list (`as const`), wrap each item:
+  `eb("data_type", "in", TYPES.map((t) => literal(t)))`
   renders `data_type in ('A', 'B')`. A list that mixes `literal(...)` items
   with bound values is rejected.
 - **Run a read with `queryClickhouseAst(builder, { projectId, tags, … })`**, never `compileClickhouseQuery` plus `queryClickhouse<T>` with a hand-written row type. It compiles the builder and types each row `WireRow<typeof builder>`, inferred, so the type can't come from another builder. Registry types are logical (`DateTime64` is `Date`, so binds type-check); `WireRow` is the builder's `InferResult` with every `Date` turned into the `string` JSON sends, at any depth. Integers, `UInt64` and `count()` included, are numbers on the wire. Convert dates in the converter (`parseClickhouseUTCDateTimeFormat`). Pass a select helper through a callback, `.select((eb) => helper(eb))`: passed directly, a `scopedToEvents` helper types the row `never`, and `WireRow` turns that into a row whose only key names this fix. The callback is the rule everywhere, CTE and subquery bodies included. `WireRow` also names the fix for a helper passed directly one level down (a CTE, FROM or join subquery body of the outer query), but only there: deeper nesting, a join under `$if` and a scalar subquery stay typed silently. The list is on `SelectHelperNeedsCallback_UseSelectEbToHelperEb` in `wireRow.ts`.

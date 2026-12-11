@@ -15,8 +15,16 @@ import { compileClickhouseQuery } from "./compile";
 import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError } from "./errors";
 import { cast, literal } from "./extensions";
+import { type ChExpression } from "./extensions/builders";
 
 const db = getClickhouseKysely();
+
+/**
+ * `literal` of a runtime value. `literal` accepts only literal types, so a
+ * caller cannot do this; the cast stands in for a future gap in that guard.
+ */
+const inlined = <T extends string | number | bigint>(value: T) =>
+  literal(value as never) as ChExpression<T>;
 
 const describeWithClickhouse =
   clickhouseFormatAvailable() && clickhouseLocalAvailable()
@@ -114,7 +122,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
     "keeps %s inside one string literal",
     (_name, value) => {
       const token = swappedToken(
-        sqlOf(query(literal(value))),
+        sqlOf(query(inlined(value))),
         sqlOf(query(literal("BENIGN"))),
         "'BENIGN'",
         STRING_TOKEN,
@@ -129,7 +137,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
     ["a backslash before the closing quote", "x\\"],
     ["an escaped quote then a tautology", "\\' or 1=1 --"],
   ])("rejects %s, which ClickHouse reads as an escape", (_name, value) => {
-    expect(() => sqlOf(query(literal(value)))).toThrow(QueryCompileError);
+    expect(() => sqlOf(query(inlined(value)))).toThrow(QueryCompileError);
   });
 
   it.each<[string, number | bigint]>([
@@ -150,7 +158,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
         db
           .selectFrom("traces as t")
           .select((eb) => [
-            eb(literal<number>(10), "-", literal(n as number)).as("a"),
+            eb(inlined<number | bigint>(10), "-", inlined(n)).as("a"),
             "t.id",
           ])
           .where("t.environment", "=", "production"),
@@ -159,7 +167,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
       sqlOf(
         db
           .selectFrom("traces as t")
-          .select((eb) => [eb.neg(literal(n as number)).as("a"), "t.id"])
+          .select((eb) => [eb.neg(inlined(n)).as("a"), "t.id"])
           .where("t.environment", "=", "production"),
       );
     swappedToken(binaryMinus(value), binaryMinus(12345), "12345", NUMBER_TOKEN);
