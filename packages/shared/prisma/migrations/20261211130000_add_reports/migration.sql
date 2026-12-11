@@ -16,7 +16,6 @@ CREATE TABLE "report_revisions" (
     "number" INTEGER NOT NULL,
     "author_id" TEXT,
     "edited_at" TIMESTAMP(3),
-    "published_at" TIMESTAMP(3),
     "layout" JSONB NOT NULL DEFAULT '{"kind":"default"}',
 
     CONSTRAINT "report_revisions_pkey" PRIMARY KEY ("report_id","number")
@@ -69,5 +68,3 @@ ALTER TABLE "report_revision_documents" ADD CONSTRAINT "report_revision_document
 -- AddForeignKey
 ALTER TABLE "report_revision_live_blocks" ADD CONSTRAINT "report_live_blocks_document_fkey" FOREIGN KEY ("report_id", "revision", "document_id") REFERENCES "report_revision_documents"("report_id", "revision", "document_id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Keep the document block shape enforced in PostgreSQL.
-ALTER TABLE "report_revision_documents" ADD CONSTRAINT "report_revision_documents_blocks_array" CHECK (jsonb_typeof("blocks") = 'array');
