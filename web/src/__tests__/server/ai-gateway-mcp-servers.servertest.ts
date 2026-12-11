@@ -41,7 +41,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
     }
   });
 
-  it("returns 404 for missing or cross-org getById, keeps unfiltered organizationCount while searching, and allows partial status updates without re-validating url", async () => {
+  it("returns 404 for missing or cross-org getById, keeps unfiltered organizationCount while searching, and allows partial updates without re-validating url", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -63,7 +63,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
           organizationId: orgA,
           name: "docs-mcp",
           url: "https://nonexistent-host.invalid/mcp",
-          status: "ENABLED",
           authType: "NONE",
           disabledCapabilities: ["PROMPTS"],
           createdBy: ownerA.id,
@@ -74,7 +73,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
           organizationId: orgA,
           name: "github-mcp",
           url: "https://api.githubcopilot.com/mcp/",
-          status: "ENABLED",
           authType: "NONE",
           disabledCapabilities: [],
           createdBy: ownerA.id,
@@ -85,7 +83,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
           organizationId: orgB,
           name: "foreign-mcp",
           url: "https://mcp.example.com/mcp",
-          status: "ENABLED",
           authType: "NONE",
           disabledCapabilities: [],
         },
@@ -114,7 +111,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
       id: docsServer.id,
       name: "docs-mcp",
       url: "https://nonexistent-host.invalid/mcp",
-      status: "ENABLED",
       authType: "NONE",
       disabledCapabilities: ["PROMPTS"],
     });
@@ -143,15 +139,13 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(filtered.gatewayBaseUrl).toBe(expectedBaseUrl);
     expect(otherServer.id).not.toBe(docsServer.id);
 
-    // Omitting `url` allows disabling a server whose host no longer resolves.
-    const disabled = await ownerCaller.aiGateway.mcp.update({
+    // Omitting `url` allows updating capabilities for a server whose host no longer resolves.
+    const updated = await ownerCaller.aiGateway.mcp.update({
       orgId: orgA,
       id: docsServer.id,
-      status: "DISABLED",
       disabledCapabilities: ["PROMPTS", "ELICITATION"],
     });
-    expect(disabled.status).toBe("DISABLED");
-    expect(disabled.disabledCapabilities).toEqual(["PROMPTS", "ELICITATION"]);
+    expect(updated.disabledCapabilities).toEqual(["PROMPTS", "ELICITATION"]);
   });
 });
 
