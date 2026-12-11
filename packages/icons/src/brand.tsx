@@ -217,6 +217,36 @@ export const GeminiColorMark = /* @__PURE__ */ createIcon(
   0,
 );
 
+function RawHaloMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <ellipse cx="12" cy="5" rx="5" ry="1.5" />
+      <path d="M8.8 18.8 5.6 22V10.8a1.6 1.6 0 0 1 1.6-1.6h9.6a1.6 1.6 0 0 1 1.6 1.6v6.4a1.6 1.6 0 0 1-1.6 1.6Z" />
+      <path d="M4 14h1.6" />
+      <path d="M9.6 13.2v1.6" />
+      <path d="M14.4 13.2v1.6" />
+      <path d="M18.4 14h1.6" />
+    </svg>
+  );
+}
+
+/** The Halo assistant mark, drawn in the current color. */
+export const HaloMark = /* @__PURE__ */ createIcon(
+  RawHaloMark,
+  "HaloMark",
+  1.25,
+);
+
 export type {
   IconColor,
   IconComponent,
