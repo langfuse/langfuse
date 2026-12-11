@@ -68,6 +68,7 @@ import {
   embedTopicSummaries,
   nameTopicGroup as namePreparedTopicGroup,
   prepareTopicNamingGroup,
+  retryNamingEvidenceOptions,
   summarizeTopicTraceFacets,
 } from "./models";
 import {
@@ -1204,6 +1205,42 @@ describe("Topics naming boundary", () => {
       clearImmediate(heartbeat);
       time.mockRestore();
     }
+  });
+
+  it("caps members, truncates summaries safely, and drops contrasts on shorter-evidence retry", async () => {
+    state.encoding = {
+      encode: vi.fn((text: string) => ({ length: text.length })),
+      free: vi.fn(),
+    };
+    const longSummary = `${"a".repeat(199)}😀${"b".repeat(100)}`;
+    const group = {
+      members: Array.from({ length: 30 }, (_, index) => ({
+        summary: longSummary,
+        traceId: `trace-${index}`,
+      })),
+      contrasts: [
+        { id: "c1", summary: "Contrast summary 1" },
+        { id: "c2", summary: "Contrast summary 2" },
+      ],
+    };
+    const prepared = await prepareTopicNamingGroup(
+      group,
+      "retry-seed",
+      retryNamingEvidenceOptions(group.members.length),
+    );
+    expect(prepared.sampled).toBe(true);
+    expect(prepared.totalMemberCount).toBe(30);
+    expect(prepared.members).toHaveLength(10);
+    expect(
+      prepared.members.every(
+        (member) =>
+          member.summary === "a".repeat(199) &&
+          member.source.summary === longSummary,
+      ),
+    ).toBe(true);
+    const parsed = JSON.parse(prepared.input);
+    expect(parsed.members).toHaveLength(10);
+    expect(parsed.contrasts).toEqual([]);
   });
 
   it("trims names and rejects whitespace-only descriptions", async () => {

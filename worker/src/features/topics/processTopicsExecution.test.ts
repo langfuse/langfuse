@@ -357,25 +357,44 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     },
   };
 });
-vi.mock("./llm/models", () => ({
-  prepareTopicNamingGroup: async (group: {
-    members: { summary: string }[];
-    contrasts: { id: string; summary: string }[];
-  }) => {
+vi.mock("./llm/models", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./llm/models")>()),
+  prepareTopicNamingGroup: async (
+    group: {
+      members: { summary: string }[];
+      contrasts: { id: string; summary: string }[];
+    },
+    _seed: string,
+    options?: {
+      maxMembers?: number;
+      maxContrasts?: number;
+      maxSummaryChars?: number;
+    },
+  ) => {
     const members = state.sampleNaming
       ? group.members
           .toReversed()
           .filter((_, index) => index === 2 || index === 4)
-      : group.members;
+      : options?.maxMembers !== undefined
+        ? group.members.slice(0, options.maxMembers)
+        : group.members;
+    const contrasts =
+      options?.maxContrasts !== undefined
+        ? group.contrasts.slice(0, options.maxContrasts)
+        : group.contrasts;
     return {
       // Citation IDs are opaque to the caller; packing can skip candidates.
       members: members.map((source, index) => ({
         id: state.sampleNaming ? `selected-${index}` : `m${index + 1}`,
-        summary: source.summary,
+        summary:
+          options?.maxSummaryChars !== undefined
+            ? source.summary.slice(0, options.maxSummaryChars)
+            : source.summary,
         source,
       })),
+      contrasts,
       totalMemberCount: group.members.length,
-      sampled: state.sampleNaming,
+      sampled: state.sampleNaming || members.length < group.members.length,
     };
   },
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
@@ -1405,8 +1424,67 @@ describe("Topics execution", () => {
       )!;
       expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
       expect(renamed.metadata.namingFailure).toBeUndefined();
+      expect(renamed.metadata.namingRetryExhausted).toBeUndefined();
       expect(renamed.name).not.toBe(failed.name);
       expect(state.name).toHaveBeenCalledTimes(3);
+      expect(state.name.mock.calls[2][0].members.length).toBeLessThan(50);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, retries a carried namingFailure topic once with shorter evidence and stops retrying after a second failure", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      for (const summary of state.summaries.values())
+        summary.summary = `${summary.traceId} ${"detail ".repeat(50)}`;
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered.", "content_filter"),
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const firstFailed = first.topics.find(
+        (topic) => topic.metadata.namingFailure === "content_filter",
+      )!;
+      expect(firstFailed.metadata.namingRetryExhausted).toBeUndefined();
+      expect(state.name).toHaveBeenCalledTimes(2);
+      expect(state.name.mock.calls[0][0].members).toHaveLength(50);
+
+      // Next refit retries the carried unnamed topic once with fewer, shorter summaries and no contrasts.
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered again.", "content_filter"),
+      );
+      await refitContinuing("second");
+
+      const second = structuredClone([...state.runs.values()].at(-1)!);
+      expect(second.status).toBe("completed");
+      expect(state.name).toHaveBeenCalledTimes(3);
+      const retryGroup = state.name.mock.calls[2][0];
+      expect(retryGroup.members.length).toBeGreaterThan(0);
+      expect(retryGroup.members.length).toBeLessThan(50);
+      expect(
+        retryGroup.members.every(
+          (member: { summary: string }) => member.summary.length <= 200,
+        ),
+      ).toBe(true);
+      expect(retryGroup.contrasts).toEqual([]);
+      const secondFailed = second.topics.find(
+        (topic) => topic.topicId === firstFailed.topicId,
+      )!;
+      expect(secondFailed.topicVersionId).not.toBe(firstFailed.topicVersionId);
+      expect(secondFailed.metadata.namingFailure).toBe("content_filter");
+      expect(secondFailed.metadata.namingRetryExhausted).toBe(true);
+
+      // A further refit on the same model reuses the placeholder without retrying infinitely.
+      await refitContinuing("third");
+
+      const third = [...state.runs.values()].at(-1)!;
+      expect(third.status).toBe("completed");
+      expect(state.name).toHaveBeenCalledTimes(3);
+      expect(
+        third.topics.find((topic) => topic.topicId === firstFailed.topicId),
+      ).toEqual(secondFailed);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
     }
