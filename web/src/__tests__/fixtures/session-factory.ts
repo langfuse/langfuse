@@ -67,11 +67,11 @@ function principalOrganization(
 ): PrincipalOrganization {
   return {
     orgId: org.id,
-    organizationCreatedAt: org.createdAt,
+    organizationCreatedAt: new Date().toISOString(),
     plan: org.plan,
     rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((project) => project.id),
-    isIngestionSuspended: org.isIngestionSuspended,
+    isIngestionSuspended: false,
     accessAuditLogEnabled: org.accessAuditLogEnabled,
     supportAccess: org.supportAccess,
   };
@@ -90,8 +90,6 @@ function sessionOrganization({
     metadata: {},
     aiFeaturesEnabled: false,
     aiTelemetryEnabled: false,
-    createdAt: new Date().toISOString(),
-    isIngestionSuspended: false,
     ...org,
     projects: projects.map(sessionProject),
   };

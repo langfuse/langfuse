@@ -37,8 +37,6 @@ declare module "next-auth" {
             supportAccess?: boolean; // granted through a ConductorOne support access request, not a real membership
             cloudConfig: CloudConfigSchema | undefined;
             plan: Plan;
-            createdAt: string; // iso datetime string
-            isIngestionSuspended: boolean;
             metadata: Record<string, unknown>;
             aiFeaturesEnabled: boolean;
             aiTelemetryEnabled: boolean;

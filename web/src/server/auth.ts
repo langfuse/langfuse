@@ -81,6 +81,7 @@ import {
 } from "@/src/features/auth/server/verifyTurnstile";
 import { z } from "zod";
 import { CloudConfigSchema } from "@langfuse/shared";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -111,8 +112,7 @@ import {
   ContextResolver,
   type SessionCredential,
 } from "@/src/features/auth/policy/contextResolver";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
+import { authorize } from "@/src/features/rbac/authorize";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -993,8 +993,15 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          const builtSession = {
+          const { principal, policies } = await toAuthorizationContext(
+            dbUser,
+            organizationMemberships,
+          );
+
+          return {
             ...session,
+            principal,
+            policies,
             environment: {
               enableExperimentalFeatures:
                 env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
@@ -1078,13 +1085,18 @@ export async function getAuthOptions(
                             },
                           ),
                           cloudConfig: parsedCloudConfig.data,
-                          createdAt:
-                            orgMembership.organization.createdAt.toISOString(),
-                          isIngestionSuspended:
-                            orgMembership.organization
-                              .cloudFreeTierUsageThresholdState === "BLOCKED",
-                          projects: orgMembership.organization.projects.map(
-                            (project) => {
+                          projects: orgMembership.organization.projects
+                            // Only include projects the user can read
+                            .filter(
+                              (project) =>
+                                authorize(
+                                  { policies },
+                                  OrganizationId(orgMembership.organization.id),
+                                  "project:read",
+                                  ProjectId(project.id),
+                                ).success,
+                            )
+                            .map((project) => {
                               return {
                                 id: project.id,
                                 name: project.name,
@@ -1104,8 +1116,7 @@ export async function getAuthOptions(
                                   >) ?? {},
                                 createdAt: project.createdAt.toISOString(),
                               };
-                            },
-                          ),
+                            }),
 
                           // Enables features/entitlements based on the plan of the organization, either cloud or EE version when self-hosting
                           // If you edit this line, you risk executing code that is not MIT licensed (contained in /ee folders, see LICENSE)
@@ -1122,14 +1133,6 @@ export async function getAuthOptions(
                   }
                 : null,
           };
-          if (!dbUser || !isSignedIn(builtSession)) {
-            return { ...builtSession, user: null, policies: [] };
-          }
-          const ctx = await toAuthorizationContext({
-            ...dbUser,
-            organizationMemberships,
-          });
-          return toSession(ctx, builtSession);
         });
       },
       async signIn({ user, account, profile, email: emailFlow }) {
@@ -1412,54 +1415,16 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** toAuthorizationContext resolves a signed-in user's row to their principal and policies. */
+/** toAuthorizationContext resolves the signed-in user's principal and policies from their row and org memberships, and none for a token without a live user. */
 async function toAuthorizationContext(
-  user: SessionCredential["user"],
-): Promise<AuthorizationContext> {
+  user: Omit<SessionCredential["user"], "organizationMemberships"> | null,
+  organizationMemberships: SessionCredential["user"]["organizationMemberships"],
+): Promise<Pick<Session, "principal" | "policies">> {
+  if (!user) return { policies: [] };
   const resolved = await new ContextResolver().resolve({
     authorization: "session",
-    user,
+    user: { ...user, organizationMemberships },
   });
   if (!resolved.success) throw resolved.error;
   return resolved.context;
 }
-
-/** toSession attaches the authorization context to a signed-in session, narrowing its projects to those the context may read. */
-function toSession(
-  ctx: AuthorizationContext,
-  session: SignedInSession,
-): Session {
-  return {
-    ...session,
-    user: {
-      ...session.user,
-      organizations: readableOrganizations(ctx, session),
-    },
-    ...ctx,
-  };
-}
-
-/** isSignedIn reports whether the session has a signed-in user. */
-function isSignedIn(
-  session: Omit<Session, "principal" | "policies">,
-): session is SignedInSession {
-  return session.user !== null && session.user !== undefined;
-}
-
-/** readableOrganizations narrows each session org's projects to those the context may read. */
-function readableOrganizations(
-  ctx: AuthorizationContext,
-  session: SignedInSession,
-): SignedInSession["user"]["organizations"] {
-  return session.user.organizations.map((org) => ({
-    ...org,
-    projects: org.projects.filter((project) =>
-      hasAccess({ ctx, action: "project:read", projectId: project.id }),
-    ),
-  }));
-}
-
-/** SignedInSession is a built session with a signed-in user, before its authorization context is attached. */
-type SignedInSession = Omit<Session, "principal" | "policies"> & {
-  user: NonNullable<Session["user"]>;
-};
