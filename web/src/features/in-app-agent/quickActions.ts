@@ -62,6 +62,7 @@ export type InAppAgentSubmitOptions = {
     | "new-dashboard-modal"
     | "command_menu"
     | "evaluators-empty-state"
+    | "evaluator-gallery"
     | "skill-editor";
 };
 
