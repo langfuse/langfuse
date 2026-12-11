@@ -50,6 +50,8 @@ pub(crate) const MAX_RESPONSE_PARSE_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) type ResponseParseGrowth =
     Box<dyn FnOnce() -> Option<Box<dyn Send + Sync>> + Send + Sync>;
 const MAX_ITEMS: usize = 256;
+/// Matches Web's `MAX_GATEWAY_USER_GROUPS` so per-span metadata stays bounded.
+const MAX_USER_GROUPS: usize = 64;
 const MAX_FACT_STRING: usize = 512;
 const MAX_PROJECTED_BYTES: usize = 64 * 1024;
 
@@ -359,6 +361,18 @@ impl ExecutionCapture {
                 (key.clone(), value)
             })
             .collect();
+        let key_owner_groups: Vec<Value> = attribution
+            .user_groups()
+            .iter()
+            .filter(|group| !group.id().is_empty())
+            .take(MAX_USER_GROUPS)
+            .map(|group| {
+                json!({
+                    "id": group.id(),
+                    "name": truncated_string(group.name()),
+                })
+            })
+            .collect();
         let span = tracing::Span::current();
         // Projecting the parsed members into the input is CPU-bound and scales with the body.
         let protocol = tracing::info_span!(
@@ -386,6 +400,7 @@ impl ExecutionCapture {
                 "key_owner_user_id": attribution.user_id(),
                 "key_owner_name": attribution.user_name().and_then(bounded_string),
                 "key_owner_email": attribution.user_email().and_then(bounded_string),
+                "key_owner_groups": key_owner_groups,
                 "provider_connection_id": attribution.provider_connection_id(),
                 "connection_name": context.connection().name().and_then(bounded_string),
                 "provider": context.connection().provider().as_str(),

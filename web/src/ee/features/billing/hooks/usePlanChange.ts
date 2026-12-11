@@ -1,3 +1,4 @@
+import { type PlanPickerEntry } from "@/src/ee/features/billing/utils/planDialogLink";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/router";
 import { useRef, useState } from "react";
@@ -184,20 +185,24 @@ export function usePlanChange(
       change.isPending ||
       keep.isPending ||
       reactivate.isPending,
-    startCheckout: (plan: CloudPlan) => {
+    startCheckout: (plan: CloudPlan, entry?: PlanPickerEntry) => {
       const stripeProductId = productIdOf(plan);
       if (!orgId || !stripeProductId) return;
-      checkout.mutate({ orgId, stripeProductId, opId: nextOpId() });
+      checkout.mutate({ orgId, stripeProductId, opId: nextOpId(), entry });
     },
     /** `onWaiting` runs when a ClickHouse Billing upgrade went through and the page starts waiting for it. */
-    changePlan: (plan: CloudPlan, onWaiting: () => void) => {
+    changePlan: (
+      plan: CloudPlan,
+      onWaiting: () => void,
+      entry?: PlanPickerEntry,
+    ) => {
       const stripeProductId = productIdOf(plan);
       if (!orgId || !stripeProductId) return;
       const isUpgrade =
         cloudPlans.indexOf(plan) > cloudPlans.indexOf(currentPlan);
       upgradeTarget.current =
         isClickHouseBilled && isUpgrade ? { plan, onWaiting } : null;
-      change.mutate({ orgId, stripeProductId, opId: nextOpId() });
+      change.mutate({ orgId, stripeProductId, opId: nextOpId(), entry });
     },
     keepPlan: () => {
       if (!orgId) return;

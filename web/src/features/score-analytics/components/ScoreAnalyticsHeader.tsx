@@ -65,7 +65,6 @@ export function ScoreAnalyticsHeader({
           onChange={setScore1}
           options={scoreOptions}
           placeholder="First score"
-          className="h-8 w-[200px]"
         />
         <ScoreCombobox
           value={urlState.score2}
@@ -74,7 +73,6 @@ export function ScoreAnalyticsHeader({
           placeholder="Second score"
           filterByDataType={compatibleScore2DataTypes}
           disabled={!urlState.score1}
-          className="h-8 w-[200px]"
         />
         <HoverCard
           content={
@@ -111,11 +109,12 @@ export function ScoreAnalyticsHeader({
 
       {/* Right: Filters */}
       <div className="flex items-center gap-2">
-        <ObjectTypeFilter
-          value={urlState.objectType}
-          onChange={setObjectType}
-          className="h-8 w-[140px]"
-        />
+        <div className="w-[140px]">
+          <ObjectTypeFilter
+            value={urlState.objectType}
+            onChange={setObjectType}
+          />
+        </div>
         <TimeRangePicker
           timeRange={timeRange}
           onTimeRangeChange={onTimeRangeChange}

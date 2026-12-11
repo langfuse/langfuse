@@ -290,6 +290,25 @@ importers:
         specifier: ^2.9.0
         version: 2.9.1
 
+  packages/mcp-bench:
+    dependencies:
+      tsx:
+        specifier: ^4.20.5
+        version: 4.23.15
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../config-typescript
+      '@types/node':
+        specifier: ^24.3.0
+        version: 24.3.0
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/native:
     devDependencies:
       '@napi-rs/cli':

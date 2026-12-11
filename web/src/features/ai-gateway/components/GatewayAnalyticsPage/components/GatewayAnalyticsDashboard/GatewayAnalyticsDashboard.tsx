@@ -36,14 +36,9 @@ export function GatewayAnalyticsDashboard({
     [timeRange],
   );
   const fetchQuery = useGatewayAnalyticsFetchQuery(organizationId);
-  const {
-    labels,
-    apiKeyOwnerById,
-    isPending: labelsPending,
-  } = useGatewayAnalyticsLabels(organizationId);
+  const labelState = useGatewayAnalyticsLabels(organizationId);
   const { filters } = useGatewayAnalyticsFilters({
-    labels,
-    apiKeyOwnerById,
+    ...labelState,
     canFilterByUser: canManageGateway,
   });
 
@@ -55,8 +50,8 @@ export function GatewayAnalyticsDashboard({
           fetchQuery={fetchQuery}
           timeRange={absoluteTimeRange}
           filters={filters}
-          labels={labels}
-          labelsPending={labelsPending}
+          labels={labelState.labels}
+          labelsPending={labelState.isPending}
           canManageGateway={canManageGateway}
         />
       )}

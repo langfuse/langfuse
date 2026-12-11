@@ -9,7 +9,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
-import { type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { type TopicRunCost } from "./topic-run-labels";
 import { type RouterOutputs } from "@/src/utils/api";
 
@@ -29,7 +32,7 @@ const state = vi.hoisted(() => ({
   hasStoredSummaries: true,
   resultsDataAvailable: true,
   mobileHeader: false,
-  resultFacets: [] as Array<{ facetId: string; name: string }>,
+  resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
   push: vi.fn(),
   replace: vi.fn(),
   openConfigure: vi.fn(),
@@ -430,7 +433,7 @@ it("shows Not found instead of the workspace when the Topics gate is closed", ()
 
 it("keeps the question picker reachable with the mobile header", () => {
   state.mobileHeader = true;
-  state.resultFacets = [{ facetId: "intent", name: "Intent" }];
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   state.rules = [{ facetIds: ["intent"] }];
   renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
@@ -480,6 +483,7 @@ const facet = (id: string, versions: number[]): TopicFacet => ({
     prompt: "",
     createdAt: "2026-10-01T00:00:00Z",
   })),
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 });
 const execution = (status: string, summarizes: boolean) => ({
   id: `${summarizes ? "summarizing" : "grouping"}-${status}`,

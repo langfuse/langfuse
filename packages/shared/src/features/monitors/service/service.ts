@@ -82,6 +82,7 @@ export class MonitorService {
         warningThreshold: decimalToPrisma(input.warningThreshold),
         noData: input.noData,
         renotify: input.renotify,
+        notifyOnRecovery: input.notifyOnRecovery,
         status: input.status,
         severity: initSeverity(input.status),
         schedulerBatchId,
@@ -130,6 +131,7 @@ export class MonitorService {
           warningThreshold: decimalToPrisma(input.warningThreshold),
           noData: input.noData,
           renotify: input.renotify,
+          notifyOnRecovery: input.notifyOnRecovery,
           ...updateStatusAndSeverity(current.status, input.status),
           ...updateSchedulerProperties(
             current.schedulerBatchId,

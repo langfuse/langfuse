@@ -137,7 +137,6 @@
       "src/features/events/components/EventsTable.tsx: component ObservationsEventsTable != filename",
       "src/features/events/components/V4SidebarToggle.tsx: 2 components: V4SidebarToggle, V4PreviewToggleRow",
       "src/features/experiments/components/ExperimentOverviewField.tsx: 2 components: ExperimentOverviewSectionHeading, ExperimentOverviewField",
-      "src/features/experiments/components/table/ExperimentGridCell.tsx: 2 components: ExperimentGridCell, ExperimentGridCellEmpty",
       "src/features/experiments/components/table/ScoreColumnFilterMenu.tsx: 2 components: ScoreColumnFilterMenuTrigger, ScoreColumnFilterMenu",
       "src/features/feature-flags/components/UserFeaturePreviewsPopover.tsx: component UserFeaturePreviewsControl != filename",
       "src/features/filters/components/multi-select.tsx: filename not PascalCase",

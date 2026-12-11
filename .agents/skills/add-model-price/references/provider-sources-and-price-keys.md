@@ -235,7 +235,9 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
   Thinking is billed at the output rate; pricing is flat across the full 1M
   context (no Large Context tier). All four are in `googleAIStudioModels`
-  only, pending Vertex AI lifecycle confirmation. `gemini-4-argon` stepped up
+  and `vertexAIModels`: each Vertex AI model page
+  (`docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-<name>`)
+  lists the model as GA and available on the `global` endpoint. `gemini-4-argon` stepped up
   to Carbon's rates ($4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority) on
   2026-12-01, and is now itself deprecated, routing to `gemini-4-carbon` —
   see "Scheduled Changes" for its shutdown date.
