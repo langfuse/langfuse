@@ -1,3 +1,5 @@
+import { useRouter } from "next/router";
+import { SessionTracePeek } from "@/src/features/traces/components/SessionTracePeek/SessionTracePeek";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { type ReportBlock } from "@/src/features/reports/schema";
@@ -54,7 +56,7 @@ function SessionEmbed({
     );
   if (!unified)
     return (
-      <SessionEventsWorkspace projectId={projectId} sessionId={sessionId} />
+      <ReportSessionWorkspace projectId={projectId} sessionId={sessionId} />
     );
   return (
     <Trace.Session
@@ -65,6 +67,69 @@ function SessionEmbed({
         variant: "page",
         headerProps: { title: sessionId, itemType: "SESSION" },
       }}
+    />
+  );
+}
+
+function ReportSessionWorkspace({
+  projectId,
+  sessionId,
+}: {
+  projectId: string;
+  sessionId: string;
+}) {
+  const router = useRouter();
+  const { reportPeekSession, sessionPeek, ...query } = router.query;
+  const search =
+    reportPeekSession === sessionId && typeof sessionPeek === "string"
+      ? sessionPeek
+      : undefined;
+  const params = new URLSearchParams(search);
+  const traceId = params.get("peek");
+
+  return (
+    <SessionEventsWorkspace
+      projectId={projectId}
+      sessionId={sessionId}
+      navigation={{
+        activeView: "trace",
+        activePeek: traceId
+          ? { traceId, observationId: params.get("observation") ?? undefined }
+          : undefined,
+        onViewChange: () => {},
+        onOpenTrace: (id, row) => {
+          const next = new URLSearchParams({ peek: id, aggregation: "trace" });
+          if (row.observationId) next.set("observation", row.observationId);
+          void router.push(
+            {
+              pathname: router.pathname,
+              query: {
+                ...query,
+                reportPeekSession: sessionId,
+                sessionPeek: next.toString(),
+              },
+            },
+            undefined,
+            { shallow: true, scroll: false },
+          );
+        },
+      }}
+      renderTracePeek={(entries) =>
+        search && (
+          <SessionTracePeek
+            projectId={projectId}
+            search={search}
+            traceEntries={entries}
+            onClose={() => {
+              void router.replace(
+                { pathname: router.pathname, query },
+                undefined,
+                { shallow: true, scroll: false },
+              );
+            }}
+          />
+        )
+      }
     />
   );
 }
