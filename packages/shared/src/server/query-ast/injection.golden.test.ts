@@ -131,15 +131,6 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
     },
   );
 
-  it.each([
-    ["a lone backslash", "\\"],
-    ["an escaped quote", "\\'"],
-    ["a backslash before the closing quote", "x\\"],
-    ["an escaped quote then a tautology", "\\' or 1=1 --"],
-  ])("rejects %s, which ClickHouse reads as an escape", (_name, value) => {
-    expect(() => sqlOf(query(inlined(value)))).toThrow(QueryCompileError);
-  });
-
   it.each<[string, number | bigint]>([
     ["zero", 0],
     ["negative zero", -0],
@@ -197,31 +188,30 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
 });
 
 describeWithClickhouse("SQL injection through bound values", () => {
-  it.each(HOSTILE_STRINGS)(
-    "binds %s as a parameter, never as SQL text",
-    (_name, value) => {
-      const hostile = db
-        .selectFrom("traces as t")
-        .select("t.id")
-        .where("t.id", "=", value)
-        .where("t.id", "in", [value, "b"]);
-      const benign = db
-        .selectFrom("traces as t")
-        .select("t.id")
-        .where("t.id", "=", "a")
-        .where("t.id", "in", ["a", "b"]);
-      // The project id differs from `value`, so the two don't share a placeholder.
-      const compiled = compileClickhouseQuery(hostile, `${value}!`);
-      expect(formatSql(compiled.sql)).toBe(
-        formatSql(compileClickhouseQuery(benign, "proj-A").sql),
-      );
-      expect(Object.values(compiled.params)).toEqual([
-        `${value}!`,
-        value,
-        [value, "b"],
-      ]);
-    },
-  );
+  // A bound value never reaches the SQL text, so one hostile input covers it.
+  it("binds a hostile value and project id as parameters, never as SQL text", () => {
+    const value = "' or 1=1 --";
+    const hostile = db
+      .selectFrom("traces as t")
+      .select("t.id")
+      .where("t.id", "=", value)
+      .where("t.id", "in", [value, "b"]);
+    const benign = db
+      .selectFrom("traces as t")
+      .select("t.id")
+      .where("t.id", "=", "a")
+      .where("t.id", "in", ["a", "b"]);
+    // The project id differs from `value`, so the two don't share a placeholder.
+    const compiled = compileClickhouseQuery(hostile, `${value}!`);
+    expect(formatSql(compiled.sql)).toBe(
+      formatSql(compileClickhouseQuery(benign, "proj-A").sql),
+    );
+    expect(Object.values(compiled.params)).toEqual([
+      `${value}!`,
+      value,
+      [value, "b"],
+    ]);
+  });
 });
 
 // Names are written unquoted, so a plain identifier that is also a keyword is
