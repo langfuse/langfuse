@@ -288,18 +288,9 @@ function renderPiece(
       />
     );
   }
+  if (trace) return <TraceSegment piece={piece} total={total} edge={edge} />;
   if (piece.idle) return <IdleGap piece={piece} edge={edge} />;
-  return (
-    <span
-      className={cn(
-        "h-full w-full min-w-0",
-        pieceClassName[piece.tone],
-        piece.tone === "fill" && "min-w-1",
-      )}
-      data-edge={edge}
-      data-active={piece.tone === "fill" ? "" : undefined}
-    />
-  );
+  return <span className="h-full w-full min-w-0" data-edge={edge} />;
 }
 
 function TraceSegmentButton({
@@ -316,18 +307,7 @@ function TraceSegmentButton({
   const trace = piece.trace;
   const label = `Go to trace ${trace?.position} of ${total}, ${trace?.clock}`;
   return (
-    <CustomTooltip
-      content={
-        <TooltipLines
-          title={trace?.name ?? ""}
-          subtitle={`Trace ${trace?.position} of ${total}`}
-          rows={[
-            ["Started", trace?.clock],
-            ["Duration", trace?.durationLabel],
-          ]}
-        />
-      }
-    >
+    <CustomTooltip content={<TraceTooltipLines piece={piece} total={total} />}>
       {({ getTriggerProps }) => (
         <button
           type="button"
@@ -345,6 +325,60 @@ function TraceSegmentButton({
         />
       )}
     </CustomTooltip>
+  );
+}
+
+/** A trace too narrow to click still shows its details on hover. */
+function TraceSegment({
+  piece,
+  total,
+  edge,
+}: {
+  piece: SessionTracePiece;
+  total: number;
+  edge?: "start" | "end";
+}) {
+  const trace = piece.trace;
+  const label = `Trace ${trace?.position} of ${total}, started ${trace?.clock}, ${trace?.durationLabel}`;
+  return (
+    <CustomTooltip content={<TraceTooltipLines piece={piece} total={total} />}>
+      {({ getTriggerProps }) => (
+        <span
+          role="img"
+          aria-label={label}
+          className={cn(
+            // The pseudo-element widens the hover area beyond the thin bar.
+            "ph-no-capture relative h-full w-full min-w-0 before:absolute before:inset-y-0 before:-inset-x-1",
+            pieceClassName[piece.tone],
+            piece.tone === "fill" && "min-w-1",
+          )}
+          data-edge={edge}
+          data-active={piece.tone === "fill" ? "" : undefined}
+          {...getTriggerProps()}
+          tabIndex={-1}
+        />
+      )}
+    </CustomTooltip>
+  );
+}
+
+function TraceTooltipLines({
+  piece,
+  total,
+}: {
+  piece: SessionTracePiece;
+  total: number;
+}) {
+  const trace = piece.trace;
+  return (
+    <TooltipLines
+      title={trace?.name ?? ""}
+      position={`${trace?.position}/${total}`}
+      rows={[
+        ["Started", trace?.clock],
+        ["Duration", trace?.durationLabel],
+      ]}
+    />
   );
 }
 
@@ -385,19 +419,21 @@ function IdleGap({
 
 function TooltipLines({
   title,
-  subtitle,
+  position,
   rows,
 }: {
   title: string;
-  subtitle?: string;
+  position?: string;
   rows: readonly (readonly [string, string | undefined])[];
 }) {
   return (
     <span className="ph-no-capture flex flex-col text-left">
-      <span>{title}</span>
-      {subtitle ? (
-        <span className="text-muted-foreground">{subtitle}</span>
-      ) : null}
+      <span className="flex items-baseline justify-between gap-3">
+        <span>{title}</span>
+        {position ? (
+          <span className="text-muted-foreground tabular-nums">{position}</span>
+        ) : null}
+      </span>
       {rows.map(([label, value]) => (
         <span key={label}>
           <span className="text-muted-foreground">{label} </span>

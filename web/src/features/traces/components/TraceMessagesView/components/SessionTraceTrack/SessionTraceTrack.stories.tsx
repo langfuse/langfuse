@@ -47,16 +47,24 @@ export const FewTraces = meta.story({
 });
 
 export const ManyTraces = meta.story({
-  name: "(Test) Many traces are not clickable",
+  name: "(Test) Many traces are not clickable but show their details",
   args: {
     activeIndex: 40,
     traces: Array.from({ length: 400 }, (_, index) =>
       trace(`trace-${index + 1}`, index, 0.2),
     ),
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const track = canvas.getByRole("group", { name: "Session timeline" });
     expect(within(track).queryAllByRole("button")).toHaveLength(0);
+    await userEvent.hover(
+      within(track).getByRole("img", { name: /Trace 41 of 400/ }),
+    );
+    const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
+      "tooltip",
+    );
+    await expect(tooltip).toHaveTextContent("trace-41");
+    await expect(tooltip).toHaveTextContent("Started");
   },
 });
 
