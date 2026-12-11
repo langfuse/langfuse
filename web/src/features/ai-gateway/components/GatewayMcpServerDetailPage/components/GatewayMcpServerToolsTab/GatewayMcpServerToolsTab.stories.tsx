@@ -84,9 +84,9 @@ export const ToolsCapabilityDisabled = meta.story({
   },
 });
 
-export const WithErrorAndCachedTools = meta.story({
+export const WithRefreshError = meta.story({
   args: {
-    error: "Upstream MCP server timed out after 10s. Showing cached tools.",
+    error: "Upstream MCP server timed out after 10s.",
   },
 });
 
