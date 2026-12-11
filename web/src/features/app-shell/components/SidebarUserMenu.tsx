@@ -1,4 +1,17 @@
-import { type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
+import {
+  Content as RadixMenuContent,
+  Group as SidebarUserMenuGroup,
+  Item as RadixMenuItem,
+  Label as RadixMenuLabel,
+  Portal as RadixMenuPortal,
+  Root as SidebarUserMenuRoot,
+  Separator as RadixMenuSeparator,
+  Sub as SidebarUserMenuSub,
+  SubContent as RadixMenuSubContent,
+  SubTrigger as RadixMenuSubTrigger,
+  Trigger as SidebarUserMenuTrigger,
+} from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
 import {
   ArrowUp10,
@@ -18,18 +31,9 @@ import {
   getVersionStatusDot,
   type SidebarVersionState,
 } from "@/src/components/nav/versionState";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
 
 import {
@@ -38,6 +42,97 @@ import {
 } from "@/src/features/app-shell/contexts/AppShellSidebarProvider";
 
 import { createSidebarMenuControls } from "@/src/features/app-shell/fns/createSidebarMenuControls";
+
+const MENU_SURFACE_CLASS_NAME =
+  "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 overflow-hidden border p-1";
+
+const MENU_ROW_CLASS_NAME =
+  "focus:bg-accent flex cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none";
+
+function SidebarUserMenuItem(
+  props: Pick<
+    ComponentProps<typeof RadixMenuItem>,
+    "asChild" | "children" | "onClick"
+  >,
+) {
+  return (
+    <RadixMenuItem
+      {...props}
+      className={cn(
+        MENU_ROW_CLASS_NAME,
+        "focus:text-accent-foreground relative transition-colors data-disabled:pointer-events-none data-disabled:opacity-50",
+      )}
+    />
+  );
+}
+
+function SidebarUserMenuSubTrigger({ children }: { children: ReactNode }) {
+  return (
+    <RadixMenuSubTrigger
+      className={cn(MENU_ROW_CLASS_NAME, "data-[state=open]:bg-accent")}
+    >
+      {children}
+      <span className="ml-auto flex">
+        <DropdownIndicator direction="right" />
+      </span>
+    </RadixMenuSubTrigger>
+  );
+}
+
+function SidebarUserMenuSubContent({
+  children,
+  sideOffset,
+}: Pick<
+  ComponentProps<typeof RadixMenuSubContent>,
+  "children" | "sideOffset"
+>) {
+  return (
+    <RadixMenuSubContent
+      sideOffset={sideOffset}
+      className={cn(MENU_SURFACE_CLASS_NAME, "min-w-32 rounded-md shadow-lg")}
+    >
+      {children}
+    </RadixMenuSubContent>
+  );
+}
+
+function SidebarUserMenuLabel({
+  className,
+  children,
+}: ComponentProps<typeof RadixMenuLabel>) {
+  return (
+    <RadixMenuLabel className={cn("px-2 py-1.5 text-sm font-bold", className)}>
+      {children}
+    </RadixMenuLabel>
+  );
+}
+
+function SidebarUserMenuSeparator() {
+  return <RadixMenuSeparator className="bg-border -mx-1 my-1 h-px" />;
+}
+
+function SidebarUserMenuContent(
+  props: Pick<
+    ComponentProps<typeof RadixMenuContent>,
+    "children" | "onCloseAutoFocus" | "side"
+  >,
+) {
+  const container = useLayerContainer("popover");
+
+  return (
+    <RadixMenuPortal container={container}>
+      <RadixMenuContent
+        {...props}
+        align="end"
+        sideOffset={8}
+        className={cn(
+          MENU_SURFACE_CLASS_NAME,
+          "w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg shadow-md",
+        )}
+      />
+    </RadixMenuPortal>
+  );
+}
 
 export type SidebarUser = { name: string; email: string; avatar: string };
 
@@ -77,35 +172,35 @@ function UserMenuItem({
   const navigation = useAppNavigation();
   if (item.type === "submenu") {
     return (
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger>
+      <SidebarUserMenuSub>
+        <SidebarUserMenuSubTrigger>
           {item.content ?? item.name}
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent sideOffset={submenuSideOffset}>
+        </SidebarUserMenuSubTrigger>
+        <SidebarUserMenuSubContent sideOffset={submenuSideOffset}>
           {item.subItems.map((subItem) => (
             <UserMenuItem key={subItem.name} item={subItem} />
           ))}
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
+        </SidebarUserMenuSubContent>
+      </SidebarUserMenuSub>
     );
   }
 
   if (item.type === "link") {
     return (
-      <DropdownMenuItem asChild>
+      <SidebarUserMenuItem asChild>
         <Link
           href={item.href}
           onNavigate={() => navigation?.closeTransientNavigation()}
         >
           {item.content ?? item.name}
         </Link>
-      </DropdownMenuItem>
+      </SidebarUserMenuItem>
     );
   }
 
   if (item.type === "action") {
     return (
-      <DropdownMenuItem
+      <SidebarUserMenuItem
         onClick={() => {
           if (item.handoff === "dialog" && navigation) {
             flushSync(() => navigation.closeTransientNavigation());
@@ -114,7 +209,7 @@ function UserMenuItem({
         }}
       >
         {item.content ?? item.name}
-      </DropdownMenuItem>
+      </SidebarUserMenuItem>
     );
   }
 
@@ -132,38 +227,40 @@ function VersionSubmenu({
   const statusDot = getVersionStatusDot(details);
   const { selfHostedPlanLabel, backgroundMigrationStatus, update } = details;
   return (
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger>
+    <SidebarUserMenuSub>
+      <SidebarUserMenuSubTrigger>
         <span className="flex items-center gap-1.5">
           {details.versionText}
           {statusDot && <VersionAttentionDot {...statusDot} />}
         </span>
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent sideOffset={submenuSideOffset}>
+      </SidebarUserMenuSubTrigger>
+      <SidebarUserMenuSubContent sideOffset={submenuSideOffset}>
         {update ? (
           <>
-            <DropdownMenuLabel>
+            <SidebarUserMenuLabel>
               New {update.updateType} version: {update.latestRelease}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
+            </SidebarUserMenuLabel>
+            <SidebarUserMenuSeparator />
           </>
         ) : null}
         {!update && state.deployment === "self-hosted" ? (
           <>
-            <DropdownMenuLabel>This is the latest release</DropdownMenuLabel>
-            <DropdownMenuSeparator />
+            <SidebarUserMenuLabel>
+              This is the latest release
+            </SidebarUserMenuLabel>
+            <SidebarUserMenuSeparator />
           </>
         ) : null}
         {selfHostedPlanLabel && (
           <>
-            <DropdownMenuLabel className="flex items-center font-normal">
+            <SidebarUserMenuLabel className="flex items-center font-normal">
               <BadgeCheck size="base" __rawClassName="mr-2" />
               {selfHostedPlanLabel.long}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
+            </SidebarUserMenuLabel>
+            <SidebarUserMenuSeparator />
           </>
         )}
-        <DropdownMenuItem asChild>
+        <SidebarUserMenuItem asChild>
           <Link
             href="https://github.com/langfuse/langfuse/releases"
             target="_blank"
@@ -171,9 +268,9 @@ function VersionSubmenu({
             <SiGithub size="base" color="default" __rawClassName="mr-2" />
             Releases
           </Link>
-        </DropdownMenuItem>
+        </SidebarUserMenuItem>
         {state.deployment === "self-hosted" && (
-          <DropdownMenuItem asChild>
+          <SidebarUserMenuItem asChild>
             <Link href="/background-migrations">
               <ArrowUp10 size="base" color="default" __rawClassName="mr-2" />
               Background migrations
@@ -186,32 +283,32 @@ function VersionSubmenu({
                 </span>
               )}
             </Link>
-          </DropdownMenuItem>
+          </SidebarUserMenuItem>
         )}
-        <DropdownMenuItem asChild>
+        <SidebarUserMenuItem asChild>
           <Link href="https://langfuse.com/changelog" target="_blank">
             <Newspaper size="base" color="default" __rawClassName="mr-2" />
             Changelog
           </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
+        </SidebarUserMenuItem>
+        <SidebarUserMenuItem asChild>
           <Link href="https://langfuse.com/roadmap" target="_blank">
             <Map size="base" color="default" __rawClassName="mr-2" />
             Roadmap
           </Link>
-        </DropdownMenuItem>
+        </SidebarUserMenuItem>
         {state.deployment === "self-hosted" && (
-          <DropdownMenuItem asChild>
+          <SidebarUserMenuItem asChild>
             <Link href="https://langfuse.com/pricing-self-host" target="_blank">
               <Info size="base" color="default" __rawClassName="mr-2" />
               Compare versions
             </Link>
-          </DropdownMenuItem>
+          </SidebarUserMenuItem>
         )}
         {update && (
           <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
+            <SidebarUserMenuSeparator />
+            <SidebarUserMenuItem asChild>
               <Link
                 href="https://langfuse.com/docs/deployment/self-host#update"
                 target="_blank"
@@ -231,11 +328,11 @@ function VersionSubmenu({
                   </span>
                 )}
               </Link>
-            </DropdownMenuItem>
+            </SidebarUserMenuItem>
           </>
         )}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+      </SidebarUserMenuSubContent>
+    </SidebarUserMenuSub>
   );
 }
 
@@ -251,7 +348,7 @@ export function SidebarUserMenu({
   items: UserNavigationItem[];
   versionState: SidebarVersionState;
   side: "right" | "top";
-  children: (control: { Trigger: typeof DropdownMenuTrigger }) => ReactNode;
+  children: (control: { Trigger: typeof SidebarUserMenuTrigger }) => ReactNode;
 }) {
   const open = useAppShellSidebar((state) => state.activeMenu === "account");
   const store = useAppShellSidebarStoreApi();
@@ -262,16 +359,10 @@ export function SidebarUserMenu({
   // The phone menu spans the screen, so its submenus open over it instead of beside it.
   const submenuSideOffset = side === "top" ? -208 : undefined;
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      {children({ Trigger: DropdownMenuTrigger })}
-      <DropdownMenuContent
-        onCloseAutoFocus={onCloseAutoFocus}
-        className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-        side={side}
-        align="end"
-        sideOffset={8}
-      >
-        <DropdownMenuLabel className="ph-no-capture p-0 font-normal">
+    <SidebarUserMenuRoot open={open} onOpenChange={onOpenChange}>
+      {children({ Trigger: SidebarUserMenuTrigger })}
+      <SidebarUserMenuContent onCloseAutoFocus={onCloseAutoFocus} side={side}>
+        <SidebarUserMenuLabel className="ph-no-capture p-0 font-normal">
           <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
             <Avatar
               size="md"
@@ -290,14 +381,14 @@ export function SidebarUserMenu({
               </span>
             </div>
           </div>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        </SidebarUserMenuLabel>
+        <SidebarUserMenuSeparator />
         <VersionSubmenu
           state={versionState}
           submenuSideOffset={submenuSideOffset}
         />
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
+        <SidebarUserMenuSeparator />
+        <SidebarUserMenuGroup>
           {items.map((item) => (
             <UserMenuItem
               key={item.name}
@@ -305,8 +396,8 @@ export function SidebarUserMenu({
               submenuSideOffset={submenuSideOffset}
             />
           ))}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </SidebarUserMenuGroup>
+      </SidebarUserMenuContent>
+    </SidebarUserMenuRoot>
   );
 }
