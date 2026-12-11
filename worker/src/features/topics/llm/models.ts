@@ -17,6 +17,7 @@ import {
   generateTopicText,
   getTopicTextResponseMetadata,
   topicMessages,
+  type ResolvedTopicProcessingConfig,
   type TopicPromptPart,
   type TopicTextUsageDetails,
   type TopicsModel,
@@ -30,6 +31,7 @@ import {
   type TopicProcessingConfig,
 } from "@langfuse/shared/topics";
 import { createEventLoopYielder } from "../event-loop";
+import { withProjectLlmSlot } from "./concurrency";
 import {
   recordTopicModelCall,
   recordTopicRequestBytes,
@@ -135,9 +137,13 @@ async function topicModelCall<T>(
   requestBytes: number,
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
+  processing?: ResolvedTopicProcessingConfig,
+  /** Permits this call reserves; >1 for batched calls that fan out HTTP requests. */
+  slotWeight = 1,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
+  const maxRetries = processing?.maxRetries ?? 2;
   return instrumentAsync(
     { name: `topics.llm.${stage}`, traceScope: "topics" },
     async (span) => {
@@ -160,7 +166,12 @@ async function topicModelCall<T>(
       recordTopicRequestBytes(stage, model.adapter, requestBytes);
       for (let attempt = 0; ; attempt++) {
         try {
-          const result = await call(ownRetries ? 0 : 2);
+          const result = await withProjectLlmSlot(
+            projectId,
+            processing?.maxConcurrentLlmCalls,
+            () => call(ownRetries ? 0 : maxRetries),
+            slotWeight,
+          );
           recordTopicModelCall(stage, model.adapter, {});
           // Shared egress metric; like llmaj, counted after a successful send.
           recordExportVolume({
@@ -192,7 +203,7 @@ async function topicModelCall<T>(
             ownRetries &&
             failure.reason === "provider_error" &&
             (httpStatus ?? 0) >= 500 &&
-            attempt < 2
+            attempt < maxRetries
           ) {
             await new Promise((resolve) =>
               setTimeout(resolve, 2_000 * 2 ** attempt),
@@ -233,6 +244,7 @@ async function structuredCall<T>(
   metadata?: TopicCallMetadata,
   traceName = `topics-${stage}`,
   onCost?: (costDetails: Record<string, number>) => void,
+  processing?: ResolvedTopicProcessingConfig,
 ): Promise<ModelResult<T>> {
   async function priceResponse(response: TopicTextUsageDetails) {
     const priced = await priceTopicUsage(
@@ -257,6 +269,7 @@ async function structuredCall<T>(
       generateTopicText({
         model,
         maxRetries,
+        timeoutMs: processing?.llmTimeoutMs,
         system,
         input,
         schema,
@@ -268,6 +281,7 @@ async function structuredCall<T>(
             }
           : undefined,
       }),
+    processing,
   );
   recordTopicTokenUsage(stage, {
     input: result.usage.inputTokens,
@@ -402,7 +416,7 @@ ${facetBlock(true)}`,
     system,
     input,
     schema,
-    maxOutputTokens: config.maxOutputTokens * facets.length,
+    maxOutputTokens: (config.maxOutputTokens ?? 512) * facets.length,
   };
 }
 
@@ -413,6 +427,7 @@ export async function summarizeTopicTraceFacets(
   text: string,
   config: TopicProcessingConfig,
   metadata?: TopicCallMetadata,
+  processing?: ResolvedTopicProcessingConfig,
 ) {
   const { system, input, schema, maxOutputTokens } = buildTopicSummaryRequest(
     facets,
@@ -440,6 +455,9 @@ export async function summarizeTopicTraceFacets(
         facet_version: facet.version,
       })),
     },
+    undefined,
+    undefined,
+    processing,
   );
 }
 
@@ -732,6 +750,7 @@ export async function nameTopicGroup(
   metadata: TopicCallMetadata & { run_id: string },
   conflict?: NamingConflict,
   onCost?: (costDetails: Record<string, number>) => void,
+  processing?: ResolvedTopicProcessingConfig,
 ) {
   const memberIds = new Set(group.members.map((member) => member.id));
   const schema = namingSchema.extend({
@@ -794,6 +813,7 @@ export async function nameTopicGroup(
     },
     conflict ? "topics-naming-conflict" : undefined,
     onCost,
+    processing,
   );
 }
 
@@ -804,6 +824,7 @@ export async function embedTopicSummaries(
   dimensions: number,
   projectId: string,
   metadata?: TopicCallMetadata,
+  processing?: ResolvedTopicProcessingConfig,
 ): Promise<TopicModelUsage & { embeddings: number[][] }> {
   if (
     summaries.length === 0 ||
@@ -815,13 +836,24 @@ export async function embedTopicSummaries(
       `Topics embeddings require non-empty text and ${TOPICS_MIN_EMBEDDING_DIMENSIONS} to ${TOPICS_MAX_EMBEDDING_DIMENSIONS.toLocaleString("en-US")} dimensions.`,
       "invalid_input",
     );
+  // The batch fans out up to `parallel` HTTP requests, so it reserves one
+  // semaphore permit per request to keep total in-flight calls within the cap.
+  const parallel = Math.min(10, processing?.maxConcurrentLlmCalls ?? 10);
   const result = await topicModelCall(
     "embedding",
     model,
     projectId,
     llmRequestEgressBytes(summaries),
     metadata,
-    () => generateTopicEmbeddings({ model, summaries, dimensions }),
+    () =>
+      generateTopicEmbeddings({
+        model,
+        summaries,
+        dimensions,
+        processing: { ...processing, maxConcurrentLlmCalls: parallel },
+      }),
+    processing,
+    parallel,
   );
   recordTopicTokenUsage("embedding", { input: result.tokens });
   // ClickHouse stores Float32; calibration and future classification must use those same vectors.

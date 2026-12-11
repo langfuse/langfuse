@@ -108,6 +108,16 @@ function ConfigureTopicsSettings({
     embeddingDimensions: String(stored.embeddingDimensions),
     clustering: stored.clustering,
     idleSeconds: String((traceIdleMs ?? 600_000) / 1000),
+    // Empty means "not overridden": the env LANGFUSE_TOPICS_LLM_TIMEOUT_MS
+    // applies, so a settings save must not pin 60s into the project.
+    llmTimeoutSeconds: stored.processing?.llmTimeoutMs
+      ? String(stored.processing.llmTimeoutMs / 1000)
+      : "",
+    maxOutputTokens: String(stored.processing?.maxOutputTokens ?? 512),
+    maxRetries: String(stored.processing?.maxRetries ?? 2),
+    maxConcurrentLlmCalls: stored.processing?.maxConcurrentLlmCalls
+      ? String(stored.processing.maxConcurrentLlmCalls)
+      : "",
     hasEmbeddings: hasEmbeddings.data ?? false,
     automaticProcessing: stored.enabled ?? false,
   };

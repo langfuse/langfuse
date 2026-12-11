@@ -42,6 +42,11 @@ export type ConfigureTopicsSaveDraft = {
   embeddingDimensions: string;
   clustering: JudgeModel | null;
   idleSeconds: string;
+  /** Advanced processing knobs; empty string means "leave unset" (env default). */
+  llmTimeoutSeconds: string;
+  maxOutputTokens: string;
+  maxRetries: string;
+  maxConcurrentLlmCalls: string;
   /** The drafted master switch and only the maps whose switch changed. */
   processing?: {
     enabled: boolean;
@@ -55,6 +60,10 @@ type ConfigureTopicsDraft = {
   embeddingDimensions: string;
   clustering: JudgeModel | null;
   idleSeconds: string;
+  llmTimeoutSeconds: string;
+  maxOutputTokens: string;
+  maxRetries: string;
+  maxConcurrentLlmCalls: string;
   /**
    * Summaries were embedded with the saved embedding model and dimensions, so
    * the server rejects any other.
@@ -145,6 +154,14 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [dimensions, setDimensions] = useState(draft.embeddingDimensions);
   const [clustering, setClustering] = useState(draft.clustering);
   const [idleSeconds, setIdleSeconds] = useState(draft.idleSeconds);
+  const [llmTimeoutSeconds, setLlmTimeoutSeconds] = useState(
+    draft.llmTimeoutSeconds,
+  );
+  const [maxOutputTokens, setMaxOutputTokens] = useState(draft.maxOutputTokens);
+  const [maxRetries, setMaxRetries] = useState(draft.maxRetries);
+  const [maxConcurrentLlmCalls, setMaxConcurrentLlmCalls] = useState(
+    draft.maxConcurrentLlmCalls,
+  );
   // Only the switches the user flipped; untouched controls follow live data.
   const [processingOverride, setProcessingOverride] = useState<boolean | null>(
     null,
@@ -210,6 +227,10 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
         embeddingDimensions: dimensions,
         clustering,
         idleSeconds,
+        llmTimeoutSeconds,
+        maxOutputTokens,
+        maxRetries,
+        maxConcurrentLlmCalls,
         ...(processingControl
           ? {
               processing: {
@@ -363,6 +384,85 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
                     seconds to wait after the last observation before
                     considering the trace done and summarizing it.
                   </p>
+                </div>
+              </SettingsSection>
+              <SettingsSection
+                title="Processing (advanced)"
+                description="Per-project LLM request knobs. Empty fields fall back to the deployment-wide env defaults — useful for self-hosted inference servers."
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 shrink-0">
+                      <Input
+                        aria-label="LLM request timeout in seconds"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={llmTimeoutSeconds}
+                        onChange={(event) =>
+                          setLlmTimeoutSeconds(event.target.value)
+                        }
+                      />
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      timeout per LLM request (summaries, naming, embeddings),
+                      in seconds.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 shrink-0">
+                      <Input
+                        aria-label="Max output tokens per LLM request"
+                        type="number"
+                        inputMode="numeric"
+                        min={64}
+                        max={512}
+                        value={maxOutputTokens}
+                        onChange={(event) =>
+                          setMaxOutputTokens(event.target.value)
+                        }
+                      />
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      max output tokens per LLM request (64–512).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 shrink-0">
+                      <Input
+                        aria-label="Max retries per LLM request"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={5}
+                        value={maxRetries}
+                        onChange={(event) => setMaxRetries(event.target.value)}
+                      />
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      retries per failed LLM request (0–5).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 shrink-0">
+                      <Input
+                        aria-label="Max concurrent LLM calls"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={100}
+                        placeholder="unlimited"
+                        value={maxConcurrentLlmCalls}
+                        onChange={(event) =>
+                          setMaxConcurrentLlmCalls(event.target.value)
+                        }
+                      />
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      max concurrent LLM calls for this project — requests are
+                      sent this many at a time instead of all at once.
+                    </p>
+                  </div>
                 </div>
               </SettingsSection>
             </div>

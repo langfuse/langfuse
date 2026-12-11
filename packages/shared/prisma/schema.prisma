@@ -1904,6 +1904,10 @@ model TopicConfig {
   clusteringModel       String?     @map("clustering_model")
   clusteringModelParams Json?       @map("clustering_model_params") @db.JsonB
 
+  // Per-project processing knobs (topicProcessingConfigSchema); null fields fall
+  // back to the deployment-wide env defaults.
+  processing Json? @map("processing")
+
   @@index([summaryLlmApiKeyId])
   @@index([embeddingLlmApiKeyId])
   @@index([clusteringLlmApiKeyId])

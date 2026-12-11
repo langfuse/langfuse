@@ -18,6 +18,7 @@ import { findProjectLlmApiKeyCandidates } from "../services/LLMApiKeys/LlmApiKey
 import {
   TOPICS_MODEL_SLOT_DETAILS,
   TOPICS_MODEL_SLOTS,
+  topicProcessingConfigSchema,
   type TopicsModelSettings,
   type TopicsModelSlotName,
 } from "../../topics";
@@ -438,6 +439,9 @@ export async function readTopicsModelSettings(projectId: string) {
     blockedAt: row?.blockedAt ?? null,
     blockReason: row?.blockReason ?? null,
     blockMessage: row?.blockMessage ?? null,
+    processing: topicProcessingConfigSchema
+      .partial()
+      .parse((row?.processing as Record<string, unknown> | null) ?? {}),
   };
 }
 
@@ -662,12 +666,23 @@ export async function writeTopicsModelSettings(
   {
     userId = null,
     tx = prisma,
-  }: { userId?: string | null; tx?: Prisma.TransactionClient } = {},
+    processing,
+  }: {
+    userId?: string | null;
+    tx?: Prisma.TransactionClient;
+    processing?: z.input<typeof topicProcessingConfigSchema>;
+  } = {},
 ): Promise<void> {
   await tx.topicConfig.upsert({
     where: { projectId },
-    create: { projectId, ...data, createdBy: userId, updatedBy: userId },
-    update: { ...data, updatedBy: userId },
+    create: {
+      projectId,
+      ...data,
+      processing,
+      createdBy: userId,
+      updatedBy: userId,
+    },
+    update: { ...data, processing, updatedBy: userId },
   });
 }
 

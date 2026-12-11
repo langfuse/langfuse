@@ -14,6 +14,18 @@ export function topicsSetupPayload(
   const parsed = topicsSetupSchema.safeParse({
     ...slots,
     traceIdleMs: Number(value.idleSeconds) * 1000,
+    processing: {
+      llmTimeoutMs: value.llmTimeoutSeconds
+        ? Number(value.llmTimeoutSeconds) * 1000
+        : null,
+      maxOutputTokens: value.maxOutputTokens
+        ? Number(value.maxOutputTokens)
+        : undefined,
+      maxRetries: value.maxRetries ? Number(value.maxRetries) : null,
+      maxConcurrentLlmCalls: value.maxConcurrentLlmCalls
+        ? Number(value.maxConcurrentLlmCalls)
+        : null,
+    },
   });
   if (!parsed.success)
     throw new Error(
