@@ -166,3 +166,69 @@ export const IgnoresEchoedDocumentText = meta.story({
     expect(onChange).toHaveBeenCalledWith("hello!");
   },
 });
+
+const VALID_PLACEHOLDER_JSON = `{"a":1}`;
+
+export const RestoresRejectedJson = meta.story({
+  name: "(Test) Restores Rejected JSON",
+  render: function RestoresRejectedJsonStory() {
+    const [value, setValue] = useState(VALID_PLACEHOLDER_JSON);
+    const [error, setError] = useState<string | null>(null);
+    return (
+      <>
+        <CodeMirrorEditor
+          mode="json"
+          value={value}
+          lineNumbers={false}
+          onChange={(next) => {
+            try {
+              JSON.parse(next);
+              setError(null);
+              setValue(next);
+            } catch {
+              setError("Invalid JSON format");
+            }
+          }}
+        />
+        {error ? <p>{error}</p> : null}
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const editor = await waitFor(() => {
+      const content = canvasElement.querySelector<HTMLElement>(".cm-content");
+      if (!content) {
+        throw new Error("JSON editor not found");
+      }
+      return content;
+    });
+
+    const view = EditorView.findFromDOM(editor);
+    if (!view) {
+      throw new Error("JSON editor view not found");
+    }
+
+    view.dispatch({
+      changes: {
+        from: view.state.doc.length - 1,
+        to: view.state.doc.length,
+      },
+    });
+
+    await waitFor(() => {
+      expect(canvasElement).toHaveTextContent("Invalid JSON format");
+    });
+
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: view.state.doc.length,
+        insert: VALID_PLACEHOLDER_JSON,
+      },
+    });
+
+    await waitFor(() => {
+      expect(canvasElement).not.toHaveTextContent("Invalid JSON format");
+    });
+  },
+});
