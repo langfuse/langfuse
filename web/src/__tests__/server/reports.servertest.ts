@@ -374,6 +374,11 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
       policies: [],
     },
   };
+  await expect(getEnabledTool("getReport", context)).resolves.toBeUndefined();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { featureFlags: { push: "reports" } },
+  });
   expect(
     (await getEnabledTools(context)).map(({ definition }) => definition.name),
   ).toContain("getReport");
