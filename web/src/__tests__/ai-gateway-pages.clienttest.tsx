@@ -53,6 +53,14 @@ vi.mock(
   () => ({ GatewayModelsPage: () => null }),
 );
 vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage",
+  () => ({ GatewayMcpPage: () => null }),
+);
+vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions",
+  () => ({ GatewayMcpHeaderActions: () => null }),
+);
+vi.mock(
   "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage",
   () => ({ GatewayBudgetsPage: () => null }),
 );
@@ -69,7 +77,14 @@ const organization = {
 };
 
 describe("useGatewayPages", () => {
+  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const originalPreviewPrUrl = env.NEXT_PUBLIC_PREVIEW_PR_URL;
+
   beforeEach(() => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+    });
     window.sessionStorage.clear();
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization,
@@ -89,6 +104,13 @@ describe("useGatewayPages", () => {
     getAnalyticsLabelsQuery.mockReturnValue({ data: undefined });
     listConnectionsQuery.mockReturnValue({ data: undefined });
     listModelConnectionsQuery.mockReturnValue({ data: undefined });
+  });
+
+  afterEach(() => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion,
+      NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl,
+    });
   });
 
   it("shows only Models with read access", () => {
@@ -278,6 +300,27 @@ describe("useGatewayPages", () => {
       "budgets",
       "guardrails",
     ]);
+  });
+
+  it("exposes MCP Gateway only in enabled environments (e.g. STAGING), hidden in Cloud prod", () => {
+    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    try {
+      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING" });
+      grantScopesOf(Role.MEMBER);
+      expect(visiblePages().map(([slug]) => slug)).toEqual([
+        "index",
+        "api-keys",
+        "models",
+        "mcp",
+        "budgets",
+        "guardrails",
+      ]);
+
+      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+      expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
+    } finally {
+      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion });
+    }
   });
 });
 
