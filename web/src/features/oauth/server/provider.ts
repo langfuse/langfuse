@@ -25,7 +25,11 @@ import {
   MCP_CLIENT_SCOPES,
   OIDC_SCOPES,
 } from "../scopes";
-import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
+import {
+  API_SCOPES_METADATA,
+  clientSecretMatches,
+  generateOAuthApplicationCredentials,
+} from "./applications";
 import {
   ACCESS_TOKEN_PREFIX,
   getApiResource,
@@ -33,14 +37,10 @@ import {
   getIssuer,
   getMcpResource,
   interactionPath,
-  OAUTH_MOUNT_PATH,
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
-import {
-  isRegistrableRedirectUri,
-  isSameLoopbackCallback,
-} from "./redirectUris";
+import { isRegistrableRedirectUri } from "./redirectUris";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
@@ -106,6 +106,52 @@ function apiScopesAllowed(client: {
   return (client[API_SCOPES_METADATA] as string[] | undefined) ?? [];
 }
 
+const REGISTRATION_PATH = "/register";
+const MAX_REGISTERED_REDIRECT_URIS = 10;
+const MAX_CLIENT_NAME_LENGTH = 200;
+
+function isRegistrableUri(uri: unknown): boolean {
+  return (
+    typeof uri === "string" &&
+    uri.length <= 2000 &&
+    isRegistrableRedirectUri(uri)
+  );
+}
+
+/**
+ * restrictSelfRegisteredClient makes a dynamically registered client (RFC
+ * 7591) a public client that authenticates with PKCE only, whatever method it
+ * asks for, limited to the callbacks and scopes MCP clients may use. The
+ * provider has already issued a secret if one was asked for; it is dropped.
+ */
+function restrictSelfRegisteredClient(metadata: ClientMetadata): void {
+  const redirectUris = metadata.redirect_uris ?? [];
+  if (
+    redirectUris.length > MAX_REGISTERED_REDIRECT_URIS ||
+    !redirectUris.every(isRegistrableUri)
+  ) {
+    throw new errors.InvalidRedirectUri(
+      "Use a loopback callback, a private-use scheme, or a supported hosted client callback",
+    );
+  }
+  const name = metadata.client_name;
+  if (typeof name === "string" && name.length > MAX_CLIENT_NAME_LENGTH) {
+    throw new errors.InvalidClientMetadata(
+      `client_name must be at most ${MAX_CLIENT_NAME_LENGTH} characters`,
+    );
+  }
+  delete metadata.client_secret;
+  delete metadata.client_secret_expires_at;
+  Object.assign(metadata, {
+    client_name: (typeof name === "string" && name.trim()) || "MCP client",
+    application_type: "native",
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    [API_SCOPES_METADATA]: MCP_CLIENT_SCOPES,
+  });
+}
+
 const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
 
 /**
@@ -169,13 +215,21 @@ async function createProvider(): Promise<Provider> {
     pkce: { required: () => true },
     allowOmittingSingleRegisteredRedirectUri: false,
     clientDefaults: {
+      // Native clients may use their loopback callbacks on any port (RFC 8252
+      // §7.3). MCP clients' metadata documents rarely declare a type.
+      application_type: "native",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       id_token_signed_response_alg: signingAlgorithm(keys[0]),
     },
     extraClientMetadata: {
       properties: [API_SCOPES_METADATA],
-      validator(_ctx, key, value) {
+      // Runs before the provider validates the rest, so what it sets is checked.
+      validator(ctx, key, value, metadata) {
+        if (ctx?.oidc?.route === "registration") {
+          restrictSelfRegisteredClient(metadata);
+          return;
+        }
         // Metadata documents leave it out; apiScopesAllowed ignores it for them.
         if (
           key === API_SCOPES_METADATA &&
@@ -198,9 +252,18 @@ async function createProvider(): Promise<Provider> {
       jwks: "/jwks",
       revocation: "/revoke",
       introspection: "/introspect",
+      registration: REGISTRATION_PATH,
     },
     features: {
       devInteractions: { enabled: false },
+      // Open dynamic registration for MCP clients, restricted by
+      // restrictSelfRegisteredClient. Registered clients can't be read or
+      // changed afterwards.
+      registration: {
+        enabled: true,
+        idFactory: () => generateOAuthApplicationCredentials(false).clientId,
+        issueRegistrationAccessToken: false,
+      },
       // Off until the Langfuse API verifies DPoP proofs for bound tokens.
       dPoP: { enabled: false },
       // An application may only introspect its own tokens: another one that
@@ -322,22 +385,6 @@ async function createProvider(): Promise<Provider> {
       ? clientSecretMatches(actual, this.clientSecret)
       : Promise.resolve(false);
   };
-  // Public clients may use their loopback callbacks on any port (RFC 8252
-  // §7.3), whatever application_type they declare: MCP clients declare none.
-  // Confidential applications keep exact matching.
-  const redirectUriAllowed = provider.Client.prototype.redirectUriAllowed;
-  provider.Client.prototype.redirectUriAllowed = function (
-    this: InstanceType<typeof provider.Client>,
-    value: string,
-  ) {
-    return (
-      redirectUriAllowed.call(this, value) ||
-      (this.tokenEndpointAuthMethod === "none" &&
-        (this.redirectUris ?? []).some((registered) =>
-          isSameLoopbackCallback(registered, value),
-        ))
-    );
-  };
   for (const [Token, prefix] of [
     [provider.AccessToken, ACCESS_TOKEN_PREFIX],
     [provider.RefreshToken, REFRESH_TOKEN_PREFIX],
@@ -351,6 +398,22 @@ async function createProvider(): Promise<Provider> {
       return `${prefix}${generateTokenId.call(this)}`;
     };
   }
+  // Browser-based clients register too, and registration takes no
+  // credentials, so any origin may call it.
+  provider.use(async (ctx, next) => {
+    if (ctx.path === REGISTRATION_PATH) {
+      ctx.set({
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "content-type",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+      });
+      if (ctx.method === "OPTIONS") {
+        ctx.status = 204;
+        return;
+      }
+    }
+    await next();
+  });
   provider.use(async (ctx, next) => {
     await next();
     if (ctx.oidc?.route === "discovery") {
@@ -358,7 +421,6 @@ async function createProvider(): Promise<Provider> {
         scopes_supported: string[];
       };
       body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
-      body.registration_endpoint = `${getIssuer()}${OAUTH_MOUNT_PATH}/register`;
       // Discovery may be cached, so its URLs take the configured issuer's
       // origin, never the request's (possibly forwarded) host.
       const { origin } = new URL(getIssuer());
