@@ -113,14 +113,19 @@ fn pick_weighted_start(weights: &[u32], sample: f64) -> usize {
         return 0;
     }
     let mut cumulative = 0u64;
+    let mut last_nonzero = 0usize;
     let total = total_weight as f64;
     for (index, &weight) in weights.iter().enumerate() {
+        if weight == 0 {
+            continue;
+        }
+        last_nonzero = index;
         cumulative = cumulative.saturating_add(u64::from(weight));
         if sample < (cumulative as f64) / total {
             return index;
         }
     }
-    weights.len().saturating_sub(1)
+    last_nonzero
 }
 
 /// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),

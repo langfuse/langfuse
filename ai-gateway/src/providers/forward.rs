@@ -394,10 +394,13 @@ impl ForwardAttempts {
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
     ) -> Result<Option<request_params::EditedBody>, ProviderError> {
-        // Non-generation endpoints (`count_tokens`, `responses/compact`) accept
-        // narrower body schemas than generation routes, so keep them on the
-        // plain `[prefix, model, suffix]` path.
-        if !self.route.captures_generation() {
+        // Non-generation/narrow-schema endpoints (`count_tokens`,
+        // `responses/compact`) reject extra generation parameters, so keep them
+        // on the plain `[prefix, model, suffix]` path.
+        if matches!(
+            self.route,
+            Route::AnthropicCountTokens | Route::OpenAiResponsesCompact
+        ) {
             return Ok(None);
         }
         let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
