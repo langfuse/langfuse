@@ -383,7 +383,7 @@ describe("audit log staging", () => {
       const actorLines = info.mock.calls.filter(([message]) =>
         String(message).startsWith("[AUDIT LOG]"),
       );
-      expect(actorLines).toHaveLength(0);
+      expect(actorLines).toHaveLength(1);
     });
 
     it("omits dataset item payloads from both audit sinks while preserving versions", async () => {

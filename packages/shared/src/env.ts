@@ -379,8 +379,9 @@ const EnvSchema = z.object({
     .nonnegative()
     .default(5_000),
   // Mirrors audit log events and deletion actor details into application logs.
-  // Off by default because high-volume mutations and deletes flood the logs.
-  LANGFUSE_LOG_AUDIT_EVENTS: z.enum(["true", "false"]).default("false"),
+  // Set to false on busy instances where high-volume mutations and deletes
+  // flood the logs.
+  LANGFUSE_LOG_AUDIT_EVENTS: z.enum(["true", "false"]).default("true"),
   LANGFUSE_LARGE_PROJECT_IDS: z
     .string()
     .default("")

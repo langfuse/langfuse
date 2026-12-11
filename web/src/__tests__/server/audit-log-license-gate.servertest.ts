@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   cloudRegion: undefined as string | undefined,
   licenseKey: undefined as string | undefined,
   stagingEnabled: "true",
-  logAuditEvents: "false" as "true" | "false",
+  logAuditEvents: "true" as "true" | "false",
 }));
 
 // Exercise the real gate rather than mocking it away: spread the real env and
@@ -72,7 +72,7 @@ describe("audit log license gate", () => {
     mocks.cloudRegion = undefined;
     mocks.licenseKey = undefined;
     mocks.stagingEnabled = "true";
-    mocks.logAuditEvents = "false";
+    mocks.logAuditEvents = "true";
 
     const org = await createOrgProjectAndApiKey();
     orgId = org.orgId;
@@ -181,7 +181,6 @@ describe("audit log license gate", () => {
     // The actor log line is operator telemetry, not the audited record: it
     // carries ids only (no before/after diff) and is the sole actor trail for
     // mutations that have no parallel logger call of their own.
-    mocks.logAuditEvents = "true";
     const info = vi.spyOn(logger, "info");
 
     expect((await auditAllActorShapes()).persisted).toBe(0);
@@ -192,7 +191,8 @@ describe("audit log license gate", () => {
     expect(actorLines).toHaveLength(3);
   });
 
-  it("skips audit log application lines unless LANGFUSE_LOG_AUDIT_EVENTS is enabled", async () => {
+  it("skips audit log application lines when LANGFUSE_LOG_AUDIT_EVENTS is false", async () => {
+    mocks.logAuditEvents = "false";
     const info = vi.spyOn(logger, "info");
 
     await auditAllActorShapes();

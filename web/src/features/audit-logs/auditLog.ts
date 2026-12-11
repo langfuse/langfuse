@@ -119,8 +119,8 @@ const STAGED_RECORD_SELECT = {
   createdAt: true,
 } satisfies Prisma.AuditLogSelect;
 
-// Mirrors each audit log record into the application logs when
-// LANGFUSE_LOG_AUDIT_EVENTS is enabled so that actors can be correlated with
+// Mirrors each audit log record into the application logs, unless
+// LANGFUSE_LOG_AUDIT_EVENTS is false, so that actors can be correlated with
 // web/worker log lines without querying the audit_logs table. Only ids are
 // logged, no emails or names.
 function logAuditEvent(
