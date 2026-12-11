@@ -520,6 +520,13 @@ export function ScatterTopicsView({
               ]),
             )
           }
+          labelColors={
+            new Map(
+              groups
+                .filter((group) => group.kind === "label")
+                .map((group) => [group.name, group.badgeColor]),
+            )
+          }
           search={{
             projectId,
             facetName: facet.name,

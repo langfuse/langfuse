@@ -158,6 +158,13 @@ export function TopicTreemapView({
             showUnassigned,
           )}
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
+          labelColors={
+            new Map(
+              groups
+                .filter((group) => group.kind === "label")
+                .map((group) => [group.name, group.badgeColor]),
+            )
+          }
           peekView={peekView}
           tracePanelRef={horizontal ? tracePanelRef : undefined}
         />

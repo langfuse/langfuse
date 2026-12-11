@@ -84,6 +84,7 @@ export type TopicSummaryRow = {
   timestamp: Date;
   state: TopicSummaryState;
   summary: string;
+  labels: string[];
   summaryTruncated: boolean;
   createdAt: Date;
 };
@@ -202,7 +203,7 @@ function currentResultsSql(
   return `
   summaries AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, created_at AS summary_created_at,
-      processing_state, summary, trace_name, environment
+      processing_state, summary, labels, trace_name, environment
     FROM topic_facet_summaries
     WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${summaryScopeSql}
       AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
@@ -228,7 +229,7 @@ function currentResultsSql(
   ),
   current AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, summary_created_at,
-      processing_state, summary, trace_name, environment,
+      processing_state, summary, labels, trace_name, environment,
       processing_state = 'complete' AND a_trace_id != ''
         AND a_facet_version = facet_version AND a_unit_start_time = unit_start_time
         AND a_summary_processed_at = summary_created_at AS matched,
@@ -694,6 +695,7 @@ export async function listCurrentTopicSummaries(
     environment: string;
     state: TopicSummaryState;
     summary_text: string;
+    labels?: string[];
     summary_truncated: number;
     summary_created_at: string;
     topic_status?: string;
@@ -707,6 +709,7 @@ export async function listCurrentTopicSummaries(
       toString(processing_state) AS state,
       {truncate:Bool} AND lengthUTF8(summary) > {previewLength:UInt32} AS summary_truncated,
       if({truncate:Bool}, leftUTF8(summary, {previewLength:UInt32}), summary) AS summary_text,
+      labels,
       summary_created_at${assignmentSelect}`,
     extraParams: {
       truncate: input.truncateSummaries,
@@ -723,6 +726,7 @@ export async function listCurrentTopicSummaries(
       timestamp: parseClickhouseUTCDateTimeFormat(row.unit_start_time),
       state: row.state,
       summary: row.summary_text,
+      labels: row.labels ?? [],
       summaryTruncated: Boolean(Number(row.summary_truncated)),
       createdAt: parseClickhouseUTCDateTimeFormat(row.summary_created_at),
       ...(input.includeAssignment

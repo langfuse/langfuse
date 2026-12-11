@@ -66,7 +66,7 @@ export const OneTopicPerQuestion = meta.story({
     );
     const card = within(document.body);
     await expect(await card.findByText(intent)).toBeInTheDocument();
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
     await expect(card.queryByText("All traces")).toBeNull();
   },
 });
@@ -180,7 +180,8 @@ export const TwoTopicsInOneQuestion = meta.story({
     await expect(await card.findByText("Retry Exhaustion")).toBeInTheDocument();
     await expect(card.getByText("Billing agent")).toBeInTheDocument();
     await expect(card.queryByText("awaiting map")).toBeNull();
+    await expect(card.queryByText("Awaiting update")).toBeNull();
     await expect(card.getAllByText(intent)).toHaveLength(1);
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
   },
 });
