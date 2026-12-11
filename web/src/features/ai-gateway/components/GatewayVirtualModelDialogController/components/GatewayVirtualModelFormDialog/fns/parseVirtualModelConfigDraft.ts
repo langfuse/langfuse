@@ -1,5 +1,7 @@
 import {
   GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS,
+  GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
+  GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
@@ -37,7 +39,7 @@ export function parseVirtualModelConfigDraft(
     draft.bodyRules,
     errors,
   );
-  const timeoutMs = parseOptionalInteger(draft.timeoutMsText, errors);
+  const timeoutMs = parseOptionalTimeoutMs(draft.timeoutSecondsText, errors);
   const headers = parseHeaderRules(draft.headerRules, errors);
 
   const candidate: Record<string, unknown> = {
@@ -73,7 +75,7 @@ function hasConfiguredOverrides(draft: VirtualModelConfigDraft): boolean {
   return (
     draft.bodyRules.length > 0 ||
     draft.headerRules.length > 0 ||
-    draft.timeoutMsText.trim().length > 0 ||
+    draft.timeoutSecondsText.trim().length > 0 ||
     draft.retries > 0
   );
 }
@@ -173,17 +175,24 @@ function parseTypedBodyValue(
   }
 }
 
-function parseOptionalInteger(
+function parseOptionalTimeoutMs(
   raw: string,
   errors: VirtualModelConfigDraftErrors,
 ): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   if (!/^\d+$/.test(trimmed)) {
-    errors.timeoutMs = "Enter a whole number";
+    errors.timeoutMs = "Enter a whole number of seconds";
     return undefined;
   }
-  return Number.parseInt(trimmed, 10);
+  const seconds = Number.parseInt(trimmed, 10);
+  const minSeconds = GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS / 1000;
+  const maxSeconds = GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS / 1000;
+  if (seconds < minSeconds || seconds > maxSeconds) {
+    errors.timeoutMs = `Timeout must be between ${minSeconds} and ${maxSeconds} s`;
+    return undefined;
+  }
+  return seconds * 1000;
 }
 
 function parseHeaderRules(

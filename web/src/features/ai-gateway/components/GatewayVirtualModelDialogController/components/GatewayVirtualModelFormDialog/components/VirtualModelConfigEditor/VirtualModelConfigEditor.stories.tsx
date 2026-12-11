@@ -64,7 +64,7 @@ export const RetriesAndTimeoutsOpen = meta.story({
   args: {
     draft: {
       ...emptyVirtualModelConfigDraft(),
-      timeoutMsText: "30000",
+      timeoutSecondsText: "30",
       retries: 2,
     },
     errors: {},
@@ -133,11 +133,11 @@ export const WithValidationErrors = meta.story({
           hasStoredSecret: false,
         },
       ],
-      timeoutMsText: "500",
+      timeoutSecondsText: "900",
     },
     errors: {
       body: 'The "model" parameter cannot be overridden',
-      timeoutMs: "Timeout must be at least 1000 ms",
+      timeoutMs: "Timeout must be between 1 and 600 s",
       headers: "The authorization header cannot be overridden",
     },
     hasOverrides: true,

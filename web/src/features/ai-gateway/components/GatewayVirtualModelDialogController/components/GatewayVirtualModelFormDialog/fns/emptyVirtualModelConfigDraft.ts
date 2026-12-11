@@ -28,7 +28,7 @@ export type VirtualModelHeaderRuleDraft = {
 export type VirtualModelConfigDraft = {
   bodyRules: VirtualModelBodyRuleDraft[];
   headerRules: VirtualModelHeaderRuleDraft[];
-  timeoutMsText: string;
+  timeoutSecondsText: string;
   retries: number;
 };
 
@@ -36,7 +36,7 @@ export function emptyVirtualModelConfigDraft(): VirtualModelConfigDraft {
   return {
     bodyRules: [],
     headerRules: [],
-    timeoutMsText: "",
+    timeoutSecondsText: "",
     retries: 0,
   };
 }

@@ -32,6 +32,7 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
+  GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   emptyVirtualModelConfigDraft,
@@ -489,7 +490,7 @@ function RetriesSection({
   const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
     onChange({
       ...draft,
-      timeoutMsText: event.target.value.replace(/[^0-9]/g, ""),
+      timeoutSecondsText: event.target.value.replace(/[^0-9]/g, ""),
     });
   };
 
@@ -504,18 +505,20 @@ function RetriesSection({
     });
   };
 
+  const maxTimeoutSeconds = GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS / 1000;
+
   return (
     <div className="flex flex-col gap-3 pt-0.5 pr-3 pb-3 pl-8">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">
-            Request timeout (ms)
+            Request timeout (s)
           </span>
           <Input
-            aria-label="Request timeout in ms"
+            aria-label="Request timeout in seconds"
             inputMode="numeric"
-            placeholder="Default"
-            value={draft.timeoutMsText}
+            placeholder={`Default (max ${maxTimeoutSeconds} s)`}
+            value={draft.timeoutSecondsText}
             error={Boolean(errors.timeoutMs)}
             onChange={handleTimeoutChange}
           />

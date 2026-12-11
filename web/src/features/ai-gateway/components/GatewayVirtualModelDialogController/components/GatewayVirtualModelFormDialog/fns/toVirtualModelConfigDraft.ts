@@ -60,8 +60,10 @@ export function toVirtualModelConfigDraft(
   return {
     bodyRules,
     headerRules,
-    timeoutMsText:
-      config.timeoutMs !== undefined ? String(config.timeoutMs) : "",
+    timeoutSecondsText:
+      config.timeoutMs !== undefined
+        ? String(Math.round(config.timeoutMs / 1000))
+        : "",
     retries: config.retries ?? 0,
   };
 }
