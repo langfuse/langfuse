@@ -177,6 +177,20 @@ export const TestEmptyStringPayload = meta.story({
   },
 });
 
+export const TestEmptyUndefinedPayload = meta.story({
+  name: "(Test) Empty undefined payload",
+  render: () => (
+    <IOTableCell
+      data={undefined}
+      enableExpandOnHover
+      renderMediaReference={renderMediaReference}
+    />
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await expectEmptyPayloadCell(canvas, canvasElement);
+  },
+});
+
 export const TestExpandAffordanceWithContent = meta.story({
   name: "(Test) Expand affordance when there is content",
   args: {
@@ -195,9 +209,9 @@ export const TestNestedNullInPayload = meta.story({
   args: {
     data: { context: null },
   },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement).toHaveTextContent("null");
-    await expect(canvasElement).not.toHaveTextContent("—");
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("null")).toBeInTheDocument();
+    await expect(canvas.queryByText("—")).not.toBeInTheDocument();
   },
 });
 
