@@ -68,7 +68,7 @@ export function BlobStorageIntegrationFormView({
         }}
       >
         <BlobStorageSettingsCard
-          title="Storage provider"
+          title="Destination"
           description="Where exported files are written."
         >
           <div className="flex flex-col gap-5 p-4">

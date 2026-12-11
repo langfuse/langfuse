@@ -52,32 +52,50 @@ function IncludeCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
 }
 
 function FieldCountCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
-  return fieldCount(row.original.columns);
+  return <span className="ml-auto">{fieldCount(row.original.columns)}</span>;
+}
+
+function ColumnsCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
+  return (
+    <span className="block whitespace-normal">{row.original.columns}</span>
+  );
 }
 
 const columns: ColumnDef<ExportFieldGroupRow>[] = [
   {
     id: "include",
     header: "",
-    size: 48,
+    size: 40,
+    minSize: 40,
+    maxSize: 40,
     enableResizing: false,
     cell: IncludeCell,
   },
   createTextTableColumn<ExportFieldGroupRow>({
     accessorKey: "label",
     header: "Group",
-    enableResizing: false,
-  }),
-  createTextTableColumn<ExportFieldGroupRow>({
-    accessorKey: "columns",
-    header: "Columns",
+    size: 160,
+    minSize: 120,
+    maxSize: 200,
     enableResizing: false,
   }),
   {
+    id: "columns",
+    header: "Columns",
+    size: 480,
+    minSize: 240,
+    enableResizing: false,
+    cell: ColumnsCell,
+  },
+  {
     id: "fieldCount",
     header: "Fields",
-    size: 80,
+    size: 72,
+    minSize: 64,
+    maxSize: 80,
     enableResizing: false,
+    headerClassName: "text-right",
+    cellClassName: "text-right",
     cell: FieldCountCell,
   },
 ];
@@ -98,6 +116,7 @@ export function ExportFieldGroupTable({
         columns={columns}
         data={{ status: "success", data: rows }}
         enableColumnResizing={false}
+        rowHeight="m"
         topBorder={false}
       />
     </ExportFieldGroupTableContext>
