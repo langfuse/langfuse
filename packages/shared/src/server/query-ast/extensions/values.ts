@@ -58,18 +58,32 @@ export const utcDateTime = (date: Date): ChExpression<Date> =>
 type NotWide<T, Wide> = Wide extends T ? never : T;
 
 /**
+ * `true` for a string member of `T` that more than one value inhabits:
+ * `string`, `` `x${string}` ``, `Uppercase<string>`, a branded string. A
+ * mapped type over such a key is an index signature, which `{}` satisfies.
+ */
+type OpenString<T> = T extends string
+  ? {} extends { [K in T]: 1 }
+    ? true
+    : never
+  : never;
+
+/** `never` unless every string member of `T` is one exact value. */
+type ExactStrings<T> = [OpenString<T>] extends [never] ? T : never;
+
+/**
  * A constant inlined into the SQL text rather than bound, so code-defined
  * constants (`level = 'ERROR'`, `span_id != ''`) render as literals.
  *
  * Only a value of a literal type compiles: `"ERROR"`, a `const`, an
  * `as const` array element, a union of literals such as `DateDiffUnit`.
- * A `string`, `number` or `boolean` fails `tsc`, so request data cannot
- * reach the SQL text; bind it instead. A computed integer goes through
- * {@link literalInt}. A string with a backslash throws when compiled, as
- * ClickHouse would read it as an escape.
+ * Any other string type (`string`, a template literal type, a branded
+ * string), `number` or `boolean` fails `tsc`; bind such a value instead. A
+ * computed integer goes through {@link literalInt}. A string with a
+ * backslash throws when compiled, as ClickHouse would read it as an escape.
  */
 export function literal<T extends string | number | boolean | null>(
-  value: T & NotWide<T, string> & NotWide<T, number> & NotWide<T, boolean>,
+  value: T & ExactStrings<T> & NotWide<T, number> & NotWide<T, boolean>,
 ): ChExpression<T> {
   return new ExpressionWrapper(ValueNode.createImmediate(value));
 }

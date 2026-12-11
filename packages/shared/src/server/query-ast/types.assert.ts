@@ -299,4 +299,12 @@ export function literalTypeAssertions(
   literal(flag);
   // @ts-expect-error a template string widens to `string`
   literal(`${input}`);
+  // @ts-expect-error a template literal type holds many values
+  literal(`x${input}` as const);
+  // @ts-expect-error a branded string holds many values
+  literal(input as string & { __brand: "Id" });
+  // @ts-expect-error an intrinsic string type holds many values
+  literal(input.toUpperCase() as Uppercase<string>);
+  // @ts-expect-error one open member makes the whole union open
+  literal(input as "a" | `x${string}`);
 }
