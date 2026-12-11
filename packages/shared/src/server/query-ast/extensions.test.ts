@@ -61,6 +61,7 @@ import {
   leftUTF8,
   limitBy,
   literal,
+  literalInt,
   mapExists,
   mapFilter,
   mapLength,
@@ -1321,6 +1322,13 @@ describe("literal", () => {
       ),
     ).toThrow(QueryCompileError);
   });
+
+  it.each([1.5, NaN, Infinity, 2 ** 53])(
+    "rejects %s as a literalInt, which writes only integer digits",
+    (value) => {
+      expect(() => literalInt(value)).toThrow(QueryCompileError);
+    },
+  );
 });
 
 describe("cast", () => {

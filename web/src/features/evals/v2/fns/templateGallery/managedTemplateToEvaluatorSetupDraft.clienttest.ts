@@ -1,5 +1,5 @@
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
 } from "@langfuse/shared";
 
@@ -54,7 +54,7 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         (template) =>
           managedTemplateToEvaluatorSetupDraft(template, {
             traceEvalsAvailable: true,
-          }).targetObject === TopicsTargetObject,
+          }).targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
       )
       .map(({ key }) => key);
 
@@ -76,7 +76,7 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         traceEvalsAvailable: true,
       }),
     ).toMatchObject({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       definition: {
         type: "DECISION_MODEL",
         variableMapping: [

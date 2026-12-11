@@ -1,5 +1,6 @@
 import { expect, userEvent } from "storybook/test";
 import preview from "@/.storybook/preview";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { SessionTraceNavigationBar } from "./SessionTraceNavigationBar";
 import { type SessionTraceSpan } from "./sessionTraceProgress";
 
@@ -30,7 +31,6 @@ const meta = preview.meta({
   args: {
     position: 12,
     total: 36,
-    sessionHref: "/project/project-1/sessions/session-1",
     currentTraceId: "trace-12",
     timeline,
     onPrevious: () => {
@@ -71,7 +71,7 @@ export const NoSession = meta.story({
     expect(
       canvas.queryByRole("group", { name: "Session timeline" }),
     ).toBeNull();
-    await expect(canvas.getByText("Trace 12 of 36")).toBeVisible();
+    await expect(canvas.getByText(/12\/36 in/)).toBeVisible();
   },
 });
 
@@ -79,7 +79,7 @@ export const Narrow = meta.story({
   name: "(Test) Narrow bar keeps the arrows in view",
   play: async ({ canvas, canvasElement }) => {
     const frame = canvasElement.parentElement;
-    const row = canvas.getByRole("link", { name: /Session/ }).parentElement;
+    const row = canvas.getByText(/in this session/).closest("div");
     if (!frame || !row) throw new Error("Missing bar");
     frame.style.width = "260px";
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -91,10 +91,31 @@ export const Narrow = meta.story({
 });
 
 export const Keyboard = meta.story({
-  name: "(Test) Shift+K selects the previous trace",
+  name: "(Test) Left arrow selects the previous trace",
   play: async () => {
     previousCount = 0;
-    await userEvent.keyboard("{Shift>}k{/Shift}");
+    await userEvent.keyboard("{ArrowLeft}");
     expect(previousCount).toBe(1);
+  },
+});
+
+export const FocusedTab = meta.story({
+  name: "(Test) A tab focused with the keyboard keeps the arrow keys",
+  render: (args) => (
+    <div className="flex items-center">
+      <Tabs value="messages" onValueChange={() => undefined}>
+        <Tabs.List variant="underline" divider="none" aria-label="Trace views">
+          <Tabs.Trigger value="trace" label="Trace" />
+          <Tabs.Trigger value="messages" label="Messages" />
+        </Tabs.List>
+      </Tabs>
+      <SessionTraceNavigationBar {...args} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    previousCount = 0;
+    canvas.getByRole("tab", { name: "Messages" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(previousCount).toBe(0);
   },
 });

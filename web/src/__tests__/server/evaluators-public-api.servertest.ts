@@ -3,7 +3,6 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   LLMAdapter,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
@@ -903,7 +902,7 @@ describe("stable evaluators public API", () => {
       {
         projectId,
         name: "trace rule inheriting threads",
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         filter: [],
         sampling: 1,
         enabled: true,
@@ -926,7 +925,7 @@ describe("stable evaluators public API", () => {
       data: {
         projectId,
         name: "topics rule",
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         status: "ACTIVE",
         filter: [],
         sampling: 1,

@@ -2,7 +2,6 @@ import {
   CODE_EVAL_TEMPLATE_VARIABLES,
   EvalTargetObject,
   EvalTemplateType,
-  TopicsTargetObject,
   ForbiddenError,
   InvalidRequestError,
   getCodeEvalVariableMapping,
@@ -54,7 +53,9 @@ const MANAGED_TEMPLATE_ID_PREFIX = "managed:";
 /**
  * Every target the legacy editor can own. `EVENT` belongs here: it is the
  * default target of the legacy form, so leaving it out silently turned edits
- * and deletes of observation-level evaluators into no-ops.
+ * and deletes of observation-level evaluators into no-ops. `trace_transcript`
+ * must stay out: where this list is used it replaces `visibleRuleWhere`'s
+ * target condition, so it is the only filter excluding transcript rules.
  */
 const LEGACY_TARGET_OBJECTS = [
   EvalTargetObject.TRACE,
@@ -65,7 +66,7 @@ const LEGACY_TARGET_OBJECTS = [
 
 const visibleRuleWhere = {
   assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
-  targetObject: { not: TopicsTargetObject },
+  targetObject: { not: EvalTargetObject.TRACE_TRANSCRIPT },
 } satisfies Prisma.EvaluationRuleWhereInput;
 
 async function assertNoBlockedBuiltInEvaluators(
@@ -669,7 +670,7 @@ const legacyConfigIdsQuery = (params: {
     JOIN "evaluators" e ON e."id" = a."evaluator_id"
     WHERE r."project_id" = ${params.projectId}
       AND e."type"::text <> ${EvalTemplateType.FACET}
-      AND r."target_object" <> ${TopicsTargetObject}
+      AND r."target_object" <> ${EvalTargetObject.TRACE_TRANSCRIPT}
   ) jc
   WHERE TRUE
   ${params.targetCondition}

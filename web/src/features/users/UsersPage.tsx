@@ -1,5 +1,6 @@
-import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
+import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
+import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TableReveal } from "@/src/features/onboarding/featureState/components/TableReveal/TableReveal";
 import { ConnectedFeatureEmptyState } from "@/src/features/onboarding/featureState/ConnectedFeatureEmptyState";
@@ -9,8 +10,12 @@ import { useFeatureFacts } from "@/src/features/onboarding/featureState/hooks/us
 import { UsersTable } from "@/src/features/users/UsersTable";
 
 export default function UsersPage() {
-  const router = useRouter();
-  const projectId = router.query.projectId as string;
+  const route = useReadyRouteParams(["projectId"]);
+  if (!route.ready) return <RouteParamsPendingFallback />;
+  return <UsersPageContent projectId={route.params.projectId} />;
+}
+
+function UsersPageContent({ projectId }: { projectId: string }) {
   const { isV4 } = useReadPath();
 
   const { facts, retry } = useFeatureFacts("users", projectId);

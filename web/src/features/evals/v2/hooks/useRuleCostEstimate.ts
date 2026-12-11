@@ -1,5 +1,5 @@
 /* eslint-disable no-nested-ternary */
-import { EvalTemplateType, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -62,7 +62,7 @@ export function useRuleCostEstimate({
     };
     const currentRequestId = ++requestId.current;
     // Trace rules have no cost estimate yet.
-    if (targetObject === TopicsTargetObject) {
+    if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       updateState({
         status: "idle",
         estimates: [],

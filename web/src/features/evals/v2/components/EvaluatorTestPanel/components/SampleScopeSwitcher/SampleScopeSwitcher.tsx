@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  isTraceTranscriptEvalType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, isTraceTranscriptEvalType } from "@langfuse/shared";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -27,8 +23,8 @@ export function SampleScopeSwitcher({
           value={targetObject}
           onValueChange={(value) =>
             onTargetObjectChange(
-              value === TopicsTargetObject
-                ? TopicsTargetObject
+              value === EvalTargetObject.TRACE_TRANSCRIPT
+                ? EvalTargetObject.TRACE_TRANSCRIPT
                 : EvalTargetObject.EVENT,
             )
           }
@@ -41,14 +37,14 @@ export function SampleScopeSwitcher({
             />
             {traceAvailable ? (
               <Tabs.Trigger
-                value={TopicsTargetObject}
+                value={EvalTargetObject.TRACE_TRANSCRIPT}
                 label="Traces"
                 tooltip="Evaluate all the messages within a trace as one transcript."
                 releaseStatus="beta"
               />
             ) : (
               <Tabs.Trigger
-                value={TopicsTargetObject}
+                value={EvalTargetObject.TRACE_TRANSCRIPT}
                 disabled
                 title="Coming soon"
               >
