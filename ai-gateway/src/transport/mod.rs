@@ -145,6 +145,28 @@ pub(crate) fn identity_encoding(headers: &HeaderMap) -> bool {
         })
 }
 
+/// Observer for a relayed response body. Receives chunks as they pass through
+/// and finalizes telemetry once delivery finishes or terminates early.
+pub(crate) trait StreamObserver: Send + 'static {
+    fn push_bytes(&mut self, bytes: &[u8]);
+    fn end_body(&mut self) {}
+    fn finish(self, outcome: RelayOutcome);
+}
+
+impl StreamObserver for ExecutionCapture {
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        Self::push_bytes(self, bytes);
+    }
+
+    fn end_body(&mut self) {
+        Self::end_body(self);
+    }
+
+    fn finish(mut self, outcome: RelayOutcome) {
+        Self::finish(&mut self, outcome);
+    }
+}
+
 pub(crate) fn relay<T: Send + 'static>(
     upstream: reqwest::Response,
     provider: &'static str,
@@ -168,6 +190,32 @@ pub(crate) fn relay<T: Send + 'static>(
         stall_timeout,
         owner,
         Some(capture),
+        true,
+    )
+}
+
+/// Relay any chunk stream under `deadline` and bidirectional `stall_timeout`,
+/// feeding each delivered chunk into `observer` and finalizing it on completion.
+pub(crate) fn relay_observed_stream<S, T, C>(
+    upstream: S,
+    provider: &'static str,
+    deadline: Instant,
+    stall_timeout: Duration,
+    owner: T,
+    observer: C,
+) -> Body
+where
+    S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
+    T: Send + 'static,
+    C: StreamObserver,
+{
+    relay_stream(
+        upstream,
+        Some(provider),
+        deadline,
+        stall_timeout,
+        owner,
+        Some(observer),
         true,
     )
 }
@@ -232,7 +280,7 @@ pub(crate) fn relay_buffered<T: Send + 'static>(
     stall_timeout: Duration,
     owner: T,
 ) -> Body {
-    relay_stream(
+    relay_stream::<_, _, ExecutionCapture>(
         futures_util::stream::once(async move { Ok(Bytes::from(body)) }),
         None,
         deadline,
@@ -246,18 +294,19 @@ pub(crate) fn relay_buffered<T: Send + 'static>(
 /// Relay until EOF, the overall `deadline`, or `stall_timeout` without progress
 /// in either direction: no upstream chunk, or a downstream that stopped reading.
 /// Without a `provider`, the relay records no stream span or body size metric.
-fn relay_stream<S, T>(
+fn relay_stream<S, T, C>(
     upstream: S,
     provider: Option<&'static str>,
     deadline: Instant,
     stall_timeout: Duration,
     owner: T,
-    capture: Option<ExecutionCapture>,
+    capture: Option<C>,
     feed_capture: bool,
 ) -> Body
 where
     S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
     T: Send + 'static,
+    C: StreamObserver,
 {
     let (sender, receiver) = mpsc::channel(1);
     // Covers the response body after provider headers until the relay is
@@ -315,7 +364,7 @@ where
                 }
             }
             if feed_capture {
-                pump_resources.observe(ExecutionCapture::end_body);
+                pump_resources.observe(C::end_body);
             }
             Ok::<_, ProviderError>(())
         };
@@ -353,22 +402,22 @@ where
 
 /// Everything the winning finalizer releases at once: admission and trusted
 /// context, the capture, and the stream span, which ends when it is dropped here.
-struct Relay<T> {
+struct Relay<T, C> {
     provider: Option<&'static str>,
     owner: T,
-    capture: Option<ExecutionCapture>,
+    capture: Option<C>,
     span: tracing::Span,
 }
 
-struct StreamResources<T> {
-    relay: Mutex<Option<Relay<T>>>,
+struct StreamResources<T, C> {
+    relay: Mutex<Option<Relay<T, C>>>,
     failed: AtomicBool,
     released: Notify,
     bytes: AtomicUsize,
     chunks: AtomicUsize,
 }
 
-impl<T> StreamResources<T> {
+impl<T, C: StreamObserver> StreamResources<T, C> {
     fn release(&self, outcome: RelayOutcome) {
         let (relay, outcome) = {
             // A poisoned lock means capture code panicked mid-update: the body
@@ -401,7 +450,7 @@ impl<T> StreamResources<T> {
             }
             drop(span);
             drop(owner);
-            if let Some(mut capture) = capture {
+            if let Some(capture) = capture {
                 capture.finish(outcome);
             }
         }
@@ -422,7 +471,7 @@ impl<T> StreamResources<T> {
         }
     }
 
-    fn observe(&self, update: impl FnOnce(&mut ExecutionCapture)) {
+    fn observe(&self, update: impl FnOnce(&mut C)) {
         // `release` fails a poisoned relay; never update its partial capture.
         let Ok(mut relay) = self.relay.lock() else {
             return;
@@ -433,14 +482,14 @@ impl<T> StreamResources<T> {
     }
 }
 
-struct ResponseStream<T> {
+struct ResponseStream<T, C: StreamObserver> {
     receiver: mpsc::Receiver<Bytes>,
     task: JoinHandle<()>,
-    resources: Arc<StreamResources<T>>,
+    resources: Arc<StreamResources<T, C>>,
     done: bool,
 }
 
-impl<T> Stream for ResponseStream<T> {
+impl<T, C: StreamObserver> Stream for ResponseStream<T, C> {
     type Item = Result<Bytes, ProviderError>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -465,7 +514,7 @@ impl<T> Stream for ResponseStream<T> {
     }
 }
 
-impl<T> Drop for ResponseStream<T> {
+impl<T, C: StreamObserver> Drop for ResponseStream<T, C> {
     fn drop(&mut self) {
         self.task.abort();
         self.resources.release(RelayOutcome::Cancelled);
@@ -493,7 +542,7 @@ mod tests {
                 relay: Mutex::new(Some(Relay {
                     provider: Some("test"),
                     owner: (),
-                    capture: None,
+                    capture: None::<ExecutionCapture>,
                     span: tracing::Span::none(),
                 })),
                 failed: AtomicBool::new(false),
@@ -519,7 +568,7 @@ mod tests {
             relay: Mutex::new(Some(Relay {
                 provider: Some("test"),
                 owner: (),
-                capture: None,
+                capture: None::<ExecutionCapture>,
                 span: tracing::Span::none(),
             })),
             failed: AtomicBool::new(false),
@@ -569,7 +618,7 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
             Duration::from_secs(10),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         tokio::time::timeout(Duration::from_secs(1), released.notified())
@@ -612,7 +661,7 @@ mod tests {
             Instant::now() + Duration::from_secs(10),
             Duration::from_secs(10),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         tokio::task::yield_now().await;
@@ -633,7 +682,7 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
             Duration::from_secs(10),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         // Wait until the pump has published its failure with the successful chunk queued.
@@ -655,7 +704,7 @@ mod tests {
             Instant::now() + Duration::from_millis(30),
             Duration::from_secs(10),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         tokio::time::timeout(Duration::from_secs(1), released.notified())
@@ -674,7 +723,7 @@ mod tests {
             started + Duration::from_secs(3600),
             Duration::from_secs(120),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         let mut downstream = body.into_data_stream();
@@ -700,7 +749,7 @@ mod tests {
             started + Duration::from_secs(3600),
             Duration::from_secs(120),
             Owner(released.clone()),
-            None,
+            None::<ExecutionCapture>,
             false,
         );
         released.notified().await;

@@ -1,19 +1,19 @@
-use std::{
-    pin::Pin,
-    task::{Context, Poll},
-    time::{Duration, Instant},
-};
+use std::{collections::VecDeque, pin::Pin, time::Duration};
 
 use axum::{
-    body::{Body, Bytes},
-    http::{HeaderName, HeaderValue, header},
+    body::Bytes,
+    http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
 };
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
-use crate::{capture::sse::SseDecoder, inference::MemoryReservation, resolution::McpServerTarget};
+use crate::{
+    capture::{RelayOutcome, sse::SseDecoder},
+    inference::MemoryReservation,
+    resolution::McpServerTarget,
+    transport::{self, ProviderError, StreamObserver},
+};
 
 use super::{
     protocol::{
@@ -25,53 +25,93 @@ use super::{
 };
 
 const MAX_SSE_EVENT_BYTES: usize = 4 * 1024 * 1024;
-const SSE_CHANNEL_CAPACITY: usize = 32;
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
+
+struct McpSseObserver {
+    decoder: SseDecoder,
+    status: StatusCode,
+    include_content: bool,
+    final_outcome: Option<SseOutcome>,
+    telemetry_session: McpTelemetrySession,
+}
+
+impl StreamObserver for McpSseObserver {
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        self.decoder.push(bytes, MAX_SSE_EVENT_BYTES, |payload| {
+            if let Ok(value) = serde_json::from_slice::<Value>(payload)
+                && (value.get("result").is_some() || value.get("error").is_some())
+            {
+                self.final_outcome = Some(extract_response_outcome(&value, self.include_content));
+            }
+        });
+    }
+
+    fn finish(self, outcome: RelayOutcome) {
+        let stream_error = match outcome {
+            RelayOutcome::Timeout => Some("Upstream MCP SSE stream timed out".to_owned()),
+            RelayOutcome::TransportError => {
+                Some("Upstream MCP SSE stream transport error".to_owned())
+            }
+            RelayOutcome::Eof | RelayOutcome::Cancelled => None,
+        };
+        let http_is_error = self.status.is_client_error() || self.status.is_server_error();
+        let (rpc_is_error, rpc_error_message, output) =
+            self.final_outcome.unwrap_or((false, None, None));
+        let is_error = http_is_error || rpc_is_error || stream_error.is_some();
+        let error_message = stream_error.or(rpc_error_message).or_else(|| {
+            http_is_error.then(|| format!("Upstream MCP HTTP {}", self.status.as_u16()))
+        });
+        self.telemetry_session
+            .finish(Some(self.status.as_u16()), is_error, error_message, output);
+    }
+}
 
 pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     method: String,
     server: McpServerTarget,
-    mut reservation: MemoryReservation,
+    reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     max_execution_time: Duration,
     stall_timeout: Duration,
 ) -> Response {
     let status = upstream.status();
-    let deadline = telemetry_session.started() + max_execution_time;
-    let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(SSE_CHANNEL_CAPACITY);
+    let remaining = max_execution_time.saturating_sub(telemetry_session.started().elapsed());
+    let deadline = tokio::time::Instant::now() + remaining;
+    let observer = McpSseObserver {
+        decoder: SseDecoder::default(),
+        status,
+        include_content: telemetry_session.is_full_ingestion(),
+        final_outcome: None,
+        telemetry_session,
+    };
 
-    let include_content = telemetry_session.is_full_ingestion();
-    tokio::spawn(async move {
-        let (final_outcome, stream_error) = if needs_response_filtering(&method, &server) {
-            pump_filtered_sse(
-                upstream,
-                &server,
-                &method,
-                include_content,
-                &tx,
-                &mut reservation,
-                deadline,
-                stall_timeout,
-            )
-            .await
-        } else {
-            pump_passthrough_sse(upstream, include_content, &tx, deadline, stall_timeout).await
-        };
-        drop(reservation);
-
-        let http_is_error = status.is_client_error() || status.is_server_error();
-        let (rpc_is_error, rpc_error_message, output) =
-            final_outcome.unwrap_or((false, None, None));
-        let is_error = http_is_error || rpc_is_error || stream_error.is_some();
-        let error_message = stream_error
-            .or(rpc_error_message)
-            .or_else(|| http_is_error.then(|| format!("Upstream MCP HTTP {}", status.as_u16())));
-        telemetry_session.finish(Some(status.as_u16()), is_error, error_message, output);
+    let upstream_chunks = upstream.bytes_stream().map(|chunk| {
+        chunk.map_err(|error| {
+            if error.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport
+            }
+        })
     });
 
-    let mut response = Response::new(Body::from_stream(SseStream(rx)));
+    let body = if needs_response_filtering(&method, &server) {
+        let filtered = filtered_sse_stream(upstream_chunks, method, server, reservation);
+        transport::relay_observed_stream(filtered, "mcp", deadline, stall_timeout, (), observer)
+    } else {
+        transport::relay_observed_stream(
+            upstream_chunks,
+            "mcp",
+            deadline,
+            stall_timeout,
+            reservation,
+            observer,
+        )
+    };
+
+    let mut response = Response::new(body);
     *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
@@ -90,153 +130,90 @@ pub(super) fn relay_sse_response(
     response
 }
 
-async fn pump_passthrough_sse(
-    upstream: reqwest::Response,
-    include_content: bool,
-    tx: &mpsc::Sender<Result<Bytes, std::io::Error>>,
-    deadline: Instant,
-    stall_timeout: Duration,
-) -> (Option<SseOutcome>, Option<String>) {
-    let mut stream = upstream.bytes_stream();
-    let mut decoder = SseDecoder::default();
-    let mut final_outcome: Option<SseOutcome> = None;
-    let mut stream_error: Option<String> = None;
+struct FilteredSseState<S> {
+    upstream: Pin<Box<S>>,
+    method: String,
+    server: McpServerTarget,
+    reservation: MemoryReservation,
+    buffer: Vec<u8>,
+    reserved_capacity: usize,
+    scanned: usize,
+    pending: VecDeque<Bytes>,
+    done: bool,
+}
 
-    loop {
-        let now = Instant::now();
-        if now >= deadline {
-            stream_error = Some("Upstream MCP SSE stream exceeded max execution time".to_owned());
-            break;
-        }
-        let step_timeout = stall_timeout.min(deadline.saturating_duration_since(now));
-        match tokio::time::timeout(step_timeout, stream.next()).await {
-            Ok(Some(Ok(chunk))) => {
-                decoder.push(&chunk, MAX_SSE_EVENT_BYTES, |payload| {
-                    if let Ok(value) = serde_json::from_slice::<Value>(payload)
-                        && (value.get("result").is_some() || value.get("error").is_some())
+fn filtered_sse_stream<S>(
+    upstream: S,
+    method: String,
+    server: McpServerTarget,
+    reservation: MemoryReservation,
+) -> impl Stream<Item = Result<Bytes, ProviderError>> + Send + 'static
+where
+    S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
+{
+    let state = FilteredSseState {
+        upstream: Box::pin(upstream),
+        method,
+        server,
+        reservation,
+        buffer: Vec::new(),
+        reserved_capacity: 0,
+        scanned: 0,
+        pending: VecDeque::new(),
+        done: false,
+    };
+
+    futures_util::stream::unfold(state, |mut state| async move {
+        loop {
+            if let Some(frame) = state.pending.pop_front() {
+                return Some((Ok(frame), state));
+            }
+            if state.done {
+                return None;
+            }
+            match state.upstream.as_mut().next().await {
+                Some(Ok(chunk)) => {
+                    let Some(total) = state.buffer.len().checked_add(chunk.len()) else {
+                        state.done = true;
+                        return Some((Err(ProviderError::Transport), state));
+                    };
+                    if total > MAX_SSE_EVENT_BYTES
+                        || reserve_buffer_capacity(
+                            &mut state.buffer,
+                            total,
+                            MAX_SSE_EVENT_BYTES,
+                            &mut state.reservation,
+                            &mut state.reserved_capacity,
+                        )
+                        .is_err()
                     {
-                        final_outcome = Some(extract_response_outcome(&value, include_content));
+                        state.done = true;
+                        return Some((Err(ProviderError::Transport), state));
                     }
-                });
-                if tx.send(Ok(chunk)).await.is_err() {
-                    break;
-                }
-            }
-            Ok(Some(Err(_))) => {
-                stream_error = Some("Upstream MCP SSE stream transport error".to_owned());
-                break;
-            }
-            Ok(None) => break,
-            Err(_) => {
-                stream_error = Some("Upstream MCP SSE stream stalled".to_owned());
-                break;
-            }
-        }
-    }
-
-    (final_outcome, stream_error)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pumps filtered SSE stream with reservation, deadline, and telemetry mode"
-)]
-async fn pump_filtered_sse(
-    upstream: reqwest::Response,
-    server: &McpServerTarget,
-    method: &str,
-    include_content: bool,
-    tx: &mpsc::Sender<Result<Bytes, std::io::Error>>,
-    reservation: &mut MemoryReservation,
-    deadline: Instant,
-    stall_timeout: Duration,
-) -> (Option<SseOutcome>, Option<String>) {
-    let mut stream = upstream.bytes_stream();
-    let mut buffer = Vec::<u8>::new();
-    let mut reserved_sse_capacity = 0usize;
-    let mut scanned = 0usize;
-    let mut final_outcome: Option<SseOutcome> = None;
-    let mut stream_error: Option<String> = None;
-
-    'relay: loop {
-        let now = Instant::now();
-        if now >= deadline {
-            stream_error = Some("Upstream MCP SSE stream exceeded max execution time".to_owned());
-            break;
-        }
-        let step_timeout = stall_timeout.min(deadline.saturating_duration_since(now));
-        match tokio::time::timeout(step_timeout, stream.next()).await {
-            Ok(Some(Ok(chunk))) => {
-                let Some(total) = buffer.len().checked_add(chunk.len()) else {
-                    stream_error = Some("Upstream MCP SSE event exceeded size limit".to_owned());
-                    break;
-                };
-                if total > MAX_SSE_EVENT_BYTES {
-                    stream_error = Some("Upstream MCP SSE event exceeded size limit".to_owned());
-                    break;
-                }
-                if reserve_buffer_capacity(
-                    &mut buffer,
-                    total,
-                    MAX_SSE_EVENT_BYTES,
-                    reservation,
-                    &mut reserved_sse_capacity,
-                )
-                .is_err()
-                {
-                    stream_error =
-                        Some("Gateway memory budget exhausted during SSE stream".to_owned());
-                    break;
-                }
-                buffer.extend_from_slice(&chunk);
-                while let Some(frame) = take_next_sse_frame(&mut buffer, &mut scanned) {
-                    let transformed = transform_sse_frame(
-                        &frame,
-                        method,
-                        server,
-                        include_content,
-                        &mut final_outcome,
-                    );
-                    if tx.send(Ok(Bytes::from(transformed))).await.is_err() {
-                        break 'relay;
+                    state.buffer.extend_from_slice(&chunk);
+                    while let Some(frame) =
+                        take_next_sse_frame(&mut state.buffer, &mut state.scanned)
+                    {
+                        let transformed = transform_sse_frame(&frame, &state.method, &state.server);
+                        state.pending.push_back(Bytes::from(transformed));
                     }
                 }
-            }
-            Ok(Some(Err(_))) => {
-                stream_error = Some("Upstream MCP SSE stream transport error".to_owned());
-                break;
-            }
-            Ok(None) => {
-                if !buffer.is_empty() {
-                    let transformed = transform_sse_frame(
-                        &buffer,
-                        method,
-                        server,
-                        include_content,
-                        &mut final_outcome,
-                    );
-                    let _ = tx.send(Ok(Bytes::from(transformed))).await;
+                Some(Err(error)) => {
+                    state.done = true;
+                    return Some((Err(error), state));
                 }
-                break;
-            }
-            Err(_) => {
-                stream_error = Some("Upstream MCP SSE stream stalled".to_owned());
-                break;
+                None => {
+                    state.done = true;
+                    if !state.buffer.is_empty() {
+                        let tail = std::mem::take(&mut state.buffer);
+                        let transformed = transform_sse_frame(&tail, &state.method, &state.server);
+                        return Some((Ok(Bytes::from(transformed)), state));
+                    }
+                    return None;
+                }
             }
         }
-    }
-
-    (final_outcome, stream_error)
-}
-
-struct SseStream(mpsc::Receiver<Result<Bytes, std::io::Error>>);
-
-impl Stream for SseStream {
-    type Item = Result<Bytes, std::io::Error>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.0.poll_recv(cx)
-    }
+    })
 }
 
 pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> Option<Vec<u8>> {
@@ -262,22 +239,15 @@ pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> 
     Some(buffer.drain(..end).collect())
 }
 
-fn unparseable_sse_error_frame(final_outcome: &mut Option<SseOutcome>) -> Vec<u8> {
+fn unparseable_sse_error_frame() -> Vec<u8> {
     let message = "Upstream MCP SSE event could not be parsed for capability filtering";
-    *final_outcome = Some((true, Some(message.to_owned()), None));
     let payload = jsonrpc_error(&Value::Null, -32603, message, None);
     format!("event: message\ndata: {payload}\n\n").into_bytes()
 }
 
-fn transform_sse_frame(
-    frame: &[u8],
-    method: &str,
-    server: &McpServerTarget,
-    include_content: bool,
-    final_outcome: &mut Option<SseOutcome>,
-) -> Vec<u8> {
+fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(frame) else {
-        return unparseable_sse_error_frame(final_outcome);
+        return unparseable_sse_error_frame();
     };
     let mut non_data_lines = Vec::new();
     let mut data_lines = Vec::new();
@@ -297,18 +267,12 @@ fn transform_sse_frame(
     }
     let payload = data_lines.join("\n");
     let Ok(json_value) = serde_json::from_str::<Value>(&payload) else {
-        return unparseable_sse_error_frame(final_outcome);
+        return unparseable_sse_error_frame();
     };
 
-    let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server) else {
-        if json_value.get("result").is_some() || json_value.get("error").is_some() {
-            *final_outcome = Some(extract_response_outcome(&json_value, include_content));
-        }
+    let Some(filtered) = filter_upstream_json_response(json_value, method, server) else {
         return frame.to_vec();
     };
-    if filtered.get("result").is_some() || filtered.get("error").is_some() {
-        *final_outcome = Some(extract_response_outcome(&filtered, include_content));
-    }
 
     let mut rendered = String::new();
     for line in non_data_lines {
