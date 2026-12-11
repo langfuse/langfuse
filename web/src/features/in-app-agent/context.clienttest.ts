@@ -128,13 +128,18 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "dashboard" },
     },
     {
-      name: "project page without a type of its own",
+      name: "page of a section typed as a whole",
       url: "/project/project-1/scores/analytics",
-      expected: { type: "page", section: "scores" },
+      expected: { type: "scores" },
     },
     {
-      name: "page outside a project",
-      url: "/organization/org-1/settings",
+      name: "new prompt form",
+      url: "/project/project-1/prompts/new",
+      expected: { type: "prompts" },
+    },
+    {
+      name: "unknown project page",
+      url: "/project/project-1/not-a-section",
       expected: { type: "page" },
     },
     {

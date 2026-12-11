@@ -4,10 +4,30 @@ import type { FilterState } from "@langfuse/shared";
 
 type InAppAgentContext = AgUiContext;
 
+// Project sections typed as a whole, by route: any page in them that has no
+// type of its own, e.g. /evals/templates or /prompts/new.
+const SECTION_TYPES = [
+  "observations",
+  "users",
+  "alerts",
+  "automations",
+  "dashboards",
+  "widgets",
+  "skills",
+  "prompts",
+  "playground",
+  "scores",
+  "evals",
+  "annotation-queues",
+  "experiments",
+  "settings",
+  "setup",
+] as const;
+
 export type InAppAgentScreenContextDescription =
-  // A page without a type of its own. `section` is its project route, e.g.
-  // "evals"; absent outside a project or where the page must stay unnamed.
-  | { type: "page"; section?: string }
+  // No type of its own: outside a project, an unknown route, or a page that
+  // must stay unnamed.
+  | { type: "page" }
   | { type: "home" }
   | { type: "dashboard" }
   | { type: "observation" }
@@ -28,7 +48,8 @@ export type InAppAgentScreenContextDescription =
   | { type: "sessions-list" }
   | { type: "prompts-list" }
   | { type: "datasets-list" }
-  | { type: "topics" };
+  | { type: "topics" }
+  | { type: (typeof SECTION_TYPES)[number] };
 
 const CURRENT_URL_CONTEXT_DESCRIPTION = "current_url";
 const MAX_SCREEN_CONTEXT_SEARCH_PARAMS = 30;
@@ -157,7 +178,9 @@ export function getInAppAgentScreenContextDescription(
     return { type: "dashboard" };
   }
 
-  return { type: "page", section };
+  const sectionType = SECTION_TYPES.find((type) => type === section);
+
+  return sectionType ? { type: sectionType } : { type: "page" };
 }
 
 export function createInAppAgentScreenContext(params: {

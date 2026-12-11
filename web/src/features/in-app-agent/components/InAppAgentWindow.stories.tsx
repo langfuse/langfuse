@@ -961,10 +961,7 @@ export const PageTagFollowUp = meta.story({
   args: {
     selectedConversationId: "conversation-1",
     selectedConversationTitle: "Latency outliers",
-    screenContextDescription: {
-      type: "page" as const,
-      section: "annotation-queues",
-    },
+    screenContextDescription: { type: "annotation-queues" as const },
     messages: [
       {
         id: "user-1",

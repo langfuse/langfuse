@@ -847,36 +847,6 @@ describe("InAppAgentWindow composer", () => {
     );
   });
 
-  it("names a plain page by its project section, else by its route, else not at all", () => {
-    const { rerender } = render(
-      windowElement({
-        screenContextDescription: {
-          type: "page",
-          section: "annotation-queues",
-        },
-      }),
-    );
-    const field = () => screen.getByRole("textbox", { name: "Message Halo" });
-
-    expect(field()).toHaveAccessibleDescription(
-      /^Page in context:\s*Human annotation$/,
-    );
-
-    rerender(
-      windowElement({
-        screenContextDescription: { type: "page", section: "foo-bar" },
-      }),
-    );
-
-    expect(field()).toHaveAccessibleDescription(/^Page in context:\s*Foo bar$/);
-
-    rerender(windowElement({ screenContextDescription: { type: "page" } }));
-
-    expect(field()).toHaveAccessibleDescription(
-      /^Page in context:\s*This page$/,
-    );
-  });
-
   it("does not settle mid-turn assistant text while the run is still working", () => {
     render(
       windowElement({

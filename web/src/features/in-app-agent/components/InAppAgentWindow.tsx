@@ -266,10 +266,15 @@ function listPage(plural: string, icon: IconComponent): PageContext {
   };
 }
 
+function plainPage(label: string, icon: IconComponent): PageContext {
+  return { tag: { label, icon }, placeholder: "Ask about this page…" };
+}
+
 const PAGE_CONTEXTS: Record<
-  Exclude<InAppAgentScreenContextDescription["type"], "page">,
+  InAppAgentScreenContextDescription["type"],
   PageContext
 > = {
+  page: plainPage("This page", AppWindow),
   home: { placeholder: "Ask about your traces, costs or scores…" },
   dashboard: entityPage("dashboard", LayoutDashboard),
   trace: entityPage("trace", ListTree),
@@ -285,47 +290,22 @@ const PAGE_CONTEXTS: Record<
   "prompts-list": listPage("prompts", FileJson),
   "datasets-list": listPage("datasets", Database),
   topics: listPage("topics", Grid2X2),
+  observations: plainPage("Tracing", ListTree),
+  users: plainPage("Users", UsersIcon),
+  alerts: plainPage("Alerts", BellRing),
+  automations: plainPage("Automations", AppWindow),
+  dashboards: plainPage("Dashboards", LayoutDashboard),
+  widgets: plainPage("Dashboards", LayoutDashboard),
+  skills: plainPage("Skills", FolderCode),
+  prompts: plainPage("Prompts", FileJson),
+  playground: plainPage("Playground", TerminalIcon),
+  scores: plainPage("Scores", SquarePercent),
+  evals: plainPage("Evaluators", Lightbulb),
+  "annotation-queues": plainPage("Human annotation", ClipboardPen),
+  experiments: plainPage("Experiments", Beaker),
+  settings: plainPage("Settings", Settings),
+  setup: plainPage("Setup", AppWindow),
 };
-
-// Project sections without a page type of their own, by route.
-const SECTION_TAGS = new Map<string, PageTag>([
-  ["dashboards", { label: "Dashboards", icon: LayoutDashboard }],
-  ["widgets", { label: "Dashboards", icon: LayoutDashboard }],
-  ["observations", { label: "Tracing", icon: ListTree }],
-  ["users", { label: "Users", icon: UsersIcon }],
-  ["alerts", { label: "Alerts", icon: BellRing }],
-  ["skills", { label: "Skills", icon: FolderCode }],
-  ["prompts", { label: "Prompts", icon: FileJson }],
-  ["playground", { label: "Playground", icon: TerminalIcon }],
-  ["scores", { label: "Scores", icon: SquarePercent }],
-  ["evals", { label: "Evaluators", icon: Lightbulb }],
-  ["annotation-queues", { label: "Human annotation", icon: ClipboardPen }],
-  ["experiments", { label: "Experiments", icon: Beaker }],
-  ["settings", { label: "Settings", icon: Settings }],
-]);
-
-function getPageContext(
-  description: InAppAgentScreenContextDescription,
-): PageContext {
-  if (description.type !== "page") {
-    return PAGE_CONTEXTS[description.type];
-  }
-
-  const { section } = description;
-  // A section without an entry is named by its route.
-  const routeName =
-    section && /^[a-z][a-z-]*$/.test(section)
-      ? capitalize(section.replaceAll("-", " "))
-      : undefined;
-
-  return {
-    tag: (section ? SECTION_TAGS.get(section) : undefined) ?? {
-      label: routeName ?? "This page",
-      icon: AppWindow,
-    },
-    placeholder: "Ask about this page…",
-  };
-}
 
 export type InAppAgentWindowMessage = {
   id: string;
@@ -666,7 +646,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     selectedConversationTitle,
     titleActions,
   } = props;
-  const pageContext = getPageContext(screenContextDescription);
+  const pageContext = PAGE_CONTEXTS[screenContextDescription.type];
   const pageTagId = useId();
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
