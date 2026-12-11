@@ -1,12 +1,6 @@
-import { Check, Copy } from "@langfuse/icons";
-
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import type { GatewayMcpTool } from "@/src/features/ai-gateway/types/gatewayMcpTool";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
-import { GatewayMcpToolTypeBadge } from "../GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
 
 export type GatewayMcpToolDetailDialogProps = {
   tool: GatewayMcpTool;
@@ -23,13 +17,6 @@ export function GatewayMcpToolDetailDialog({
   return (
     <Dialog title={tool.name} size="md" closeOnInteractionOutside noCapture>
       <Dialog.Body>
-        <div className="-mx-4 -mt-4 flex items-center gap-2 border-t px-4 pt-3">
-          {tool.type !== "unspecified" ? (
-            <GatewayMcpToolTypeBadge type={tool.type} />
-          ) : null}
-          <CopyToolNameButton toolName={tool.name} />
-        </div>
-
         {description ? (
           <p className="text-foreground text-sm leading-relaxed whitespace-pre-line">
             {description}
@@ -88,32 +75,5 @@ export function GatewayMcpToolDetailDialog({
         </div>
       </Dialog.Body>
     </Dialog>
-  );
-}
-
-function CopyToolNameButton({ toolName }: { toolName: string }) {
-  const { copy, isCopied } = useCopyToClipboard();
-
-  const handleCopy = async () => {
-    try {
-      await copy(toolName);
-    } catch {
-      // Clipboard writes can be rejected when the browser denies permission.
-    }
-  };
-
-  return (
-    <Tooltip label={isCopied ? "Copied" : "Copy tool name"}>
-      {({ getTriggerProps }) => (
-        <IconButton
-          {...getTriggerProps()}
-          icon={isCopied ? Check : Copy}
-          label={isCopied ? `Copied ${toolName}` : `Copy ${toolName}`}
-          variant="toolbar"
-          size="xs"
-          onClick={handleCopy}
-        />
-      )}
-    </Tooltip>
   );
 }
