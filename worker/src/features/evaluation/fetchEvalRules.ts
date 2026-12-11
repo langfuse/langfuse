@@ -2,7 +2,6 @@ import {
   EvalTemplateType,
   EvalTargetObject,
   JobConfigState,
-  TopicsTargetObject,
   coerceLegacyEmptyMetadataFilters,
   normalizeEvaluationRuleTarget,
   type FilterState,
@@ -81,7 +80,7 @@ export async function fetchEvalRules(
   }
   if (shouldFetchTranscriptRules) {
     targets.push({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       assignments: { some: transcriptAssignments },
     });
   }
@@ -116,11 +115,11 @@ export async function fetchEvalRules(
 
   for (const rule of rows) {
     const filter = coerceLegacyEmptyMetadataFilters(rule.filter) as FilterState;
-    if (rule.targetObject === TopicsTargetObject) {
+    if (rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       rules.traceTranscriptRules.push({
         ...rule,
         ruleId: rule.id,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         filter,
       });
     } else {

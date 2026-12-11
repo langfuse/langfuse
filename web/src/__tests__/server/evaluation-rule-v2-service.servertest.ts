@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  EvalTargetObject,
-  getCodeEvalVariableMapping,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, getCodeEvalVariableMapping } from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -335,7 +331,7 @@ describe("RuleService", () => {
           },
         ],
         sampling: 0.5,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       };
 
       const created = await traceService.createOrAttachFromEvaluatorFilters(
@@ -344,7 +340,10 @@ describe("RuleService", () => {
       );
       expect(created).toMatchObject({
         action: "created",
-        rule: { targetObject: TopicsTargetObject, name: expect.any(String) },
+        rule: {
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+          name: expect.any(String),
+        },
       });
       await expect(
         traceService.createOrAttachFromEvaluatorFilters(
@@ -627,7 +626,7 @@ describe("RuleService", () => {
         {
           projectId,
           name: "Support conversations",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [
             {
               type: "string",
@@ -654,7 +653,7 @@ describe("RuleService", () => {
           },
         }),
       ).resolves.toEqual({
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         assignments: [{ variableMapping }],
       });
       await expect(
@@ -681,7 +680,7 @@ describe("RuleService", () => {
         {
           projectId,
           name: "Experiment-root trace rule",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [
             {
               type: "boolean",
@@ -699,13 +698,13 @@ describe("RuleService", () => {
         null,
       );
 
-      expect(rule.targetObject).toBe(TopicsTargetObject);
+      expect(rule.targetObject).toBe(EvalTargetObject.TRACE_TRANSCRIPT);
       await expect(
         prisma.evaluationRule.findUniqueOrThrow({
           where: { id: rule.id },
           select: { targetObject: true },
         }),
-      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+      ).resolves.toEqual({ targetObject: EvalTargetObject.TRACE_TRANSCRIPT });
     });
 
     it("rejects a mapping for a code evaluator", async () => {
@@ -729,7 +728,7 @@ describe("RuleService", () => {
           {
             projectId,
             name: "Support conversations",
-            targetObject: TopicsTargetObject,
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
             filter: [],
             sampling: 1,
             enabled: true,
@@ -764,7 +763,7 @@ describe("RuleService", () => {
           projectId,
           ruleId: rule.id,
           sampling: 0.5,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         } as unknown as Parameters<typeof service.update>[0]),
       ).rejects.toThrow("A trace transcript rule's target cannot be changed");
 
@@ -792,7 +791,7 @@ describe("RuleService", () => {
         {
           projectId,
           name: "Support conversations",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [],
           sampling: 1,
           enabled: true,
@@ -806,7 +805,7 @@ describe("RuleService", () => {
         projectId,
         page: 1,
         limit: 50,
-        targetObjects: [TopicsTargetObject],
+        targetObjects: [EvalTargetObject.TRACE_TRANSCRIPT],
       };
 
       // The public API and MCP build the service without the opt-in.
@@ -846,7 +845,7 @@ describe("RuleService", () => {
         sampling: 0.5,
       });
       expect(updated).toMatchObject({
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         sampling: 0.5,
       });
       // An evaluator mapping observation columns needs a threads override here.

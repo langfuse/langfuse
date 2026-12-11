@@ -9,10 +9,10 @@ import {
   LangfuseNotFoundError,
   normalizeEvaluationRuleTarget,
   observationVariableMappingList,
-  TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   validateEvaluatorFiltersForTarget,
   type FilterState,
+  type NonTranscriptEvalTargetObject,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import {
@@ -63,7 +63,7 @@ export type RuleAuditEvent = {
 };
 
 type RuleServiceUpdateInput = UpdateRuleInput & {
-  targetObject?: EvalTargetObject;
+  targetObject?: NonTranscriptEvalTargetObject;
 };
 
 export class RuleService {
@@ -211,11 +211,15 @@ export class RuleService {
     projectId: string;
     filter: FilterState;
     sampling: number;
-    targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+    targetObject?:
+      | typeof EvalTargetObject.EVENT
+      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   }) {
     const targetObject = params.targetObject ?? EvalTargetObject.EVENT;
     const scopeLabel =
-      targetObject === TopicsTargetObject ? "trace" : "observation";
+      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+        ? "trace"
+        : "observation";
     const filter = this.validateRuleFilters(targetObject, params.filter);
     const availability = await resolveLangfuseAiFeatureAvailability({
       prisma: this.prisma,
@@ -312,7 +316,10 @@ export class RuleService {
     input: CreateTraceTranscriptRuleInput,
     createdByUserId: string | null,
   ) {
-    const filter = this.validateRuleFilters(TopicsTargetObject, input.filter);
+    const filter = this.validateRuleFilters(
+      EvalTargetObject.TRACE_TRANSCRIPT,
+      input.filter,
+    );
     this.assertUniqueAssignments(input.evaluatorAssignments);
     assertEnabledRuleHasAssignments({
       enabled: input.enabled,
@@ -327,7 +334,7 @@ export class RuleService {
       const evaluatorAssignments = await this.prepareAssignments({
         prisma,
         projectId: input.projectId,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         assignments: input.evaluatorAssignments,
       });
       return repository.createRule({
@@ -408,9 +415,9 @@ export class RuleService {
       ],
     };
     const rule =
-      targetObject === TopicsTargetObject
+      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
         ? await this.createTraceTranscriptRule(
-            { ...newRule, targetObject: TopicsTargetObject },
+            { ...newRule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
             createdByUserId,
           )
         : await this.create(
@@ -444,14 +451,15 @@ export class RuleService {
       // trace_transcript is immutable: an update may not move a rule into or out of it.
       const intendedTarget = input.targetObject ?? current.targetObject;
       if (
-        (intendedTarget === TopicsTargetObject) !==
-        (current.targetObject === TopicsTargetObject)
+        (intendedTarget === EvalTargetObject.TRACE_TRANSCRIPT) !==
+        (current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
       ) {
         throw new InvalidRequestError(
           "A trace transcript rule's target cannot be changed.",
         );
       }
-      const isTraceTranscript = current.targetObject === TopicsTargetObject;
+      const isTraceTranscript =
+        current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
       const { targetObject, filter } = this.resolveRuleUpdateTarget(
         current,
         input,
@@ -524,19 +532,23 @@ export class RuleService {
     current: { targetObject: string; filter: Prisma.JsonValue },
     input: RuleServiceUpdateInput,
   ): {
-    targetObject: EvalTargetObject | typeof TopicsTargetObject;
+    targetObject: EvalTargetObject;
     filter: FilterState;
   } {
-    const currentTargetObject = current.targetObject as EvalTargetObject;
     const currentFilter = current.filter as FilterState;
     const effectiveFilter = (input.filter ?? currentFilter) as FilterState;
 
-    if (current.targetObject === TopicsTargetObject) {
+    if (current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       return {
-        targetObject: TopicsTargetObject,
-        filter: this.validateRuleFilters(TopicsTargetObject, effectiveFilter),
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        filter: this.validateRuleFilters(
+          EvalTargetObject.TRACE_TRANSCRIPT,
+          effectiveFilter,
+        ),
       };
     }
+    const currentTargetObject =
+      current.targetObject as NonTranscriptEvalTargetObject;
 
     // Legacy trace/dataset rules are read-only apart from deactivation.
     if (isLegacyEvalTarget(currentTargetObject)) {
@@ -816,10 +828,7 @@ export class RuleService {
     return rule;
   }
 
-  private validateRuleFilters(
-    targetObject: EvalTargetObject | typeof TopicsTargetObject,
-    filter: unknown,
-  ) {
+  private validateRuleFilters(targetObject: EvalTargetObject, filter: unknown) {
     const result = validateEvaluatorFiltersForTarget({
       targetObject,
       filter,
@@ -987,7 +996,7 @@ export async function assertInheritingRulesCanReadMapping(params: {
   );
   if (brokenRules.length === 0) return;
   const visibleNames = brokenRules.flatMap(({ name, targetObject }) =>
-    targetObject === TopicsTargetObject &&
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
     !params.visibility?.includeTraceTranscriptRules
       ? []
       : [`"${name}"`],
@@ -1031,7 +1040,7 @@ function prepareAssignment(
   assignment: RuleAssignmentInput,
   targetObject: string,
 ): RuleAssignmentInput {
-  const isTraceRule = targetObject === TopicsTargetObject;
+  const isTraceRule = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   if (isTraceRule && !isTraceTranscriptEvalType(evaluator.type)) {
     throw new InvalidRequestError(
       `Evaluator "${evaluator.name}" can't run on trace rules. Trace rules support LLM-as-a-judge, decision-model, and code evaluators.`,
@@ -1115,10 +1124,13 @@ function toRuleResponse(rule: StoredRule) {
   // trace_transcript must skip normalization: isExperimentItemRootSpan is a valid
   // trace filter column that would otherwise mislabel the rule as EVENT.
   const normalized =
-    rest.targetObject === TopicsTargetObject
-      ? { targetObject: TopicsTargetObject, filter: filter as FilterState }
+    rest.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? {
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+          filter: filter as FilterState,
+        }
       : normalizeEvaluationRuleTarget({
-          targetObject: rest.targetObject as EvalTargetObject,
+          targetObject: rest.targetObject as NonTranscriptEvalTargetObject,
           filter: filter as FilterState,
         });
   return {

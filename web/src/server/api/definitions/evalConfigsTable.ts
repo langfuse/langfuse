@@ -1,11 +1,11 @@
 import {
-  EvalTargetObject,
+  NonTranscriptEvalTargetObjectSchema,
   type ColumnDefinition,
   type JobConfigState,
   JobTimeScopeZod,
 } from "@langfuse/shared";
 
-const evalConfigTargetOptions = Object.values(EvalTargetObject).map(
+const evalConfigTargetOptions = NonTranscriptEvalTargetObjectSchema.options.map(
   (value) => ({
     value,
   }),

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { EvaluatorTestPanel } from "@/src/features/evals/v2/components/EvaluatorTestPanel/EvaluatorTestPanel";
@@ -27,7 +27,7 @@ export function EvaluatorTestPanelContainer({
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const isTraceTarget = useEvaluatorSetupStore(
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
 
   if (!traceEvalsAvailable) {

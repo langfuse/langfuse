@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import {
   EVALUATOR_FIELD_REGISTRY,
@@ -101,7 +101,7 @@ describe("useSampleObservationFilterOptions", () => {
         datasetOptions: [],
         mapObservedOptions: (observed) => observed,
         activeRegistry: TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       }),
     );
 

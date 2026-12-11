@@ -14,7 +14,6 @@ import {
   isExperimentEvaluationRule,
   observationVariableMappingList,
   stripExperimentRootFilter,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 
 type EvaluationRule =
@@ -28,7 +27,7 @@ export function getDatasetExperimentRules(
   return (rules ?? []).filter((rule) => {
     // A trace transcript rule may carry an isExperimentItemRootSpan filter
     // without being an experiment rule, so it is never a dataset experiment rule.
-    if (rule.targetObject === TopicsTargetObject) {
+    if (rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       return false;
     }
 

@@ -31,7 +31,8 @@ import {
   variableMapping,
   observationVariableMapping,
   EvalTargetObject,
-  EvalTargetObjectSchema,
+  NonTranscriptEvalTargetObjectSchema,
+  type NonTranscriptEvalTargetObject,
   getCodeEvalVariableMapping,
 } from "@langfuse/shared";
 import { z } from "zod";
@@ -359,7 +360,7 @@ export const InnerEvaluatorForm = (props: {
   showPreviewTargetBadge?: boolean;
   evalCapabilities: EvalCapabilities;
   defaultRunOnLive?: boolean;
-  defaultTarget?: EvalTargetObject;
+  defaultTarget?: NonTranscriptEvalTargetObject;
   renderFooter?: (params: {
     isLoading: boolean;
     isSaveDisabled: boolean;
@@ -429,7 +430,7 @@ export const InnerEvaluatorForm = (props: {
     return !validation.isValid;
   }, [props.existingEvaluator?.filter, props.existingEvaluator?.targetObject]);
 
-  const defaultTargetResult = EvalTargetObjectSchema.safeParse(
+  const defaultTargetResult = NonTranscriptEvalTargetObjectSchema.safeParse(
     props.existingEvaluator?.targetObject ??
       props.defaultTarget ??
       EvalTargetObject.EVENT,

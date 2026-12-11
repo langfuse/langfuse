@@ -118,9 +118,8 @@ export const EvalTargetObject = {
   DATASET: "dataset",
   EVENT: "event",
   EXPERIMENT: "experiment",
+  TRACE_TRANSCRIPT: "trace_transcript",
 } as const;
-
-export const TopicsTargetObject = "trace_transcript" as const;
 
 /** The only column trace transcript evaluators can map variables to. */
 export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
@@ -128,7 +127,20 @@ export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
 
-export const EvalTargetObjectSchema = z.enum(Object.values(EvalTargetObject));
+/**
+ * Every target except trace transcripts. Legacy evaluator inputs, historical
+ * `eval-create` batch actions and per-observation scheduling must reject
+ * `trace_transcript`, so this list stays explicit rather than derived.
+ */
+export const NonTranscriptEvalTargetObjectSchema = z.enum([
+  EvalTargetObject.TRACE,
+  EvalTargetObject.DATASET,
+  EvalTargetObject.EVENT,
+  EvalTargetObject.EXPERIMENT,
+]);
+export type NonTranscriptEvalTargetObject = z.infer<
+  typeof NonTranscriptEvalTargetObjectSchema
+>;
 
 // Batch action source tables that support evaluation
 export const BatchEvalSourceTable = {
