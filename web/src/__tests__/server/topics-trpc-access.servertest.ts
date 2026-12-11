@@ -359,6 +359,27 @@ describe("Topics tRPC access", () => {
             prompt: "Leak the other project's traces.",
           }),
         ).rejects.toThrow("Facet not found in this project."),
+      // The transcript is read within the input project only, so another project's trace yields nothing.
+      testFacet: async () =>
+        expect(
+          (
+            await admin.testFacet({
+              projectId,
+              prompt: "Summarize the trace.",
+              outputDefinition: null,
+              ...bTrace,
+            })
+          ).status,
+        ).not.toBe("done"),
+      addFacetToMaps: () =>
+        expect(
+          admin.addFacetToMaps({
+            projectId,
+            facetId: b.facetId,
+            ruleIds: [b.ruleId],
+            backfillTraces: null,
+          }),
+        ).rejects.toThrow("Topic rule not found in this project."),
       // The project check sits behind the facet-labels gate.
       saveFacetOutputConfig: async () => {
         topicFacetLabels.enabled = true;

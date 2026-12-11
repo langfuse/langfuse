@@ -3,6 +3,10 @@ import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
 import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
+import {
   TOPIC_SETUP_BACKFILL_DAYS,
   TOPIC_SETUP_BACKFILL_LIMIT,
 } from "./topic-setup-flow";
@@ -24,12 +28,15 @@ type NewMapForm = {
 export function NewMapDialog({
   projectId,
   facets,
+  initialFacetIds,
   disabledReason,
   onCreated,
   closeDialog,
 }: {
   projectId: string;
   facets: TopicFacet[];
+  /** Preselected facets; all facets otherwise. */
+  initialFacetIds?: string[];
   disabledReason?: string;
   onCreated: (ruleId: string) => void;
   closeDialog: () => void;
@@ -38,7 +45,7 @@ export function NewMapDialog({
     defaultValues: {
       name: "",
       filter: [],
-      facetIds: facets.map(({ id }) => id),
+      facetIds: initialFacetIds ?? facets.map(({ id }) => id),
       samplingPercent: 100,
     },
   });
@@ -109,6 +116,13 @@ export function NewMapDialog({
       facets={facets}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={() =>
+        window.open(
+          topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+          "_blank",
+          "noopener",
+        )
+      }
       disabledReason={disabledReason}
       samplingField={
         <TopicSliceFields.Sampling
