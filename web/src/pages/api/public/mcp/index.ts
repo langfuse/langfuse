@@ -29,6 +29,10 @@ import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { readSelectedToolsets } from "@/src/features/mcp/server/toolsets";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
+import {
+  type McpConnectionContext,
+  type ServerContext,
+} from "@/src/features/mcp/types";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { addUserToSpan, logger } from "@langfuse/shared/src/server";
@@ -96,23 +100,27 @@ export default async function handler(
       headers: req.headers,
       allowInAppAgentKey: true,
       oauthResource: getMcpResource(),
+      allowOrgWideOAuth: true,
     });
 
     if (!authResult.success) {
       throw authResult.error;
     }
 
-    // MCP requires a secret key resolved to a project, or an OAuth access
-    // token with the project named in the URL or a header: public keys and
+    // MCP takes a secret key resolved to a project, or an OAuth access
+    // token. A token that names no project in the URL or a header covers its
+    // organization, and each tool call names its project. Public keys and
+    const isOAuth = ctx.principal.kind === "oauth";
     const isProjectSecretKey =
       ctx.principal.kind === "apiKey" &&
       ctx.principal.presentation === "privateKey";
-      !(isProjectSecretKey || ctx.principal.kind === "oauth") ||
+    if (!(isProjectSecretKey || isOAuth) || (!scope.projectId && !isOAuth)) {
         "Access denied: MCP requires a project-scoped API key with BasicAuth or an OAuth access token",
     const ctx = authResult.context;
     const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
+      projectId: scope.projectId ?? undefined,
       projectId,
       orgId,
       plan: org.plan,
@@ -133,11 +141,13 @@ export default async function handler(
       return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
+    const context: McpConnectionContext = {
+      projectId: scope.projectId ?? undefined,
+      userId: ctx.principal.kind === "oauth" ? ctx.principal.userId : undefined,
     const credentialContext = await resolveMcpCredentialContext(req, {
       projectId,
     });
     const context: ServerContext = {
-      userId: ctx.principal.kind === "oauth" ? ctx.principal.userId : undefined,
       projectId,
       orgId,
       ...credentialContext,
