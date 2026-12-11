@@ -74,7 +74,7 @@ function isFirefoxTruncatedBodyMessage(value: string): boolean {
 }
 
 /** True for Firefox's truncated-body fetch TypeError. */
-function isFirefoxTruncatedBodyTypeError(error: unknown): boolean {
+export function isFirefoxTruncatedBodyTypeError(error: unknown): boolean {
   return (
     error instanceof TypeError && isFirefoxTruncatedBodyMessage(error.message)
   );

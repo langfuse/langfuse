@@ -245,22 +245,6 @@ describe("isTrpcResponseParseError", () => {
     expect(isTrpcResponseParseError(error)).toBe(true);
   });
 
-  it("detects Firefox truncated-body TypeError even when response headers arrived", () => {
-    // Firefox throws this while reading a body shorter than Content-Length.
-    // Headers (and therefore meta.response) can still be present — unlike
-    // Chrome's "Failed to fetch", which has no response.
-    const error = TRPCClientError.from(
-      new TypeError(
-        "Content-Length header of network response exceeds response Body.",
-      ),
-      {
-        meta: { response: new Response("", { status: 200 }) },
-      },
-    );
-
-    expect(isTrpcResponseParseError(error)).toBe(true);
-  });
-
   // Negative fixtures: real errors MUST still flow to Sentry. If any of these
   // start returning true, the suppression rule has grown a hole that hides a
   // genuine bug.
@@ -562,6 +546,31 @@ describe("fetchWithParseErrorStatus", () => {
     expect(safari instanceof SyntaxError).toBe(false);
     expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
     expect(thrown).toMatchObject({ responseStatus: 504, cause: safari });
+  });
+
+  it("wraps Firefox truncated-body TypeError with the HTTP status", async () => {
+    const firefox = new TypeError(
+      "Content-Length header of network response exceeds response Body.",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseWithJson("", 200, "application/json", async () => {
+          throw firefox;
+        }),
+      ),
+    );
+
+    const response = await fetchWithParseErrorStatus("http://localhost/x");
+    const thrown = await response.json().then(
+      () => {
+        throw new Error("expected json() to reject");
+      },
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
+    expect(thrown).toMatchObject({ responseStatus: 200, cause: firefox });
   });
 });
 
@@ -1156,14 +1165,13 @@ describe("reportTrpcErrorWithoutToast", () => {
     rememberTrpcToastOperation(chrome, "prompts.allVersions");
     const html = TRPCClientError.from(new TrpcNonJsonResponseError(504));
     rememberTrpcToastOperation(html, "prompts.allVersions");
-
     const firefox = TRPCClientError.from(
-      new TypeError(
-        "Content-Length header of network response exceeds response Body.",
+      new TrpcNonJsonResponseError(
+        200,
+        new TypeError(
+          "Content-Length header of network response exceeds response Body.",
+        ),
       ),
-      {
-        meta: { response: new Response("", { status: 200 }) },
-      },
     );
     rememberTrpcToastOperation(firefox, "events.all");
 
@@ -1181,6 +1189,10 @@ describe("reportTrpcErrorWithoutToast", () => {
     expect(addBreadcrumbMock.mock.calls[2]![0].data).toMatchObject({
       status: 504,
       path: "prompts.allVersions",
+    });
+    expect(addBreadcrumbMock.mock.calls[3]![0].data).toMatchObject({
+      status: 200,
+      path: "events.all",
     });
   });
 

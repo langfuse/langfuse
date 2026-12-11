@@ -43,6 +43,7 @@ import {
   resolveToastOperation,
 } from "@/src/utils/trpcToastOperation";
 import {
+  isFirefoxTruncatedBodyTypeError,
   isResponseJsonParseFailure,
   isTrpcNonJsonBodyError,
   readAnnotatedResponseStatus,
@@ -299,7 +300,10 @@ export const fetchWithParseErrorStatus: typeof fetch = async (input, init) => {
     try {
       return await originalJson();
     } catch (error) {
-      if (isResponseJsonParseFailure(error)) {
+      if (
+        isResponseJsonParseFailure(error) ||
+        isFirefoxTruncatedBodyTypeError(error)
+      ) {
         throw annotateTrpcParseError(
           new TrpcNonJsonResponseError(response.status, error),
           response,
