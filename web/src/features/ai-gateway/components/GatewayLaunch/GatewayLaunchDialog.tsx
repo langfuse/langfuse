@@ -19,7 +19,7 @@ const copy = {
     lead: "Use the gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
     points: [
       "See spend and set budgets",
-      "Control which models teams use",
+      "Approve models centrally, revoke keys instantly",
       "Keep agents running and debug fast",
       "Run analytics and evals on your traces",
     ],
