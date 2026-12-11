@@ -14,15 +14,16 @@ const MESH_TINT: Partial<Record<EvalTemplateType, string>> = {
   [EvalTemplateTypeEnum.CODE]: styles.code,
 };
 
+/** Sized like a `md` badge. */
 const CHIP_CLASS =
   "bg-background flex h-4.75 items-center gap-1 rounded-sm px-1.75 text-xs leading-none";
 
-/** Sample `name: value` chips in the page colour on a type-tinted mesh. */
 type EvaluatorGalleryScorePreviewProps = {
   scores: ManagedTemplate["previewScores"];
   type: EvalTemplateType;
 };
 
+/** Sample `name: value` chips in the page colour on a type-tinted mesh. */
 export function EvaluatorGalleryScorePreview({
   scores,
   type,

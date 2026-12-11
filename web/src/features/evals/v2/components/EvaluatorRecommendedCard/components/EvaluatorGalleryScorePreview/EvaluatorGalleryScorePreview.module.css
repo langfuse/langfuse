@@ -1,18 +1,18 @@
 /* Grey well under the page-coloured chips (darker than them in light mode,
-   lighter in dark); the type hue washes in from two opposite corners; light
+   lighter in dark); a mesh in the type hue from two opposite corners; light
    grain. */
 .preview {
   --preview-base: hsl(var(--muted-gray));
-  --wash-near: 22%;
-  --wash-far: 14%;
+  --mesh-top-left: 22%;
+  --mesh-bottom-right: 14%;
   position: relative;
   isolation: isolate;
   background:
     radial-gradient(
       75% 115% at 6% 0%,
       color-mix(
-        in oklab,
-        var(--mesh-hue, transparent) var(--wash-near),
+        in srgb,
+        var(--mesh-hue, transparent) var(--mesh-top-left),
         transparent
       ),
       transparent 70%
@@ -20,8 +20,8 @@
     radial-gradient(
       70% 115% at 96% 100%,
       color-mix(
-        in oklab,
-        var(--mesh-hue, transparent) var(--wash-far),
+        in srgb,
+        var(--mesh-hue, transparent) var(--mesh-bottom-right),
         transparent
       ),
       transparent 70%
@@ -31,8 +31,8 @@
 
 :global(.dark) .preview {
   --preview-base: hsl(var(--control-track));
-  --wash-near: 45%;
-  --wash-far: 30%;
+  --mesh-top-left: 45%;
+  --mesh-bottom-right: 30%;
 }
 
 .preview::after {
