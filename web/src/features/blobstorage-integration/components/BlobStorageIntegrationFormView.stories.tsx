@@ -128,5 +128,11 @@ export const ParquetDisablesGzip = meta.story({
     await expect(
       canvas.getByRole("checkbox", { name: "Export enabled" }),
     ).toBeChecked();
+    await expect(
+      canvas.getByRole("heading", { name: "Observation fields" }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("heading", { name: "Score fields" }),
+    ).toBeInTheDocument();
   },
 });

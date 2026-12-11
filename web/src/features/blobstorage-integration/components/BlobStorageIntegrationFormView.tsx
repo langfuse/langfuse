@@ -6,6 +6,7 @@ import {
 import { Button } from "@/src/components/design-system/Button/Button";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
+import { BlobStorageSettingsCard } from "@/src/features/blobstorage-integration/components/BlobStorageSettingsCard";
 import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
 import { ExportScheduleFields } from "@/src/features/blobstorage-integration/components/ExportScheduleFields";
 import { ExportSourceField } from "@/src/features/blobstorage-integration/components/ExportSourceField";
@@ -57,7 +58,7 @@ export function BlobStorageIntegrationFormView({
   const isParquet = values.fileType === "PARQUET";
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       <form
         id={formId}
         className="flex flex-col gap-5"
@@ -66,54 +67,77 @@ export function BlobStorageIntegrationFormView({
           onSubmit();
         }}
       >
-        <StorageProviderFields
-          values={values}
-          errors={errors}
-          isSelfHosted={isSelfHosted}
-          crossAccountRoleArn={crossAccountRoleArn}
-          roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
-          externalId={externalId}
-          onFieldChange={onFieldChange}
-        />
-        <ExportScheduleFields
-          values={values}
-          errors={errors}
-          onFieldChange={onFieldChange}
-        />
-        <ExportSourceField
-          values={values}
-          errors={errors}
-          persistedExportSource={persistedExportSource}
-          exportSourceCtx={exportSourceCtx}
-          onFieldChange={onFieldChange}
-        />
+        <BlobStorageSettingsCard
+          title="Storage provider"
+          description="Where exported files are written."
+        >
+          <div className="flex flex-col gap-5 p-4">
+            <StorageProviderFields
+              values={values}
+              errors={errors}
+              isSelfHosted={isSelfHosted}
+              crossAccountRoleArn={crossAccountRoleArn}
+              roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
+              externalId={externalId}
+              onFieldChange={onFieldChange}
+            />
+          </div>
+        </BlobStorageSettingsCard>
+        <BlobStorageSettingsCard
+          title="Export settings"
+          description="How often data is exported, and in which format."
+        >
+          <div className="flex flex-col gap-5 p-4">
+            <ExportScheduleFields
+              values={values}
+              errors={errors}
+              onFieldChange={onFieldChange}
+            />
+            <ExportSourceField
+              values={values}
+              errors={errors}
+              persistedExportSource={persistedExportSource}
+              exportSourceCtx={exportSourceCtx}
+              onFieldChange={onFieldChange}
+            />
+            <SaveOnSubmitCheckbox
+              id={gzipId}
+              label="Gzip Compression"
+              description={
+                isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL
+              }
+              checked={Boolean(values.compressed)}
+              disabled={isParquet}
+              onCheckedChange={(checked) =>
+                onFieldChange("compressed", checked === true)
+              }
+            />
+            {errors.compressed ? (
+              <FormError message={errors.compressed} />
+            ) : null}
+          </div>
+        </BlobStorageSettingsCard>
         <ExportFieldGroupsField
           values={values}
           errors={errors}
           onFieldChange={onFieldChange}
         />
-        <SaveOnSubmitCheckbox
-          id={gzipId}
-          label="Gzip Compression"
-          description={
-            isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL
-          }
-          checked={Boolean(values.compressed)}
-          disabled={isParquet}
-          onCheckedChange={(checked) =>
-            onFieldChange("compressed", checked === true)
-          }
-        />
-        {errors.compressed ? <FormError message={errors.compressed} /> : null}
-        <SaveOnSubmitCheckbox
-          id={enabledId}
-          label="Export enabled"
-          checked={Boolean(values.enabled)}
-          onCheckedChange={(checked) =>
-            onFieldChange("enabled", checked === true)
-          }
-        />
-        {errors.enabled ? <FormError message={errors.enabled} /> : null}
+        <BlobStorageSettingsCard
+          title="Export enabled"
+          description="Scheduled exports run only while this is on. The change applies when you save."
+        >
+          <div className="p-4">
+            <SaveOnSubmitCheckbox
+              id={enabledId}
+              label="Export enabled"
+              checked={Boolean(values.enabled)}
+              onCheckedChange={(checked) =>
+                onFieldChange("enabled", checked === true)
+              }
+            />
+            {errors.enabled ? <FormError message={errors.enabled} /> : null}
+          </div>
+        </BlobStorageSettingsCard>
       </form>
       <div className="flex gap-2">
         <Button text="Save" type="submit" form={formId} loading={isSaving} />
