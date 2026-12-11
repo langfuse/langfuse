@@ -3,7 +3,7 @@
 Show as few toasts as possible. Render errors and confirmations inline where the user is looking, and never blame the user when the cause is on our side.
 
 - **Missing or forbidden main entity:** Render a full-page `ErrorPage` and silence the query toast with `meta.silentHttpCodes`.
-- **Background or secondary queries:** Fail quietly inline with a Retry action (or `"–"`) and silence the toast via `meta.silentAllErrors` or `meta.silentHttpCodes`, including `422` resource limits and failed refetches over stale data.
+- **Background or secondary queries:** Fail quietly inline with `InlineErrorState` (a compact message with optional Retry) or `"–"`, and silence the toast via `meta.silentAllErrors` or `meta.silentHttpCodes`, including `422` resource limits and failed refetches over stale data.
 - **Failed user actions (mutations):** Show the error inline where the action happened (`FormError`, dialog error, or next to the button) using `useMutation({ onError })` to replace the global toast (a per-call `onError` on `mutate`/`mutateAsync` still toasts).
 - **Known permissions:** Disable the control and wrap it in `DisabledActionTooltip` explaining why instead of letting the request fail.
 - **Slow or async jobs:** Show an inline pending state (`Spinner` or a loading button) or optimistic UI, not a success toast.
