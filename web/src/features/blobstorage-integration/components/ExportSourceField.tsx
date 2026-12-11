@@ -15,6 +15,7 @@ import { BlobStorageFormField } from "@/src/features/blobstorage-integration/com
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
+  fieldControlProps,
   type BlobStorageFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
 
@@ -63,6 +64,7 @@ export const ExportSourceField = ({
               registerLabelTooltip={getTriggerProps}
             >
               <SelectInput
+                {...fieldControlProps("exportSource", errors)}
                 aria-label="Export Source"
                 disabled={exportSourceLocked}
                 onValueChange={(value) => onFieldChange("exportSource", value)}

@@ -4,6 +4,7 @@ import { BlobStorageFormField } from "@/src/features/blobstorage-integration/com
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
+  fieldControlProps,
   type BlobStorageFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
 
@@ -52,6 +53,7 @@ export const ExportScheduleFields = ({
         error={errors.exportFrequency}
       >
         <SelectInput
+          {...fieldControlProps("exportFrequency", errors)}
           aria-label="Export Frequency"
           value={values.exportFrequency}
           onValueChange={(value) =>
@@ -76,6 +78,7 @@ export const ExportScheduleFields = ({
         error={errors.fileType}
       >
         <SelectInput
+          {...fieldControlProps("fileType", errors)}
           aria-label="File Type"
           value={values.fileType ?? "PARQUET"}
           onValueChange={(value) =>
@@ -95,6 +98,7 @@ export const ExportScheduleFields = ({
         error={errors.exportMode}
       >
         <SelectInput
+          {...fieldControlProps("exportMode", errors)}
           aria-label="Export Mode"
           value={values.exportMode ?? "FULL_HISTORY"}
           onValueChange={(value) =>
@@ -119,6 +123,7 @@ export const ExportScheduleFields = ({
           error={errors.exportStartDate}
         >
           <Input
+            {...fieldControlProps("exportStartDate", errors)}
             aria-label="Export Start Date"
             type="date"
             max={todayInputValue()}

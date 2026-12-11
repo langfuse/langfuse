@@ -311,6 +311,8 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     expect(
       await screen.findByText("Bucket name is required"),
     ).toBeInTheDocument();
+    await waitFor(() => expect(labeledInput("Bucket Name")).toHaveFocus());
+    expect(labeledInput("Bucket Name")).toHaveAttribute("aria-invalid", "true");
 
     fireEvent.change(labeledInput("Bucket Name"), {
       target: { value: "fixed-bucket" },

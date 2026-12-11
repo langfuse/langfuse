@@ -30,6 +30,18 @@ export type BlobStorageFieldErrors = Partial<
   Record<keyof BlobStorageFormValues, string>
 >;
 
+export function fieldControlProps(
+  name: keyof BlobStorageFormValues,
+  errors: BlobStorageFieldErrors,
+) {
+  const invalid = errors[name] !== undefined;
+  return {
+    id: `blob-storage-${name}`,
+    error: invalid,
+    "aria-invalid": invalid ? true : undefined,
+  };
+}
+
 // Without a stored trace group the traces export is full, so show every trace
 // group as selected; saving then stores the same full selection explicitly.
 // trace_core is locked in the form and always kept in the selection.

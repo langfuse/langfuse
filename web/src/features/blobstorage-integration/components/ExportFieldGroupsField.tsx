@@ -153,7 +153,10 @@ export const ExportFieldGroupsField = ({
         />
         {errors.exportFieldGroups ? (
           <div className="px-4 py-3">
-            <FormError message={errors.exportFieldGroups} />
+            <FormError
+              id="blob-storage-exportFieldGroups"
+              message={errors.exportFieldGroups}
+            />
           </div>
         ) : null}
       </BlobStorageSettingsCard>

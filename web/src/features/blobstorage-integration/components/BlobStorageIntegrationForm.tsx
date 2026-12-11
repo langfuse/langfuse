@@ -117,8 +117,10 @@ export const BlobStorageIntegrationForm = ({
     () => {
       requestAnimationFrame(() => {
         document
-          .querySelector("form p.text-destructive")
-          ?.scrollIntoView({ block: "nearest" });
+          .querySelector<HTMLElement>(
+            '[id^="blob-storage-"][aria-invalid="true"]',
+          )
+          ?.focus();
       });
     },
   );

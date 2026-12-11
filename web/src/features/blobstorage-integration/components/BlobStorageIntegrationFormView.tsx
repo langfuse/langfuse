@@ -107,6 +107,8 @@ export function BlobStorageIntegrationFormView({
               error={errors.compressed}
             >
               <Switch
+                id="blob-storage-compressed"
+                aria-invalid={errors.compressed ? true : undefined}
                 aria-label="Compress exported files"
                 checked={Boolean(values.compressed)}
                 disabled={isParquet}
@@ -130,6 +132,8 @@ export function BlobStorageIntegrationFormView({
         >
           <div className="flex flex-col gap-1 p-4">
             <Switch
+              id="blob-storage-enabled"
+              aria-invalid={errors.enabled ? true : undefined}
               aria-label="Export enabled"
               checked={Boolean(values.enabled)}
               onCheckedChange={(checked) => onFieldChange("enabled", checked)}

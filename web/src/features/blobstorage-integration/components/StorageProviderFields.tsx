@@ -13,6 +13,7 @@ import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/c
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
+  fieldControlProps,
   type BlobStorageFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
 import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
@@ -167,6 +168,7 @@ export const StorageProviderFields = ({
         error={errors.type}
       >
         <SelectInput
+          {...fieldControlProps("type", errors)}
           aria-label="Storage Provider"
           value={integrationType}
           onValueChange={(value) => onFieldChange("type", value)}
@@ -185,6 +187,7 @@ export const StorageProviderFields = ({
         error={errors.bucketName}
       >
         <Input
+          {...fieldControlProps("bucketName", errors)}
           aria-label={
             integrationType === "AZURE_BLOB_STORAGE"
               ? "Container Name"
@@ -208,6 +211,7 @@ export const StorageProviderFields = ({
           error={errors.endpoint}
         >
           <Input
+            {...fieldControlProps("endpoint", errors)}
             aria-label="Endpoint URL"
             name="endpoint"
             noCapture
@@ -230,6 +234,7 @@ export const StorageProviderFields = ({
           error={errors.region}
         >
           <Input
+            {...fieldControlProps("region", errors)}
             aria-label="Region"
             name="region"
             value={values.region}
@@ -245,6 +250,8 @@ export const StorageProviderFields = ({
           error={errors.forcePathStyle}
         >
           <Switch
+            id="blob-storage-forcePathStyle"
+            aria-invalid={errors.forcePathStyle ? true : undefined}
             aria-label="Force Path Style"
             checked={Boolean(values.forcePathStyle)}
             onCheckedChange={(checked) =>
@@ -279,6 +286,7 @@ export const StorageProviderFields = ({
           error={errors.secretAccessKey}
         >
           <PasswordInput
+            {...fieldControlProps("secretAccessKey", errors)}
             aria-label="GCP Service Account Key (JSON)"
             name="secretAccessKey"
             placeholder='{"type": "service_account", ...}'
@@ -301,6 +309,7 @@ export const StorageProviderFields = ({
           error={errors.authType}
         >
           <SelectInput
+            {...fieldControlProps("authType", errors)}
             aria-label="Authentication"
             value={authType ?? "ACCESS_KEYS"}
             onValueChange={(value) => onFieldChange("authType", value)}
@@ -323,6 +332,7 @@ export const StorageProviderFields = ({
           error={errors.roleArn}
         >
           <Input
+            {...fieldControlProps("roleArn", errors)}
             aria-label="Role ARN"
             name="roleArn"
             noCapture
@@ -356,6 +366,7 @@ export const StorageProviderFields = ({
           error={errors.accessKeyId}
         >
           <Input
+            {...fieldControlProps("accessKeyId", errors)}
             aria-label={accessKeyLabel}
             name="accessKeyId"
             noCapture
@@ -374,6 +385,7 @@ export const StorageProviderFields = ({
           error={errors.secretAccessKey}
         >
           <PasswordInput
+            {...fieldControlProps("secretAccessKey", errors)}
             aria-label={secretLabel}
             name="secretAccessKey"
             placeholder="********************"
@@ -391,6 +403,7 @@ export const StorageProviderFields = ({
         error={errors.prefix}
       >
         <Input
+          {...fieldControlProps("prefix", errors)}
           aria-label="Export Prefix"
           name="prefix"
           noCapture
