@@ -301,4 +301,22 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     await waitFor(() => expect(exportEnabled).not.toBeChecked());
     expect(dirtyState()).toBe("clean");
   });
+
+  it("editing a field after a failed save clears that field's error", async () => {
+    render(
+      ui("p1:new", buildBlobStorageFormValues(undefined, exportSourceCtx)),
+    );
+    fireEvent.change(labeledInput("Bucket Name"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Bucket name is required"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(labeledInput("Bucket Name"), {
+      target: { value: "fixed-bucket" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Bucket name is required")).toBeNull(),
+    );
+  });
 });

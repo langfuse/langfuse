@@ -97,22 +97,31 @@ export const BlobStorageIntegrationForm = ({
   });
 
   const values = useWatch({ control: blobStorageForm.control });
-  const { errors, isDirty } = useFormState({
+  const { errors, isDirty, isSubmitted } = useFormState({
     control: blobStorageForm.control,
   });
 
-  const submit = blobStorageForm.handleSubmit((submittedValues) => {
-    const submitted = blobStorageForm.getValues();
-    onSubmit(submittedValues, (saved) => {
-      blobStorageForm.reset(
-        { ...submitted, enabled: saved.enabled },
-        { keepValues: true },
-      );
-      if (saved.enabled !== submitted.enabled) {
-        blobStorageForm.setValue("enabled", saved.enabled);
-      }
-    });
-  });
+  const submit = blobStorageForm.handleSubmit(
+    (submittedValues) => {
+      const submitted = blobStorageForm.getValues();
+      onSubmit(submittedValues, (saved) => {
+        blobStorageForm.reset(
+          { ...submitted, enabled: saved.enabled },
+          { keepValues: true },
+        );
+        if (saved.enabled !== submitted.enabled) {
+          blobStorageForm.setValue("enabled", saved.enabled);
+        }
+      });
+    },
+    () => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector("form p.text-destructive")
+          ?.scrollIntoView({ block: "nearest" });
+      });
+    },
+  );
 
   return (
     <BlobStorageIntegrationFormView
@@ -127,22 +136,27 @@ export const BlobStorageIntegrationForm = ({
       isSaving={isSaving}
       onSubmit={submit}
       onFieldChange={(name, value) => {
+        const setField = (
+          field: keyof BlobStorageFormValues,
+          fieldValue: BlobStorageFormValues[keyof BlobStorageFormValues],
+        ) => {
+          blobStorageForm.setValue(field, fieldValue as never, {
+            shouldDirty: true,
+            shouldValidate: isSubmitted,
+          });
+        };
         if (name === "type") {
           const nextIsGcs = value === "GOOGLE_CLOUD_STORAGE";
           const currentIsGcs =
             blobStorageForm.getValues("type") === "GOOGLE_CLOUD_STORAGE";
           if (nextIsGcs !== currentIsGcs) {
-            blobStorageForm.setValue("secretAccessKey", "", {
-              shouldDirty: true,
-            });
+            setField("secretAccessKey", "");
           }
           if (value !== "S3") {
-            blobStorageForm.setValue("authType", "ACCESS_KEYS", {
-              shouldDirty: true,
-            });
+            setField("authType", "ACCESS_KEYS");
           }
         }
-        blobStorageForm.setValue(name, value as never, { shouldDirty: true });
+        setField(name, value);
       }}
     >
       {children?.({ isDirty })}
