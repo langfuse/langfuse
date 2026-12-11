@@ -15,6 +15,7 @@
     "bench": "tsx src/cli.ts bench",
     "bench:check": "tsx src/cli.ts bench tau2-support --job nop --question count-max-steps --samples 1",
     "report": "tsx src/cli.ts report",
+    "halo": "node src/halo/runHalo.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

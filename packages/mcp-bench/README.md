@@ -50,6 +50,26 @@ ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --
 
 The bench creates its own projects in that organization (`mcp-bench-<experiment>-<tier>`). Any other Langfuse instance works the same way.
 
+### Halo, the in-app agent
+
+Halo runs inside Langfuse, on the local stack only. `up` turns it on and turns on AI features for the bench organization. Halo's model runs in the stack's worker and uses Anthropic with the same variables Claude Code reads, taken from the shell that runs `up`: `ANTHROPIC_AUTH_TOKEN` (sent as a bearer token) or `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` for a custom endpoint. The model is `claude-sonnet-5-5`; `MCP_BENCH_HALO_MODEL` picks another. Run `up` again after changing any of them.
+
+```bash
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...
+pnpm --filter @repo/mcp-bench run up
+pnpm --filter @repo/mcp-bench run bench -- tau2-support --job halo                # Halo
+pnpm --filter @repo/mcp-bench run bench -- tau2-support --job claude-codex-halo   # all three, in one job
+```
+
+Each trial runs [`src/halo/runHalo.ts`](src/halo/runHalo.ts) in the agent container. It signs in as the demo user, starts a Halo run on the seeded project with the task's prompt and waits for the worker, exactly as the UI does. Halo reaches the data through the stack's own MCP endpoint, and its tool approvals are rejected, so it cannot write. The conversation becomes the trial's `trajectory.json`; only Halo's `langfuse_*` tools count as MCP calls. The model runs in the worker, so tokens and cost come from Halo's own trace of each run: the stack writes those to the telemetry project (environment `production`), and the client reads them back into the trajectory's `final_metrics` and the trial result. The job's `model_name` only labels the results, so keep it in sync with `MCP_BENCH_HALO_MODEL`.
+
+To ask Halo one question by hand, on any stack with password sign-in:
+
+```bash
+HALO_HOST=http://localhost:3100 HALO_EMAIL=demo@langfuse.com HALO_PASSWORD=password HALO_PROJECT_ID=<project id> \
+  pnpm --filter @repo/mcp-bench run halo -- "How many traces are there?"
+```
+
 ## Reading results
 
 `bench` prints a link to the job's traces and to its experiment comparison in the telemetry project. Watch trials live in the Harbor viewer at http://localhost:8080. On the local stack, log in at http://localhost:3100 as `demo@langfuse.com` / `password`.
@@ -97,6 +117,7 @@ flowchart LR
 | `bench -- <experiment> --job <name>` | Run every question of the experiment with the job's agents; `--job` is repeatable. Without an experiment or a job, it lists the options. Also `--question <id>`, `--samples`, `--concurrency`, `--tier`, `--target`, `--no-telemetry` |
 | `bench:check` | One question with Harbor's `nop` agent, to check the pipeline |
 | `report -- <job>` | Summarize a job; `--base <job>` compares two and exits 1 on a regression |
+| `halo -- "<question>"` | Ask Halo one question (`HALO_*` env, see above) |
 
 Flags after a second `--` go to `harbor run` unchanged, e.g. `bench -- tau2-support --job codex -- --max-retries 1`. Tiers are `tiny`, `small`, `medium` and `full`.
 
