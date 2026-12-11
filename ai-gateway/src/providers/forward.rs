@@ -626,7 +626,8 @@ async fn send_attempts(
     {
         execution
             .capture
-            .reject(crate::http::resolution_rejection(&error));
+            .record_rejection(crate::http::resolution_rejection(&error));
+        execution.capture.finish(RelayOutcome::Eof);
         return Err((ForwardError::PolicyLimit(error), meta));
     }
     Err((
