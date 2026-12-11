@@ -403,8 +403,6 @@ const GatewayResolveTargetRequestConfigSchema = z
     timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
     ttft_timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.ttftTimeoutMs,
     retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
-    fallback_status_codes:
-      GatewayVirtualModelStoredConfigSchema.shape.fallbackStatusCodes,
     headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })
   .strict();

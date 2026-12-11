@@ -2,19 +2,16 @@ import { z } from "zod/v4";
 
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS,
-  GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
   GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH,
-  GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE,
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
   GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
-  GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE,
   GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
   GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS,
@@ -234,26 +231,6 @@ export const GatewayVirtualModelConfigSchema = z
         `At most ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries are allowed`,
       )
       .optional(),
-    fallbackStatusCodes: z
-      .array(
-        z
-          .number()
-          .int("Status codes must be whole numbers")
-          .min(
-            GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE,
-            `Status codes must be between ${GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE} and ${GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE}`,
-          )
-          .max(
-            GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE,
-            `Status codes must be between ${GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE} and ${GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE}`,
-          ),
-      )
-      .min(1, "Provide at least one status code")
-      .max(
-        GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
-        `At most ${GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES} status codes are allowed`,
-      )
-      .optional(),
     headers: GatewayVirtualModelHeaderConfigSchema.optional(),
   })
   .strict()
@@ -295,7 +272,6 @@ export const GatewayVirtualModelStoredConfigSchema = z
     timeoutMs: z.number().int().optional(),
     ttftTimeoutMs: z.number().int().optional(),
     retries: z.number().int().optional(),
-    fallbackStatusCodes: z.array(z.number().int()).optional(),
     headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })
   .strict();

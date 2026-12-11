@@ -703,8 +703,6 @@ async fn execute_single_attempt(
         Some(connection.provider_model().to_owned()),
     ));
 
-    let fallback_status_codes =
-        request_config.and_then(|config| config.fallback_status_codes.as_deref());
     let attempt_started = Instant::now();
     let default_deadline = default_attempt_headers_deadline(attempts, execution, attempt_started);
     let timeout_deadline =
@@ -725,7 +723,6 @@ async fn execute_single_attempt(
                 &mut execution.capture,
                 execution.api_format,
                 response,
-                fallback_status_codes,
                 ttft_deadline,
                 retry_index,
                 has_next_retry,
@@ -768,7 +765,6 @@ async fn handle_attempt_response(
     execution_capture: &mut capture::ExecutionCapture,
     api_format: ApiFormat,
     response: reqwest::Response,
-    fallback_status_codes: Option<&[u16]>,
     ttft_deadline: Option<Instant>,
     retry_index: usize,
     has_next_retry: bool,
@@ -776,12 +772,16 @@ async fn handle_attempt_response(
     deadline: Instant,
     disconnected: Option<&Arc<AtomicBool>>,
 ) -> AttemptOutcome {
-    if routing_policy::should_fallback_status_for_target(response.status(), fallback_status_codes) {
-        let retry_after_ms = capture::retry_after_ms(response.headers());
+    if routing_policy::should_fallback_status(response.status()) {
+        let can_retry_same_target =
+            has_next_retry && routing_policy::should_retry_same_target_status(response.status());
+        let retry_after_ms = can_retry_same_target
+            .then(|| capture::retry_after_ms(response.headers()))
+            .flatten();
         if let Some(next) = next_after_failure(
             retry_index,
             retry_after_ms,
-            has_next_retry,
+            can_retry_same_target,
             is_last_candidate,
             deadline,
             disconnected,

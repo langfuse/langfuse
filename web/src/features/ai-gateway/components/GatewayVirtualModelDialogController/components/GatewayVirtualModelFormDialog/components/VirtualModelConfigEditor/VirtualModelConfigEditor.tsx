@@ -1,4 +1,4 @@
-import { type ChangeEvent, type KeyboardEvent, useId, useState } from "react";
+import { type ChangeEvent, useState } from "react";
 import {
   Braces,
   Check,
@@ -24,11 +24,9 @@ import {
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
-import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
-  GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
@@ -111,7 +109,6 @@ export function VirtualModelConfigEditor({
     errors.timeoutMs ||
     errors.ttftTimeoutMs ||
     errors.retries ||
-    errors.fallbackStatusCodes ||
     errors.headers,
   );
 
@@ -190,7 +187,7 @@ export function VirtualModelConfigEditor({
       <div className="bg-border h-px" />
       <SectionHeader
         title="Retries & timeouts"
-        hint={`Timeouts cannot exceed the gateway's configured limits (default 600 s request / 120 s first-token). First-token timeout applies to streaming and is skipped on the last fallback. Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries per step with exponential backoff honoring Retry-After up to 5 s.`}
+        hint={`Timeouts cannot exceed the gateway's configured limits (default 600 s request / 120 s first-token). First-token timeout applies to streaming and is skipped on the last fallback. Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
         open={openSection === "retries"}
         onClick={handleToggleRetries}
       />
@@ -482,9 +479,6 @@ function RetriesSection({
   errors: VirtualModelConfigDraftErrors;
   onChange: (nextDraft: VirtualModelConfigDraft) => void;
 }) {
-  const codesInputId = useId();
-  const [codeDraft, setCodeDraft] = useState("");
-
   const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
     onChange({
       ...draft,
@@ -507,57 +501,6 @@ function RetriesSection({
     onChange({
       ...draft,
       retries: Math.min(GATEWAY_VIRTUAL_MODEL_MAX_RETRIES, draft.retries + 1),
-    });
-  };
-
-  const addCodes = (raw: string) => {
-    let nextCodes = [...draft.fallbackOn];
-    for (const token of raw.split(/[\s,]+/)) {
-      if (nextCodes.length >= GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES) {
-        break;
-      }
-      const normalized = token.trim().toLowerCase();
-      const valid = /^[45]\d{2}$/.test(normalized) || normalized === "5xx";
-      const coveredBy5xx =
-        normalized.startsWith("5") &&
-        normalized !== "5xx" &&
-        nextCodes.includes("5xx");
-      if (valid && !nextCodes.includes(normalized) && !coveredBy5xx) {
-        nextCodes = [...nextCodes, normalized];
-      }
-    }
-    onChange({ ...draft, fallbackOn: nextCodes });
-  };
-
-  const handleCodeDraftChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setCodeDraft(
-      event.target.value
-        .toLowerCase()
-        .replace(/[^0-9x, ]/g, "")
-        .slice(0, 24),
-    );
-  };
-
-  const handleCodeKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Backspace" && !codeDraft) {
-      onChange({ ...draft, fallbackOn: draft.fallbackOn.slice(0, -1) });
-    } else if (event.key === "Enter" || event.key === ",") {
-      event.preventDefault();
-      addCodes(codeDraft);
-      setCodeDraft("");
-    }
-  };
-
-  const handleCodeBlur = () => {
-    if (!codeDraft.trim()) return;
-    addCodes(codeDraft);
-    setCodeDraft("");
-  };
-
-  const handleRemoveCode = (codeToRemove: string) => {
-    onChange({
-      ...draft,
-      fallbackOn: draft.fallbackOn.filter((code) => code !== codeToRemove),
     });
   };
 
@@ -626,54 +569,8 @@ function RetriesSection({
           {errors.retries ? <FormError message={errors.retries} /> : null}
         </div>
       </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label className="text-muted-foreground text-xs" htmlFor={codesInputId}>
-          Retry or fall back on
-        </label>
-        <label
-          htmlFor={codesInputId}
-          className="border-input bg-background focus-within:border-ring focus-within:ring-ring flex min-h-8 cursor-text flex-wrap items-center gap-1.5 rounded-md border px-1.5 py-1 focus-within:ring-1"
-        >
-          {draft.fallbackOn.map((code) => (
-            <StatusCodeTag key={code} code={code} onRemove={handleRemoveCode} />
-          ))}
-          <input
-            id={codesInputId}
-            className="text-foreground placeholder:text-muted-foreground h-5 min-w-16 flex-1 border-0 bg-transparent px-0.5 font-mono text-sm outline-none placeholder:font-sans"
-            value={codeDraft}
-            onChange={handleCodeDraftChange}
-            onKeyDown={handleCodeKeyDown}
-            onBlur={handleCodeBlur}
-            placeholder={
-              draft.fallbackOn.length > 0
-                ? "Add code"
-                : "Type a code like 429 or 5xx, then Enter"
-            }
-            aria-label="Add a status code, press Enter"
-            autoComplete="off"
-          />
-        </label>
-        {errors.fallbackStatusCodes ? (
-          <FormError message={errors.fallbackStatusCodes} />
-        ) : null}
-      </div>
     </div>
   );
-}
-
-function StatusCodeTag({
-  code,
-  onRemove,
-}: {
-  code: string;
-  onRemove: (code: string) => void;
-}) {
-  const handleRemove = () => {
-    onRemove(code);
-  };
-
-  return <Tag text={code} remove={{ onRemove: handleRemove }} />;
 }
 
 function HeaderRulesSection({

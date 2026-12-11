@@ -596,9 +596,6 @@ function toWireTargetRequestConfig(
     ...(config.retries !== undefined && config.retries > 0
       ? { retries: config.retries }
       : {}),
-    ...(config.fallbackStatusCodes
-      ? { fallback_status_codes: config.fallbackStatusCodes }
-      : {}),
     ...(config.headers ? { headers: config.headers } : {}),
   };
   return Object.keys(wire).length > 0 ? wire : undefined;

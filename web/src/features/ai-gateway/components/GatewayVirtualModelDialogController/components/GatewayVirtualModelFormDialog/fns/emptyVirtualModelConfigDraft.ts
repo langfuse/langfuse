@@ -1,5 +1,3 @@
-import { GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-
 export type VirtualModelBodyRuleOp = "set" | "remove";
 
 export type VirtualModelBodyValueType =
@@ -31,7 +29,6 @@ export type VirtualModelConfigDraft = {
   timeoutMsText: string;
   ttftTimeoutMsText: string;
   retries: number;
-  fallbackOn: string[];
 };
 
 export function emptyVirtualModelConfigDraft(): VirtualModelConfigDraft {
@@ -41,6 +38,5 @@ export function emptyVirtualModelConfigDraft(): VirtualModelConfigDraft {
     timeoutMsText: "",
     ttftTimeoutMsText: "",
     retries: 0,
-    fallbackOn: [...GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS],
   };
 }

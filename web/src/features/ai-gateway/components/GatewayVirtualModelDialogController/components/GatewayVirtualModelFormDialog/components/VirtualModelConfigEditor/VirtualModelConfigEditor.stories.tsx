@@ -67,7 +67,6 @@ export const RetriesAndTimeoutsOpen = meta.story({
       timeoutMsText: "30000",
       ttftTimeoutMsText: "6000",
       retries: 2,
-      fallbackOn: ["408", "429", "5xx"],
     },
     errors: {},
     hasOverrides: true,

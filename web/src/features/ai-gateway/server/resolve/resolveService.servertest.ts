@@ -1642,7 +1642,6 @@ describe("GatewayResolveService", () => {
                       overrideParams: { dimensions: 512 },
                       timeoutMs: 15_000,
                       retries: 1,
-                      fallbackStatusCodes: [429, 503],
                       headers: {
                         set: { "x-region": "eu" },
                         remove: ["anthropic-beta"],
@@ -1665,7 +1664,6 @@ describe("GatewayResolveService", () => {
         override_params: { dimensions: 512 },
         timeout_ms: 15_000,
         retries: 1,
-        fallback_status_codes: [429, 503],
         headers: {
           set: { "x-region": "eu" },
           remove: ["anthropic-beta"],

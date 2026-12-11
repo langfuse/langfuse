@@ -567,8 +567,6 @@ pub(crate) struct TargetRequestConfig {
     #[serde(default)]
     pub retries: Option<u8>,
     #[serde(default)]
-    pub fallback_status_codes: Option<Vec<u16>>,
-    #[serde(default)]
     pub headers: Option<TargetHeaderConfig>,
 }
 

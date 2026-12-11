@@ -203,7 +203,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       timeoutMs: 15_000,
       ttftTimeoutMs: 5_000,
       retries: 2,
-      fallbackStatusCodes: [408, 429, 500, 503],
       headers: {
         set: { "anthropic-beta": "context-1m-2025-08-07" },
         remove: ["x-legacy"],
@@ -268,7 +267,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       { ttftTimeoutMs: 200_000 },
       { timeoutMs: 5_000, ttftTimeoutMs: 10_000 },
       { retries: 4 },
-      { fallbackStatusCodes: [200] },
     ]) {
       expect(GatewayVirtualModelConfigSchema.safeParse(invalid).success).toBe(
         false,
@@ -281,7 +279,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       GatewayVirtualModelService.normalizeConfig({
         dropParams: [" thinking ", "thinking", "output_config"],
         retries: 0,
-        fallbackStatusCodes: [503, 429, 503],
         headers: {
           set: { "Anthropic-Beta": "context-1m-2025-08-07" },
           remove: [" X-Legacy ", "x-legacy"],
@@ -289,7 +286,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       }),
     ).toEqual({
       dropParams: ["thinking", "output_config"],
-      fallbackStatusCodes: [429, 503],
       headers: {
         set: { "anthropic-beta": "context-1m-2025-08-07" },
         remove: ["x-legacy"],

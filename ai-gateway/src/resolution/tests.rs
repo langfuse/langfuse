@@ -2331,7 +2331,6 @@ fn decodes_v3_request_config() {
             "timeout_ms": 15000,
             "ttft_timeout_ms": 5000,
             "retries": 2,
-            "fallback_status_codes": [408, 429, 500, 503],
             "headers": {
                 "set": { "anthropic-beta": "context-1m-2025-08-07" },
                 "remove": ["x-legacy-flag"]
@@ -2348,10 +2347,6 @@ fn decodes_v3_request_config() {
     assert_eq!(cfg.timeout_ms, Some(15000));
     assert_eq!(cfg.ttft_timeout_ms, Some(5000));
     assert_eq!(cfg.retries, Some(2));
-    assert_eq!(
-        cfg.fallback_status_codes.as_deref(),
-        Some(&[408, 429, 500, 503][..])
-    );
 }
 
 #[test]

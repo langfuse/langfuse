@@ -65,9 +65,6 @@ export class GatewayVirtualModelService {
         ? config.overrideParams
         : undefined;
     const dropParams = normalizeUniqueStrings(config.dropParams, false);
-    const fallbackStatusCodes = config.fallbackStatusCodes
-      ? [...new Set(config.fallbackStatusCodes)].sort((a, b) => a - b)
-      : undefined;
     const headers = normalizeHeaderConfig(config.headers);
 
     const normalized: GatewayVirtualModelConfig = {
@@ -81,9 +78,6 @@ export class GatewayVirtualModelService {
         : {}),
       ...(config.retries !== undefined && config.retries > 0
         ? { retries: config.retries }
-        : {}),
-      ...(fallbackStatusCodes && fallbackStatusCodes.length > 0
-        ? { fallbackStatusCodes }
         : {}),
       ...(headers ? { headers } : {}),
     };

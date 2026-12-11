@@ -188,7 +188,6 @@ export const WithRequestConfiguration = meta.story({
                 timeoutMs: 30000,
                 ttftTimeoutMs: 6000,
                 retries: 1,
-                fallbackStatusCodes: [408, 429, 500, 502, 503],
                 headers: {
                   set: { "anthropic-beta": "context-1m-2025-08-07" },
                 },

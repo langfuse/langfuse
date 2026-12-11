@@ -81,16 +81,16 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
-/// Checks a target's configured fallback status codes, or falls back to the
-/// default classification when none are configured.
-pub(crate) fn should_fallback_status_for_target(
-    status: StatusCode,
-    configured: Option<&[u16]>,
-) -> bool {
-    match configured {
-        Some(codes) => codes.contains(&status.as_u16()),
-        None => should_fallback_status(status),
-    }
+/// Whether an upstream HTTP response status is transient and worth retrying on
+/// the same target (`408`, `429`, `5xx`). Non-transient fallback codes such as
+/// `401`/`402`/`403` skip same-target retries and immediately advance to the
+/// next step.
+pub(crate) fn should_retry_same_target_status(status: StatusCode) -> bool {
+    status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+        )
 }
 
 #[expect(

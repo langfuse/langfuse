@@ -1,7 +1,3 @@
-import {
-  GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS,
-  GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES,
-} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import type {
   GatewayVirtualModelConfig,
   GatewayVirtualModelJsonValue,
@@ -65,7 +61,6 @@ export function toVirtualModelConfigDraft(
     ttftTimeoutMsText:
       config.ttftTimeoutMs !== undefined ? String(config.ttftTimeoutMs) : "",
     retries: config.retries ?? 0,
-    fallbackOn: toFallbackTags(config.fallbackStatusCodes),
   };
 }
 
@@ -83,26 +78,4 @@ function toTypedRuleValue(value: GatewayVirtualModelJsonValue): {
     return { valueType: "boolean", value: String(value) };
   }
   return { valueType: "json", value: JSON.stringify(value) };
-}
-
-function toFallbackTags(codes: readonly number[] | undefined): string[] {
-  if (!codes || codes.length === 0) {
-    return [...GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS];
-  }
-  const codeSet = new Set(codes);
-  const fiveXxCodes = codes.filter((code) => code >= 500 && code <= 599);
-  const isStandardFiveXx =
-    fiveXxCodes.length ===
-      GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES.length &&
-    GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES.every((code) =>
-      codeSet.has(code),
-    );
-
-  if (!isStandardFiveXx) {
-    return codes.map(String);
-  }
-  const nonFiveXx = codes
-    .filter((code) => code < 500 || code > 599)
-    .map(String);
-  return [...nonFiveXx, "5xx"];
 }

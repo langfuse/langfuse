@@ -1,8 +1,4 @@
-import {
-  GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS,
-  GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
-  GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES,
-} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
@@ -21,7 +17,6 @@ export type VirtualModelConfigDraftErrors = {
   timeoutMs?: string;
   ttftTimeoutMs?: string;
   retries?: string;
-  fallbackStatusCodes?: string;
   headers?: string;
 };
 
@@ -51,7 +46,6 @@ export function parseVirtualModelConfigDraft(
     "ttftTimeoutMs",
     errors,
   );
-  const fallbackStatusCodes = parseFallbackTags(draft.fallbackOn, errors);
   const headers = parseHeaderRules(draft.headerRules, errors);
 
   const candidate: Record<string, unknown> = {
@@ -60,7 +54,6 @@ export function parseVirtualModelConfigDraft(
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
     ...(draft.retries > 0 ? { retries: draft.retries } : {}),
-    ...(fallbackStatusCodes ? { fallbackStatusCodes } : {}),
     ...(headers ? { headers } : {}),
   };
 
@@ -91,17 +84,7 @@ function hasConfiguredOverrides(draft: VirtualModelConfigDraft): boolean {
     draft.headerRules.length > 0 ||
     draft.timeoutMsText.trim().length > 0 ||
     draft.ttftTimeoutMsText.trim().length > 0 ||
-    draft.retries > 0 ||
-    !isDefaultFallbackTags(draft.fallbackOn)
-  );
-}
-
-function isDefaultFallbackTags(tags: readonly string[]): boolean {
-  return (
-    tags.length === GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS.length &&
-    GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS.every(
-      (code, index) => tags[index] === code,
-    )
+    draft.retries > 0
   );
 }
 
@@ -214,34 +197,6 @@ function parseOptionalInteger(
   return Number.parseInt(trimmed, 10);
 }
 
-function parseFallbackTags(
-  tags: readonly string[],
-  errors: VirtualModelConfigDraftErrors,
-): number[] | undefined {
-  if (isDefaultFallbackTags(tags)) return undefined;
-  if (tags.length === 0) {
-    errors.fallbackStatusCodes =
-      "Add at least one status code or reset to defaults";
-    return undefined;
-  }
-  const codes = new Set<number>();
-  for (const raw of tags) {
-    const token = raw.trim().toLowerCase();
-    if (token === "5xx") {
-      for (const code of GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES) {
-        codes.add(code);
-      }
-      continue;
-    }
-    if (!/^[45]\d{2}$/.test(token)) {
-      errors.fallbackStatusCodes = `Invalid HTTP status code: ${raw}`;
-      return undefined;
-    }
-    codes.add(Number.parseInt(token, 10));
-  }
-  return [...codes].sort((a, b) => a - b);
-}
-
 function parseHeaderRules(
   rules: readonly VirtualModelHeaderRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
@@ -293,8 +248,6 @@ function assignSchemaIssue(
     errors.ttftTimeoutMs = message;
   } else if (root === "retries" && !errors.retries) {
     errors.retries = message;
-  } else if (root === "fallbackStatusCodes" && !errors.fallbackStatusCodes) {
-    errors.fallbackStatusCodes = message;
   } else if (root === "headers" && !errors.headers) {
     errors.headers = message;
   }

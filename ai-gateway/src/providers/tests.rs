@@ -2092,7 +2092,7 @@ async fn virtual_model_v3_applies_header_overrides_before_bedrock_sigv4() {
 }
 
 #[tokio::test]
-async fn virtual_model_v3_retries_same_target_honoring_retry_after_and_custom_fallback_codes() {
+async fn virtual_model_v3_retries_transient_errors_and_skips_same_target_retry_on_auth_error() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
@@ -2116,8 +2116,8 @@ async fn virtual_model_v3_retries_same_target_honoring_retry_after_and_custom_fa
                 1 => {
                     assert_eq!(parsed["model"], "gpt-5");
                     Response::builder()
-                        .status(StatusCode::BAD_REQUEST)
-                        .body(Body::from(r#"{"error":"context_length_exceeded"}"#))
+                        .status(StatusCode::UNAUTHORIZED)
+                        .body(Body::from(r#"{"error":"invalid_api_key"}"#))
                         .unwrap()
                 }
                 _ => {
@@ -2136,11 +2136,7 @@ async fn virtual_model_v3_retries_same_target_honoring_retry_after_and_custom_fa
     let context = resolved_virtual_model_v3_context(
         ApiFormat::OpenAiResponses,
         json!([
-            openai_v3_step(
-                "conn-1",
-                "gpt-5",
-                Some(json!({ "retries": 1, "fallback_status_codes": [400, 429] })),
-            ),
+            openai_v3_step("conn-1", "gpt-5", Some(json!({ "retries": 2 }))),
             openai_v3_step("conn-2", "gpt-4.1", None),
         ]),
     )
