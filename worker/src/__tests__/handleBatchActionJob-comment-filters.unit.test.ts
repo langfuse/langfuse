@@ -58,7 +58,11 @@ vi.mock("../features/database-read-stream/observation-stream", () => ({
 }));
 
 vi.mock("../features/batchAction/processAddObservationsToDataset", () => ({
-  processAddObservationsToDataset: vi.fn().mockResolvedValue(undefined),
+  processAddObservationsToDataset: vi.fn(
+    async (params: { openObservationStream: () => unknown }) => {
+      await params.openObservationStream();
+    },
+  ),
 }));
 
 vi.mock("../features/batchAction/processBatchedObservationEval", () => ({

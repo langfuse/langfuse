@@ -24,9 +24,11 @@ export const batchActionQueueProcessor = async (
     traceException(e);
 
     const { payload } = job.data;
-    // Without this the batch action stays in Processing once retries run out.
+    // Without this the batch action stays Queued or Processing once retries
+    // run out.
     if (
-      payload.actionId === ActionId.ObservationBatchEvaluation &&
+      (payload.actionId === ActionId.ObservationBatchEvaluation ||
+        payload.actionId === ActionId.ObservationAddToDataset) &&
       isFinalBullmqAttempt(job, e)
     ) {
       await prisma.batchAction.update({
