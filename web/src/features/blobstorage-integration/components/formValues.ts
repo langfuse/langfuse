@@ -1,9 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { type z } from "zod";
 import {
-  BlobStorageIntegrationType,
-  BlobStorageIntegrationFileType,
-  BlobStorageExportMode,
   OBSERVATION_FIELD_GROUPS_FULL,
   TRACE_EXPORT_FIELD_GROUPS,
   hasTraceFieldGroups,
@@ -11,7 +8,6 @@ import {
   type ExportFieldGroup,
   type ExportSourceContext,
   GCS_USE_DEFAULT_CREDENTIALS,
-  StorageIntegrationAuthType,
 } from "@langfuse/shared";
 import type { blobStorageIntegrationFormSchema } from "@/src/features/blobstorage-integration/types";
 import { getExportSourceFormValue } from "@/src/features/analytics-integrations/exportSource";
@@ -78,14 +74,14 @@ export function buildBlobStorageFormValues(
   // A saved GCS integration with no stored key uses default credentials;
   // preselect that so re-saving does not demand a key.
   const isKeylessGcs =
-    state?.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE &&
+    state?.type === "GOOGLE_CLOUD_STORAGE" &&
     state.hasSecretAccessKey === false;
   return {
-    type: state?.type || BlobStorageIntegrationType.S3,
+    type: state?.type || "S3",
     bucketName: state?.bucketName || "",
     endpoint: state?.endpoint || null,
     region: state?.region || "auto",
-    authType: state?.authType ?? StorageIntegrationAuthType.ACCESS_KEYS,
+    authType: state?.authType ?? "ACCESS_KEYS",
     accessKeyId: state?.accessKeyId || "",
     roleArn: state?.roleArn || "",
     secretAccessKey: isKeylessGcs
@@ -96,8 +92,8 @@ export function buildBlobStorageFormValues(
       "daily") as BlobStorageFormValues["exportFrequency"],
     enabled: state?.enabled ?? true,
     forcePathStyle: state?.forcePathStyle || false,
-    fileType: state?.fileType || BlobStorageIntegrationFileType.PARQUET,
-    exportMode: state?.exportMode || BlobStorageExportMode.FULL_HISTORY,
+    fileType: state?.fileType || "PARQUET",
+    exportMode: state?.exportMode || "FULL_HISTORY",
     exportStartDate: state?.exportStartDate || null,
     exportSource: getExportSourceFormValue(
       state?.exportSource,
