@@ -3421,6 +3421,29 @@ export class OtelIngestionProcessor {
           }
         }
 
+        // AI SDK 7 can emit the same usage as both provider metadata and
+        // gen_ai attributes. Bedrock uses distinct keys for the same tokens.
+        const { cacheReadTokens, cacheCreationTokens } = this.genAiCacheTokens(
+          (key) => {
+            const value = Number(attributes[`gen_ai.usage.${key}`]);
+            return Number.isFinite(value) ? value : undefined;
+          },
+        );
+        if (
+          usageDetails.input_cache_read === undefined &&
+          usageDetails.input_cached_tokens === undefined &&
+          cacheReadTokens !== undefined
+        ) {
+          usageDetails.input_cached_tokens = cacheReadTokens;
+        }
+        if (
+          usageDetails.input_cache_write === undefined &&
+          usageDetails.input_cache_creation === undefined &&
+          cacheCreationTokens !== undefined
+        ) {
+          usageDetails.input_cache_creation = cacheCreationTokens;
+        }
+
         // Subtract cached token count from total input and output
         usageDetails["input"] = Math.max(
           inputExcludesCacheTokens
@@ -3541,29 +3564,41 @@ export class OtelIngestionProcessor {
       rawUsageDetails["completion"];
     const totalTokens =
       rawUsageDetails["total_tokens"] ?? rawUsageDetails["total"];
+    const cache = this.genAiCacheTokens((key) => rawUsageDetails[key]);
+    const usage = this.parseJsonPayload(
+      attributes["ai.response.providerMetadata"],
+    )?.anthropic?.usage;
+    const count = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? value
+        : undefined;
     const cacheReadTokens =
-      rawUsageDetails["cache_read.input_tokens"] ??
-      rawUsageDetails["cache_read_input_tokens"] ??
-      rawUsageDetails["cache_read_tokens"] ??
-      rawUsageDetails["details.cache_read_tokens"] ??
-      rawUsageDetails["details.cache_read_input_tokens"] ??
-      rawUsageDetails["prompt_details.cache_read"] ??
-      rawUsageDetails["input_cached_tokens"];
+      cache.cacheReadTokens ?? count(usage?.cache_read_input_tokens);
     const cacheCreationTokens =
-      rawUsageDetails["cache_creation.input_tokens"] ??
-      rawUsageDetails["cache_write.input_tokens"] ??
-      rawUsageDetails["cache_creation_input_tokens"] ??
-      rawUsageDetails["cache_write_tokens"] ??
-      rawUsageDetails["details.cache_write_tokens"] ??
-      rawUsageDetails["details.cache_creation_input_tokens"] ??
-      rawUsageDetails["prompt_details.cache_write"] ??
-      rawUsageDetails["input_cache_creation"];
+      cache.cacheCreationTokens ?? count(usage?.cache_creation_input_tokens);
     // TTL breakdown of the cache-write total; only the unattributed remainder
     // stays in input_cache_creation so each write is counted and priced once.
-    const cacheCreation5mTokens =
+    let cacheCreation5mTokens: number | undefined =
       rawUsageDetails["cache_creation.5m_input_tokens"];
-    const cacheCreation1hTokens =
+    let cacheCreation1hTokens: number | undefined =
       rawUsageDetails["cache_creation.1h_input_tokens"];
+    if (
+      cacheCreation5mTokens === undefined &&
+      cacheCreation1hTokens === undefined &&
+      usage?.cache_creation
+    ) {
+      const fiveMinutes = count(usage.cache_creation.ephemeral_5m_input_tokens);
+      const oneHour = count(usage.cache_creation.ephemeral_1h_input_tokens);
+      // Multi-step spans can carry only the last step's metadata. Never
+      // charge more writes than the total reported by the span.
+      if (
+        cacheCreationTokens === undefined ||
+        (fiveMinutes ?? 0) + (oneHour ?? 0) <= cacheCreationTokens
+      ) {
+        cacheCreation5mTokens = fiveMinutes;
+        cacheCreation1hTokens = oneHour;
+      }
+    }
     const hasCacheCreationBreakdown =
       cacheCreation5mTokens !== undefined ||
       cacheCreation1hTokens !== undefined;
@@ -3674,6 +3709,27 @@ export class OtelIngestionProcessor {
     }
 
     return normalizedUsageDetails;
+  }
+
+  private genAiCacheTokens(read: (key: string) => number | undefined) {
+    const cacheReadTokens =
+      read("cache_read.input_tokens") ??
+      read("cache_read_input_tokens") ??
+      read("cache_read_tokens") ??
+      read("details.cache_read_tokens") ??
+      read("details.cache_read_input_tokens") ??
+      read("prompt_details.cache_read") ??
+      read("input_cached_tokens");
+    const cacheCreationTokens =
+      read("cache_creation.input_tokens") ??
+      read("cache_write.input_tokens") ??
+      read("cache_creation_input_tokens") ??
+      read("cache_write_tokens") ??
+      read("details.cache_write_tokens") ??
+      read("details.cache_creation_input_tokens") ??
+      read("prompt_details.cache_write") ??
+      read("input_cache_creation");
+    return { cacheReadTokens, cacheCreationTokens };
   }
 
   private extractCostDetails(
