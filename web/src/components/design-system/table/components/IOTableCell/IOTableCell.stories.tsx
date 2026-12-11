@@ -144,3 +144,69 @@ export const TestOutputVariant = meta.story({
     ).toBeInTheDocument();
   },
 });
+
+const expectEmptyPayloadCell = async (
+  canvas: ReturnType<typeof within>,
+  canvasElement: HTMLElement,
+) => {
+  await expect(canvas.getByText("—")).toBeInTheDocument();
+  await expect(canvas.getByText("No value")).toBeInTheDocument();
+  await expect(canvas.queryByText("null")).not.toBeInTheDocument();
+  await expect(canvasElement.querySelector(".group\\/io-cell")).toBeNull();
+};
+
+export const TestEmptyNullPayload = meta.story({
+  name: "(Test) Empty null payload",
+  args: {
+    data: null,
+    enableExpandOnHover: true,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expectEmptyPayloadCell(canvas, canvasElement);
+  },
+});
+
+export const TestEmptyStringPayload = meta.story({
+  name: "(Test) Empty string payload",
+  args: {
+    data: "",
+    enableExpandOnHover: true,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expectEmptyPayloadCell(canvas, canvasElement);
+  },
+});
+
+export const TestExpandAffordanceWithContent = meta.story({
+  name: "(Test) Expand affordance when there is content",
+  args: {
+    data: { context: null },
+    enableExpandOnHover: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector(".group\\/io-cell"),
+    ).not.toBeNull();
+  },
+});
+
+export const TestNestedNullInPayload = meta.story({
+  name: "(Test) Nested null in payload",
+  args: {
+    data: { context: null },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).toHaveTextContent("null");
+    await expect(canvasElement).not.toHaveTextContent("—");
+  },
+});
+
+export const TestLoadingOmitsEmptyPlaceholder = meta.story({
+  name: "(Test) Loading omits empty placeholder",
+  args: {
+    isLoading: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).not.toHaveTextContent("—");
+  },
+});
