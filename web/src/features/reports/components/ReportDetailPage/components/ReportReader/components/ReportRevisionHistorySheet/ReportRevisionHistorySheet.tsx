@@ -35,6 +35,24 @@ export function ReportRevisionHistorySheet({
         <SheetTitle className="text-base">Revision history</SheetTitle>
       </SheetHeader>
       <ul className="min-h-0 space-y-0.5 overflow-y-auto p-2">
+        <li>
+          <SheetClose asChild>
+            <Link
+              href={reportDocumentHref(
+                reportPath,
+                documentId && history[0]?.documentIds?.includes(documentId)
+                  ? documentId
+                  : undefined,
+                undefined,
+                search,
+              )}
+              aria-current={revision === undefined ? "page" : undefined}
+              className="hover:bg-accent aria-[current=page]:bg-accent flex min-h-11 items-center rounded-md px-3 py-2 text-sm font-bold"
+            >
+              Latest
+            </Link>
+          </SheetClose>
+        </li>
         {history.map(({ number, editedAt, publishedAt, documentIds }) => (
           <li key={number}>
             <SheetClose asChild>
