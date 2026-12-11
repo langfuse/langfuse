@@ -1,5 +1,6 @@
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { AIFeaturesDataUseDescription } from "@/src/features/organizations/components/AIFeaturesDataUseDescription";
+import { useAIFeaturesDataUseText } from "@/src/features/organizations/hooks/useAIFeaturesDataUseText";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 
 const REQUIREMENT =
   "Langfuse Halo requires AI features to be enabled for this organization.";
@@ -29,6 +30,8 @@ type InAppAgentDisabledDialogViewProps =
 export function InAppAgentDisabledDialogView(
   props: InAppAgentDisabledDialogViewProps,
 ) {
+  const dataUseText = useAIFeaturesDataUseText({ short: true });
+
   if (props.canEnable) {
     return (
       <Dialog
@@ -43,7 +46,24 @@ export function InAppAgentDisabledDialogView(
       >
         <Dialog.Body separators="top">
           <p>
-            {REQUIREMENT} <AIFeaturesDataUseDescription short />
+            {REQUIREMENT}{" "}
+            {dataUseText.map((segment) => {
+              if (segment.type === "link") {
+                return (
+                  <a
+                    key={segment.href}
+                    href={segment.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary inline-flex items-center gap-1 hover:underline"
+                  >
+                    {segment.label}
+                    <SquareArrowOutUpRight size="sm" />
+                  </a>
+                );
+              }
+              return segment.content;
+            })}
           </p>
         </Dialog.Body>
       </Dialog>
