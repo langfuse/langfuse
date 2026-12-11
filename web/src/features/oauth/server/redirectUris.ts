@@ -57,3 +57,28 @@ export function isRegistrableRedirectUri(uri: string): boolean {
     REVERSE_DNS_SCHEME.test(url.protocol)
   );
 }
+
+/**
+ * isSameLoopbackCallback reports whether a requested redirect URI is a
+ * registered http loopback callback on another port. Authorization servers
+ * must allow any port there (RFC 8252 §7.3): native clients pick a free port
+ * at runtime, and OAuth-only clients such as MCP clients do not declare
+ * `application_type: native`, which oidc-provider needs to allow it.
+ */
+export function isSameLoopbackCallback(
+  registered: string,
+  requested: string,
+): boolean {
+  const allowed = URL.parse(registered);
+  const url = URL.parse(requested);
+  if (!allowed || !url) return false;
+  if (url.hash || url.username || url.password) return false;
+  return (
+    allowed.protocol === "http:" &&
+    url.protocol === "http:" &&
+    LOOPBACK_HOSTS.has(url.hostname) &&
+    allowed.hostname === url.hostname &&
+    allowed.pathname === url.pathname &&
+    allowed.search === url.search
+  );
+}

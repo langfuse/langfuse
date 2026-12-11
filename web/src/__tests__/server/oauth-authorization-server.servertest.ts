@@ -584,25 +584,68 @@ describe("OAuth authorization server", () => {
         clientSecret: null,
         redirectUri: "http://127.0.0.1:53682/callback",
       },
-      scope: "prompts:read",
+      scope: "project:read prompts:read",
       resource: getMcpResource(),
     });
-    // The token covers the organization, so the server URL names the project.
+    // The token covers the organization: the server URL may pin a project.
     const bearer = `Bearer ${tokens.access_token}`;
     expect(
       (await initializeMcp(bearer, `?projectId=${projectId}`)).status,
     ).toBe(200);
-    const unnamed = await initializeMcp(bearer);
-    expect(unnamed.status).toBe(403);
-    // It says how to name the project, without listing projects to a token
-    // that may not read them.
-    const unnamedError = (await unnamed.json()).error;
-    expect(unnamedError).toContain("'projectId' query parameter");
-    expect(unnamedError).not.toContain(projectId);
     const foreign = await createOrgProjectAndApiKey();
     expect(
       (await initializeMcp(bearer, `?projectId=${foreign.projectId}`)).status,
     ).toBe(404);
+
+    // Without a pin, each tool call names its project.
+    expect((await initializeMcp(bearer)).status).toBe(200);
+    const callMcp = async (method: string, params: unknown) => {
+      const response = await fetch(`${baseUrl}/api/public/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-06-18",
+          authorization: bearer,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+      });
+      const text = await response.text();
+      const data = text.startsWith("{")
+        ? text
+        : (
+            text.split("\n").find((line) => line.startsWith("data: ")) ?? ""
+          ).slice("data: ".length);
+      return JSON.parse(data);
+    };
+    const { result: listed } = await callMcp("tools/list", {});
+    const listPrompts = listed.tools.find(
+      (tool: { name: string }) => tool.name === "listPrompts",
+    );
+    expect(listPrompts.inputSchema.properties.projectId).toBeDefined();
+    const { result: projects } = await callMcp("tools/call", {
+      name: "listProjects",
+      arguments: {},
+    });
+    expect(JSON.parse(projects.content[0].text).projects).toEqual([
+      expect.objectContaining({ id: projectId }),
+    ]);
+    const { result: prompts } = await callMcp("tools/call", {
+      name: "listPrompts",
+      arguments: { projectId, limit: 1 },
+    });
+    expect(prompts.isError).toBeFalsy();
+    // The user can use only this project, so a call may leave it out.
+    const { result: defaulted } = await callMcp("tools/call", {
+      name: "listPrompts",
+      arguments: { limit: 1 },
+    });
+    expect(defaulted.isError).toBeFalsy();
+    const { error: foreignCall } = await callMcp("tools/call", {
+      name: "listPrompts",
+      arguments: { projectId: foreign.projectId, limit: 1 },
+    });
+    expect(foreignCall.message).toContain("Project not found");
     expect(
       await enforceAuth({
         req: {
@@ -993,8 +1036,8 @@ describe("OAuth authorization server", () => {
       documents.set(clientId, {
         client_id: clientId,
         client_name: "Example CIMD client",
+        // Like Claude Code's: OAuth-only, so no application_type.
         redirect_uris: ["http://127.0.0.1/callback"],
-        application_type: "native",
         ...metadata,
       });
       return clientId;
