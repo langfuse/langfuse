@@ -3,14 +3,20 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
+import { MAX_TIME_SERIES_BREAKDOWN_VALUES } from "@langfuse/shared/query";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import { validateLlmConnectionBaseURL } from "@langfuse/shared/src/server";
+import {
+  type GatewayGuardrailTimeBucket,
+  getGatewayMcpCallsTimeSeriesFromEvents,
+  validateLlmConnectionBaseURL,
+} from "@langfuse/shared/src/server";
 
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
+import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayMcpCapability,
@@ -27,11 +33,17 @@ import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const DUPLICATE_NAME_MESSAGE = GATEWAY_MCP_SERVER_NAME_ERRORS.duplicate;
 
+type GatewayMcpTimeSeriesSelection =
+  | { type: "ids"; ids: string[] }
+  | { type: "matching"; searchQuery?: string };
+
 export class GatewayMcpServerService {
   private readonly repo: GatewayMcpServerRepository;
+  private readonly configService: GatewayConfigService;
 
   constructor(prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
+    this.configService = new GatewayConfigService(prisma);
   }
 
   async list(params: {
@@ -45,6 +57,61 @@ export class GatewayMcpServerService {
       servers: servers.map(toRow),
       totalCount,
     };
+  }
+
+  async listMatching(params: {
+    organizationId: string;
+    searchQuery?: string;
+  }): Promise<{ id: string; name: string }[]> {
+    return this.repo.listMatching(params);
+  }
+
+  async getCallsTimeSeries(params: {
+    organizationId: string;
+    fromTimestamp: Date;
+    toTimestamp: Date;
+    granularity: GatewayGuardrailTimeBucket;
+    selection?: GatewayMcpTimeSeriesSelection;
+  }) {
+    const recordingProjectId = await this.configService.getRecordingProjectId(
+      params.organizationId,
+    );
+    if (!recordingProjectId) {
+      throw new InvalidRequestError("Gateway requests are not recorded");
+    }
+
+    const serverIds = await this.resolveTimeSeriesServerIds(
+      params.organizationId,
+      params.selection,
+    );
+    const groupByServer =
+      serverIds !== undefined &&
+      serverIds.length > 0 &&
+      serverIds.length <= MAX_TIME_SERIES_BREAKDOWN_VALUES;
+
+    const points = await getGatewayMcpCallsTimeSeriesFromEvents({
+      projectId: recordingProjectId,
+      fromTimestamp: params.fromTimestamp,
+      toTimestamp: params.toTimestamp,
+      granularity: params.granularity,
+      serverIds,
+      groupByServer,
+    });
+
+    return { groupByServer, points };
+  }
+
+  private async resolveTimeSeriesServerIds(
+    organizationId: string,
+    selection: GatewayMcpTimeSeriesSelection | undefined,
+  ): Promise<string[] | undefined> {
+    if (!selection) return undefined;
+    if (selection.type === "ids") return [...new Set(selection.ids)];
+    const matching = await this.repo.listMatching({
+      organizationId,
+      searchQuery: selection.searchQuery,
+    });
+    return matching.map(({ id }) => id);
   }
 
   async create(params: {

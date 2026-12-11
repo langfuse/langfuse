@@ -37,6 +37,7 @@ import {
   AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../features/ai-gateway/constants";
 import { compileClickhouseQuery } from "../query-ast/compile";
@@ -4723,6 +4724,126 @@ export const getGatewayGuardrailFlaggedTimeSeriesFromEvents = async (params: {
     .$call(fill);
 
   const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return rows.map((row) => ({
+    timeDimension: row.time_dimension,
+    count: Number(row.count),
+  }));
+};
+
+/**
+ * Bucketed count of MCP gateway calls over `[fromTimestamp, toTimestamp]`,
+ * gap-filled in ClickHouse via `WITH FILL`. Filters `events_core` using
+ * `idx_metadata_names` on `langfuse.gateway.mcp.server.id`.
+ */
+export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
+  projectId: string;
+  fromTimestamp: Date;
+  toTimestamp: Date;
+  granularity: GatewayGuardrailTimeBucket;
+  serverIds?: string[];
+  groupByServer?: boolean;
+}): Promise<{ timeDimension: string; serverId?: string; count: number }[]> => {
+  if (params.serverIds !== undefined && params.serverIds.length === 0) {
+    return [];
+  }
+
+  const { bucket, step } = GATEWAY_GUARDRAIL_TIME_BUCKETS[params.granularity];
+  const fill = withFill({
+    from: bucket(params.fromTimestamp),
+    to: bucket(params.toTimestamp),
+    step: step(),
+  });
+
+  if (params.groupByServer && params.serverIds !== undefined) {
+    const serverIds = params.serverIds;
+    const builder = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        bucket(eb.ref("e.start_time")).as("time_dimension"),
+        firstMetadataValue(
+          eb.ref("e.metadata_names"),
+          eb.ref("e.metadata_values"),
+          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+        ).as("server_id"),
+        count().as("count"),
+      ])
+      .where("e.start_time", ">=", params.fromTimestamp)
+      .where("e.start_time", "<=", params.toTimestamp)
+      .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
+      .where((eb) =>
+        has(
+          eb.ref("e.metadata_names"),
+          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+        ),
+      )
+      .where((eb) =>
+        eb(
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+          ),
+          "in",
+          serverIds,
+        ),
+      )
+      .groupBy([aliasRef("time_dimension"), aliasRef("server_id")])
+      .orderBy(aliasRef("time_dimension"), "asc")
+      .$call(fill);
+
+    const rows = await queryClickhouseAst(builder, {
+      projectId: params.projectId,
+      preferredClickhouseService: "EventsReadOnly",
+    });
+
+    return rows.map((row) => ({
+      timeDimension: row.time_dimension,
+      serverId: row.server_id || undefined,
+      count: Number(row.count),
+    }));
+  }
+
+  let builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select((eb) => [
+      bucket(eb.ref("e.start_time")).as("time_dimension"),
+      count().as("count"),
+    ])
+    .where("e.start_time", ">=", params.fromTimestamp)
+    .where("e.start_time", "<=", params.toTimestamp)
+    .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
+    .where((eb) =>
+      has(
+        eb.ref("e.metadata_names"),
+        literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+      ),
+    );
+
+  if (params.serverIds !== undefined) {
+    const serverIds = params.serverIds;
+    builder = builder.where((eb) =>
+      eb(
+        firstMetadataValue(
+          eb.ref("e.metadata_names"),
+          eb.ref("e.metadata_values"),
+          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+        ),
+        "in",
+        serverIds,
+      ),
+    );
+  }
+
+  const finalBuilder = builder
+    .groupBy(aliasRef("time_dimension"))
+    .orderBy(aliasRef("time_dimension"), "asc")
+    .$call(fill);
+
+  const rows = await queryClickhouseAst(finalBuilder, {
     projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });

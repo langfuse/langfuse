@@ -33,27 +33,7 @@ export class GatewayMcpServerRepository {
     page: number;
     limit: number;
   }): Promise<{ servers: GatewayMcpServerRecord[]; totalCount: number }> {
-    const where: Prisma.GatewayMcpServerWhereInput = {
-      organizationId: params.organizationId,
-      ...(params.searchQuery
-        ? {
-            OR: [
-              {
-                name: {
-                  contains: escapeSqlLikePattern(params.searchQuery),
-                  mode: "insensitive",
-                },
-              },
-              {
-                url: {
-                  contains: escapeSqlLikePattern(params.searchQuery),
-                  mode: "insensitive",
-                },
-              },
-            ],
-          }
-        : {}),
-    };
+    const where = buildSearchWhere(params.organizationId, params.searchQuery);
 
     const [servers, totalCount] = await Promise.all([
       this.prisma.gatewayMcpServer.findMany({
@@ -67,6 +47,18 @@ export class GatewayMcpServerRepository {
     ]);
 
     return { servers, totalCount };
+  }
+
+  async listMatching(params: {
+    organizationId: string;
+    searchQuery?: string;
+  }): Promise<{ id: string; name: string }[]> {
+    const where = buildSearchWhere(params.organizationId, params.searchQuery);
+    return this.prisma.gatewayMcpServer.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, name: true },
+    });
   }
 
   async findByName(params: {
@@ -163,4 +155,31 @@ export class GatewayMcpServerRepository {
       select: mcpServerSelect,
     });
   }
+}
+
+function buildSearchWhere(
+  organizationId: string,
+  searchQuery?: string,
+): Prisma.GatewayMcpServerWhereInput {
+  return {
+    organizationId,
+    ...(searchQuery
+      ? {
+          OR: [
+            {
+              name: {
+                contains: escapeSqlLikePattern(searchQuery),
+                mode: "insensitive",
+              },
+            },
+            {
+              url: {
+                contains: escapeSqlLikePattern(searchQuery),
+                mode: "insensitive",
+              },
+            },
+          ],
+        }
+      : {}),
+  };
 }
