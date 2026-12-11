@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     LANGFUSE_S3_BATCH_EXPORT_PREFIX: "",
     BATCH_EXPORT_DOWNLOAD_LINK_EXPIRATION_HOURS: 24,
     BATCH_EXPORT_S3_PART_SIZE_MIB: 20,
+    BATCH_EXPORT_ROW_LIMIT: 500_000,
     LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
       [] as string[],
   },
@@ -72,14 +73,14 @@ import { handleBatchExportJob } from "../features/batchExport/handleBatchExportJ
 
 const PROJECT_ID = "project-1";
 
-const seedQueuedExport = (tableName: BatchExportTableName) =>
+const seedQueuedExport = (tableName: BatchExportTableName, rowLimit?: number) =>
   mocks.findBatchExport.mockResolvedValue({
     createdAt: new Date(),
     status: BatchExportStatus.QUEUED,
     format: BatchExportFileFormat.CSV,
     name: "export",
     userId: "user-1",
-    query: { tableName, filter: null, orderBy: null },
+    query: { tableName, filter: null, orderBy: null, rowLimit },
   });
 
 const runExport = () =>
@@ -214,6 +215,27 @@ describe("ClickHouse-formatted batch export upload", () => {
       }),
     );
   });
+
+  it.each([
+    { picked: 100_000, read: 100_000 },
+    { picked: 1_000_000, read: 500_000 },
+    { picked: undefined, read: 500_000 },
+  ])(
+    "reads $read rows when the user picked $picked",
+    async ({ picked, read }) => {
+      seedQueuedExport(BatchExportTableName.Events, picked);
+      mocks.getEventsExportFileStream.mockResolvedValue(
+        Readable.from([Buffer.from("id\n")], { objectMode: false }),
+      );
+      collectUpload();
+
+      await runExport();
+
+      expect(mocks.getEventsExportFileStream).toHaveBeenCalledWith(
+        expect.objectContaining({ rowLimit: read }),
+      );
+    },
+  );
 
   it("surfaces the ClickHouse read error, not the storage error, when the stream fails", async () => {
     const readError = new Error(

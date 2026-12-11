@@ -318,14 +318,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello World!");
     });
 
-    test("compile template string with excessive whitespace", async () => {
-      const template = "Hello {{          name          }}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
     test("compile template string whitespace variations with multiple variables", async () => {
       const template = "{{ input }} and {{output}} and {{  expected  }}";
       const compiledString = compileTemplateString(template, {

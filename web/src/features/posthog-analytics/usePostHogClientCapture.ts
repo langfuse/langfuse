@@ -9,7 +9,10 @@ import type {
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
+import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
+import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
+import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -413,17 +416,30 @@ const events = {
     "create_new_button_click",
   ],
   onboarding: [
+    "empty_state_viewed",
+    "empty_state_action_clicked",
     "code_example_tab_switch",
     "tracing_check_active",
     "tracing_api_key_create_clicked",
     "tracing_agent_prompt_copy_clicked",
     "tracing_manual_docs_link_clicked",
     "signup_survey_submitted",
+    "tracing_setup_viewed",
+    "tracing_path_selected",
     "tracing_agent_prompt_open_in_clicked",
+    "tracing_agent_install_copy_clicked",
+    "tracing_keys_copy_clicked",
+    "tracing_first_trace_seen",
+    "tracing_next_step_clicked",
+    "tracing_next_step_dismissed",
+    "tracing_next_step_learn_more_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
   members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Plan locks: what a lock showed and what was clicked. Props are typed in
+  // PlanLockEventMap: lock and plan ids only.
+  plan_lock: ["shown", "action_clicked"],
   // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
   public_share: [
     "dialog_open",
@@ -496,6 +512,12 @@ const events = {
   ],
   in_app_agent: [
     "activity_opened",
+    // A user who cannot enable AI features copied a request for the
+    // organization admins or emailed them. Props: method ("copy" | "email"),
+    // entryPoint.
+    "ai_features_admin_request",
+    // AI features were turned on from the Halo dialog. Props: entryPoint.
+    "ai_features_enabled",
     "entry_point_click",
     "new_chat_started",
     "new_chat_turn",
@@ -646,7 +668,10 @@ type TypedEventMap = AnnotationEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
   MembersEventMap &
+  TracingSetupEventMap &
   OpenInAgentEventMap &
+  FeatureStateEventMap &
+  PlanLockEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {

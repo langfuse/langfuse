@@ -53,6 +53,7 @@ import {
   getEventsFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
 } from "../../repositories/events";
+import { agentScopeConditions } from "../../../features/agentScope/server/agentScopeConditions";
 import type { FilterState } from "../../../types";
 
 const FIXED_PROJECT_ID = "golden-project";
@@ -179,7 +180,7 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
   it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
     await getEventsFilterOptionsForColumns({
       projectId: FIXED_PROJECT_ID,
-      agentScope: { name: "Researcher" },
+      extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
       filter: NATIVE_FILTER,
       columns: COLUMNS,
     });

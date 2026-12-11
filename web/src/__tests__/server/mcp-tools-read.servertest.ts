@@ -281,6 +281,7 @@ const createMonitorForMcpReadTest = async (
       warningThreshold: null,
       noData: { mode: "SHOW_NO_DATA" },
       renotify: { mode: "OFF" },
+      notifyOnRecovery: true,
       status: "ACTIVE",
       name: params.name,
       tags: params.tags ?? [],

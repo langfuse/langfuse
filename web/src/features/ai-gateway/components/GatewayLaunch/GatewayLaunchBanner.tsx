@@ -6,14 +6,16 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Button } from "@/src/components/ui/button";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
-import { GatewayLaunchDialog } from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchDialog";
+import {
+  GatewayLaunchDialog,
+  type GatewayLaunchDialogProps,
+} from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchDialog";
 import {
   type GatewayLaunchState,
   type GatewayLaunchTarget,
 } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 function ctaLabel(state: GatewayLaunchState) {
   if (state === "get-key") return "Get gateway key";
@@ -21,14 +23,18 @@ function ctaLabel(state: GatewayLaunchState) {
   return "Set up";
 }
 
+export type GatewayLaunchBannerProps = {
+  target: GatewayLaunchTarget;
+  userId: string;
+  requestSetup?: GatewayLaunchDialogProps["requestSetup"];
+};
+
 /** Organizations-page banner; the page renders it only when there is a target. */
 export function GatewayLaunchBanner({
   target,
   userId,
-}: {
-  target: GatewayLaunchTarget;
-  userId: string;
-}) {
+  requestSetup,
+}: GatewayLaunchBannerProps) {
   const [open, setOpen] = useState(false);
   const capture = usePostHogClientCapture();
   const { state, setupOptions } = target;
@@ -56,10 +62,7 @@ export function GatewayLaunchBanner({
             )}
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold">AI Gateway</span>
-                <FeatureReleaseStatus status="beta" />
-              </div>
+              <span className="text-base font-bold">AI Gateway</span>
               <p className="text-muted-foreground text-base">
                 Trace and monitor your AI usage by installing the Langfuse AI
                 Gateway in 2 minutes.
@@ -99,6 +102,7 @@ export function GatewayLaunchBanner({
         state={state}
         open={open}
         onOpenChange={setOpen}
+        requestSetup={requestSetup}
       />
     </>
   );

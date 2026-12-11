@@ -1,6 +1,7 @@
 import { prepareMultiQueryTimeSeriesData } from "./multiQueryTimeSeries";
 import { SeriesLegend } from "./SeriesLegend";
 import {
+  chartUnitGroup,
   multiQueryFormatter,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
@@ -73,7 +74,9 @@ export function MultiQueryResultView({
   const visibleValues = canToggle
     ? result.values.filter((row) => !hidden.has(row.seriesId))
     : result.values;
-  const groups = new Set(visibleSeries.map((item) => item.unit));
+  const groups = new Set(
+    visibleSeries.map((item) => chartUnitGroup(item.unit)),
+  );
   const groupedTable = useMemo(
     () =>
       showTable

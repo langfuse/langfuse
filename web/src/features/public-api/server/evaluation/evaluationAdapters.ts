@@ -9,7 +9,6 @@ import {
   parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
-  TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
@@ -75,29 +74,27 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   [TRACE_TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
 
-type RuleTargetObject = EvalTargetObject | typeof TopicsTargetObject;
-
 const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
-  RuleTargetObject,
+  EvalTargetObject,
   PublicEvaluationRuleTargetType
 > = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "observation",
-  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
   [EvalTargetObject.TRACE]: "legacy_trace",
   [EvalTargetObject.DATASET]: "legacy_dataset",
 };
 
 const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
   observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
-  trace: [TopicsTargetObject],
+  trace: [EvalTargetObject.TRACE_TRANSCRIPT],
   legacy_trace: [EvalTargetObject.TRACE],
   legacy_dataset: [EvalTargetObject.DATASET],
-} satisfies Record<PublicEvaluationRuleTargetType, RuleTargetObject[]>;
+} satisfies Record<PublicEvaluationRuleTargetType, EvalTargetObject[]>;
 
 export function toRuleTargetObjects(
   target: PublicEvaluationRuleTargetType,
-): RuleTargetObject[] {
+): EvalTargetObject[] {
   return RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target];
 }
 

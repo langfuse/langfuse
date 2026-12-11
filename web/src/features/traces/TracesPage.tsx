@@ -11,6 +11,9 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSetup/components/ConnectedFirstTraceNextStep/ConnectedFirstTraceNextStep";
+import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
+import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
 
 export default function TracesPage() {
@@ -38,6 +41,10 @@ export default function TracesPage() {
     );
 
   const view = tracingPageView({ isPending, hasTracingConfigured });
+  const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
+    projectId,
+    view === "table",
+  );
 
   if (view !== "table") {
     return (
@@ -53,7 +60,9 @@ export default function TracesPage() {
         }}
         scrollable
       >
-        {view === "onboarding" && <TracesOnboarding projectId={projectId} />}
+        {view === "onboarding" && (
+          <TracesOnboarding projectId={projectId} pageName="traces" />
+        )}
       </Page>
     );
   }
@@ -63,7 +72,15 @@ export default function TracesPage() {
       headerProps={{
         title: "Tracing",
         divider: false,
-        titleBadges: <V4MigrationDelayBadge page="traces" />,
+        titleBadges: (
+          <>
+            <V4MigrationDelayBadge page="traces" />
+            {isFirstTraceReceived ? <FirstTraceBadge /> : null}
+          </>
+        ),
+        actionButtonsRight: isNextStepOffered ? (
+          <ConnectedFirstTraceNextStep projectId={projectId} />
+        ) : undefined,
         help: {
           description: (
             <>

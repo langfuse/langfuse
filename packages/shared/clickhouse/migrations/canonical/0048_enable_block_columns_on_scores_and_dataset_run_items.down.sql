@@ -1,6 +1,2 @@
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
-  RESET SETTING enable_block_number_column, enable_block_offset_column{CLICKHOUSE_CLUSTERED_ONLY:
-  SETTINGS alter_sync = 2};
-ALTER TABLE dataset_run_items_rmt {CLICKHOUSE_CLUSTER_CLAUSE}
-  RESET SETTING enable_block_number_column, enable_block_offset_column{CLICKHOUSE_CLUSTERED_ONLY:
-  SETTINGS alter_sync = 2};
+-- No-op. The block-column settings belong to the CREATE TABLE statements in 0003 and 0024, and ClickHouse refuses to change them on an existing table.
+SELECT 1;

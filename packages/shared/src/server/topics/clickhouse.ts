@@ -199,26 +199,42 @@ export async function getTopicDefinitions(
       "t.representative_summaries as representativeSummaries",
       "t.metadata as metadataJson",
       "t.cost_details as costDetails",
+      "t.parent_stable_id as parentStableId",
+      "t.type as type",
     ]);
     const rows = await queryClickhouseAst(query, {
       projectId,
       tags: { route: "topics-definitions" },
     });
     definitions.push(
-      ...rows.map(({ createdAtMs, metadataJson, costDetails, ...row }) => ({
-        ...row,
-        ...(Object.keys(costDetails).length > 0 && {
-          costDetails: numberMap(costDetails),
+      ...rows.map(
+        ({
+          createdAtMs,
+          metadataJson,
+          costDetails,
+          parentStableId,
+          type,
+          ...row
+        }) => ({
+          ...row,
+          // Defaults stay absent, so a flat map reads exactly as it was written.
+          ...(parentStableId && { parentTopicId: parentStableId }),
+          ...(type === "parent" && { type: "parent" as const }),
+          ...(Object.keys(costDetails).length > 0 && {
+            costDetails: numberMap(costDetails),
+          }),
+          createdAt: new Date(createdAtMs).toISOString(),
+          representativeSummaries: row.representativeSummaries.map(
+            (source) => ({
+              facetId: source.facet_id,
+              facetVersion: source.facet_version,
+              traceId: source.trace_id || null,
+              sessionId: source.session_id || null,
+            }),
+          ),
+          metadata: JSON.parse(metadataJson) as Record<string, unknown>,
         }),
-        createdAt: new Date(createdAtMs).toISOString(),
-        representativeSummaries: row.representativeSummaries.map((source) => ({
-          facetId: source.facet_id,
-          facetVersion: source.facet_version,
-          traceId: source.trace_id || null,
-          sessionId: source.session_id || null,
-        })),
-        metadata: JSON.parse(metadataJson) as Record<string, unknown>,
-      })),
+      ),
     );
   }
   return definitions;
@@ -336,6 +352,8 @@ function encodeTopicDefinition(row: TopicDefinition): Buffer {
     scaled.writeBigInt64LE(BigInt(new Decimal(cost).mul(1e12).toFixed(0)));
     parts.push(scaled);
   }
+  string(row.parentTopicId ?? "");
+  string(row.type === "parent" ? "parent" : "leaf");
   return Buffer.concat(parts);
 }
 
@@ -364,7 +382,8 @@ export async function writeTopicDefinitions(
     const result = await clickhouseClient().exec({
       query: `INSERT INTO topics (project_id, id, stable_id, created_by_run_id,
         created_at, name, description, centroid, radius, labels,
-        representative_summaries, metadata, cost_details) FORMAT RowBinary`,
+        representative_summaries, metadata, cost_details, parent_stable_id,
+        type) FORMAT RowBinary`,
       values: Readable.from(values),
       clickhouse_settings: {
         async_insert: 1,
@@ -400,7 +419,7 @@ const summaryColumns = `project_id AS projectId, facet_id AS facetId,
   trace_id AS traceId, session_id AS sessionId, trigger_type AS triggerType,
   rule_ids AS ruleIds, execution_id AS executionId, environment, trace_name AS traceName,
   toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
-  processing_state AS state, summary, embedding,
+  processing_state AS state, summary, labels, embedding,
   transcript_id AS transcriptId, transcript_version AS transcriptVersion, transcript_bytes AS transcriptBytes,
   summary_model AS summaryModel, embedding_model AS embeddingModel,
   provided_usage_details AS providedUsageDetails, usage_details AS usageDetails,
@@ -436,6 +455,7 @@ function summaryResult(row: SummaryRow): TopicSummary {
   const { metadataJson, unitStartTimeMs, createdAtMs, ...rest } = row;
   return {
     ...rest,
+    labels: row.labels ?? [],
     ...summarySourceAndTimestamps(row),
     executionId: row.executionId || null,
     providedUsageDetails: numberMap(row.providedUsageDetails),
@@ -468,12 +488,13 @@ export async function getLatestFacetSummaries(
         | "sessionId"
         | "state"
         | "summary"
+        | "labels"
         | "environment"
       > & { unitStartTimeMs: string; createdAtMs: string }
     >({
       query: `SELECT project_id AS projectId, facet_id AS facetId,
       facet_version AS facetVersion, trace_id AS traceId, session_id AS sessionId,
-      processing_state AS state, summary, environment,
+      processing_state AS state, summary, labels, environment,
       toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
       toUnixTimestamp64Milli(created_at) AS createdAtMs
       FROM topic_facet_summaries
@@ -504,6 +525,7 @@ export async function getLatestFacetSummaries(
       facetVersion: row.facetVersion,
       state: row.state,
       summary: row.summary,
+      labels: row.labels ?? [],
       ...summarySourceAndTimestamps(row),
     }));
 }
@@ -1187,6 +1209,7 @@ export function topicSummaryRecord(row: TopicSummary) {
     ),
     processing_state: row.state,
     summary: row.summary,
+    labels: row.labels ?? [],
     embedding: row.embedding,
     transcript_id: row.transcriptId,
     transcript_version: row.transcriptVersion,

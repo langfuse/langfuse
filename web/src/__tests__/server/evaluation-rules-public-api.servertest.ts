@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
-import {
-  EvalTargetObject,
-  EvalTemplateType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
@@ -58,7 +54,7 @@ const createTraceRule = (projectId: string, evaluatorId: string) =>
     {
       projectId,
       name: "trace rule",
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: [],
       sampling: 1,
       enabled: false,
@@ -632,7 +628,10 @@ describe("stable evaluation rules public API", () => {
         where: { id: created.body.id },
         select: { targetObject: true, delay: true },
       }),
-    ).resolves.toEqual({ targetObject: TopicsTargetObject, delay: 0 });
+    ).resolves.toEqual({
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+      delay: 0,
+    });
 
     const inheritedObservationMapping = await makeAPICall(
       "POST",

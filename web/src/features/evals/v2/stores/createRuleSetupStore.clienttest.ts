@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import {
   createRuleSetupStore,
@@ -84,7 +84,7 @@ describe("rule setup store", () => {
       kept,
     ]);
 
-    store.getState().actions.setTargetObject(TopicsTargetObject);
+    store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
 
     expect(store.getState().filter).toEqual([kept]);
   });
@@ -142,7 +142,7 @@ describe("rule setup store", () => {
     expect(unreadable(observationRule)).toEqual([]);
 
     const traceRule = createRuleSetupStore(draft(observationMapping), {
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     });
     expect(unreadable(traceRule)).toEqual([
       { evaluatorId: "judge", variables: ["input"] },
