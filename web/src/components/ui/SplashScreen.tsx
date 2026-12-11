@@ -100,9 +100,9 @@ export function SplashScreen({
   children,
 }: SplashScreenProps) {
   return (
-    <div className="flex w-full justify-center p-8">
-      <div className="flex w-full max-w-4xl flex-col items-center gap-6">
-        <div className="text-center">
+    <div className="flex w-full justify-center">
+      <div className="flex w-full max-w-4xl flex-col items-center p-8">
+        <div className="mb-6 text-center">
           {waitingFor && (
             <div className="mb-3">
               <StatusBadge type="waiting" showText={false} size="lg">
@@ -116,7 +116,7 @@ export function SplashScreen({
           <div className="text-muted-foreground text-base">{description}</div>
         </div>
 
-        <div className="flex w-full flex-wrap justify-center gap-4">
+        <div className="mb-8 flex w-full flex-wrap justify-center gap-4">
           {primaryAction &&
             (primaryAction.component || (
               <ActionButton
@@ -140,7 +140,11 @@ export function SplashScreen({
             ))}
         </div>
 
-        {videoSrc && <VideoPlayer videoSrc={videoSrc} />}
+        {videoSrc && (
+          <div className="my-6 w-full max-w-3xl">
+            <VideoPlayer videoSrc={videoSrc} />
+          </div>
+        )}
 
         {steps && steps.length > 0 && (
           <div className="w-full max-w-4xl">
@@ -176,10 +180,10 @@ export function SplashScreen({
           </div>
         )}
 
-        {children && <div className="w-full max-w-3xl">{children}</div>}
+        {children && <div className="my-6 w-full max-w-3xl">{children}</div>}
 
         {valuePropositions.length > 0 && (
-          <div className="grid w-full max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="my-6 grid w-full max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
             {valuePropositions.map((prop, index) => (
               <Banner key={index} icon={prop.icon} title={prop.title}>
                 {prop.description}
