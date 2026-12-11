@@ -559,9 +559,6 @@ function toWireTargetRequestConfig(
       : {}),
     ...(config.dropParams ? { drop_params: config.dropParams } : {}),
     ...(config.timeoutMs !== undefined ? { timeout_ms: config.timeoutMs } : {}),
-    ...(config.ttftTimeoutMs !== undefined
-      ? { ttft_timeout_ms: config.ttftTimeoutMs }
-      : {}),
     ...(config.retries !== undefined && config.retries > 0
       ? { retries: config.retries }
       : {}),

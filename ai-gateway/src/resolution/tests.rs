@@ -2329,7 +2329,6 @@ fn decodes_v2_request_config() {
             "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
             "drop_params": ["thinking", "service_tier"],
             "timeout_ms": 15000,
-            "ttft_timeout_ms": 5000,
             "retries": 2,
             "headers": {
                 "set": { "anthropic-beta": "context-1m-2025-08-07" },
@@ -2345,7 +2344,6 @@ fn decodes_v2_request_config() {
         .as_ref()
         .expect("v2 request_config present");
     assert_eq!(cfg.timeout_ms, Some(15000));
-    assert_eq!(cfg.ttft_timeout_ms, Some(5000));
     assert_eq!(cfg.retries, Some(2));
     assert!(!format!("{cfg:?}").contains("context-1m-2025-08-07"));
 }

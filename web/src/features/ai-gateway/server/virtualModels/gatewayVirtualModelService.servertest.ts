@@ -201,7 +201,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       overrideParams: { max_tokens: 4096, output_config: { effort: "medium" } },
       dropParams: ["thinking", "service_tier"],
       timeoutMs: 15_000,
-      ttftTimeoutMs: 5_000,
       retries: 2,
       headers: {
         set: { "anthropic-beta": "context-1m-2025-08-07" },
@@ -279,8 +278,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       { dropParams: ["output_config.effort"] },
       { dropParams: ["tools[*].function.strict"] },
       { timeoutMs: 500 },
-      { ttftTimeoutMs: 200_000 },
-      { timeoutMs: 5_000, ttftTimeoutMs: 10_000 },
       { retries: 4 },
     ]) {
       expect(GatewayVirtualModelConfigSchema.safeParse(invalid).success).toBe(

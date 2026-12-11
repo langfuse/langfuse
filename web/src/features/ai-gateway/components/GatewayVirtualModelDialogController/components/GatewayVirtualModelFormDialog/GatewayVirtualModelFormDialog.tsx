@@ -147,7 +147,7 @@ export function GatewayVirtualModelFormDialog({
   return (
     <Dialog
       title={mode === "create" ? "Add virtual model" : "Edit virtual model"}
-      size="md"
+      size="lg"
       noCapture
       actions={[
         {

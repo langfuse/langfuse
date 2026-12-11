@@ -73,9 +73,6 @@ export class GatewayVirtualModelService {
       ...(config.timeoutMs !== undefined
         ? { timeoutMs: config.timeoutMs }
         : {}),
-      ...(config.ttftTimeoutMs !== undefined
-        ? { ttftTimeoutMs: config.ttftTimeoutMs }
-        : {}),
       ...(config.retries !== undefined && config.retries > 0
         ? { retries: config.retries }
         : {}),

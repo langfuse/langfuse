@@ -65,7 +65,6 @@ export const RetriesAndTimeoutsOpen = meta.story({
     draft: {
       ...emptyVirtualModelConfigDraft(),
       timeoutMsText: "30000",
-      ttftTimeoutMsText: "6000",
       retries: 2,
     },
     errors: {},

@@ -58,8 +58,6 @@ export function toVirtualModelConfigDraft(
     headerRules,
     timeoutMsText:
       config.timeoutMs !== undefined ? String(config.timeoutMs) : "",
-    ttftTimeoutMsText:
-      config.ttftTimeoutMs !== undefined ? String(config.ttftTimeoutMs) : "",
     retries: config.retries ?? 0,
   };
 }

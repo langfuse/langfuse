@@ -401,7 +401,6 @@ const GatewayResolveTargetRequestConfigSchema = z
     override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
     drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
     timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
-    ttft_timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.ttftTimeoutMs,
     retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
     headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })

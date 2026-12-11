@@ -105,11 +105,7 @@ export function VirtualModelConfigEditor({
   );
 
   const hasAnyError = Boolean(
-    errors.body ||
-    errors.timeoutMs ||
-    errors.ttftTimeoutMs ||
-    errors.retries ||
-    errors.headers,
+    errors.body || errors.timeoutMs || errors.retries || errors.headers,
   );
 
   const handleReset = () => {
@@ -187,7 +183,7 @@ export function VirtualModelConfigEditor({
       <div className="bg-border h-px" />
       <SectionHeader
         title="Retries & timeouts"
-        hint={`Timeouts cannot exceed the gateway's configured limits (default 600 s request / 120 s first-token). First-token timeout applies to streaming and is skipped on the last fallback. Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
+        hint={`Request timeout cannot exceed the gateway's configured limit (default 600 s). Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
         open={openSection === "retries"}
         onClick={handleToggleRetries}
       />
@@ -486,13 +482,6 @@ function RetriesSection({
     });
   };
 
-  const handleTtftChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onChange({
-      ...draft,
-      ttftTimeoutMsText: event.target.value.replace(/[^0-9]/g, ""),
-    });
-  };
-
   const handleDecrementRetries = () => {
     onChange({ ...draft, retries: Math.max(0, draft.retries - 1) });
   };
@@ -506,7 +495,7 @@ function RetriesSection({
 
   return (
     <div className="flex flex-col gap-3 pt-0.5 pr-3 pb-3 pl-8">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">
             Request timeout (ms)
@@ -520,23 +509,6 @@ function RetriesSection({
             onChange={handleTimeoutChange}
           />
           {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">
-            First token within (ms)
-          </span>
-          <Input
-            aria-label="First-token timeout in ms"
-            inputMode="numeric"
-            placeholder="None"
-            value={draft.ttftTimeoutMsText}
-            error={Boolean(errors.ttftTimeoutMs)}
-            onChange={handleTtftChange}
-          />
-          {errors.ttftTimeoutMs ? (
-            <FormError message={errors.ttftTimeoutMs} />
-          ) : null}
         </div>
 
         <div className="flex flex-col gap-1">

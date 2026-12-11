@@ -142,7 +142,7 @@ describe("withGatewayResolveSignatureVerification", () => {
 
   it.each([
     ["explicit v1", "1", 1],
-    ["explicit v2", "2", 2],
+    ["explicit v2", "2", MAX_GATEWAY_RESOLVE_VERSION],
     [
       "newer version clamped to max supported",
       String(MAX_GATEWAY_RESOLVE_VERSION + 1),

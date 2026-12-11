@@ -12,7 +12,6 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
   GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
-  GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
   GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS,
@@ -220,18 +219,6 @@ export const GatewayVirtualModelConfigSchema = z
         `Timeout must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS} ms`,
       )
       .optional(),
-    ttftTimeoutMs: z
-      .number()
-      .int("First-token timeout must be a whole number of milliseconds")
-      .min(
-        GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
-        `First-token timeout must be at least ${GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS} ms`,
-      )
-      .max(
-        GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
-        `First-token timeout must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS} ms`,
-      )
-      .optional(),
     retries: z
       .number()
       .int("Retries must be a whole number")
@@ -243,20 +230,7 @@ export const GatewayVirtualModelConfigSchema = z
       .optional(),
     headers: GatewayVirtualModelHeaderConfigSchema.optional(),
   })
-  .strict()
-  .superRefine((config, ctx) => {
-    if (
-      config.timeoutMs !== undefined &&
-      config.ttftTimeoutMs !== undefined &&
-      config.ttftTimeoutMs > config.timeoutMs
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["ttftTimeoutMs"],
-        message: "First-token timeout cannot exceed request timeout",
-      });
-    }
-  });
+  .strict();
 export type GatewayVirtualModelConfig = z.infer<
   typeof GatewayVirtualModelConfigSchema
 >;
@@ -280,7 +254,6 @@ export const GatewayVirtualModelStoredConfigSchema = z
       .optional(),
     dropParams: z.array(z.string()).optional(),
     timeoutMs: z.number().int().optional(),
-    ttftTimeoutMs: z.number().int().optional(),
     retries: z.number().int().optional(),
     headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })

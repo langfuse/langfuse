@@ -186,7 +186,6 @@ export const WithRequestConfiguration = meta.story({
                   output_config: { effort: "medium" },
                 },
                 timeoutMs: 30000,
-                ttftTimeoutMs: 6000,
                 retries: 1,
                 headers: {
                   set: { "anthropic-beta": "context-1m-2025-08-07" },

@@ -1836,7 +1836,7 @@ fn openai_configured_step(id: &str, model: &str, request_config: Option<Value>) 
     json!({ "strategy": "weighted", "targets": [target] })
 }
 
-fn anthropic_v3_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
+fn anthropic_configured_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
     let mut target = json!({
         "connection": {
             "id": id,
@@ -2157,91 +2157,6 @@ async fn virtual_model_config_retries_transient_errors_and_skips_same_target_ret
 }
 
 #[tokio::test]
-async fn virtual_model_config_streaming_ttft_timeout_fails_over_while_final_attempt_keeps_full_timeout()
- {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    const REQUEST: &[u8] =
-        br#"{"model":"route:coding","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |request| {
-        let upstream_calls = upstream_calls.clone();
-        async move {
-            let _ = to_bytes(request.into_body(), 4096).await.unwrap();
-            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                let stalled = stream::once(async {
-                    Ok::<_, Infallible>(Bytes::from_static(
-                        b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-primary\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n",
-                    ))
-                })
-                .chain(stream::once(async {
-                    pending::<()>().await;
-                    Ok(Bytes::new())
-                }));
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header("content-type", "text/event-stream")
-                    .body(Body::from_stream(stalled))
-                    .unwrap();
-            }
-
-            let delayed_final = stream::once(async {
-                Ok::<_, Infallible>(Bytes::from_static(
-                    b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_2\",\"model\":\"claude-fallback\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n",
-                ))
-            })
-            .chain(stream::once(async {
-                tokio::time::sleep(Duration::from_millis(1150)).await;
-                Ok::<_, Infallible>(Bytes::from_static(
-                    b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello from fallback\"}}\n\n",
-                ))
-            }));
-            Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "text/event-stream")
-                .body(Body::from_stream(delayed_final))
-                .unwrap()
-        }
-    })
-    .await;
-
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::AnthropicMessages,
-        json!([
-            anthropic_v3_step(
-                "conn-1",
-                "claude-primary",
-                Some(json!({ "ttft_timeout_ms": 1000 }))
-            ),
-            anthropic_v3_step(
-                "conn-2",
-                "claude-fallback",
-                Some(json!({ "ttft_timeout_ms": 1000 }))
-            ),
-        ]),
-    )
-    .await;
-
-    let relay = provider(&upstream);
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::AnthropicMessages,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        true,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = to_bytes(response.into_body(), 16384).await.unwrap();
-    let text = std::str::from_utf8(&body).unwrap();
-    assert!(text.contains("hello from fallback"), "got {text}");
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
 async fn virtual_model_config_last_target_with_retries_returns_upstream_429_when_retry_exceeds_deadline()
  {
     const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
@@ -2323,12 +2238,12 @@ async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway
     let context = resolved_virtual_model_config_context(
         ApiFormat::AnthropicMessages,
         json!([
-            anthropic_v3_step(
+            anthropic_configured_step(
                 "conn-1",
                 "claude-primary",
                 Some(json!({ "timeout_ms": 60_000 }))
             ),
-            anthropic_v3_step("conn-2", "claude-fallback", None),
+            anthropic_configured_step("conn-2", "claude-fallback", None),
         ]),
     )
     .await;

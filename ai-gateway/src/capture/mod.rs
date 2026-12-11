@@ -567,25 +567,19 @@ impl ExecutionCapture {
         outcome: RelayOutcome,
         http_status: Option<u16>,
         headers: Option<&HeaderMap>,
-        abandoned_reason: Option<&'static str>,
     ) {
-        // An intermediate attempt abandoned on timeout, TTFT timeout, or
-        // transport error may have started billable upstream processing; record
-        // an explicit uncharged reason before switching spend accounting to the
-        // next candidate.
-        if let Some(spend_limits) = &self.spend_limits {
-            let reason = abandoned_reason.or_else(|| {
-                http_status
-                    .is_none()
-                    .then_some(if outcome == RelayOutcome::Timeout {
-                        "attempt_timeout"
-                    } else {
-                        "attempt_transport_error"
-                    })
-            });
-            if let Some(reason) = reason {
-                spend_limits.record_abandoned_attempt(reason);
-            }
+        // An intermediate attempt abandoned on timeout or transport error may
+        // have started billable upstream processing; record an explicit
+        // uncharged reason before switching spend accounting to the next candidate.
+        if let Some(spend_limits) = &self.spend_limits
+            && http_status.is_none()
+        {
+            let reason = if outcome == RelayOutcome::Timeout {
+                "attempt_timeout"
+            } else {
+                "attempt_transport_error"
+            };
+            spend_limits.record_abandoned_attempt(reason);
         }
         let Some((telemetry, delivery)) = &mut self.delivery else {
             return;
@@ -957,31 +951,6 @@ impl RawRequest {
             reason,
             body_bytes: input.body_bytes,
         })
-    }
-}
-
-/// Lightweight protocol-aware SSE probe for streaming time-to-first-token
-/// gating. Reuses the exact protocol first-token classification without
-/// mutating the active [`ExecutionCapture`], so an aborted primary never
-/// pollutes a fallback attempt's telemetry state.
-pub(crate) struct TtftProbe {
-    protocol: ProtocolCapture,
-}
-
-impl TtftProbe {
-    pub(crate) fn new(api_format: ApiFormat, response_headers: &HeaderMap) -> Self {
-        let mut protocol = ProtocolCapture::new(
-            api_format,
-            &HeaderMap::new(),
-            RequestInput::omitted(0),
-            IngestionMode::Usage,
-        );
-        protocol.record_response(response_headers);
-        Self { protocol }
-    }
-
-    pub(crate) fn push_bytes(&mut self, bytes: &[u8]) -> bool {
-        self.protocol.push_bytes(bytes, MAX_OUTPUT_CAPTURE_BYTES)
     }
 }
 

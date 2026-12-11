@@ -32,13 +32,11 @@ use super::{
     spawn_detached,
 };
 use crate::{
-    capture::{self, RelayOutcome, TtftProbe},
+    capture::{self, RelayOutcome},
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{
-        ApiFormat, ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig,
-    },
+    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig},
     transport,
 };
 
@@ -50,9 +48,6 @@ const RETRY_BASE_DELAY_MS: u64 = 250;
 /// Short cap for both exponential backoff and `Retry-After` waits so retries do
 /// not stall failover indefinitely.
 const MAX_RETRY_DELAY_MS: u64 = 5_000;
-/// Bounds SSE preamble buffering during streaming TTFT gating before committing
-/// the response to the caller.
-const MAX_TTFT_PREFIX_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy)]
 enum CandidateTarget {
@@ -68,13 +63,8 @@ struct AttemptMeta {
     generation_ids: Option<GenerationIds>,
 }
 
-struct ForwardedUpstream {
-    response: reqwest::Response,
-    prefix: Vec<Bytes>,
-    execution: InFlight,
-}
-
-type SendResult = Result<(ForwardedUpstream, AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
+type SendResult =
+    Result<(reqwest::Response, InFlight, AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
 
 pub(super) async fn forward(
     transport: &ProviderTransport,
@@ -159,14 +149,10 @@ pub(super) async fn forward(
         api_format,
         stall_timeout: transport.stall_timeout(),
     };
-    let ForwardedUpstream {
-        response,
-        prefix,
-        execution,
-    } = dispatch_attempts(execution, attempts, &observation, started, correlation).await?;
+    let (response, execution) =
+        dispatch_attempts(execution, attempts, &observation, started, correlation).await?;
     finish_forward_response(
         response,
-        prefix,
         execution,
         api_format,
         route,
@@ -201,7 +187,7 @@ async fn dispatch_attempts(
     observation: &RequestObservation,
     started: Instant,
     correlation: &mut RequestCorrelation,
-) -> Result<ForwardedUpstream, ForwardError> {
+) -> Result<(reqwest::Response, InFlight), ForwardError> {
     let sent = if attempts.streaming
         || !attempts.route.captures_generation()
         || !execution.capture.records_on_finish()
@@ -211,9 +197,9 @@ async fn dispatch_attempts(
         send_attempts_detached(execution, attempts, observation.clone(), started).await
     };
     match sent {
-        Ok((result, meta)) => {
+        Ok((response, execution, meta)) => {
             record_attempt_meta(meta, correlation);
-            Ok(result)
+            Ok((response, execution))
         }
         Err((error, meta)) => {
             record_attempt_meta(*meta, correlation);
@@ -538,13 +524,8 @@ fn apply_target_header_overrides(
 }
 
 enum AttemptOutcome {
-    Done {
-        response: reqwest::Response,
-        prefix: Vec<Bytes>,
-    },
-    RetrySameTarget {
-        delay: Duration,
-    },
+    Done(reqwest::Response),
+    RetrySameTarget { delay: Duration },
     NextCandidate,
     Fatal(ProviderError),
 }
@@ -614,17 +595,10 @@ async fn send_attempts(
             )
             .await
             {
-                AttemptOutcome::Done { response, prefix } => {
+                AttemptOutcome::Done(response) => {
                     observation.record_wait(Wait::ProviderHeaders, started.elapsed());
                     let meta = current_attempt_meta(last_upstream, &execution);
-                    return Ok((
-                        ForwardedUpstream {
-                            response,
-                            prefix,
-                            execution,
-                        },
-                        meta,
-                    ));
+                    return Ok((response, execution, meta));
                 }
                 AttemptOutcome::RetrySameTarget { delay } => {
                     if !delay.is_zero() {
@@ -706,33 +680,19 @@ async fn execute_single_attempt(
 
     let attempt_started = Instant::now();
     let default_deadline = default_attempt_headers_deadline(attempts, execution, attempt_started);
-    let timeout_deadline =
-        attempt_headers_deadline(default_deadline, request_config, attempt_started);
-    // Final fallback attempt keeps the full timeout (never cut off by TTFT).
-    // TTFT is clamped by the gateway's already-configured deadline so a virtual
-    // model can only tighten timeouts, never extend them.
-    let ttft_deadline = (attempts.streaming && has_next_attempt)
-        .then(|| request_config.and_then(|config| config.ttft_timeout_ms))
-        .flatten()
-        .map(|ms| default_deadline.min(attempt_started + Duration::from_millis(ms)));
     let headers_deadline =
-        ttft_deadline.map_or(timeout_deadline, |ttft| timeout_deadline.min(ttft));
+        attempt_headers_deadline(default_deadline, request_config, attempt_started);
 
     match send_one_attempt(upstream, headers_deadline).await {
-        Ok(response) => {
-            handle_attempt_response(
-                &mut execution.capture,
-                execution.api_format,
-                response,
-                ttft_deadline,
-                retry_index,
-                has_next_retry,
-                is_last_candidate,
-                execution.permit.deadline,
-                disconnected,
-            )
-            .await
-        }
+        Ok(response) => handle_attempt_response(
+            &mut execution.capture,
+            response,
+            retry_index,
+            has_next_retry,
+            is_last_candidate,
+            execution.permit.deadline,
+            disconnected,
+        ),
         Err(error) => {
             let outcome = if matches!(error, ProviderError::Timeout) {
                 RelayOutcome::Timeout
@@ -747,9 +707,7 @@ async fn execute_single_attempt(
                 execution.permit.deadline,
                 disconnected,
             ) {
-                execution
-                    .capture
-                    .emit_failed_attempt(outcome, None, None, None);
+                execution.capture.emit_failed_attempt(outcome, None, None);
                 return next;
             }
             execution.capture.finish(outcome);
@@ -758,15 +716,9 @@ async fn execute_single_attempt(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "evaluates status fallback, TTFT gate, and retry/fallback scheduling on an upstream response"
-)]
-async fn handle_attempt_response(
+fn handle_attempt_response(
     execution_capture: &mut capture::ExecutionCapture,
-    api_format: ApiFormat,
     response: reqwest::Response,
-    ttft_deadline: Option<Instant>,
     retry_index: usize,
     has_next_retry: bool,
     is_last_candidate: bool,
@@ -791,57 +743,12 @@ async fn handle_attempt_response(
                 RelayOutcome::Eof,
                 Some(response.status().as_u16()),
                 Some(response.headers()),
-                None,
             );
             return next;
         }
     }
 
-    if let Some(ttft_deadline) = ttft_deadline
-        && response.status().is_success()
-        && is_sse_response(response.headers())
-    {
-        return match await_first_token(response, api_format, ttft_deadline).await {
-            Ok((response, prefix)) => AttemptOutcome::Done { response, prefix },
-            Err((ttft_error, status_code, response_headers)) => {
-                let (outcome, reason, provider_error) = match ttft_error {
-                    TtftWaitError::Timeout => (
-                        RelayOutcome::Timeout,
-                        "attempt_ttft_timeout",
-                        ProviderError::Timeout,
-                    ),
-                    TtftWaitError::Transport => (
-                        RelayOutcome::TransportError,
-                        "attempt_transport_error",
-                        ProviderError::Transport,
-                    ),
-                };
-                if let Some(next) = next_after_failure(
-                    retry_index,
-                    None,
-                    has_next_retry,
-                    is_last_candidate,
-                    deadline,
-                    disconnected,
-                ) {
-                    execution_capture.emit_failed_attempt(
-                        outcome,
-                        Some(status_code),
-                        Some(&response_headers),
-                        Some(reason),
-                    );
-                    return next;
-                }
-                execution_capture.finish(outcome);
-                AttemptOutcome::Fatal(provider_error)
-            }
-        };
-    }
-
-    AttemptOutcome::Done {
-        response,
-        prefix: Vec::new(),
-    }
+    AttemptOutcome::Done(response)
 }
 
 fn is_disconnected(flag: Option<&Arc<AtomicBool>>) -> bool {
@@ -881,62 +788,6 @@ fn next_after_failure(
         return Some(AttemptOutcome::NextCandidate);
     }
     None
-}
-
-fn is_sse_response(headers: &HeaderMap) -> bool {
-    let content_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim();
-    content_type.eq_ignore_ascii_case("text/event-stream") && transport::identity_encoding(headers)
-}
-
-enum TtftWaitError {
-    Timeout,
-    Transport,
-}
-
-async fn await_first_token(
-    mut response: reqwest::Response,
-    api_format: ApiFormat,
-    deadline: Instant,
-) -> Result<(reqwest::Response, Vec<Bytes>), (TtftWaitError, u16, HeaderMap)> {
-    let mut probe = TtftProbe::new(api_format, response.headers());
-    let mut prefix: Vec<Bytes> = Vec::new();
-    let mut total_bytes = 0usize;
-    loop {
-        let next = match tokio::time::timeout_at(deadline, response.chunk()).await {
-            Ok(Ok(next)) => next,
-            Ok(Err(error)) => {
-                let kind = if error.is_timeout() {
-                    TtftWaitError::Timeout
-                } else {
-                    TtftWaitError::Transport
-                };
-                let status = response.status().as_u16();
-                let headers = std::mem::take(response.headers_mut());
-                return Err((kind, status, headers));
-            }
-            Err(_) => {
-                let status = response.status().as_u16();
-                let headers = std::mem::take(response.headers_mut());
-                return Err((TtftWaitError::Timeout, status, headers));
-            }
-        };
-        let Some(chunk) = next else {
-            return Ok((response, prefix));
-        };
-        total_bytes = total_bytes.saturating_add(chunk.len());
-        let got_token = probe.push_bytes(&chunk);
-        prefix.push(chunk);
-        if got_token || total_bytes >= MAX_TTFT_PREFIX_BYTES {
-            return Ok((response, prefix));
-        }
-    }
 }
 
 fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) -> AttemptMeta {
@@ -1006,24 +857,16 @@ async fn send_attempts_detached(
     observation: RequestObservation,
     started: Instant,
 ) -> SendResult {
-    let (response, execution, meta) = spawn_detached(
+    spawn_detached(
         |disconnected| async move {
-            let (
-                ForwardedUpstream {
-                    response,
-                    execution,
-                    ..
-                },
-                meta,
-            ) = send_attempts(
+            send_attempts(
                 execution,
                 attempts,
                 &observation,
                 started,
                 Some(disconnected),
             )
-            .await?;
-            Ok((response, execution, meta))
+            .await
         },
         || {
             (
@@ -1035,15 +878,7 @@ async fn send_attempts_detached(
             )
         },
     )
-    .await?;
-    Ok((
-        ForwardedUpstream {
-            response,
-            prefix: Vec::new(),
-            execution,
-        },
-        meta,
-    ))
+    .await
 }
 
 /// Applies `stream_options` and guardrail `redactions` once and returns zero-copy

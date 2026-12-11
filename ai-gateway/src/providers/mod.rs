@@ -381,7 +381,6 @@ impl ProviderTransport {
 
 async fn finish_forward_response(
     response: reqwest::Response,
-    prefix: Vec<Bytes>,
     execution: InFlight,
     api_format: ApiFormat,
     route: Route,
@@ -397,9 +396,9 @@ async fn finish_forward_response(
         .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
     {
         observation.record_guardrails_evaluated();
-        return Box::pin(run.execute(response, prefix, guardrails)).await;
+        return Box::pin(run.execute(response, guardrails)).await;
     }
-    Ok(run.relay_passthrough(response, prefix))
+    Ok(run.relay_passthrough(response))
 }
 
 fn has_active_response_guardrails(
@@ -543,9 +542,7 @@ impl InFlight {
         {
             self.capture.suppress_output();
         }
-        let body = self
-            .into_run(&response)
-            .relay_passthrough(response, Vec::new());
+        let body = self.into_run(&response).relay_passthrough(response);
         let mut body = body.into_body().into_data_stream();
         while futures_util::StreamExt::next(&mut body).await.is_some() {}
     }
@@ -622,47 +619,34 @@ enum UnreadableSource {
 }
 
 impl ResponseGuardrailRun {
-    fn relay_passthrough(self, response: reqwest::Response, prefix: Vec<Bytes>) -> Response<Body> {
+    fn relay_passthrough(self, response: reqwest::Response) -> Response<Body> {
         let provider = self.execution.api_format.provider().as_str();
-        let deadline = self.execution.permit.deadline;
-        let stall_timeout = self.execution.stall_timeout;
-        let owner = (
-            self.execution.permit,
-            self.execution.context,
-            self.execution.reservation,
-        );
-        let body = if prefix.is_empty() {
+        build_downstream_response(
+            self.status,
+            self.headers,
             transport::relay(
                 response,
                 provider,
-                deadline,
-                stall_timeout,
-                owner,
+                self.execution.permit.deadline,
+                self.execution.stall_timeout,
+                (
+                    self.execution.permit,
+                    self.execution.context,
+                    self.execution.reservation,
+                ),
                 self.execution.capture,
-            )
-        } else {
-            transport::relay_with_prefix(
-                prefix,
-                response,
-                provider,
-                deadline,
-                stall_timeout,
-                owner,
-                self.execution.capture,
-            )
-        };
-        build_downstream_response(self.status, self.headers, body)
+            ),
+        )
     }
 
     async fn execute(
         mut self,
         response: reqwest::Response,
-        prefix: Vec<Bytes>,
         guardrails: &Guardrails,
     ) -> Result<Response<Body>, ForwardError> {
         let Some(format) = ResponseFormat::from_headers(response.headers()) else {
             return self.fail_closed_or_relay(
-                UnreadableSource::Stream(response, prefix, None),
+                UnreadableSource::Stream(response, Vec::new(), None),
                 BlockReason::Unreadable,
             );
         };
@@ -671,7 +655,6 @@ impl ResponseGuardrailRun {
             ResponseFormat::Sse => MAX_SSE_RESPONSE_GUARDRAIL_BYTES,
         };
         let (raw_bytes, buffer_reservation) = match read_bounded_response(
-            prefix,
             response,
             max_bytes,
             guardrails.memory_budget(),
@@ -910,7 +893,6 @@ const RESPONSE_SEGMENT_BYTES: usize = 64 * 1024;
 /// from the shared memory budget and honoring both the execution deadline and
 /// per-chunk stall timeout.
 async fn read_bounded_response(
-    initial_prefix: Vec<Bytes>,
     mut response: reqwest::Response,
     max_bytes: usize,
     budget: &Arc<tokio::sync::Semaphore>,
@@ -922,18 +904,17 @@ async fn read_bounded_response(
         .map(|length| usize::try_from(length).unwrap_or(usize::MAX));
     if declared.is_some_and(|declared| declared > max_bytes) {
         return BufferedResponse::TooLarge {
-            prefix: initial_prefix,
+            prefix: Vec::new(),
             response,
             reservation: None,
         };
     }
     let Ok(mut reservation) = MemoryReservation::from_budget(budget, 0, "guardrails") else {
-        return BufferedResponse::Busy(initial_prefix);
+        return BufferedResponse::Busy(Vec::new());
     };
     let mut segments: Vec<Bytes> = Vec::new();
     let mut segment: Vec<u8> = Vec::new();
     let mut total = 0usize;
-    let mut prefix_iter = initial_prefix.into_iter();
     let take = |mut segments: Vec<Bytes>, segment: Vec<u8>| {
         if !segment.is_empty() {
             segments.push(Bytes::from(segment));
@@ -941,37 +922,31 @@ async fn read_bounded_response(
         segments
     };
     loop {
-        let chunk = if let Some(prefixed) = prefix_iter.next() {
-            prefixed
-        } else {
-            let chunk_deadline = deadline.min(Instant::now() + stall_timeout);
-            let next = match tokio::time::timeout_at(chunk_deadline, response.chunk()).await {
-                Ok(Ok(next)) => next,
-                Ok(Err(error)) => {
-                    let kind = if error.is_timeout() {
-                        ProviderError::Timeout
-                    } else {
-                        ProviderError::Transport
-                    };
-                    return BufferedResponse::UpstreamError(kind, take(segments, segment));
-                }
-                Err(_) => {
-                    return BufferedResponse::UpstreamError(
-                        ProviderError::Timeout,
-                        take(segments, segment),
-                    );
-                }
-            };
-            let Some(chunk) = next else {
-                return BufferedResponse::Complete(take(segments, segment), reservation);
-            };
-            chunk
+        let chunk_deadline = deadline.min(Instant::now() + stall_timeout);
+        let next = match tokio::time::timeout_at(chunk_deadline, response.chunk()).await {
+            Ok(Ok(next)) => next,
+            Ok(Err(error)) => {
+                let kind = if error.is_timeout() {
+                    ProviderError::Timeout
+                } else {
+                    ProviderError::Transport
+                };
+                return BufferedResponse::UpstreamError(kind, take(segments, segment));
+            }
+            Err(_) => {
+                return BufferedResponse::UpstreamError(
+                    ProviderError::Timeout,
+                    take(segments, segment),
+                );
+            }
+        };
+        let Some(chunk) = next else {
+            return BufferedResponse::Complete(take(segments, segment), reservation);
         };
         total = total.saturating_add(chunk.len());
         if total > max_bytes {
             let mut prefix = take(segments, segment);
             prefix.push(chunk);
-            prefix.extend(prefix_iter);
             return BufferedResponse::TooLarge {
                 prefix,
                 response,
@@ -999,7 +974,6 @@ async fn read_bounded_response(
                 if reservation.try_reserve_body(held, "guardrails").is_err() {
                     let mut partial = take(segments, segment);
                     partial.push(chunk.slice(chunk.len() - rest.len()..));
-                    partial.extend(prefix_iter);
                     return BufferedResponse::Busy(partial);
                 }
                 segment.reserve_exact(capacity - segment.len());

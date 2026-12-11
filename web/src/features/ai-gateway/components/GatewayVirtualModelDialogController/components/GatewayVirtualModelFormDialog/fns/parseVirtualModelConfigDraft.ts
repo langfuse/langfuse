@@ -16,7 +16,6 @@ import type {
 export type VirtualModelConfigDraftErrors = {
   body?: string;
   timeoutMs?: string;
-  ttftTimeoutMs?: string;
   retries?: string;
   headers?: string;
 };
@@ -37,23 +36,13 @@ export function parseVirtualModelConfigDraft(
     draft.bodyRules,
     errors,
   );
-  const timeoutMs = parseOptionalInteger(
-    draft.timeoutMsText,
-    "timeoutMs",
-    errors,
-  );
-  const ttftTimeoutMs = parseOptionalInteger(
-    draft.ttftTimeoutMsText,
-    "ttftTimeoutMs",
-    errors,
-  );
+  const timeoutMs = parseOptionalInteger(draft.timeoutMsText, errors);
   const headers = parseHeaderRules(draft.headerRules, errors);
 
   const candidate: Record<string, unknown> = {
     ...(overrideParams ? { overrideParams } : {}),
     ...(dropParams.length > 0 ? { dropParams } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
     ...(draft.retries > 0 ? { retries: draft.retries } : {}),
     ...(headers ? { headers } : {}),
   };
@@ -84,7 +73,6 @@ function hasConfiguredOverrides(draft: VirtualModelConfigDraft): boolean {
     draft.bodyRules.length > 0 ||
     draft.headerRules.length > 0 ||
     draft.timeoutMsText.trim().length > 0 ||
-    draft.ttftTimeoutMsText.trim().length > 0 ||
     draft.retries > 0
   );
 }
@@ -186,13 +174,12 @@ function parseTypedBodyValue(
 
 function parseOptionalInteger(
   raw: string,
-  field: "timeoutMs" | "ttftTimeoutMs",
   errors: VirtualModelConfigDraftErrors,
 ): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   if (!/^\d+$/.test(trimmed)) {
-    errors[field] = "Enter a whole number";
+    errors.timeoutMs = "Enter a whole number";
     return undefined;
   }
   return Number.parseInt(trimmed, 10);
@@ -245,8 +232,6 @@ function assignSchemaIssue(
     errors.body = message;
   } else if (root === "timeoutMs" && !errors.timeoutMs) {
     errors.timeoutMs = message;
-  } else if (root === "ttftTimeoutMs" && !errors.ttftTimeoutMs) {
-    errors.ttftTimeoutMs = message;
   } else if (root === "retries" && !errors.retries) {
     errors.retries = message;
   } else if (root === "headers" && !errors.headers) {
