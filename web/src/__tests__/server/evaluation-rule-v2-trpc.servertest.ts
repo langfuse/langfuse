@@ -1,7 +1,6 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
@@ -10,14 +9,17 @@ import {
 } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const orgIds: string[] = [];
 let projectId = "";
 let otherProjectId = "";
 let userId = "";
-let session: Session;
+let firstOrg: { id: string; name: string };
+let firstProject: { id: string; name: string; createdAt: Date };
 let caller: ReturnType<typeof appRouter.createCaller>;
 
 function callerFor(callerSession: Session) {
@@ -28,17 +30,35 @@ function callerFor(callerSession: Session) {
   return appRouter.createCaller({ ...ctx, prisma });
 }
 
-function sessionWithProjectRole(role: Role): Session {
-  const [org] = session.user!.organizations;
-  return {
-    ...session,
+function sessionWithProjectRole(
+  role: Role,
+  environment: Partial<Session["environment"]> = {},
+) {
+  return createSession({
     user: {
-      ...session.user!,
-      organizations: [
-        { ...org, projects: org.projects.map((p) => ({ ...p, role })) },
-      ],
+      id: userId,
+      name: "Rule tester",
+      canCreateOrganizations: false,
+      v4BetaEnabled: false,
     },
-  };
+    organizations: [
+      {
+        id: firstOrg.id,
+        role: "OWNER",
+        name: firstOrg.name,
+        aiFeaturesEnabled: true,
+        projects: [
+          {
+            id: firstProject.id,
+            role,
+            name: firstProject.name,
+            createdAt: firstProject.createdAt.toISOString(),
+          },
+        ],
+      },
+    ],
+    environment: { selfHostedInstancePlan: "cloud:hobby", ...environment },
+  });
 }
 
 function experimentDatasetRule(
@@ -84,45 +104,9 @@ beforeAll(async () => {
     data: { id: userId, name: "Rule tester", email: `${userId}@test.dev` },
   });
 
-  session = {
-    expires: "1",
-    user: {
-      id: userId,
-      name: "Rule tester",
-      canCreateOrganizations: false,
-      organizations: [
-        {
-          id: first.org.id,
-          name: first.org.name,
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: true,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: projectId,
-              name: first.project.name,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              metadata: {},
-              createdAt: first.project.createdAt.toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-      v4BetaEnabled: false,
-    },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: "cloud:hobby",
-    },
-  } satisfies Session;
-  caller = callerFor(session);
+  firstOrg = first.org;
+  firstProject = first.project;
+  caller = callerFor(sessionWithProjectRole("ADMIN"));
 });
 
 afterEach(async () => {
@@ -458,6 +442,68 @@ describe("evaluation rule v2 tRPC", () => {
     });
   });
 
+  it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
+    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    try {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 30_000,
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 3_600_001,
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(
+        await prisma.tracingReadinessSettings.findUnique({
+          where: { projectId },
+        }),
+      ).toBeNull();
+
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 120_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      const log = await prisma.auditLog.findFirst({
+        where: {
+          projectId,
+          resourceType: "project",
+          resourceId: projectId,
+          action: "update",
+        },
+      });
+      expect(log?.after).toContain("120000");
+
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
+    } finally {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+      await prisma.tracingReadinessSettings.deleteMany({
+        where: { projectId },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { projectId, resourceType: "project", resourceId: projectId },
+      });
+    }
+  });
+
   it("rejects reads and writes for another project", async () => {
     await expect(
       caller.evalsV2.rules.list({ projectId: otherProjectId }),
@@ -474,5 +520,65 @@ describe("evaluation rule v2 tRPC", () => {
         projectId: otherProjectId,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
+  it("rejects creating or enabling trace rules in legacy write mode", async () => {
+    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+    try {
+      const evaluator = await createEvaluator("Trace transcript evaluator");
+      const traceRuleInput = {
+        ...ruleInput(),
+        targetObject: TopicsTargetObject,
+        evaluatorAssignments: [
+          {
+            evaluatorId: evaluator.id,
+            variableMapping: [
+              {
+                templateVariable: "output",
+                selectedColumnId: "threads",
+                jsonSelector: null,
+              },
+            ],
+          },
+        ],
+      };
+      const leftoverRule = await caller.evalsV2.rules.createTraceTranscriptRule(
+        { ...traceRuleInput, enabled: false },
+      );
+
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+      const legacyCaller = callerFor(
+        sessionWithProjectRole("ADMIN", { v4WriteMode: "legacy" }),
+      );
+
+      await expect(
+        legacyCaller.evalsV2.rules.createTraceTranscriptRule(traceRuleInput),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: expect.stringContaining(
+          "LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy",
+        ),
+      });
+      await expect(
+        legacyCaller.evalsV2.rules.setEnabled({
+          projectId,
+          ruleId: leftoverRule.id,
+          enabled: true,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(
+        prisma.evaluationRule.findMany({
+          where: { projectId },
+          select: { id: true, status: true },
+        }),
+      ).resolves.toEqual([
+        { id: leftoverRule.id, status: JobConfigState.INACTIVE },
+      ]);
+    } finally {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
+    }
   });
 });

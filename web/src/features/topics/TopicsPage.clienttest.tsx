@@ -1,10 +1,20 @@
 import { useState, type ReactNode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
-import { type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
+import { type TopicRunCost } from "./topic-run-labels";
+import { type RouterOutputs } from "@/src/utils/api";
 
 const state = vi.hoisted(() => ({
   canViewTopics: true,
@@ -13,16 +23,18 @@ const state = vi.hoisted(() => ({
   updatedAt: "2026-09-23T12:00:00Z",
   retry: vi.fn(),
   refetchExecution: vi.fn(),
+  queryCosts: vi.fn<() => Promise<Record<string, TopicRunCost>>>(),
   dateRange: undefined as string | undefined,
   executionId: undefined as string | undefined,
+  map: undefined as string | undefined,
   setQueryParams: vi.fn(),
   currentTopics: vi.fn(),
   hasStoredSummaries: true,
   resultsDataAvailable: true,
   mobileHeader: false,
-  resultFacets: [] as Array<{ facetId: string; name: string }>,
-  openAutomaticProcessing: vi.fn(),
+  resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
   push: vi.fn(),
+  replace: vi.fn(),
   openConfigure: vi.fn(),
   canWrite: true,
   facets: [] as TopicFacet[],
@@ -34,10 +46,37 @@ const state = vi.hoisted(() => ({
   rulesError: null as Error | null,
   configurationFailure: null as "settings" | "readiness" | "connections" | null,
   settings: {} as Record<string, unknown>,
-  rules: [] as Array<{ id?: string; facetIds: string[] }>,
+  rules: [] as Array<{
+    id?: string;
+    facetIds: string[];
+    name?: string;
+  }>,
+  queryMapCosts:
+    vi.fn<
+      (input: {
+        projectId: string;
+      }) => Promise<RouterOutputs["topics"]["ruleMapCosts"]>
+    >(),
   maps: undefined as unknown,
+  capture: vi.fn(),
 }));
 
+vi.mock("@/src/features/projects/hooks", () => ({
+  useQueryProject: () => ({
+    project: { id: "project" },
+    organization: { id: "org" },
+  }),
+}));
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
+  usePostHogClientCapture: () => state.capture,
+}));
+
+vi.mock("./useTopicFacetUpdates", () => ({
+  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+}));
+vi.mock("./useOpenTopicsFeedback", () => ({
+  useOpenTopicsFeedback: () => vi.fn(),
+}));
 vi.mock("use-query-params", () => ({
   StringParam: {},
   useQueryParam: () => [undefined, vi.fn()],
@@ -48,8 +87,14 @@ vi.mock("@/src/components/layouts/page-header-controls-slot", () => ({
 }));
 vi.mock("next/router", () => ({
   useRouter: () => ({
-    query: { projectId: "project", executionId: state.executionId },
+    pathname: "/project/[projectId]/topics",
+    query: {
+      projectId: "project",
+      executionId: state.executionId,
+      map: state.map,
+    },
     push: state.push,
+    replace: state.replace,
   }),
 }));
 vi.mock("@/src/components/layouts/Page", () => ({
@@ -80,7 +125,7 @@ vi.mock("@/src/components/table/peek/TablePeekViewTraceDetail", () => ({
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => state.canWrite,
 }));
-vi.mock("@/src/components/error-page", () => ({
+vi.mock("@/src/components/ErrorPage", () => ({
   ErrorPage: ({ message }: { message: string }) => <p>{message}</p>,
 }));
 vi.mock("@/src/features/topics/topicsAccess", () => ({
@@ -99,13 +144,6 @@ vi.mock("./TopicSetupFlowController", () => ({
   }: {
     children: (control: { openSetup: () => void }) => ReactNode;
   }) => children({ openSetup: () => {} }),
-}));
-vi.mock("./AutomaticProcessingDialogController", () => ({
-  AutomaticProcessingDialogController: ({
-    children,
-  }: {
-    children: (control: { openDialog: () => void }) => ReactNode;
-  }) => children({ openDialog: state.openAutomaticProcessing }),
 }));
 vi.mock("./CurrentTopics", () => ({
   useCurrentTopics: (input: {
@@ -141,6 +179,10 @@ vi.mock("./CurrentTopics", () => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     topics: {
+      _def: () => ({ path: ["topics"] }),
+      executionCostBreakdown: {
+        _def: () => ({ path: ["topics", "executionCostBreakdown"] }),
+      },
       facets: {
         useQuery: () => ({
           data: state.facetsLoading ? undefined : state.facets,
@@ -197,6 +239,7 @@ vi.mock("@/src/utils/api", () => ({
             input: {
               operation: "update",
               embeddingConfig: { embeddingDimensions: 1024 },
+              analysis: { label: "Snapshot", filter: [], seed: "seed" },
             },
             facets: [],
             error: null,
@@ -221,6 +264,7 @@ vi.mock("@/src/utils/api", () => ({
                   enabled: true,
                   updatedAt: "2026-11-01T00:00:00Z",
                   lastRefitAt: "2026-11-01T00:00:00Z",
+                  dailyRefitAt: "2026-11-01T04:10:00Z",
                   refresh: { running: false, availableAt: null },
                   ...rule,
                 })),
@@ -229,6 +273,17 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
       ruleSetupStatus: { useQuery: () => ({ data: null }) },
+      ruleMapCosts: {
+        useQuery: (
+          input: { projectId: string },
+          options: { enabled: boolean; staleTime: number },
+        ) =>
+          useQuery({
+            queryKey: ["topics.ruleMapCosts", input],
+            queryFn: () => state.queryMapCosts(input),
+            ...options,
+          }),
+      },
       startRuleSetup: {
         useMutation: () => ({
           isPending: false,
@@ -236,7 +291,25 @@ vi.mock("@/src/utils/api", () => ({
           mutateAsync: vi.fn(),
         }),
       },
+      deleteRule: {
+        useMutation: () => ({
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
+          mutateAsync: vi.fn(),
+        }),
+      },
+      deleteAnalysis: {
+        useMutation: () => ({
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
+          mutateAsync: vi.fn(),
+        }),
+      },
       analysisResults: { useQuery: () => ({}) },
+      // The map picker's preview pane.
+      currentResults: { useQuery: () => ({ isLoading: false }) },
       retry: {
         useMutation: ({ onSuccess }: { onSuccess: () => void }) => ({
           mutate: (input: unknown) => {
@@ -263,6 +336,11 @@ vi.mock("@/src/utils/api", () => ({
       },
     },
     useUtils: () => ({
+      client: {
+        topics: {
+          executionCostBreakdown: { query: state.queryCosts },
+        },
+      },
       topics: {
         modelSettings: { invalidate: vi.fn() },
         maps: { invalidate: vi.fn() },
@@ -272,8 +350,22 @@ vi.mock("@/src/utils/api", () => ({
   },
 }));
 
+function renderTopicsPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(<TopicsPage />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <LayerProvider>{children}</LayerProvider>
+      </QueryClientProvider>
+    ),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  state.queryCosts.mockReset().mockResolvedValue({});
   state.maps = undefined;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-09T12:00:00Z"));
@@ -295,6 +387,7 @@ beforeEach(() => {
   state.updatedAt = "2026-09-23T12:00:00Z";
   state.dateRange = undefined;
   state.executionId = undefined;
+  state.map = undefined;
   state.canWrite = true;
   state.facets = [];
   state.facetsLoading = false;
@@ -312,7 +405,9 @@ beforeEach(() => {
     blockedAt: null,
     blockMessage: null,
   };
-  state.rules = [];
+  // A live map, so the results show; without any map the page offers a new one.
+  state.rules = [{ facetIds: [] }];
+  state.queryMapCosts.mockReset().mockResolvedValue({});
   state.setQueryParams.mockImplementation(
     ({ dateRange }: { dateRange: string }) => {
       state.dateRange = dateRange;
@@ -331,23 +426,23 @@ afterEach(() => {
 
 it("shows Not found instead of the workspace when the Topics gate is closed", () => {
   state.canViewTopics = false;
-  render(<TopicsPage />, { wrapper: LayerProvider });
+  renderTopicsPage();
   expect(screen.getByText("This page is not available.")).toBeTruthy();
   expect(state.currentTopics).not.toHaveBeenCalled();
 });
 
 it("keeps the question picker reachable with the mobile header", () => {
   state.mobileHeader = true;
-  state.resultFacets = [{ facetId: "intent", name: "Intent" }];
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   state.rules = [{ facetIds: ["intent"] }];
-  render(<TopicsPage />);
+  renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
 });
 
 it("refreshes current results through retry and completion for a selected run outside history", () => {
   state.executionId = "execution";
-  const view = render(<TopicsPage />, { wrapper: LayerProvider });
-  const status = screen.getByRole("dialog", { name: "Regenerate topics" });
+  const view = renderTopicsPage();
+  const status = screen.getByRole("dialog", { name: "Snapshot · Snapshot" });
   fireEvent.click(within(status).getByRole("button", { name: "Resume run" }));
   expect(state.retry).toHaveBeenCalledWith({
     projectId: "project",
@@ -388,13 +483,22 @@ const facet = (id: string, versions: number[]): TopicFacet => ({
     prompt: "",
     createdAt: "2026-10-01T00:00:00Z",
   })),
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 });
-const execution = (status: string, operation: "process" | "update") => ({
-  id: `${operation}-${status}`,
+const execution = (status: string, summarizes: boolean) => ({
+  id: `${summarizes ? "summarizing" : "grouping"}-${status}`,
   status,
   createdAt: "2026-10-09T11:00:00Z",
   updatedAt: "2026-10-09T11:00:00Z",
-  input: { operation },
+  input: {
+    operation: "update",
+    analysis: {
+      label: "Snapshot",
+      filter: [],
+      seed: "seed",
+      ...(summarizes ? { summarize: { limit: 10, selection: "latest" } } : {}),
+    },
+  },
   facets: [],
 });
 function withSummaries() {
@@ -406,6 +510,92 @@ function withSummaries() {
   state.rules = [{ facetIds: ["intent", "outcome"] }];
 }
 
+it.each(["live map", "snapshot"])(
+  "loads a %s cost on opening the picker and reuses it on reopen",
+  async (kind) => {
+    withSummaries();
+    state.queryMapCosts.mockResolvedValue({ "rule-0": 0 });
+    state.queryCosts.mockResolvedValue({
+      snapshot: { summaries: null, naming: 0.13 },
+    });
+    if (kind === "snapshot") {
+      state.maps = {
+        rules: [],
+        analyses: [
+          {
+            id: "snapshot",
+            label: "Checkout snapshot",
+            facetIds: ["intent"],
+            filter: [],
+            status: "completed",
+            createdAt: state.updatedAt,
+            updatedAt: state.updatedAt,
+            timeRange: {
+              from: new Date("2026-09-22"),
+              to: new Date("2026-09-23"),
+            },
+            traceCount: 20,
+          },
+        ],
+      };
+      state.map = "snapshot_snapshot";
+    }
+    renderTopicsPage();
+    const trigger = screen.getByRole("button", { name: /Topic map:/ });
+    expect(state.queryMapCosts).not.toHaveBeenCalled();
+    expect(state.queryCosts).not.toHaveBeenCalled();
+
+    const cost = kind === "snapshot" ? "~$0.13" : "~$0.00";
+    fireEvent.click(trigger);
+    expect(await screen.findByText(cost)).toBeVisible();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("dialog", { name: "Topic maps" })).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByText(cost)).toBeVisible();
+    expect(state.queryMapCosts).toHaveBeenCalledTimes(
+      kind === "live map" ? 1 : 0,
+    );
+    expect(state.queryCosts).toHaveBeenCalledTimes(kind === "snapshot" ? 1 : 0);
+  },
+);
+
+it("keeps settled costs visible while fetching the final cost of a completed run", async () => {
+  withSummaries();
+  const settled = execution("completed", true);
+  const unpriced = { ...settled, id: "unpriced" };
+  const active = execution("running", false);
+  state.executions = [settled, unpriced, active];
+  const finalCosts = Promise.withResolvers<Record<string, TopicRunCost>>();
+  state.queryCosts
+    .mockResolvedValueOnce({
+      [settled.id]: { summaries: 0, naming: null },
+      [active.id]: { summaries: null, naming: 0.12 },
+    })
+    .mockReturnValueOnce(finalCosts.promise);
+  const view = renderTopicsPage();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+  expect(await screen.findByText("~$0.12")).toBeVisible();
+
+  state.executions = [settled, unpriced, { ...active, status: "completed" }];
+  view.rerender(<TopicsPage />);
+  expect(screen.getByText("~$0.00")).toBeVisible();
+  expect(screen.getByText("Unavailable")).toBeVisible();
+  expect(screen.getByText("Loading…")).toBeVisible();
+  expect(state.queryCosts).toHaveBeenLastCalledWith(
+    {
+      projectId: "project",
+      executionIds: [active.id],
+      includeSummaryCosts: false,
+    },
+    expect.anything(),
+  );
+  finalCosts.resolve({
+    [active.id]: { summaries: null, naming: 0.34 },
+  });
+  expect(await screen.findByText("~$0.34")).toBeVisible();
+});
+
 it.each([
   ["no facets", () => []],
   ["facets", () => [facet("intent", [1])]],
@@ -415,13 +605,13 @@ it.each([
     state.facets = facets();
     state.facetsLoading = true;
     state.executions = undefined;
-    const view = render(<TopicsPage />, { wrapper: LayerProvider });
+    const view = renderTopicsPage();
     expect(screen.queryByTestId("current-topics")).toBeNull();
     expect(state.currentTopics).toHaveBeenCalled();
     const { refreshAfter } = state.currentTopics.mock.lastCall![0];
 
     state.facetsLoading = false;
-    state.executions = [execution("completed", "update")];
+    state.executions = [execution("completed", false)];
     view.rerender(<TopicsPage />);
     expect(screen.getByTestId("current-topics")).toBeInTheDocument();
     expect(state.workspaceMounts).toBe(1);
@@ -431,18 +621,16 @@ it.each([
   },
 );
 
-it("puts New live map and New snapshot first in the menu", async () => {
+it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
   withSummaries();
-  render(<TopicsPage />, { wrapper: LayerProvider });
+  renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
   const items = await screen.findAllByRole("menuitem");
-  // The selected live map adds Refresh map after the create entries.
   expect(items.map((item) => item.textContent)).toEqual([
-    "New live map",
-    "New snapshot",
-    expect.stringMatching(/^Refresh map/),
     "History",
     "Settings",
+    "Refresh mapTurn on Topics in Settings to refresh this map.",
+    "Delete live map",
   ]);
 });
 
@@ -464,12 +652,13 @@ it.each([
         enabled: true,
         updatedAt: "2026-11-01T00:00:00Z",
         lastRefitAt: "2026-11-01T00:00:00Z",
+        dailyRefitAt: "2026-11-01T04:10:00Z",
         refresh: { availableAt: null, running: false },
       },
     ],
     analyses: [],
   };
-  render(<TopicsPage />, { wrapper: LayerProvider });
+  renderTopicsPage();
   const editMap = screen.getByRole("button", { name: "Edit map" });
   expect(editMap).toHaveProperty("disabled", !canWrite);
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
@@ -477,29 +666,99 @@ it.each([
   expect(items.some((item) => item.textContent?.startsWith("Edit map"))).toBe(
     false,
   );
-  // Every action stays visible; without write access it is disabled with a reason.
-  for (const label of ["New live map", "New snapshot"]) {
-    const item = items.find((candidate) =>
-      candidate.textContent?.startsWith(label),
-    );
-    expect(item).toBeDefined();
-    expect(item!.getAttribute("aria-disabled")).toBe(canWrite ? null : "true");
-    expect(item!.getAttribute("title")).toBe(
-      canWrite ? null : "You need permission to edit Topics.",
-    );
-    expect(item!.textContent).toBe(
-      canWrite ? label : `${label}You need permission to edit Topics.`,
-    );
-  }
 });
+
+it("offers creating maps in the menu while onboarding hides the map picker", async () => {
+  withSummaries();
+  // Configured but off, and no summaries stored yet.
+  state.settings = { ...state.settings, enabled: false };
+  state.hasStoredSummaries = false;
+  renderTopicsPage();
+  expect(screen.queryByRole("button", { name: /Topic map:/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  const items = await screen.findAllByRole("menuitem");
+  // Creating needs Topics on, so both entries say why they're disabled.
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New live mapTurn on Topics in Settings to create live maps.",
+    "New snapshotTurn on Topics in Settings to create snapshots.",
+    "History",
+    "Settings",
+  ]);
+});
+
+it("offers a new live map after the project's last map is deleted", async () => {
+  withSummaries();
+  // Topics stays on and keeps its facets and summaries without any map.
+  state.settings = { ...state.settings, enabled: true };
+  state.rules = [];
+  renderTopicsPage();
+  expect(screen.queryByTestId("current-topics")).toBeNull();
+  expect(screen.getByRole("button", { name: "New live map" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New live map",
+    "New snapshot",
+    "History",
+    "Settings",
+  ]);
+});
+
+it.each([
+  { access: "with topics:CUD", canWrite: true },
+  { access: "without topics:CUD", canWrite: false },
+])(
+  "offers map actions and creating maps in the map picker $access",
+  async ({ canWrite }) => {
+    withSummaries();
+    state.canWrite = canWrite;
+    // A refresh needs automatic processing on.
+    state.settings = { ...state.settings, enabled: true };
+    renderTopicsPage();
+    fireEvent.click(screen.getByRole("button", { name: "Topic map: Rule" }));
+    const picker = within(
+      await screen.findByRole("dialog", { name: "Topic maps" }),
+    );
+    // Every entry stays visible; without write access it is disabled and says why on screen.
+    for (const name of [/^New live map/, /^New snapshot/]) {
+      const entry = picker.getByRole("button", { name });
+      expect(entry).toHaveProperty("disabled", !canWrite);
+      expect(
+        entry.textContent?.includes("You need permission to edit Topics."),
+      ).toBe(!canWrite);
+    }
+    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
+    const refreshItem = await screen.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    expect(refreshItem.getAttribute("aria-disabled") === "true").toBe(
+      !canWrite,
+    );
+    const deleteItem = screen.getByRole("menuitem", {
+      name: /^Delete live map/,
+    });
+    expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
+  },
+);
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;
-  const view = render(<TopicsPage />, { wrapper: LayerProvider });
+  const view = renderTopicsPage();
   expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
   expect(screen.queryByTestId("current-topics")).toBeNull();
   state.hasStoredSummaries = true;
   view.rerender(<TopicsPage />);
   expect(screen.getByTestId("current-topics")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Set up topics" })).toBeNull();
+  // The page view keeps the state it first showed, once per mount.
+  const context = { projectId: "project", orgId: "org", isV4: true };
+  const events = state.capture.mock.calls.map(([event]) => event);
+  expect(events.filter((event) => event === "topics:page_viewed")).toHaveLength(
+    1,
+  );
+  expect(state.capture).toHaveBeenCalledWith(
+    "topics:page_viewed",
+    expect.objectContaining({ ...context, pageState: "landing" }),
+  );
 });

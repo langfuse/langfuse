@@ -4,7 +4,10 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { TooManyRequestsError } from "../../errors/TooManyRequestsError";
-import { TOPICS_MAX_SELECTION_RANGE_MS } from "../../topics";
+import {
+  TOPIC_RULE_REFRESH_COOLDOWN_MS,
+  TOPICS_MAX_SELECTION_RANGE_MS,
+} from "../../topics";
 import { redis } from "../redis/redis";
 import { getEnabledTopicsModels } from "./model-config";
 import {
@@ -15,8 +18,7 @@ import {
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
-
-export const TOPIC_RULE_REFRESH_COOLDOWN_MS = 15 * 60_000;
+import { isTopicRuleInFacetBackfill } from "./facet-updates";
 
 export type TopicRuleRefreshStatus = {
   /** When the next manual refresh may start; null when it may start now. */
@@ -29,12 +31,19 @@ export type TopicRuleRefreshStatus = {
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
 
+export async function clearTopicRuleRefreshCooldown(
+  projectId: string,
+  ruleId: string,
+): Promise<void> {
+  await redis?.del(cooldownKey(projectId, ruleId));
+}
+
 /** The refresh status of each rule, in order; setup's fits are not refreshes. */
 export async function getTopicRuleRefreshStatuses(
   projectId: string,
   ruleIds: string[],
 ): Promise<TopicRuleRefreshStatus[]> {
-  if (!ruleIds.length) return [];
+  if (ruleIds.length === 0) return [];
   const [open, cooldowns, setups] = await Promise.all([
     prisma.topicClusteringRun.findMany({
       where: {
@@ -97,6 +106,10 @@ export async function startTopicRuleRefresh({
     throw new LangfuseConflictError(
       "This map's first topics are still being built.",
     );
+  if (await isTopicRuleInFacetBackfill(projectId, ruleId))
+    throw new LangfuseConflictError(
+      "This map is being updated to new facet versions.",
+    );
   const openRuns = await prisma.topicClusteringRun.count({
     where: { projectId, ruleId, status: { in: ["pending", "running"] } },
   });
@@ -114,7 +127,7 @@ export async function startTopicRuleRefresh({
       ? [{ facetId: facet.id, facetVersion: version }]
       : [];
   });
-  if (!facets.length)
+  if (facets.length === 0)
     throw new InvalidRequestError("This map has no questions to refresh.");
   const runs = facets.map((facet) => ({
     ...facet,
@@ -135,7 +148,7 @@ export async function startTopicRuleRefresh({
   );
   if (claimed !== "OK")
     throw new TooManyRequestsError(
-      "This map was refreshed less than 15 minutes ago.",
+      `This map was refreshed less than ${TOPIC_RULE_REFRESH_COOLDOWN_MS / 60_000} minutes ago.`,
     );
   try {
     for (const run of runs) {

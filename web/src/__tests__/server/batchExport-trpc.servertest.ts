@@ -15,6 +15,7 @@ import {
   BatchTableNames,
   type Plan,
 } from "@langfuse/shared";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const __orgIds: string[] = [];
 
@@ -34,44 +35,31 @@ function makeSession(
     projectRole = "MEMBER",
     v4BetaEnabled = false,
   } = opts;
-  return {
-    expires: "1",
+  return createSession({
     user: {
       id: "user-test",
-      canCreateOrganizations: true,
       name: "Test User",
       v4BetaEnabled,
-      organizations: [
-        {
-          id: orgId,
-          name: orgName,
-          role: "MEMBER",
-          plan,
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: projectId,
-              role: projectRole,
-              retentionDays: null,
-              deletedAt: null,
-              hasTraces: false,
-              name: projectName,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
       featureFlags: testFeatureFlags({ templateFlag: false }),
     },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: plan,
-    },
-  };
+    organizations: [
+      {
+        id: orgId,
+        role: "MEMBER",
+        name: orgName,
+        plan,
+        projects: [
+          {
+            id: projectId,
+            role: projectRole,
+            retentionDays: null,
+            name: projectName,
+          },
+        ],
+      },
+    ],
+    environment: { selfHostedInstancePlan: plan },
+  });
 }
 
 const exportInput = (projectId: string) => ({
@@ -465,6 +453,46 @@ describe("batchExport tRPC – useEventsTable snapshot", () => {
       tableName: "sessions",
       useEventsTable: false,
     });
+  });
+});
+
+describe("batchExport tRPC – row limit", () => {
+  afterAll(async () => {
+    await prisma.organization.deleteMany({
+      where: { id: { in: __orgIds } },
+    });
+  });
+
+  it("persists the picked row limit into the query the worker reads", async () => {
+    const { project, org } = await createOrgProjectAndApiKey();
+    __orgIds.push(org.id);
+
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: makeSession(org.id, org.name, project.id, project.name, {
+          projectRole: "OWNER",
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+
+    await caller.batchExport.create({
+      projectId: project.id,
+      name: "traces export 50k",
+      query: {
+        tableName: BatchTableNames.Traces,
+        filter: null,
+        orderBy: null,
+        rowLimit: 50_000,
+      },
+      format: BatchExportFileFormat.CSV,
+    });
+
+    const job = await prisma.batchExport.findFirst({
+      where: { projectId: project.id, name: "traces export 50k" },
+    });
+    expect(job?.query).toMatchObject({ rowLimit: 50_000 });
   });
 });
 

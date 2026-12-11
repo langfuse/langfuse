@@ -382,7 +382,7 @@ export const NumberWithLongDescription = meta.story({
   name: "(Test) Number with long description",
   args: {
     title: "Total count observations",
-    description: "Shows the count of Observations",
+    description: "Shows the count of Observations in the selected time range",
     metric: undefined,
     content: { type: "number", value: 106677 },
   },
@@ -392,7 +392,9 @@ export const NumberWithLongDescription = meta.story({
     </div>
   ),
   play: async ({ canvas }) => {
-    const description = canvas.getByText("Shows the count of Observations");
+    const description = canvas.getByText(
+      "Shows the count of Observations in the selected time range",
+    );
     await expect(description).toBeVisible();
     const heading = canvas.getByRole("heading", {
       name: "Total count observations",
@@ -433,6 +435,33 @@ export const SelectControl = meta.story({
         onValueChange: fn(),
       },
     ],
+  },
+});
+
+export const ToggleTabsAndFilter = meta.story({
+  args: {
+    title: "Spend",
+    metric: undefined,
+    filter: {
+      label: "Selected users",
+      items: [
+        { value: "anna", label: "Anna Rossi" },
+        { value: "ben", label: "Ben Okafor" },
+        { value: "cara", label: "Cara Lind" },
+        { value: "dan", label: "Dan Weber" },
+      ],
+      onRemove: fn(),
+    },
+    tabs: {
+      value: "day",
+      variant: "toggle",
+      options: [
+        { value: "day", label: "Daily" },
+        { value: "week", label: "Weekly" },
+        { value: "month", label: "Monthly" },
+      ],
+      onValueChange: fn(),
+    },
   },
 });
 
@@ -483,14 +512,14 @@ export const ConsistentHeaderHeight = meta.story({
         select.top + select.height / 2 - heading.top - heading.height / 2,
       ),
     ).toBeLessThan(1);
-    const menuButton = canvas.getByRole("button", { name: "Widget actions" });
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
     menuButton.focus();
     await expect(menuButton).toBeVisible();
     const menu = menuButton.getBoundingClientRect();
-    await expect(menu.left).toBeLessThan(select.right);
-    await expect(menu.right).toBeGreaterThan(select.left);
-    await expect(menu.top).toBeLessThan(select.bottom);
-    await expect(menu.bottom).toBeGreaterThan(select.top);
+    await expect(menu.left).toBeGreaterThanOrEqual(select.right);
+    await expect(
+      Math.abs(menu.top + menu.height / 2 - heading.top - heading.height / 2),
+    ).toBeLessThan(1);
     await userEvent.click(menuButton);
     await waitFor(async () => {
       await expect(

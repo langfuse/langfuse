@@ -34,15 +34,28 @@ impl RelayOutcome {
 pub(crate) enum InputOmissionReason {
     SizeLimit,
     ContentEncoding,
-    InvalidJson,
     RecordLimit,
     TelemetryBuffer,
+    /// Refused before an active `REDACT` or `ENFORCE` guardrail could rewrite the input.
+    Guardrail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct InputOmission {
     pub reason: InputOmissionReason,
     pub body_bytes: usize,
+}
+
+/// A request the gateway refused before it reached the provider.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct GatewayRejection {
+    /// The HTTP status the caller received.
+    pub status: u16,
+    #[serde(skip)]
+    pub origin: crate::observability::ErrorOrigin,
+    /// The bounded `error.reason` of the gateway's own request telemetry.
+    pub reason: &'static str,
+    pub message: String,
 }
 
 #[derive(Serialize)]
@@ -59,12 +72,20 @@ pub(crate) struct InferenceFacts {
     pub response_body_bytes: u64,
     pub metadata: Value,
     pub outcome: RelayOutcome,
+    /// The caller left before the response, which the gateway still read to its end.
+    pub client_disconnected: bool,
+    /// `usage_details` holds the gateway's estimate for counts the provider never reported.
+    pub usage_estimated: bool,
+    /// What a spend-limited key was charged, priced from the model's tiers. The
+    /// generation carries it so Langfuse stores the amount the limit counted.
+    pub charged_cost_details: Option<crate::spend::UsageCostType>,
+    pub rejection: Option<GatewayRejection>,
     #[serde(flatten)]
     pub inference: ProviderFacts,
 }
 
 /// Provider adapters fill this common envelope without translating native payloads.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct ProviderFacts {
     pub model: Option<String>,
     pub requested_model: Option<String>,

@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   type ClickhouseQueryOpts,
 } from "../../../server/repositories/clickhouse";
@@ -6,6 +7,7 @@ import { type PreferredClickhouseService } from "../../../server/clickhouse/clie
 import { QueryBuilder } from "./queryBuilder";
 import { type QueryType, type ViewVersion } from "../types";
 import { env } from "../../../env";
+import type { Condition } from "../../../server/repositories/events-predicate";
 import {
   queryWindowFromRange,
   type QueryWindow,
@@ -25,6 +27,8 @@ export type PreparedQuery = {
 
 export async function prepareExecuteQuery(opts: {
   projectId: string;
+  /** Row conditions over the events rows, for `QueryBuilder.build`. */
+  extraEventsConditions?: readonly Condition[];
   query: QueryType;
   version?: ViewVersion;
   enableSingleLevelOptimization?: boolean;
@@ -46,6 +50,7 @@ export async function prepareExecuteQuery(opts: {
     projectId,
     enableSingleLevelOptimization ||
       env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION === "true",
+    opts.extraEventsConditions,
   );
 
   // v2 score views are score-based, but can add events_core joins for
@@ -105,13 +110,16 @@ export async function executeQuery(
   query: QueryType,
   version: ViewVersion = "v1",
   enableSingleLevelOptimization = false,
-  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings">,
+  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings"> & {
+    extraEventsConditions?: readonly Condition[];
+  },
 ): Promise<Array<Record<string, unknown>>> {
   const prepared = await prepareExecuteQuery({
     projectId,
     query,
     version,
     enableSingleLevelOptimization,
+    extraEventsConditions: options?.extraEventsConditions,
   });
 
   const chOpts = toClickhouseQueryOpts(prepared);

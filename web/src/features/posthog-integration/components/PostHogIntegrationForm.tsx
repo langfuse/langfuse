@@ -3,18 +3,17 @@ import {
   validateExportSource,
   type ExportSourceContext,
 } from "@langfuse/shared";
-import { ExternalLink } from "@langfuse/icons";
 import { useMemo } from "react";
 import { useWatch } from "react-hook-form";
 import { type z } from "zod";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { ExportSourceHelp } from "@/src/features/analytics-integrations/components/ExportSourceHelp/ExportSourceHelp";
 import { createForm } from "@/src/components/design-system/factories/createForm";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import {
   getExportSourceFieldState,
@@ -211,31 +210,9 @@ export function PostHogIntegrationForm({
             )}
           </PostHogForm.Field>
           {showExportSourceField ? (
-            <CustomTooltip
-              placement="bottom"
-              content={
-                <div className="space-y-2 py-1.5">
-                  {exportSourceOptions.map((option) => (
-                    <div key={option.value} className="space-y-0.5">
-                      <div className="font-bold">{option.label}</div>
-                      <div className="text-muted-foreground text-xs">
-                        {option.description}
-                      </div>
-                    </div>
-                  ))}
-                  <div className="border-t pt-2">
-                    <a
-                      href="https://langfuse.com/integrations/analytics/posthog#migrate-export-source"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-muted-foreground hover:text-primary inline-flex items-center gap-1 text-xs hover:underline"
-                    >
-                      For further information see
-                      <ExternalLink size="sm" />
-                    </a>
-                  </div>
-                </div>
-              }
+            <ExportSourceHelp
+              options={exportSourceOptions}
+              docsHref="https://langfuse.com/integrations/analytics/posthog#migrate-export-source"
             >
               {({ getTriggerProps }) => (
                 <PostHogForm.Field
@@ -269,19 +246,15 @@ export function PostHogIntegrationForm({
                   )}
                 </PostHogForm.Field>
               )}
-            </CustomTooltip>
+            </ExportSourceHelp>
           ) : null}
           {!exportSourceValidation.ok ? (
-            <Alert variant="destructive">
-              <Alert.Title>
-                Saved export source is no longer available
-              </Alert.Title>
-              <Alert.Description>
-                {getExportSourceUnavailableMessage(
-                  exportSourceValidation.reason,
-                )}
-              </Alert.Description>
-            </Alert>
+            <Banner
+              variant="error"
+              title="Saved export source is no longer available"
+            >
+              {getExportSourceUnavailableMessage(exportSourceValidation.reason)}
+            </Banner>
           ) : null}
           <PostHogForm.Field name="enabled" label="Enabled">
             {(field) => (

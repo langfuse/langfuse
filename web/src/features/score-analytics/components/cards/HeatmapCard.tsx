@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import {
   Card,
   CardContent,
@@ -143,12 +142,18 @@ export function HeatmapCard() {
   const { data, isLoading, params, getColorForScore } = useScoreAnalytics();
 
   // Compute max value for color scaling (must be before early returns)
-  const maxValue =
-    data?.heatmap && data.heatmap.cells && data.heatmap.cells.length > 0
-      ? "maxValue" in data.heatmap && typeof data.heatmap.maxValue === "number"
-        ? data.heatmap.maxValue
-        : Math.max(...data.heatmap.cells.map((c: HeatmapCell) => c.value))
-      : 0;
+  const maxValue = (() => {
+    if (!data?.heatmap?.cells || data.heatmap.cells.length === 0) {
+      return 0;
+    }
+    if (
+      "maxValue" in data.heatmap &&
+      typeof data.heatmap.maxValue === "number"
+    ) {
+      return data.heatmap.maxValue;
+    }
+    return Math.max(...data.heatmap.cells.map((c: HeatmapCell) => c.value));
+  })();
 
   // Create color function using score1's color (must be before early returns)
   const getColor = useCallback(
@@ -224,8 +229,6 @@ export function HeatmapCard() {
             rows={10}
             cols={10}
             cellHeight={Math.floor(200 / 10)}
-            showLabels={true}
-            showAxisLabels={true}
           />
           <p className="text-muted-foreground text-center text-sm">
             Select a second score to view comparison heatmap
@@ -252,6 +255,36 @@ export function HeatmapCard() {
   })();
   const calculatedCellHeight = Math.floor(200 / numRows);
 
+  const heatmapRowCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "rows" in heatmap) {
+      return heatmap.rows;
+    }
+    return 0;
+  })();
+
+  const heatmapColCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "cols" in heatmap) {
+      return heatmap.cols;
+    }
+    return 0;
+  })();
+
+  const emptySkeletonColCount = (() => {
+    if (dataType === "NUMERIC") {
+      return 10;
+    }
+    if (heatmap && "cols" in heatmap) {
+      return heatmap.cols;
+    }
+    return 10;
+  })();
+
   return (
     <Card>
       <CardHeader>
@@ -269,15 +302,7 @@ export function HeatmapCard() {
               </CardTitle>
               <CardDescription>{description}</CardDescription>
             </div>
-            {hasData && (
-              <HeatmapLegend
-                min={0}
-                max={maxValue}
-                scoreNumber={1}
-                orientation="horizontal"
-                steps={5}
-              />
-            )}
+            {hasData && <HeatmapLegend min={0} max={maxValue} />}
           </div>
           {/* Placeholder to align with tabs in other cards */}
           <div className="h-10" />
@@ -286,29 +311,15 @@ export function HeatmapCard() {
       <CardContent className="flex flex-1 flex-col items-center gap-4 pl-0">
         {hasData ? (
           <Heatmap
-            height="100%"
             cellHeight={calculatedCellHeight}
             data={heatmap.cells}
-            rows={
-              dataType === "NUMERIC"
-                ? 10
-                : "rows" in heatmap
-                  ? (heatmap.rows as number)
-                  : 0
-            }
-            cols={
-              dataType === "NUMERIC"
-                ? 10
-                : "cols" in heatmap
-                  ? (heatmap.cols as number)
-                  : 0
-            }
+            rows={heatmapRowCount}
+            cols={heatmapColCount}
             rowLabels={heatmap.rowLabels}
             colLabels={heatmap.colLabels}
             xAxisLabel={`${score2?.name} (${score2?.source})`}
             yAxisLabel={`${score1.name} (${score1.source})`}
             getColor={getColor}
-            showValues={false}
             renderTooltip={(cell) => (
               <HeatmapTooltipContent
                 cell={cell}
@@ -324,16 +335,8 @@ export function HeatmapCard() {
         ) : (
           <HeatmapSkeleton
             rows={numRows}
-            cols={
-              dataType === "NUMERIC"
-                ? 10
-                : heatmap && "cols" in heatmap
-                  ? (heatmap.cols as number)
-                  : 10
-            }
+            cols={emptySkeletonColCount}
             cellHeight={calculatedCellHeight}
-            showLabels={true}
-            showAxisLabels={true}
           />
         )}
       </CardContent>

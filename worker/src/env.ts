@@ -1,6 +1,27 @@
 import { removeEmptyEnvVariables } from "@langfuse/shared";
 import { langfuseS3EventKeyMaxSegmentBytesSchema } from "@langfuse/shared/src/env";
 import { z } from "zod";
+import { isProjectSelected } from "./utils/projectSelection";
+
+/** A comma-separated list of project IDs. */
+const projectIdList = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+
+/** A comma-separated list of project IDs, or "*" alone for every project. */
+const projectIdListOrAll = projectIdList.refine(
+  (ids) => !ids.includes("*") || ids.length === 1,
+  {
+    message:
+      'Use "*" alone to select all projects, or a comma-separated list of project IDs',
+  },
+);
 
 const EnvSchema = z.object({
   BUILD_ID: z.string().optional(),
@@ -64,15 +85,7 @@ const EnvSchema = z.object({
   // CHB's resource-server identifier. Defaulted because it is the same value
   // in every CHB tenant, and overridable in case that stops being true.
   CLICKHOUSE_BILLING_AUTH0_AUDIENCE: z.string().default("billing-api"),
-  // Compares each metered Stripe interval with the billable_events ledger and
-  // reports the gap. Requires the ledger table, which only Langfuse Cloud has;
-  // keep in sync with web/src/env.mjs.
-  LANGFUSE_BILLING_LEDGER_SHADOW_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
 
-  LANGFUSE_CACHE_AUTOMATIONS_ENABLED: z.enum(["true", "false"]).default("true"),
-  LANGFUSE_CACHE_AUTOMATIONS_TTL_SECONDS: z.coerce.number().default(60),
   LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).default("false"),
   LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
   LANGFUSE_S3_BATCH_EXPORT_PREFIX: z.string().default(""),
@@ -114,7 +127,11 @@ const EnvSchema = z.object({
     .positive()
     .default(24),
   BATCH_EXPORT_S3_PART_SIZE_MIB: z.coerce.number().min(5).max(100).default(10),
-  BATCH_ACTION_EXPORT_ROW_LIMIT: z.coerce.number().positive().default(50_000),
+  // ClickHouse formats events CSV/JSON/JSONL exports (no comments column) for
+  // all projects except these, which keep the JS format with comments.
+  // "*" turns it off for all projects.
+  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
+    projectIdListOrAll,
   LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT: z.coerce
     .number()
     .positive()
@@ -133,27 +150,25 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
+  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("ts"),
+  // Projects that use Rust while the deployment default is TypeScript.
+  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: projectIdList,
+  // Share of TypeScript-processed OTEL batches that the Rust path also
+  // processes, into events_native_test, for comparison.
+  LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(0),
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: z
-    .string()
-    .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    )
-    .refine((ids) => !ids.includes("*") || ids.length === 1, {
-      message:
-        'Use "*" alone to select all projects, or a comma-separated list of project IDs',
-    }),
-  // Cloud only: records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
-  LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("false"),
+  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdListOrAll,
+  // Records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
+  LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
-    .default("false"),
+    .default("true"),
   // How long a trace's Redis bounds survive its latest activity; late spans merge within it.
   LANGFUSE_TRACE_DISPATCH_BOUNDS_TTL_MS: z.coerce
     .number()
@@ -168,16 +183,6 @@ const EnvSchema = z.object({
     .positive()
     .max(1_000)
     .default(120),
-  // Experiment: also records traces without a matching rule, by deterministic trace-ID sample.
-  LANGFUSE_EVENTS_DISPATCH_SAMPLING_RATE_EXPERIMENTAL: z.coerce
-    .number()
-    .min(0)
-    .max(1)
-    .default(0),
-  // Experiment: read and store every dispatched trace, enqueueing consumers only where rules apply.
-  LANGFUSE_EVENTS_DISPATCH_STORE_ALL_EXPERIMENTAL: z
-    .enum(["true", "false"])
-    .default("false"),
   QUEUE_CONSUMER_TOPICS_TRACE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
@@ -187,13 +192,16 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
-  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
+  // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
+  LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  // Rendered transcript characters per Topics summary request; ~200k-220k o200k tokens at typical density.
+  LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
     .int()
-    .min(0)
-    .max(23)
-    .default(4),
+    .positive()
+    .default(800_000),
   LANGFUSE_SECONDARY_OTEL_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z
     .string()
     .optional(),
@@ -206,6 +214,13 @@ const EnvSchema = z.object({
     .positive()
     .default(5),
   LANGFUSE_SECONDARY_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z.string().optional(),
+  // Sends `date_time_input_format = best_effort` with the ClickHouse writer's
+  // JSONEachRow inserts. ClickHouse before 26.5 defaults to `basic`, which
+  // rejects a datetime string that carries a zone such as `Z` or `+02:00` and
+  // fails the whole insert. Set to "false" to keep the server's own setting.
+  LANGFUSE_CLICKHOUSE_BEST_EFFORT_DATETIME_PARSING: z
+    .enum(["true", "false"])
+    .default("true"),
   LANGFUSE_INGESTION_CLICKHOUSE_WRITE_BATCH_SIZE: z.coerce
     .number()
     .positive()
@@ -222,10 +237,11 @@ const EnvSchema = z.object({
   LANGFUSE_USE_AZURE_BLOB: z.enum(["true", "false"]).default("false"),
 
   CLICKHOUSE_URL: z.url(),
-  CLICKHOUSE_USER: z.string(),
+  // Required unless CLICKHOUSE_AUTH_MODE is jwt; validated in the shared env.
+  CLICKHOUSE_USER: z.string().optional(),
   CLICKHOUSE_CLUSTER_NAME: z.string().default("default"),
   CLICKHOUSE_DB: z.string().default("default"),
-  CLICKHOUSE_PASSWORD: z.string(),
+  CLICKHOUSE_PASSWORD: z.string().optional(),
   CLICKHOUSE_CLUSTER_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_EVAL_CREATOR_LIMITER_DURATION: z.coerce
     .number()
@@ -340,6 +356,13 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED: z
+    .enum(["true", "false"])
+    .optional(),
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: z.enum(["true", "false"]).optional(),
+  LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: z
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
@@ -466,12 +489,6 @@ const EnvSchema = z.object({
 
   // Comma-separated list of project IDs to exclude from experiment backfill processing
   LANGFUSE_EXPERIMENT_BACKFILL_EXCLUDE_PROJECT_IDS: z
-    .string()
-    .optional()
-    .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),
-
-  // Comma-separated list of project IDs to exclude from event propagation dual-write
-  LANGFUSE_EVENT_PROPAGATION_EXCLUDE_PROJECT_IDS: z
     .string()
     .optional()
     .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),
@@ -664,6 +681,12 @@ const EnvSchema = z.object({
     .positive()
     .default(10_000), // Max items (media files) to process per batch
 
+  // Deletes stored events-dispatch transcripts older than three days. Off until
+  // enabled so workers do not list the bucket by default.
+  LANGFUSE_EVENTS_DISPATCH_TRANSCRIPT_CLEANER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+
   // Batch Trace Deletion Cleaner configuration
   LANGFUSE_BATCH_TRACE_DELETION_CLEANER_ENABLED: z
     .enum(["true", "false"])
@@ -854,6 +877,39 @@ export const v4ForceDirectOtelWrite = (envValue: ParsedEnv): boolean =>
 const v4AllowPreviewOptIn = (envValue: ParsedEnv): boolean =>
   envValue.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
 
+const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
+  const usesRust =
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" ||
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS.length > 0;
+  if (
+    usesRust &&
+    parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED !== "true"
+  ) {
+    throw new Error(
+      "Rust OTEL processing requires early media extraction to be enabled",
+    );
+  }
+  const rustProjects =
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS;
+  if (rustProjects.includes("*")) {
+    throw new Error(
+      "LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS takes project IDs; set LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust to select every project",
+    );
+  }
+  // Rust reads the early-extracted batch, so a project outside the
+  // early-media selection would stay on TypeScript without a sign of it.
+  const earlyMediaProjects =
+    parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS;
+  const withoutEarlyMedia = rustProjects.filter(
+    (id) => !isProjectSelected(earlyMediaProjects, id),
+  );
+  if (withoutEarlyMedia.length > 0) {
+    throw new Error(
+      `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS lists projects that LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS does not select: ${withoutEarlyMedia.join(", ")}`,
+    );
+  }
+};
+
 const validateV4Flags = (parsed: ParsedEnv): void => {
   const mode = parsed.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   const otel = parsed.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR;
@@ -902,6 +958,7 @@ const validateInAppAgentSandboxConfig = (parsed: ParsedEnv): void => {
 const parseEnv = (): ParsedEnv => {
   const source = { ...removeEmptyEnvVariables(process.env) };
   const parsed = EnvSchema.parse(source);
+  validateOtelDirectImplementationConfig(parsed);
   validateV4Flags(parsed);
   validateInAppAgentSandboxConfig(parsed);
   return parsed;

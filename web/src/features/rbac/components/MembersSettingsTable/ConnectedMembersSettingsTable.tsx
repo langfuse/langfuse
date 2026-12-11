@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import {
@@ -8,18 +8,19 @@ import {
   withDefault,
 } from "use-query-params";
 import { type Role } from "@langfuse/shared";
+import { organizationRoleAccessRights } from "@langfuse/shared/rbac";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { env } from "@/src/env.mjs";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { orderedRoles } from "@/src/features/rbac/constants/orderedRoles";
 import { api } from "@/src/utils/api";
 import { safeExtract } from "@/src/utils/map-utils";
 import type { RouterOutput } from "@/src/utils/types";
@@ -60,23 +61,29 @@ export function ConnectedMembersSettingsTable({
     scope: "projectMembers:CUD",
   });
 
+  const canSeeProjectGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+
+  const canSeeOrgGroups = useHasOrganizationAccess({
+    organizationId: orgId,
+    scope: "groups:read",
+  });
+
   const canManageOrgOwnership = useHasOrganizationAccess({
     organizationId: orgId,
-    scope: "organizationMembers:manageOwnership",
+    scope: "organization:manageOwnership",
   });
 
   const isAiGatewayEnabled = useIsFeatureEnabled("aiGateway", {
     organizationId: orgId,
   });
 
-  // Org owners outrank any project role override they hold.
-  const canManageProjectOwnership =
-    useHasProjectAccess({
-      projectId: project?.id,
-      scope: "projectMembers:manageOwnership",
-    }) || canManageOrgOwnership;
+  const canManageProjectOwnership = canManageOrgOwnership;
 
   const projectRolesEntitlement = useHasEntitlement("rbac-project-roles");
+  const isGroupsEnabled = useIsGroupsUiEnabled();
   const [updatingOrgRoleMembershipIds, setUpdatingOrgRoleMembershipIds] =
     useState<Set<string>>(() => new Set());
   const [
@@ -92,31 +99,23 @@ export function ConnectedMembersSettingsTable({
   const [rolesParam, setRolesParam] = useQueryParam("roles", ArrayParam);
   const roles = (rolesParam ?? []).filter(isRole);
   const rolesKey = roles.toSorted().join(",");
+  const searchKey = searchQuery ?? "";
+  const filterKey = `${rolesKey}\0${searchKey}`;
 
-  const [storedPagination, setPaginationState] = useSessionStorage<{
-    pageIndex: number;
-    pageSize: number;
-    rolesKey?: string;
-  }>(
+  const [pageSize, setPageSize] = useSessionStorage(
     project
-      ? `projectMembers_${project.id}_pagination`
-      : `orgMembers_${orgId}_pagination`,
-    { pageIndex: 0, pageSize: 10 },
+      ? `projectMembers_${project.id}_pageSize`
+      : `orgMembers_${orgId}_pageSize`,
+    10,
   );
-  // The stored page belongs to the role filter it was paged under; any other
-  // filter (dropdown, URL, or history navigation) starts on the first page.
-  const paginationState = {
-    pageIndex:
-      (storedPagination.rolesKey ?? "") === rolesKey
-        ? storedPagination.pageIndex
-        : 0,
-    pageSize: storedPagination.pageSize,
-  };
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageIndexFilterKey, setPageIndexFilterKey] = useState(filterKey);
+  if (pageIndexFilterKey !== filterKey) {
+    setPageIndexFilterKey(filterKey);
+    setPageIndex(0);
+  }
 
-  useEffect(() => {
-    setPaginationState((previous) => ({ ...previous, pageIndex: 0 }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery]);
+  const paginationState = { pageIndex, pageSize };
 
   const membersViaOrg = api.members.allFromOrg.useQuery(
     {
@@ -210,33 +209,30 @@ export function ConnectedMembersSettingsTable({
 
   if (project ? !hasProjectViewAccess : !hasOrgViewAccess) {
     return (
-      <Alert>
-        <Alert.Title>Access Denied</Alert.Title>
-        <Alert.Description>
-          You do not have permission to view members of this organization.
-        </Alert.Description>
-      </Alert>
+      <Banner title="Access denied">
+        You do not have permission to view members of this organization.
+      </Banner>
     );
   }
 
   return (
-    <CreateProjectMemberDialogController orgId={orgId} project={project}>
-      {({
-        hasAccess,
-        hasOnlySingleProjectAccess,
-        isSubmitting,
-        usageLimit,
-        openDialog,
-      }) => (
+    <ConnectedCreateProjectMemberDialogController
+      target={{ orgId, project }}
+      surface="members_settings"
+    >
+      {({ hasAccess, hasOnlySingleProjectAccess, openInviteDialog }) => (
         <MembersSettingsTable
           orgId={orgId}
           project={project}
           currentUserId={session.data?.user?.id}
           hasOrgCudAccess={hasOrgCudAccess}
+          canSeeOrgGroups={canSeeOrgGroups}
+          canSeeProjectGroups={canSeeProjectGroups}
           hasProjectCudAccess={hasProjectCudAccess}
           canManageOrgOwnership={canManageOrgOwnership}
           canManageProjectOwnership={canManageProjectOwnership}
           isAiGatewayEnabled={isAiGatewayEnabled}
+          isGroupsEnabled={isGroupsEnabled}
           projectRolesEntitlement={projectRolesEntitlement}
           showFeaturePreviews={
             !project && hasOrgCudAccess && orgId !== env.NEXT_PUBLIC_DEMO_ORG_ID
@@ -333,27 +329,39 @@ export function ConnectedMembersSettingsTable({
                 ? "Add project member"
                 : "Add new member",
               variant: "secondary",
-              loading: isSubmitting,
               hasAccess,
-              usageLimit,
               icon: <PlusIcon size="base" aria-hidden="true" />,
-              onClick: openDialog,
+              "aria-haspopup": "dialog",
+              onClick: (event) => openInviteDialog(event.currentTarget),
             },
+            ...(isGroupsEnabled && project && hasOrgCudAccess
+              ? [
+                  {
+                    id: "org-members",
+                    label: "Organization members",
+                    variant: "outline" as const,
+                    href: `/organization/${orgId}/settings/members`,
+                  },
+                ]
+              : []),
           ]}
           pagination={{
             mode: "offset",
             totalCount: members.data?.totalCount ?? null,
-            onChange: (state) => setPaginationState({ ...state, rolesKey }),
+            onChange: (state) => {
+              setPageIndex(state.pageIndex);
+              setPageSize(state.pageSize);
+            },
             state: paginationState,
           }}
         />
       )}
-    </CreateProjectMemberDialogController>
+    </ConnectedCreateProjectMemberDialogController>
   );
 }
 
 function isRole(value: string | null): value is Role {
-  return value !== null && Object.hasOwn(orderedRoles, value);
+  return value !== null && Object.hasOwn(organizationRoleAccessRights, value);
 }
 
 function convertToTableRow(
@@ -374,6 +382,7 @@ function convertToTableRow(
     createdAt: membership.createdAt,
     orgRole: membership.role,
     projectRole: membership.projectRole,
+    groupRoles: membership.groupRoles,
     featurePreviews,
     featurePreviewManagement,
   };

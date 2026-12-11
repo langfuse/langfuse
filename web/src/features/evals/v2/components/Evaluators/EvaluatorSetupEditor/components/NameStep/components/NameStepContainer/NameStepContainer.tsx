@@ -1,20 +1,17 @@
 import type { ComponentProps } from "react";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import type { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { NameStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/NameStep/NameStep";
 import { getEvaluatorNameStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/evaluatorSetupSteps";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 
 export function NameStepContainer({
-  store,
   nameAIAssistance,
   descriptionAIAssistance,
   onStepOpenChange,
 }: {
-  store: EvaluatorSetupStore;
   nameAIAssistance: ComponentProps<typeof AIAssistedInput>["aiAssistance"];
   descriptionAIAssistance: ComponentProps<
     typeof AIAssistedInput
@@ -22,8 +19,7 @@ export function NameStepContainer({
   onStepOpenChange: (step: number, open: boolean) => void;
 }) {
   const onboardingAnalytics = useEvalOnboardingAnalytics();
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => {
       const step = getEvaluatorNameStep(state.type);
       return {

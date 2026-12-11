@@ -4,6 +4,11 @@ import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
+import {
+  GATEWAY_SPEND_LIMIT_DTO_SELECT,
+  toGatewaySpendLimitDto,
+} from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitDto";
+import { gatewaySpendLimitsNotOwnedBy } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitsNotOwnedBy";
 
 const GATEWAY_API_KEY_SELECT = {
   metadata: true,
@@ -71,27 +76,49 @@ export class GatewayApiKeyRepository {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
   }) {
+    const ownerFilters = gatewayApiKeyOwnerFilter({
+      organizationId: params.organizationId,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
+    });
     const where = {
       apiKey: {
         ...gatewayApiKeyWhere(params),
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
+        ...(ownerFilters.length > 0 && { AND: ownerFilters }),
       },
     };
     const findPage = this.prisma.gatewayApiKeyAssociation.findMany({
       where,
-      select: GATEWAY_API_KEY_SELECT,
-      orderBy: [gatewayApiKeyOrderBy(params.orderBy), { apiKeyId: "asc" }],
+      select: gatewayApiKeyListSelect(params.ownerUserId),
+      orderBy: [gatewayApiKeyOrderBy(params.orderBy), { apiKeyId: "desc" }],
       take: params.limit,
       skip: params.page * params.limit,
     });
-    const [data, totalCount] = await Promise.all([
+    const [rows, totalCount] = await Promise.all([
       findPage,
       this.prisma.gatewayApiKeyAssociation.count({ where }),
     ]);
+    const data = rows.map(
+      ({ apiKey: { gatewaySpendLimits, _count, ...apiKey }, ...row }) => ({
+        ...row,
+        apiKey,
+        spendLimit: gatewaySpendLimits[0]
+          ? toGatewaySpendLimitDto(gatewaySpendLimits[0])
+          : null,
+        hasSeveralSpendLimits: gatewaySpendLimits.length > 1,
+        // Members may reset only budgets they set, never an admin's or the default.
+        canResetBudget:
+          params.ownerUserId === undefined ||
+          (gatewaySpendLimits.length > 0 && _count.gatewaySpendLimits === 0),
+      }),
+    );
     return { data, totalCount };
   }
 
@@ -120,6 +147,22 @@ export class GatewayApiKeyRepository {
     return this.prisma.gatewayApiKeyAssociation.findFirst({
       where: { apiKeyId: params.apiKeyId, apiKey: gatewayApiKeyWhere(params) },
       select: GATEWAY_API_KEY_SELECT,
+    });
+  }
+
+  /** What a spend limit on the key needs: the hash its resolve cache is keyed by. */
+  getGatewayApiKeyForSpendLimits(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+  }) {
+    return this.prisma.apiKey.findFirst({
+      where: {
+        id: params.apiKeyId,
+        ...gatewayApiKeyWhere(params),
+        gatewayAssociation: { isNot: null },
+      },
+      select: { fastHashedSecretKey: true },
     });
   }
 
@@ -162,7 +205,7 @@ export class GatewayApiKeyRepository {
 }
 
 /** gatewayApiKeyWhere scopes gateway keys to the organization and, when set, to the user the keys are bound to. */
-function gatewayApiKeyWhere(params: {
+export function gatewayApiKeyWhere(params: {
   organizationId: string;
   ownerUserId?: string;
 }) {
@@ -174,7 +217,7 @@ function gatewayApiKeyWhere(params: {
 }
 
 /** gatewayApiKeySearch matches the key name or the name or email of the user the key is bound to. */
-function gatewayApiKeySearch(searchQuery: string) {
+export function gatewayApiKeySearch(searchQuery: string) {
   const contains = {
     contains: escapeSqlLikePattern(searchQuery),
     mode: "insensitive",
@@ -188,8 +231,38 @@ function gatewayApiKeySearch(searchQuery: string) {
   };
 }
 
+/** Filters gateway keys by their owner's user ID and/or group membership within the organization. */
+export function gatewayApiKeyOwnerFilter(params: {
+  organizationId: string;
+  userIds?: string[];
+  groupIds?: string[];
+}): Prisma.ApiKeyWhereInput[] {
+  const filters: Prisma.ApiKeyWhereInput[] = [];
+  if (params.userIds && params.userIds.length > 0) {
+    filters.push({ userId: { in: params.userIds } });
+  }
+  if (params.groupIds && params.groupIds.length > 0) {
+    filters.push({
+      user: {
+        organizationMemberships: {
+          some: {
+            orgId: params.organizationId,
+            groupMemberships: {
+              some: {
+                groupId: { in: params.groupIds },
+                group: { orgId: params.organizationId },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+  return filters;
+}
+
 /**
- * gatewayApiKeyOrderBy maps a gateway keys table sort to the key list order; other columns keep the default oldest-first order.
+ * gatewayApiKeyOrderBy maps a gateway keys table sort to the key list order; other columns keep the default newest-first order.
  * A key without expiration never expires, so it sorts after every expiration date ascending and before them descending.
  */
 function gatewayApiKeyOrderBy(
@@ -208,6 +281,37 @@ function gatewayApiKeyOrderBy(
         },
       };
     default:
-      return { apiKey: { createdAt: "asc" } };
+      return { apiKey: { createdAt: "desc" } };
   }
+}
+
+/**
+ * List rows also carry the key's first spend limit, so the edit dialog can show
+ * it, and whether there are more, which the dialog cannot edit.
+ */
+function gatewayApiKeyListSelect(ownerUserId: string | undefined) {
+  return {
+    ...GATEWAY_API_KEY_SELECT,
+    apiKey: {
+      select: {
+        ...GATEWAY_API_KEY_SELECT.apiKey.select,
+        gatewaySpendLimits: {
+          select: GATEWAY_SPEND_LIMIT_DTO_SELECT,
+          orderBy: { createdAt: "asc" },
+          take: 2,
+        },
+        // Counts every limit, so members see the same answer the reset check gives.
+        _count: {
+          select: {
+            gatewaySpendLimits: {
+              where:
+                ownerUserId === undefined
+                  ? {}
+                  : gatewaySpendLimitsNotOwnedBy(ownerUserId),
+            },
+          },
+        },
+      },
+    },
+  } as const;
 }

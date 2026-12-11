@@ -1,20 +1,15 @@
 /** Canvas colors: the six category hues of styles/globals.css at oklch(0.58 0.13 h). */
 const COLORS = [
-  { color: "#7e69c0", badgeColor: "violet" },
-  { color: "#397dc4", badgeColor: "blue" },
-  { color: "#00918b", badgeColor: "teal" },
-  { color: "#578b35", badgeColor: "green" },
-  { color: "#aa6a00", badgeColor: "amber" },
-  { color: "#b25785", badgeColor: "pink" },
+  { color: "#7e69c0" },
+  { color: "#397dc4" },
+  { color: "#00918b" },
+  { color: "#578b35" },
+  { color: "#aa6a00" },
+  { color: "#b25785" },
 ] as const;
 
 export const topicColor = (index: number) =>
   index < 0 ? "#94a3b8" : COLORS[index % COLORS.length].color;
-
-export const topicBadgeColor = (
-  index: number,
-): (typeof COLORS)[number]["badgeColor"] | "outline" =>
-  index < 0 ? "outline" : COLORS[index % COLORS.length].badgeColor;
 
 const TREEMAP_HUES = [
   {
@@ -63,6 +58,71 @@ const SCATTER_HUES = [
 
 export const scatterSwatchColor = (rank: number) =>
   `var(--category-${SCATTER_HUES[Math.max(0, rank) % SCATTER_HUES.length]}-highlight)`;
+
+/** Topic groups take the category hues that a Badge also offers, so a group's badge matches its tiles. */
+const GROUP_HUES = [
+  {
+    badge: "violet",
+    big: "bg-category-violet-highlight/35",
+    small: "bg-category-violet-highlight/20",
+    active: "bg-category-violet-highlight",
+    hover: "hover:bg-category-violet-highlight",
+    frame: "border-category-violet-highlight",
+  },
+  {
+    badge: "blue",
+    big: "bg-category-blue-highlight/35",
+    small: "bg-category-blue-highlight/20",
+    active: "bg-category-blue-highlight",
+    hover: "hover:bg-category-blue-highlight",
+    frame: "border-category-blue-highlight",
+  },
+  {
+    badge: "amber",
+    big: "bg-category-amber-highlight/35",
+    small: "bg-category-amber-highlight/20",
+    active: "bg-category-amber-highlight",
+    hover: "hover:bg-category-amber-highlight",
+    frame: "border-category-amber-highlight",
+  },
+  {
+    badge: "pink",
+    big: "bg-category-pink-highlight/35",
+    small: "bg-category-pink-highlight/20",
+    active: "bg-category-pink-highlight",
+    hover: "hover:bg-category-pink-highlight",
+    frame: "border-category-pink-highlight",
+  },
+  {
+    badge: "green",
+    big: "bg-category-green-highlight/35",
+    small: "bg-category-green-highlight/20",
+    active: "bg-category-green-highlight",
+    hover: "hover:bg-category-green-highlight",
+    frame: "border-category-green-highlight",
+  },
+  {
+    badge: "teal",
+    big: "bg-category-teal-highlight/35",
+    small: "bg-category-teal-highlight/20",
+    active: "bg-category-teal-highlight",
+    hover: "hover:bg-category-teal-highlight",
+    frame: "border-category-teal-highlight",
+  },
+] as const;
+
+export function groupColors(rank: number) {
+  const hue = GROUP_HUES[Math.max(0, rank) % GROUP_HUES.length];
+  return {
+    swatch: `var(--category-${hue.badge}-highlight)`,
+    badge: hue.badge,
+    frame: hue.frame,
+    tiles: {
+      small: { tile: hue.small, active: hue.active, hover: hue.hover },
+      big: { tile: hue.big, active: hue.active, hover: hue.hover },
+    },
+  };
+}
 
 /** Topic chip color for a treemap rank; grey when the topic is not in the current results. */
 export const treemapBadgeColor = (rank: number) =>

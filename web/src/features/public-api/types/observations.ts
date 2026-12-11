@@ -315,16 +315,22 @@ export const encodeCursor = (
 export const GetObservationsV2Query = z.object({
   // Field groups parameter (optional - defaults to all groups)
   // Comma-separated list of field groups: fields=basic,metadata,io
+  // A list left empty after dropping unknown groups falls back to the default.
   fields: commaSeparatedEnumArray(OBSERVATION_FIELD_GROUPS_PUBLIC_API, null, {
     unknownValues: "filter",
-  }),
+  }).transform((groups) =>
+    groups !== null && groups.length > 0 ? groups : null,
+  ),
   // Metadata expansion keys (optional)
   // Comma-separated list of metadata keys to return non-truncated: expandMetadata=transcript,steps
   expandMetadata: optionalCommaSeparatedStringArray.transform(
     (keys) => keys ?? null,
   ),
   // Pagination
-  limit: z.coerce.number().nonnegative().lte(1000).default(50),
+  limit: z.preprocess(
+    (x) => (x === "" ? undefined : x),
+    z.coerce.number().int().nonnegative().lte(1000).default(50),
+  ),
   cursor: EncodedObservationsCursorV2.optional(),
   // Parsing behavior - parseIoAsJson=true is retired, IO is always returned as raw strings
   parseIoAsJson: z

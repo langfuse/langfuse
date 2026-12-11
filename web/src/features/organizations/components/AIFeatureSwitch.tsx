@@ -18,14 +18,16 @@ import {
   useQueryOrganization,
 } from "@/src/features/organizations/hooks";
 import { Card } from "@/src/components/ui/card";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import { AIFeatureSettingRow } from "@/src/features/organizations/components/AIFeatureSettingRow";
+import { useAIFeaturesDataUseText } from "@/src/features/organizations/hooks/useAIFeaturesDataUseText";
 
 export default function AIFeatureSwitch() {
   const { data: session, update: updateSession } = useSession();
   const utils = api.useUtils();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
+  const dataUseText = useAIFeaturesDataUseText();
   const aiFeaturesTracingConfigured =
     session?.environment.aiFeaturesTracingConfigured === true;
   const capture = usePostHogClientCapture();
@@ -120,27 +122,27 @@ export default function AIFeatureSwitch() {
       <Card className="mb-4 p-3">
         <AIFeatureSettingRow
           title="Enable AI powered features for your organization"
-          description={
-            isLangfuseCloud ? (
-              <>
-                This setting applies to all users and projects. Any data{" "}
-                <i>can</i> be sent to AWS Bedrock within the Langfuse data
-                region. Your data will not be used to train models. Applicable
-                HIPAA, SOC2, GDPR, and ISO 27001 compliance remains intact.{" "}
-                <a
-                  href="https://langfuse.com/security/ai-features"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary inline-flex items-center gap-1 hover:underline"
-                >
-                  More details in the docs here.
-                  <ExternalLink size="sm" />
-                </a>
-              </>
-            ) : (
-              "This setting applies to all users and projects. When enabled, Halo can send relevant project data to the model provider configured by your instance administrator."
-            )
-          }
+          description={dataUseText.map((segment, index) => {
+            switch (segment.type) {
+              case "emphasis":
+                return <i key={index}>{segment.content}</i>;
+              case "link":
+                return (
+                  <a
+                    key={index}
+                    href={segment.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary inline-flex items-center gap-1 hover:underline"
+                  >
+                    {segment.label}
+                    <SquareArrowOutUpRight size="sm" />
+                  </a>
+                );
+              default:
+                return segment.content;
+            }
+          })}
           checked={isAIFeatureSwitchEnabled}
           onCheckedChange={handleSwitchChange}
           disabled={!hasAccess}
@@ -197,7 +199,7 @@ export default function AIFeatureSwitch() {
                     className="text-primary inline-flex items-center gap-1 hover:underline"
                   >
                     Learn more in the docs.
-                    <ExternalLink size="sm" />
+                    <SquareArrowOutUpRight size="sm" />
                   </a>
                 </>
               )}

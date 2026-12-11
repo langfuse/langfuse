@@ -6,7 +6,7 @@
  * scope × text to those of `eventSearchCondition`. SQL compares after
  * `clickhouse format` and positional param names. Both sides take a field's
  * column SQL from `events-predicate-fields.ts` (the column mapping renders it
- * via `eventsFieldSql`), so the filter cases check the condition wiring (type,
+ * via `eventsLoweringSql`), so the filter cases check the condition wiring (type,
  * operator, binds, routing, errors), not the column expressions; the
  * row-selection goldens in `events.golden.test.ts` pin those with a filter per
  * column kind.
@@ -43,7 +43,7 @@ import {
   lowerEventsPredicate,
   lowerEventsSearch,
 } from "./events-predicate";
-import { EVENTS_FIELD_LOWERINGS } from "./events-predicate-fields";
+import { eventsFieldLowering } from "./events-predicate-fields";
 import {
   clickhouseFormatAvailable,
   clickhouseLocalAvailable,
@@ -52,7 +52,7 @@ import {
   formatSqlBatch,
   normalizeParams,
   substituteNamedParams,
-} from "./goldenHarness";
+} from "./__tests__/goldenHarness";
 
 type FilterStateCondition = EventsTableFilterState[number];
 
@@ -248,7 +248,7 @@ const NUMERIC_METADATA_CASES = [
 ] as const;
 
 const loweredFields = eventsPredicateSource.fields.filter(
-  (field) => EVENTS_FIELD_LOWERINGS[field.id] !== undefined,
+  (field) => eventsFieldLowering(field.id) !== undefined,
 );
 
 // Every lowered field × accepted condition type × operator × sample value,
@@ -329,6 +329,12 @@ describeWithClickhouse("events predicate lowering vs FilterList", () => {
             operator: "all of",
             value: [],
           },
+          {
+            column: "Level",
+            type: "stringOptions",
+            operator: "any of",
+            value: ["ERROR"],
+          },
           { column: "input", type: "string", operator: "matches", value: "q" },
         ],
       ],
@@ -375,15 +381,6 @@ describe("events predicate lowering", () => {
     expect(unsampled).toEqual([]);
   });
 
-  // `loweredFields` starts from the source, so a lowering keyed by an id the
-  // source lacks (a renamed field) is reached by no case.
-  it("lowers only fields of the events predicate source", () => {
-    const sourceIds = new Set(loweredFields.map((field) => field.id));
-    expect(
-      Object.keys(EVENTS_FIELD_LOWERINGS).filter((id) => !sourceIds.has(id)),
-    ).toEqual([]);
-  });
-
   it("scopes an empty conjunction to the project", () => {
     const compiled = compileEventsPredicate(
       { kind: "and", children: [] },
@@ -395,15 +392,22 @@ describe("events predicate lowering", () => {
     expect(compiled.requiresEventsFull).toBe(false);
   });
 
-  it("names the placeholders of each call apart", () => {
+  it("names the placeholders per splice point, the same on every call", () => {
     const predicate = fromFilterState({
       filter: [{ column: "name", type: "string", operator: "=", value: "x" }],
     }).predicate;
-    const first = Object.keys(compileForProject(predicate).params);
-    const second = Object.keys(compileForProject(predicate).params);
-    expect(first).toHaveLength(1);
-    expect(first[0]).toMatch(/^pred[A-Za-z]{5}_2$/);
-    expect(second[0]).not.toBe(first[0]);
+    const search = { text: "x", scopes: ["id" as const] };
+    const first = compileEventsPredicate(predicate, PROJECT_ID);
+    const second = compileEventsPredicate(predicate, PROJECT_ID);
+    const searched = compileEventsSearch(search, PROJECT_ID);
+    expect(second.sql).toBe(first.sql);
+    expect(compileEventsSearch(search, PROJECT_ID).sql).toBe(searched.sql);
+    const predicateNames = Object.keys(first.params);
+    expect(
+      Object.keys(searched.params).filter((name) =>
+        predicateNames.includes(name),
+      ),
+    ).toEqual([]);
   });
 
   it("routes a nested input condition to events_full", () => {
@@ -700,6 +704,40 @@ describeWithClickhouseLocal("numeric metadata conditions", () => {
     expect(matches(`leftUTF8(${long}, 200)`)).toBe("1");
   });
 });
+
+describeWithClickhouseLocal(
+  "number conditions on a default-bound field",
+  () => {
+    // A cost bound at or above 1e6 is valid input: it matches every stored cost
+    // (`<=`) or none (`>=`), and must not fail the query.
+    const matchCount = (op: "<=" | ">=", value: number) => {
+      const { sql, params } = compileForProject({
+        kind: "condition",
+        type: "number",
+        field: { id: "totalCost" },
+        op,
+        value,
+      });
+      const typed = sql.replace(
+        /\{[A-Za-z0-9_]+:([^}]+)\}/g,
+        (placeholder, type: string) => `CAST(${placeholder} AS ${type})`,
+      );
+      return executeClickhouseLocal(
+        substituteNamedParams(
+          `SELECT count() FROM (SELECT map('total', toDecimal64(2.5, 12)) AS cost_details) AS e WHERE ${typed}`,
+          params,
+        ),
+      );
+    };
+
+    it.each([
+      ["<=", 1840000, "1"],
+      [">=", 1840000, "0"],
+    ] as const)("%s %s", (op, value, expected) => {
+      expect(matchCount(op, value)).toBe(expected);
+    });
+  },
+);
 
 describe("lowering inside an AST query", () => {
   const compiled = (predicate: Predicate) =>

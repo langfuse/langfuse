@@ -1,14 +1,12 @@
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import * as React from "react";
-import { Check, Loader2 } from "@langfuse/icons";
+import { Check, Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { cn } from "@/src/utils/tailwind";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
-import { Button } from "@/src/components/ui/button";
 import {
   InputCommand,
-  InputCommandEmpty,
   InputCommandGroup,
   InputCommandInput,
   InputCommandItem,
@@ -20,27 +18,15 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { Separator } from "@/src/components/ui/separator";
 import { type FilterOption } from "@langfuse/shared";
-import { Input } from "@/src/components/ui/input";
-import { useRef, useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { PropertyHoverCard } from "@/src/features/widgets/components/WidgetPropertySelectItem";
 
 /** Rows span the menu edge to edge, so their hover meets the separators. */
 const groupClassName = "p-0";
 const itemClassName = "rounded-none px-3";
-
-/** compactSelectAllLimit is the most options a compact select shows Select All for. */
-const compactSelectAllLimit = 100;
-
-const getFreeTextInput = (
-  isCustomSelectEnabled: boolean,
-  values: string[],
-  optionValues: Set<string>,
-): string | undefined =>
-  isCustomSelectEnabled
-    ? Array.from(values.values()).find((value) => !optionValues.has(value))
-    : undefined;
 
 export function MultiSelect({
   title,
@@ -52,9 +38,6 @@ export function MultiSelect({
   disabled,
   isCustomSelectEnabled = false,
   labelTruncateCutOff = 2,
-  chipsOnly = false,
-  onOpenChange,
-  isLoading = false,
 }: {
   title?: string;
   label?: string;
@@ -63,40 +46,53 @@ export function MultiSelect({
   options: FilterOption[] | readonly FilterOption[];
   className?: string;
   disabled?: boolean;
+  /** isCustomSelectEnabled offers the typed search text as a custom value. */
   isCustomSelectEnabled?: boolean;
   labelTruncateCutOff?: number;
-  /** chipsOnly hides the placeholder/separator once values are selected, showing just the chips and chevron. */
-  chipsOnly?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  isLoading?: boolean;
 }) {
+  const [search, setSearch] = useState("");
   const selectedValues = useMemo(() => new Set(values), [values]);
-  const optionValues = new Set(options.map((option) => option.value));
-  const freeTextInput = getFreeTextInput(
-    isCustomSelectEnabled,
-    values,
-    optionValues,
-  );
-  const [freeText, setFreeText] = useState(freeTextInput || "");
 
   // Merge options with selected values that might not be in options
   // This ensures selected values are always visible and removable
   const mergedOptions = useMemo(() => {
     const optionSet = new Set(options.map((o) => o.value));
-    const missingSelectedOptions: FilterOption[] = values
+    const missingSelectedOptions: FilterOption[] = Array.from(selectedValues)
       .filter((v) => !optionSet.has(v) && v.length > 0)
       .map((v) => ({ value: v }));
     return [...options, ...missingSelectedOptions];
-  }, [options, values]);
+  }, [options, selectedValues]);
 
   const selectableOptions = useMemo(
     () => mergedOptions.filter((option) => option.value.length > 0),
     [mergedOptions],
   );
 
-  const showSelectAll =
-    selectableOptions.length > 0 &&
-    !(chipsOnly && selectableOptions.length > compactSelectAllLimit);
+  const trimmedSearch = search.trim();
+  const query = trimmedSearch.toLowerCase();
+
+  const filteredOptions = useMemo(() => {
+    if (!query) return selectableOptions;
+    return selectableOptions.filter(
+      (option) =>
+        option.value.toLowerCase().includes(query) ||
+        (option.displayValue ?? "").toLowerCase().includes(query),
+    );
+  }, [selectableOptions, query]);
+
+  // Offer the typed text as a custom value unless it matches an option value
+  // (case-sensitively) or an existing display label.
+  const showCustomValue =
+    isCustomSelectEnabled &&
+    trimmedSearch.length > 0 &&
+    !selectableOptions.some(
+      (option) =>
+        option.value === trimmedSearch ||
+        (option.displayValue !== undefined &&
+          option.displayValue.toLowerCase() === query),
+    );
+
+  const showSelectAll = !query && selectableOptions.length > 0;
 
   const allSelectedState = useMemo(() => {
     if (selectableOptions.length === 0) return false;
@@ -104,6 +100,10 @@ export function MultiSelect({
       selectedValues.has(option.value),
     );
   }, [selectableOptions, selectedValues]);
+
+  const handleOpenChange = (open: boolean) => {
+    if (!open) setSearch("");
+  };
 
   const handleSelectAll = useCallback(() => {
     const newSelectedValues = new Set(selectedValues);
@@ -119,129 +119,91 @@ export function MultiSelect({
       );
     }
     const filterValues = Array.from(newSelectedValues);
-    onValueChange(filterValues.length ? filterValues : []);
+    onValueChange(filterValues.length > 0 ? filterValues : []);
   }, [allSelectedState, selectableOptions, selectedValues, onValueChange]);
 
-  const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
-  const handleDebouncedChange = (value: string) => {
-    const freeTextInput = getFreeTextInput(
-      isCustomSelectEnabled,
-      values,
-      optionValues,
-    );
-
-    if (!!freeTextInput) {
-      selectedValues.delete(freeTextInput);
-      selectedValues.add(value);
-      selectedValues.delete("");
-      const filterValues = Array.from(selectedValues);
-      onValueChange(filterValues.length ? filterValues : []);
-    }
-  };
-
-  function getSelectedOptions() {
-    const selectedOptions = mergedOptions.filter(
-      ({ value }) =>
-        selectedValues.has(value) &&
-        (!freeTextInput || value !== freeTextInput),
-    );
-    const liveCustomOption: FilterOption[] =
-      freeTextInput && freeText ? [{ value: freeText }] : [];
-
-    return [...selectedOptions, ...liveCustomOption];
-  }
+  const handleAddCustomValue = useCallback(() => {
+    if (trimmedSearch.length === 0) return;
+    const nextSelectedValues = new Set(selectedValues);
+    nextSelectedValues.add(trimmedSearch);
+    onValueChange(Array.from(nextSelectedValues));
+    setSearch("");
+  }, [trimmedSearch, selectedValues, onValueChange]);
 
   const selectedBadges =
     selectedValues.size > labelTruncateCutOff ? (
       <Tag text={`${selectedValues.size} selected`} />
     ) : (
-      getSelectedOptions().map((option) => {
-        const displayValue =
-          option.displayValue ??
-          (option.value === "" ? "(empty)" : option.value);
-        return (
-          <span
-            key={option.value}
-            className={cn("flex min-w-0", option.value === "" && "italic")}
-          >
-            <Tag text={displayValue} />
-          </span>
-        );
-      })
+      mergedOptions
+        .filter(({ value }) => selectedValues.has(value))
+        .map((option) => {
+          const displayValue =
+            option.displayValue ??
+            (option.value === "" ? "(empty)" : option.value);
+          return (
+            <span
+              key={option.value}
+              className={cn("flex min-w-0", option.value === "" && "italic")}
+            >
+              <Tag text={displayValue} />
+            </span>
+          );
+        })
     );
 
   return (
-    <Popover onOpenChange={onOpenChange}>
+    <Popover onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Button
-          variant="outline"
+        <button
+          type="button"
           className={cn(
+            selectTriggerButtonClassName,
             // min-w-0 + overflow-hidden: the trigger must never grow past its
             // container — wide selected values truncate instead.
-            "border-input ring-offset-background placeholder:text-muted-foreground focus:ring-ring flex h-8 w-full min-w-0 items-center justify-between gap-x-2 overflow-hidden rounded-md border px-3 py-2 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "min-w-0 gap-x-2 overflow-hidden",
             className,
           )}
           disabled={disabled}
         >
-          {chipsOnly && selectedValues.size > 0 ? (
+          {label ?? "Select"}
+          <DropdownIndicator />
+          {selectedValues.size > 0 && (
             <>
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+              <Separator orientation="vertical" className="mr-auto h-4" />
+              <span className="flex lg:hidden">
+                <Tag text={String(selectedValues.size)} />
+              </span>
+              <div className="hidden min-w-0 space-x-1 overflow-hidden lg:flex">
                 {selectedBadges}
               </div>
-              <DropdownIndicator />
-            </>
-          ) : (
-            <>
-              {label ?? "Select"}
-              <DropdownIndicator />
-              {selectedValues.size > 0 && (
-                <>
-                  <Separator orientation="vertical" className="mr-auto h-4" />
-                  <span className="flex lg:hidden">
-                    <Tag text={String(selectedValues.size)} />
-                  </span>
-                  <div className="hidden min-w-0 space-x-1 overflow-hidden lg:flex">
-                    {selectedBadges}
-                  </div>
-                </>
-              )}
             </>
           )}
-        </Button>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="ph-no-capture w-[200px] p-0" align="center">
-        <InputCommand>
+        <InputCommand shouldFilter={false}>
           <InputCommandInput
             placeholder={title}
             variant="bottom"
-            disabled={isLoading}
+            value={search}
+            onValueChange={setSearch}
           />
           <InputCommandList>
-            {isLoading && (
-              <div
-                role="status"
-                className="text-muted-foreground flex items-center gap-2 px-3 py-2 text-sm"
-              >
-                <Loader2
-                  size="base"
-                  __rawClassName="animate-spin"
-                  aria-hidden="true"
-                />
-                Loading…
+            {filteredOptions.length === 0 && !showCustomValue && (
+              <div className="text-muted-foreground py-6 text-center text-sm">
+                {isCustomSelectEnabled
+                  ? "Enter custom value"
+                  : "No results found."}
               </div>
-            )}
-            {/* if isCustomSelectEnabled we always show custom select hence never empty */}
-            {!isCustomSelectEnabled && !isLoading && (
-              <InputCommandEmpty>No results found.</InputCommandEmpty>
             )}
             <InputCommandGroup className={groupClassName}>
               {showSelectAll && (
                 <>
                   <InputCommandItem
                     key="select-all"
+                    value="__select-all__"
                     className={itemClassName}
                     onSelect={handleSelectAll}
-                    disabled={isLoading}
                   >
                     <div
                       className={cn(
@@ -260,29 +222,26 @@ export function MultiSelect({
                   <InputCommandSeparator className="mx-0" />
                 </>
               )}
-              {mergedOptions.map((option) => {
-                if (option.value.length === 0) return;
+              {filteredOptions.map((option) => {
                 const isSelected = selectedValues.has(option.value);
-                const displayValue =
-                  option.displayValue ??
-                  (option.value === "" ? "(empty)" : option.value);
-                const displayTitle =
-                  option.displayValue ??
-                  (option.value === "" ? "(empty)" : option.value);
+                const displayValue = option.displayValue ?? option.value;
 
                 const commandItem = (
                   <InputCommandItem
                     key={option.value}
+                    value={option.value}
                     className={itemClassName}
-                    disabled={isLoading}
                     onSelect={() => {
+                      const nextSelectedValues = new Set(selectedValues);
                       if (isSelected) {
-                        selectedValues.delete(option.value);
+                        nextSelectedValues.delete(option.value);
                       } else {
-                        selectedValues.add(option.value);
+                        nextSelectedValues.add(option.value);
                       }
-                      const filterValues = Array.from(selectedValues);
-                      onValueChange(filterValues.length ? filterValues : []);
+                      const filterValues = Array.from(nextSelectedValues);
+                      onValueChange(
+                        filterValues.length > 0 ? filterValues : [],
+                      );
                     }}
                   >
                     <div
@@ -296,11 +255,8 @@ export function MultiSelect({
                       <Check size="base" />
                     </div>
                     <div
-                      className={cn(
-                        "overflow-x-hidden text-ellipsis whitespace-nowrap",
-                        option.value === "" && "text-muted-foreground italic",
-                      )}
-                      title={displayTitle}
+                      className="overflow-x-hidden text-ellipsis whitespace-nowrap"
+                      title={displayValue}
                     >
                       {displayValue}
                     </div>
@@ -325,65 +281,21 @@ export function MultiSelect({
                 );
               })}
             </InputCommandGroup>
-            {isCustomSelectEnabled && (
-              <InputCommandGroup forceMount={true} className={groupClassName}>
-                <InputCommandSeparator className="mx-0" />
+            {showCustomValue && (
+              <InputCommandGroup className={groupClassName}>
+                {filteredOptions.length > 0 && (
+                  <InputCommandSeparator className="mx-0" />
+                )}
                 <InputCommandItem
-                  key="freeTextField"
+                  key="__custom__"
+                  value={trimmedSearch}
                   className={itemClassName}
-                  disabled={isLoading}
-                  onSelect={() => {
-                    const freeTextInput = getFreeTextInput(
-                      isCustomSelectEnabled,
-                      values,
-                      optionValues,
-                    );
-
-                    if (!!freeTextInput) {
-                      selectedValues.delete(freeTextInput);
-                    } else {
-                      selectedValues.add(freeText);
-                    }
-                    selectedValues.delete("");
-                    const filterValues = Array.from(selectedValues);
-                    onValueChange(filterValues.length ? filterValues : []);
-                  }}
+                  onSelect={handleAddCustomValue}
                 >
-                  <div
-                    className={cn(
-                      "border-control-border mr-2 flex h-4 w-4 items-center justify-center rounded-sm border",
-                      getFreeTextInput(
-                        isCustomSelectEnabled,
-                        values,
-                        optionValues,
-                      ) ||
-                        (optionValues.has(freeText) &&
-                          selectedValues.has(freeText))
-                        ? "bg-control-fill border-control-fill text-primary-foreground"
-                        : "opacity-50 [&_svg]:invisible",
-                    )}
-                  >
-                    <Check size="base" />
+                  <Plus size="base" __rawClassName="mr-2 opacity-50" />
+                  <div className="overflow-x-hidden text-ellipsis whitespace-nowrap">
+                    Use &ldquo;{trimmedSearch}&rdquo;
                   </div>
-                  <Input
-                    type="text"
-                    disabled={isLoading}
-                    value={freeText}
-                    onChange={(e) => {
-                      setFreeText(e.target.value);
-                      if (debounceTimeout.current) {
-                        clearTimeout(debounceTimeout.current);
-                      }
-                      debounceTimeout.current = setTimeout(() => {
-                        handleDebouncedChange(e.target.value);
-                      }, 500);
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                    }}
-                    placeholder="Enter custom value"
-                    className="h-5 w-full rounded-none border-t-0 border-r-0 border-b-2 border-l-0 border-dotted p-0 text-sm"
-                  />
                 </InputCommandItem>
               </InputCommandGroup>
             )}
@@ -392,7 +304,7 @@ export function MultiSelect({
                 <InputCommandSeparator className="mx-0" />
                 <InputCommandGroup className={groupClassName}>
                   <InputCommandItem
-                    disabled={isLoading}
+                    value="__clear__"
                     onSelect={() => onValueChange([])}
                     className={cn(itemClassName, "justify-center text-center")}
                   >

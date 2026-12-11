@@ -1,4 +1,3 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import crypto from "crypto";
 import fs from "fs";
 import type { Session } from "next-auth";
@@ -29,6 +28,7 @@ import {
   type TraceMedia,
 } from "@langfuse/shared/src/db";
 import { redis } from "@langfuse/shared/src/server";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("Media Upload API", () => {
   const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
@@ -40,40 +40,16 @@ describe("Media Upload API", () => {
   const describeIfNotAzureBlobStorage = isAzureBlobMode
     ? describe.skip
     : describe;
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: "seed-org-id",
-          name: "Test Organization",
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: true,
-          projects: [
-            {
-              id: projectId,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              name: "Test Project",
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-    },
-    environment: {} as any,
-  };
+  const session: Session = createSession({
+    organizations: [
+      {
+        id: "seed-org-id",
+        role: "OWNER",
+        aiTelemetryEnabled: true,
+        projects: [{ id: projectId, role: "ADMIN" }],
+      },
+    ],
+  });
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
 
@@ -886,6 +862,52 @@ describe("Media Upload API", () => {
           observationId,
         }),
       ).resolves.toEqual([]);
+    });
+
+    it("signs each trace media URL for the bucket recorded on its media row", async () => {
+      const traceId = `trace-${crypto.randomUUID()}`;
+      const buckets = [
+        `media-old-${crypto.randomUUID()}`,
+        `media-new-${crypto.randomUUID()}`,
+      ];
+
+      for (const [index, bucketName] of buckets.entries()) {
+        const mediaId = crypto.randomUUID();
+        await prisma.media.create({
+          data: {
+            id: mediaId,
+            projectId,
+            sha256Hash: crypto.randomUUID(),
+            bucketName,
+            bucketPath: `media/${mediaId}.png`,
+            contentType: MediaContentType.PNG,
+            contentLength: 1234,
+            uploadHttpStatus: 200,
+          },
+        });
+        await prisma.traceMedia.create({
+          data: {
+            id: crypto.randomUUID(),
+            projectId,
+            traceId,
+            mediaId,
+            field: index === 0 ? "input" : "output",
+          },
+        });
+      }
+
+      const media = await caller.media.getByTraceOrObservationId({
+        projectId,
+        traceId,
+      });
+
+      expect(media.map((m) => m.field).sort()).toEqual(["input", "output"]);
+      for (const m of media) {
+        const [expectedBucket, otherBucket] =
+          m.field === "input" ? buckets : [buckets[1], buckets[0]];
+        expect(m.url).toContain(expectedBucket);
+        expect(m.url).not.toContain(otherBucket);
+      }
     });
   });
 

@@ -311,7 +311,6 @@ describe("verifyGatewayIngestionAuthorization", () => {
         projectId: "project-1",
         orgId: "org-1",
         publicKey: expect.stringMatching(/^gateway:/),
-        accessLevel: "project",
       },
     });
     expect(db.project.findFirst).toHaveBeenCalledWith(
@@ -323,6 +322,36 @@ describe("verifyGatewayIngestionAuthorization", () => {
         },
       }),
     );
+  });
+
+  it("does not mark gateway ingestion as suspended when the organization is blocked", async () => {
+    const db = database({
+      project: {
+        id: "project-1",
+        organization: {
+          id: "org-1",
+          cloudConfig: null,
+          cloudFreeTierUsageThresholdState: "BLOCKED",
+          accessAuditLogEnabled: false,
+        },
+      },
+    });
+
+    const request = signedRequest();
+    const result = await verifyGatewayIngestionAuthorization(
+      request.authorization,
+      request.gatewayAuthorization,
+      db,
+    );
+
+    expect(result).toMatchObject({
+      validKey: true,
+      scope: {
+        projectId: "project-1",
+        orgId: "org-1",
+        isIngestionSuspended: false,
+      },
+    });
   });
 
   it("rejects a token for a missing project", async () => {

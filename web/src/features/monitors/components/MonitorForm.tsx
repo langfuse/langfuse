@@ -1,11 +1,10 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-style-props */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import React, { useMemo, useRef } from "react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { useRouter } from "next/router";
-import { type IconComponent, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -42,7 +41,10 @@ import {
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useProject } from "@/src/features/projects/hooks";
-import { partitionWidgetUiTableFiltersToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import {
+  partitionWidgetQueryFiltersToView,
+  UNSUPPORTED_NUMERIC_METADATA_REASON,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   resolveMonitorNameForSave,
@@ -68,7 +70,7 @@ import {
   type UpdateMonitor,
 } from "@langfuse/shared/monitors";
 import { type FilterState } from "@langfuse/shared";
-import { getMetricUnit } from "@langfuse/shared/query";
+import { getMetricUnit, isNumericMetadataFilter } from "@langfuse/shared/query";
 
 import { default as TagManager } from "@/src/features/tag/components/TagManager";
 import { MonitorChartPreview } from "./MonitorChartPreview";
@@ -77,6 +79,7 @@ import { MonitorAutomationsPanel } from "./MonitorAutomationsPanel";
 import { MonitorMetricDefinition } from "./MonitorMetricDefinition";
 import { MonitorSeverityBadge } from "./MonitorSeverityBadge";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import {
   operatorLabels,
@@ -102,6 +105,7 @@ const createDefaults = (
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO },
   renotify: { mode: "OFF" },
+  notifyOnRecovery: true,
   tags: prefill?.tags ?? [],
   triggerIds: initialTriggerIds,
   status: MonitorStatusSchema.enum.ACTIVE,
@@ -120,6 +124,7 @@ const monitorToDefaults = (monitor: Monitor): UpdateMonitor => ({
   warningThreshold: monitor.warningThreshold,
   noData: monitor.noData,
   renotify: monitor.renotify,
+  notifyOnRecovery: monitor.notifyOnRecovery,
   name: monitor.name,
   tags: monitor.tags,
   triggerIds: monitor.triggerIds,
@@ -343,10 +348,11 @@ export const MonitorForm = ({
       const normalizedValues = {
         ...values,
         name: nameResolution.name,
-        filters: partitionWidgetUiTableFiltersToView(
+        filters: partitionWidgetQueryFiltersToView(
           values.view as Parameters<
-            typeof partitionWidgetUiTableFiltersToView
+            typeof partitionWidgetQueryFiltersToView
           >[0],
+          "v2",
           (values.filters ?? []) as FilterState,
         ).mappedFilters,
       } as typeof values;
@@ -411,17 +417,22 @@ export const MonitorForm = ({
 
   namePlaceholderRef.current = namePlaceholder;
 
-  /** previewFilters strips unsupported rows from the picked view's filters for the preview query. */
-  const previewFilters = useMemo<FilterState>(
+  /** previewFilters (mappedFilters) holds the picked view's runnable filters for the preview query. */
+  const { mappedFilters: previewFilters, unsupportedFilters } = useMemo(
     () =>
-      partitionWidgetUiTableFiltersToView(
+      partitionWidgetQueryFiltersToView(
         (watched.view ?? "observations") as Parameters<
-          typeof partitionWidgetUiTableFiltersToView
+          typeof partitionWidgetQueryFiltersToView
         >[0],
+        "v2",
         (watched.filters ?? []) as FilterState,
-      ).mappedFilters,
+      ),
     [watched.view, watched.filters],
   );
+  /** saveBlockedReason blocks Save while a numeric metadata filter is hidden by the view, matching the widget editor. */
+  const saveBlockedReason = unsupportedFilters.some(isNumericMetadataFilter)
+    ? `${UNSUPPORTED_NUMERIC_METADATA_REASON} Remove them before saving this alert.`
+    : null;
 
   /** formError is a typed view onto react-hook-form's flat error map. */
   const formError = form.formState.errors as Record<
@@ -675,6 +686,30 @@ export const MonitorForm = ({
                             </FormItem>
                           )}
                         />
+                        <FormField
+                          control={form.control}
+                          name="notifyOnRecovery"
+                          render={({ field }) => (
+                            <FormItem>
+                              <div className="space-y-2">
+                                <Label htmlFor="monitor-notify-on-recovery">
+                                  Recovery notifications
+                                </Label>
+                                <SwitchInput
+                                  id="monitor-notify-on-recovery"
+                                  description="Notify when the alert returns to OK."
+                                  name={field.name}
+                                  checked={field.value ?? true}
+                                  onBlur={field.onBlur}
+                                  onCheckedChange={field.onChange}
+                                  ref={field.ref}
+                                  disabled={!hasAccess}
+                                />
+                              </div>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                       </div>
                     </AccordionPrimitive.Content>
                   </AccordionPrimitive.Item>
@@ -782,7 +817,12 @@ export const MonitorForm = ({
                 className="from-background pointer-events-none sticky bottom-0 z-20 -mt-3 h-3 bg-linear-to-t to-transparent"
               />
             </CardContent>
-            <CardFooter className="mt-auto">
+            <CardFooter className="mt-auto flex-col items-stretch gap-2">
+              {saveBlockedReason && (
+                <p role="alert" className="text-destructive pt-4 text-xs">
+                  {saveBlockedReason}
+                </p>
+              )}
               <div className="flex w-full items-center justify-end gap-2 pt-4">
                 {!isEdit && (
                   <ConfirmationDialogController
@@ -814,7 +854,7 @@ export const MonitorForm = ({
                       "hover:bg-primary cursor-not-allowed opacity-50",
                   )}
                   aria-disabled={isIncomplete || undefined}
-                  disabled={!hasAccess || submitting}
+                  disabled={!hasAccess || submitting || !!saveBlockedReason}
                 >
                   {isEdit ? "Save Alert" : "Create Alert"}
                 </Button>
@@ -864,15 +904,7 @@ function FormHeading({ isEdit, name }: { isEdit: boolean; name: string }) {
 }
 
 /** Header pins a section title to the top of the scrolling CardContent. */
-const Header = ({
-  title,
-  step,
-  icon: Icon,
-}: {
-  title: string;
-  step?: number;
-  icon?: IconComponent;
-}) => (
+const Header = ({ title, step }: { title: string; step?: number }) => (
   <div className="sticky top-0 z-10">
     <h3 className="bg-background flex items-center gap-2 pt-2 text-lg font-bold">
       {step != null ? (
@@ -880,7 +912,6 @@ const Header = ({
           {step}
         </span>
       ) : null}
-      {Icon ? <Icon size="lg" aria-hidden="true" /> : null}
       {title}
     </h3>
     {/* Fades content out as it slides under the pinned title. */}
@@ -895,17 +926,13 @@ const Header = ({
 const Section = ({
   title,
   step,
-  icon,
   hasNextStep = false,
   children,
-  className,
 }: {
   title: string;
   step?: number;
-  icon?: IconComponent;
   hasNextStep?: boolean;
   children: React.ReactNode;
-  className?: string;
 }) => (
   <div className="relative">
     {hasNextStep && (
@@ -914,8 +941,8 @@ const Section = ({
         className="bg-border absolute top-9 bottom-0 left-3 w-px -translate-x-1/2"
       />
     )}
-    <Header title={title} step={step} icon={icon} />
-    <div className={cn("space-y-4 pr-2 pb-4 pl-8", className)}>{children}</div>
+    <Header title={title} step={step} />
+    <div className="space-y-4 pr-2 pb-4 pl-8">{children}</div>
   </div>
 );
 
@@ -926,10 +953,10 @@ const ThresholdInput = ({
 }: Omit<React.ComponentProps<typeof Input>, "type" | "className"> & {
   unit?: string;
 }) => (
-  <div className="border-input bg-background focus-within:ring-ring flex h-8 min-w-0 flex-1 items-center rounded-md border pr-2 focus-within:ring-1">
+  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-center rounded-md border pr-2 focus-within:ring-3">
     <Input
       type="number"
-      className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent"
+      className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent focus:ring-0"
       {...props}
     />
     {unit && (
@@ -1089,7 +1116,7 @@ const RenotifyField = ({
   </div>
 );
 
-/** __test exposes private helpers to co-located tests without widening the module API. */
+/** @internal */
 export const __test = {
   createDefaults,
   monitorToDefaults,

@@ -1,0 +1,54 @@
+import { useLayoutEffect, useState, type ComponentProps } from "react";
+import { singleFilter, type FilterState } from "@langfuse/shared";
+import { isEqual } from "lodash";
+import { type ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+
+type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
+type Draft = EditorProps["draft"];
+
+export function useFilterEditorSession({
+  appliedFilters,
+  editorFilters = appliedFilters,
+}: {
+  appliedFilters: FilterState;
+  editorFilters?: FilterState;
+}) {
+  const [incompleteEdits, setIncompleteEdits] = useState<{
+    rows: { index: number; filter: Draft[number] }[];
+    applied: FilterState;
+  }>();
+  const [pickerState, setPickerState] = useState<EditorProps["pickerState"]>({
+    status: "closed",
+  });
+  const replacedAppliedFilters =
+    incompleteEdits !== undefined &&
+    !isEqual(incompleteEdits.applied, appliedFilters);
+
+  useLayoutEffect(() => {
+    if (replacedAppliedFilters) {
+      setIncompleteEdits(undefined);
+      setPickerState({ status: "closed" });
+    }
+  }, [replacedAppliedFilters]);
+
+  const draft: Draft[number][] = [...editorFilters];
+  if (incompleteEdits && !replacedAppliedFilters) {
+    for (const { index, filter } of incompleteEdits.rows) {
+      draft.splice(index, 0, filter);
+    }
+  }
+
+  return {
+    draft: draft.length > 0 ? draft : [{}],
+    pickerState,
+    setPickerState,
+    editDraft: (next: Draft, validFilters: FilterState) => {
+      const rows = next.flatMap((filter, index) =>
+        singleFilter.safeParse(filter).success ? [] : [{ index, filter }],
+      );
+      setIncompleteEdits(
+        rows.length > 0 ? { rows, applied: validFilters } : undefined,
+      );
+    },
+  };
+}

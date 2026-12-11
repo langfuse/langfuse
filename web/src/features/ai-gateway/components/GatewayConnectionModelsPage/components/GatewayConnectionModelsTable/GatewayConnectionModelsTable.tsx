@@ -1,44 +1,47 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { Trash2 } from "@langfuse/icons";
+import { Plus, Trash2, TriangleAlert } from "@langfuse/icons";
 import type { OrderByState } from "@langfuse/shared";
-import type { OnChangeFn, PaginationState } from "@tanstack/react-table";
-import { useStore } from "zustand";
 
+import {
+  TableCard,
+  type TableCardProps,
+} from "@/src/components/TableCard/TableCard";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { DataTable } from "@/src/components/table/data-table";
-import type { CustomHeights } from "@/src/components/table/data-table-row-height-switch";
-import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import type { GatewayCustomModel } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import {
   type ApiFormat,
   getGatewayModelApiFormats,
 } from "@/src/features/ai-gateway/fns/getGatewayModelApiFormats";
+import type {
+  GatewayModelPriceFilter,
+  GatewayModelPrices,
+} from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import { ApiFormatFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ApiFormatFilter/ApiFormatFilter";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
-import { isGatewayModelEnabled } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/fns/isGatewayModelEnabled";
-import type { GatewayModelAccessStore } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/types/gatewayModelAccessStore";
+import { ModelPriceTooltip } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ModelPriceTooltip/ModelPriceTooltip";
+import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/PriceFilter/PriceFilter";
+import { ProviderReportedPriceTag } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ProviderReportedPriceTag/ProviderReportedPriceTag";
+import { UnpricedModelsBanner } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/UnpricedModelsBanner/UnpricedModelsBanner";
 import {
-  GatewayConnectionModelsSelectionBar,
-  type GatewayConnectionModelsSelectionBarProps,
-} from "./components/GatewayConnectionModelsSelectionBar";
-import { GatewayConnectionModelsToolbar } from "./components/GatewayConnectionModelsToolbar";
-import { ModelEnabledSwitch } from "./components/ModelEnabledSwitch";
+  GatewayModelAccessFilter,
+  type GatewayModelAccessFilterValue,
+} from "@/src/features/ai-gateway/components/GatewayModelAccessFilter/GatewayModelAccessFilter";
+import { ModelAccessIndicator } from "@/src/features/ai-gateway/components/ModelAccessIndicator/ModelAccessIndicator";
 import type { GatewayConnectionModelRow } from "./types/gatewayConnectionModelRow";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
+
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 40, 50];
 const DEFAULT_PAGE_SIZE = 50;
-const ROW_HEIGHTS = {
-  s: "h-12",
-  m: "h-24",
-  l: "h-64",
-} satisfies CustomHeights;
 
 function GatewayConnectionModelNameCell({
   connectionName,
@@ -82,57 +85,103 @@ function GatewayConnectionModelNameCell({
   );
 }
 
-function GatewayConnectionModelEnabledCell({
+type GatewayTableModelPrices =
+  | GatewayModelPrices
+  | "loading"
+  | "provider-reported";
+
+function GatewayConnectionModelPriceCell({
   modelId,
-  modelAccessStore,
-  onToggle,
+  provider,
+  modelPrices,
+  onSetPrice,
 }: {
   modelId: string;
-  modelAccessStore: GatewayModelAccessStore;
-  onToggle: (model: string, enabled: boolean) => void;
+  provider: GatewayProvider;
+  modelPrices: GatewayTableModelPrices;
+  onSetPrice?: (model: string) => void;
 }) {
-  const enabled = useStore(modelAccessStore, (state) =>
-    isGatewayModelEnabled(state, modelId),
-  );
+  if (modelPrices === "loading") {
+    return <SkeletonText length={12} />;
+  }
+
+  if (modelPrices === "provider-reported") {
+    return <ProviderReportedPriceTag provider={provider} />;
+  }
+
+  const matched = getGatewayModelPrice(modelPrices, modelId);
+  if (matched !== undefined) {
+    return <ModelPriceTooltip prices={matched.prices} />;
+  }
+
+  function handleSetPrice() {
+    onSetPrice?.(modelId);
+  }
+
+  if (onSetPrice) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        icon={Plus}
+        text="Add price"
+        onClick={handleSetPrice}
+      />
+    );
+  }
+
+  return <Badge color="warning" leadingIcon={TriangleAlert} text="No price" />;
+}
+
+function PriceColumnHeader({
+  isProviderReported,
+}: {
+  isProviderReported: boolean;
+}) {
+  if (isProviderReported) return <span>Price</span>;
 
   return (
-    <ModelEnabledSwitch model={modelId} enabled={enabled} onToggle={onToggle} />
+    <span className="inline-flex items-baseline gap-1.5">
+      <span>Price</span>
+      <span className="text-muted-foreground text-xs font-normal">
+        per 1M in / out
+      </span>
+    </span>
   );
 }
 
+type GatewayTableAvailableModels =
+  | ReadonlySet<string>
+  | "loading"
+  | "unavailable";
+
 function createGatewayConnectionModelsColumns({
   connectionName,
+  provider,
   isSaving,
-  modelAccessStore,
-  selectActionColumn,
-  toggleModel,
+  availableModels,
+  modelPrices,
   removeCustomModel,
+  onSetPrice,
 }: {
   connectionName: string;
+  provider: GatewayProvider;
   isSaving: boolean;
-  modelAccessStore: GatewayModelAccessStore;
-  selectActionColumn: LangfuseColumnDef<GatewayConnectionModelRow>;
-  toggleModel: (model: string, enabled: boolean) => void;
+  availableModels: GatewayTableAvailableModels;
+  modelPrices?: GatewayTableModelPrices;
   removeCustomModel: (model: string) => void;
+  onSetPrice?: (model: string) => void;
 }): LangfuseColumnDef<GatewayConnectionModelRow>[] {
   return [
-    {
-      ...selectActionColumn,
-      size: 32,
-      minSize: 32,
-      maxSize: 32,
-      enableResizing: false,
-    },
-    {
-      accessorKey: "id",
+    createTableColumn<GatewayConnectionModelRow, string>({
+      accessorFn: (row) => row.id,
       id: "name",
       header: "Model",
       size: 360,
       minSize: 180,
       enableSorting: true,
-      headerClassName: "pl-2",
-      cellClassName: "pl-2",
-      cell: ({ row }) => (
+      loadingCell: <SkeletonText length={16} />,
+      renderCell: (_id, { row }) => (
         <GatewayConnectionModelNameCell
           connectionName={connectionName}
           modelId={row.original.id}
@@ -141,30 +190,58 @@ function createGatewayConnectionModelsColumns({
           onRemove={removeCustomModel}
         />
       ),
-    },
-    {
-      ...createGatewayRoutesTableColumn<GatewayConnectionModelRow>({
-        size: 200,
-      }),
-      isFlexWidth: true,
-    },
-    {
-      accessorKey: "id",
+    }),
+    createGatewayRoutesTableColumn<GatewayConnectionModelRow>({
+      size: 220,
+    }),
+    ...(modelPrices !== undefined
+      ? [
+          createTableColumn<GatewayConnectionModelRow, string>({
+            accessorFn: (row) => row.id,
+            id: "price",
+            header: () => (
+              <PriceColumnHeader
+                isProviderReported={modelPrices === "provider-reported"}
+              />
+            ),
+            size: 210,
+            minSize: 185,
+            enableSorting: false,
+            loadingCell: <SkeletonText length={12} />,
+            renderCell: (_id, { row }) => (
+              <GatewayConnectionModelPriceCell
+                modelId={row.original.id}
+                provider={provider}
+                modelPrices={modelPrices}
+                onSetPrice={onSetPrice}
+              />
+            ),
+          }),
+        ]
+      : []),
+    createTableColumn<GatewayConnectionModelRow, string>({
+      accessorFn: (row) => row.id,
       id: "status",
-      header: "Enabled",
+      header: "Access",
       enableSorting: true,
       size: 90,
       minSize: 90,
       maxSize: 90,
       enableResizing: false,
-      cell: ({ row }) => (
-        <GatewayConnectionModelEnabledCell
-          modelId={row.original.id}
-          modelAccessStore={modelAccessStore}
-          onToggle={toggleModel}
-        />
-      ),
-    },
+      loadingCell: <SkeletonText length={6} />,
+      renderCell: (_id, { row }) => {
+        if (availableModels === "loading") return <SkeletonText length={4} />;
+        if (availableModels === "unavailable") {
+          return <span className="text-muted-foreground">—</span>;
+        }
+        return (
+          <ModelAccessIndicator
+            available={availableModels.has(row.original.id)}
+            modelId={row.original.id}
+          />
+        );
+      },
+    }),
   ];
 }
 
@@ -174,42 +251,46 @@ export type GatewayConnectionModelsTableProps = {
   models: string[];
   /** The formats of the models the provider's catalog reports them for. */
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
+  /** Organization-level prices per model ID, `"loading"`, `"provider-reported"`, or omitted when unavailable. */
+  modelPrices?: GatewayTableModelPrices;
+  priceFilter?: GatewayModelPriceFilter;
+  onPriceFilterChange?: (filter: GatewayModelPriceFilter) => void;
+  onSetModelPrice?: (modelId: string) => void;
   customModels: GatewayCustomModel[];
-  modelAccessStore: GatewayModelAccessStore;
+  /** Models available to the current viewer under active access policies. */
+  availableModels: GatewayTableAvailableModels;
   isSaving: boolean;
-  /** Extra toolbar actions, e.g. the trigger for adding a custom model. */
-  /** Rendered next to the search field, e.g. the provider filter. */
+  /** Rendered before the search field, e.g. the connection selector. */
   filters?: ReactNode;
-  toolbarActions?: ReactNode;
-  onToggleModel: (model: string, enabled: boolean) => void;
+  /** Extra toolbar actions, e.g. adding a custom model or refreshing the catalog. */
+  toolbarActions?: TableCardProps<GatewayConnectionModelRow>["toolbarActions"];
   onRemoveCustomModel: (model: string) => void;
-  onSetModelsEnabled: GatewayConnectionModelsSelectionBarProps["onSetEnabled"];
 };
 
-/**
- * Memoized with stable props so a model toggle re-renders only its own
- * switch; each enabled cell reads its value from `modelAccessStore`.
- */
 export const GatewayConnectionModelsTable = memo(
   function GatewayConnectionModelsTable({
     connectionName,
     provider,
     models,
     modelApiFormats,
+    modelPrices,
+    priceFilter = "all",
+    onPriceFilterChange,
+    onSetModelPrice,
     customModels,
-    modelAccessStore,
+    availableModels,
     isSaving,
     filters,
     toolbarActions,
-    onToggleModel,
     onRemoveCustomModel,
-    onSetModelsEnabled,
   }: GatewayConnectionModelsTableProps) {
     const [search, setSearch] = useState("");
     const [selectedApiFormats, setSelectedApiFormats] = useState<ApiFormat[]>(
       [],
     );
-    const [pagination, setPagination] = useState<PaginationState>({
+    const [accessFilter, setAccessFilter] =
+      useState<GatewayModelAccessFilterValue>("all");
+    const [pagination, setPagination] = useState<PaginationBarState>({
       pageIndex: 0,
       pageSize: DEFAULT_PAGE_SIZE,
     });
@@ -217,38 +298,29 @@ export const GatewayConnectionModelsTable = memo(
       column: "name",
       order: "ASC",
     });
-    const [selectionStore] = useState(() => createTableSelectionStore());
-    const { selectActionColumn } =
-      TableSelectionManager<GatewayConnectionModelRow>({
-        projectId: "",
-        tableName: "gateway-connection-models",
-        setSelectedRows: selectionStore.getState().actions.setRowSelection,
-        setSelectAll: selectionStore.getState().actions.setSelectAll,
-        selectionStore,
-      });
+
     const columns = useMemo(
       () =>
         createGatewayConnectionModelsColumns({
           connectionName,
+          provider,
           isSaving,
-          modelAccessStore,
-          selectActionColumn,
-          toggleModel: onToggleModel,
+          availableModels,
+          modelPrices,
           removeCustomModel: onRemoveCustomModel,
+          onSetPrice: onSetModelPrice,
         }),
       [
         connectionName,
+        provider,
         isSaving,
-        modelAccessStore,
-        selectActionColumn,
-        onToggleModel,
+        availableModels,
+        modelPrices,
         onRemoveCustomModel,
+        onSetModelPrice,
       ],
     );
-    // Only subscribe to toggles while sorting by status, where they move rows.
-    const statusSortState = useStore(modelAccessStore, (state) =>
-      orderBy?.column === "status" ? state : null,
-    );
+
     const normalizedSearch = search.trim().toLowerCase();
     const customModelIds = new Set(customModels.map(({ id }) => id));
     const apiFormatFilter = filterGatewayModelsByApiFormat(
@@ -263,17 +335,48 @@ export const GatewayConnectionModelsTable = memo(
       })),
       selectedApiFormats,
     );
-    const filteredModels = apiFormatFilter.models.filter((model) =>
+    const resolvedPrices =
+      modelPrices !== undefined &&
+      modelPrices !== "loading" &&
+      modelPrices !== "provider-reported"
+        ? modelPrices
+        : undefined;
+    const unpricedModelIds = resolvedPrices
+      ? apiFormatFilter.models
+          .filter(
+            (model) =>
+              getGatewayModelPrice(resolvedPrices, model.id) === undefined,
+          )
+          .map((model) => model.id)
+      : [];
+    const unpricedCount = unpricedModelIds.length;
+    const availableSet =
+      availableModels instanceof Set ? availableModels : null;
+    const availableUnpricedCount = availableSet
+      ? unpricedModelIds.filter((modelId) => availableSet.has(modelId)).length
+      : 0;
+    const priceFilteredModels =
+      priceFilter === "unpriced" && resolvedPrices
+        ? apiFormatFilter.models.filter(
+            (model) =>
+              getGatewayModelPrice(resolvedPrices, model.id) === undefined,
+          )
+        : apiFormatFilter.models;
+    const accessFilteredModels =
+      accessFilter === "available" && availableSet
+        ? priceFilteredModels.filter((model) => availableSet.has(model.id))
+        : priceFilteredModels;
+    const filteredModels = accessFilteredModels.filter((model) =>
       model.id.toLowerCase().includes(normalizedSearch),
     );
     const sortedModels = filteredModels.toSorted((left, right) => {
-      const comparison = statusSortState
-        ? Number(isGatewayModelEnabled(statusSortState, left.id)) -
-          Number(isGatewayModelEnabled(statusSortState, right.id))
-        : left.id.localeCompare(right.id);
+      const comparison =
+        orderBy?.column === "status" && availableSet
+          ? Number(availableSet.has(left.id)) -
+            Number(availableSet.has(right.id))
+          : left.id.localeCompare(right.id);
       return orderBy?.order === "DESC" ? -comparison : comparison;
     });
-    const filteredModelIds = filteredModels.map((model) => model.id);
     const lastPageIndex = Math.max(
       0,
       Math.ceil(sortedModels.length / pagination.pageSize) - 1,
@@ -283,88 +386,121 @@ export const GatewayConnectionModelsTable = memo(
       visiblePageIndex * pagination.pageSize,
       (visiblePageIndex + 1) * pagination.pageSize,
     );
-    const pageModelIds = rows.map((model) => model.id);
 
     const handleSearchChange = (value: string) => {
       setSearch(value);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
-      selectionStore.getState().actions.clearSelection();
     };
-    const handleApiFormatsChange = (value: ApiFormat[]) => {
-      setSelectedApiFormats(value);
+    const handleApiFormatsChange = (value: string[]) => {
+      const nextFormats = apiFormatFilter.available.filter((format) =>
+        value.includes(format),
+      );
+      setSelectedApiFormats(nextFormats);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
-      selectionStore.getState().actions.clearSelection();
     };
-    const handlePaginationChange: OnChangeFn<PaginationState> = (updater) => {
-      const currentState = {
-        ...pagination,
-        pageIndex: visiblePageIndex,
-      };
-      const nextState =
-        typeof updater === "function" ? updater(currentState) : updater;
+    const handlePriceFilterChange = (value: GatewayModelPriceFilter) => {
+      onPriceFilterChange?.(value);
+      setPagination((current) => ({ ...current, pageIndex: 0 }));
+    };
+    const handleAccessFilterChange = (value: GatewayModelAccessFilterValue) => {
+      setAccessFilter(value);
+      setPagination((current) => ({ ...current, pageIndex: 0 }));
+    };
+    const showUnpricedBanner =
+      resolvedPrices !== undefined && availableUnpricedCount > 0;
+    const handlePaginationChange = (nextState: PaginationBarState) => {
       setPagination(nextState);
     };
     const handleOrderByChange = (nextOrderBy: OrderByState) => {
       setOrderBy(nextOrderBy);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
     };
+
+    const showPriceFilter =
+      resolvedPrices !== undefined && onPriceFilterChange !== undefined;
+    const tableFilters: TableCardProps<GatewayConnectionModelRow>["filters"] = [
+      ...(filters
+        ? [{ id: "connection", type: "custom" as const, content: filters }]
+        : []),
+      ...(apiFormatFilter.available.length > 1
+        ? [
+            {
+              id: "apiFormats",
+              type: "multi-select" as const,
+              label: "API formats",
+              placeholder: "All API formats",
+              options: apiFormatFilter.available.map((format) => ({
+                value: format,
+                label: format,
+              })),
+              value: apiFormatFilter.active,
+              onChange: handleApiFormatsChange,
+            },
+          ]
+        : []),
+      ...(availableSet !== null
+        ? [
+            {
+              id: "access",
+              type: "custom" as const,
+              content: (
+                <GatewayModelAccessFilter
+                  value={accessFilter}
+                  onChange={handleAccessFilterChange}
+                />
+              ),
+            },
+          ]
+        : []),
+      ...(showPriceFilter
+        ? [
+            {
+              id: "price",
+              type: "custom" as const,
+              content: (
+                <PriceFilter
+                  value={priceFilter}
+                  unpricedCount={unpricedCount}
+                  onChange={handlePriceFilterChange}
+                />
+              ),
+            },
+          ]
+        : []),
+    ];
+
     return (
-      <>
-        <div className="flex min-h-0 flex-1 flex-col">
-          <GatewayConnectionModelsToolbar
-            columns={columns}
-            filteredModelIds={filteredModelIds}
-            pageIndex={visiblePageIndex}
-            pageModelIds={pageModelIds}
-            pageSize={pagination.pageSize}
-            search={search}
-            selectionStore={selectionStore}
-            filters={
-              <>
-                {filters}
-                {apiFormatFilter.available.length > 1 ? (
-                  <ApiFormatFilter
-                    formats={apiFormatFilter.available}
-                    value={apiFormatFilter.active}
-                    onChange={handleApiFormatsChange}
-                  />
-                ) : null}
-              </>
-            }
-            toolbarActions={toolbarActions}
-            onSearchChange={handleSearchChange}
-          />
-          {/* `DataTable` draws its own top border. */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-b-md border-x border-b">
-            <DataTable
-              tableName="gateway-connection-models"
-              columns={columns}
-              data={{ isLoading: false, isError: false, data: rows }}
-              pagination={{
-                totalCount: sortedModels.length,
-                state: {
-                  pageIndex: visiblePageIndex,
-                  pageSize: pagination.pageSize,
-                },
-                onChange: handlePaginationChange,
-                options: PAGE_SIZE_OPTIONS,
-              }}
-              selectionStore={selectionStore}
-              rowHeight="s"
-              customRowHeights={ROW_HEIGHTS}
-              orderBy={orderBy}
-              setOrderBy={handleOrderByChange}
-              noResultsMessage="No models match the current filters."
-            />
-          </div>
-        </div>
-        <GatewayConnectionModelsSelectionBar
-          filteredModelIds={filteredModelIds}
-          isSaving={isSaving}
-          selectionStore={selectionStore}
-          onSetEnabled={onSetModelsEnabled}
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        {showUnpricedBanner ? (
+          <UnpricedModelsBanner unpricedCount={availableUnpricedCount} />
+        ) : null}
+        <TableCard
+          tableName="gateway-connection-models"
+          height="fill"
+          columns={columns}
+          data={{ status: "success", data: rows }}
+          orderBy={orderBy}
+          setOrderBy={handleOrderByChange}
+          search={{
+            value: search,
+            placeholder: "Search models",
+            onChange: handleSearchChange,
+          }}
+          filters={tableFilters.length > 0 ? tableFilters : undefined}
+          toolbarActions={toolbarActions}
+          pagination={{
+            mode: "offset",
+            totalCount: sortedModels.length,
+            state: {
+              pageIndex: visiblePageIndex,
+              pageSize: pagination.pageSize,
+            },
+            onChange: handlePaginationChange,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+          }}
+          noResultsMessage="No models match the current filters."
         />
-      </>
+      </div>
     );
   },
 );

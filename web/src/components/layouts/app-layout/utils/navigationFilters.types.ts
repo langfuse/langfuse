@@ -3,7 +3,7 @@
  */
 
 import type { Session } from "next-auth";
-import type { Entitlement } from "@/src/features/entitlements/constants/entitlements";
+import type { Entitlement } from "@langfuse/shared";
 
 /**
  * Context object containing all data needed for navigation filtering
@@ -21,7 +21,7 @@ export type NavigationFilterContext = {
   /** Plan-based entitlements available to current user/org */
   entitlements: Entitlement[];
   /** UI customization settings (enterprise feature) */
-  uiCustomization: { visibleModules: string[] } | null;
+  uiCustomization: { visibleModules: string[]; bookACallHref?: string } | null;
   /** Whether the deployment is a Langfuse Cloud environment */
   isLangfuseCloud: boolean;
   /** Whether Langfuse Cloud currently has a degraded or downtime incident */

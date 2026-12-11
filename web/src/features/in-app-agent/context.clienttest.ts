@@ -50,11 +50,6 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "observations-list" },
     },
     {
-      name: "trace setup page",
-      url: "/project/project-1/traces/setup",
-      expected: { type: "page" },
-    },
-    {
       name: "prompt version",
       url: "/project/project-1/prompts/folder%2Fcheckout?version=12",
       expected: {
@@ -116,6 +111,11 @@ describe("getInAppAgentScreenContextDescription", () => {
       name: "datasets list",
       url: "/project/project-1/datasets",
       expected: { type: "datasets-list" },
+    },
+    {
+      name: "topics page with a selected map and facet",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=facet-1",
+      expected: { type: "topics" },
     },
     {
       name: "unknown project page",

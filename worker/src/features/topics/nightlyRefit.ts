@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@langfuse/shared/src/db";
-import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import {
   createTopicRun,
   enqueueTopicRuleRefit,
-  getEnabledTopicsModels,
-  getTopicSummaryCounts,
+  getAllEnabledTopicsModels,
+  hasCompatibleTopicSummaries,
   getTopicRuleMap,
+  isTopicFacetBackfillActive,
   isTopicRuleSetupActive,
   listTopicFacets,
   listTopicRules,
+  nightlyRefitSlot,
+  readTopicFacetBackfill,
   readTopicRuleSetup,
 } from "@langfuse/shared/topics/server";
 import {
@@ -21,72 +23,40 @@ import {
   type TopicFacetRef,
   type TopicRun,
 } from "@langfuse/shared/topics";
-import { env } from "../../env";
 import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
+import { TopicMetrics } from "./metrics";
 
-const DAY_MS = 86_400_000;
 const RECENT_FIT_MS = 3_600_000;
 // Bounds the burst after a deploy or outage, when every project's slot is due at once.
 const MAX_REFITS_PER_TICK = 5;
-// Projects refit at a stable offset within this many minutes after the hour.
-const REFIT_SPREAD_MINUTES = 30;
 // Nightly fits queue behind unprioritized jobs, such as a setup's first fit.
 const NIGHTLY_REFIT_PRIORITY = 10;
-
-/**
- * The latest daily refit time at or before `now`: the configured UTC hour plus
- * a stable per-project offset within the spread window, so projects in one
- * deployment do not all refit at the same moment.
- */
-export function nightlyRefitSlot(
-  projectId: string,
-  now: Date,
-  hourUtc: number,
-): Date {
-  const offsetMinutes =
-    createHash("sha256").update(projectId).digest().readUInt32BE(0) %
-    REFIT_SPREAD_MINUTES;
-  let slot =
-    Math.floor(now.getTime() / DAY_MS) * DAY_MS +
-    hourUtc * 3_600_000 +
-    offsetMinutes * 60_000;
-  while (slot > now.getTime()) slot -= DAY_MS;
-  return new Date(slot);
-}
 
 /**
  * Fits every active rule's map of each of its facets once per slot. Each fit is one
  * run row with the rule's ID, whose ID derives from the slot, so a slot is
  * handled at most once; a slot with nothing to fit leaves a skipped run.
  * After downtime, only the latest slot runs.
+ * @internal
  */
 export async function scheduleNightlyTopicRefits(
   now: Date,
   onProgress: () => Promise<void> = async () => {},
 ): Promise<number> {
-  const projects = [
-    ...(
-      await getEnabledTopicsModels(
-        sharedEnv.LANGFUSE_TOPICS_ENABLED_PROJECT_IDS,
-      )
-    ).values(),
-  ]
+  const projects = [...(await getAllEnabledTopicsModels()).values()]
     .map((models) => ({
       projectId: models.projectId,
       embeddingConfig: {
         embeddingModel: models.embedding.model,
         embeddingDimensions: models.embedding.dimensions,
       },
-      slot: nightlyRefitSlot(
-        models.projectId,
-        now,
-        env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
-      ),
+      slot: nightlyRefitSlot(models.projectId, now),
     }))
     .sort((a, b) => a.slot.getTime() - b.slot.getTime());
   let started = 0;
   for (const project of projects) {
     const facets = await listTopicFacets(project.projectId);
+    const backfill = await readTopicFacetBackfill(project.projectId);
     for (const rule of await listTopicRules(project.projectId, {
       activeOnly: true,
     })) {
@@ -97,6 +67,12 @@ export async function scheduleNightlyTopicRefits(
         isTopicRuleSetupActive(
           await readTopicRuleSetup(project.projectId, rule.id),
         )
+      )
+        continue;
+      // A facet update's backfill refits the rule's maps itself.
+      if (
+        isTopicFacetBackfillActive(backfill) &&
+        backfill?.ruleIds.includes(rule.id)
       )
         continue;
       for (const facet of facets) {
@@ -182,7 +158,7 @@ async function refitRuleFacet({
   });
   if (recent) return false;
   // A fit still open from an earlier slot was interrupted; this slot replaces it.
-  await prisma.topicClusteringRun.updateMany({
+  const interrupted = await prisma.topicClusteringRun.updateManyAndReturn({
     where: {
       projectId,
       ruleId,
@@ -194,7 +170,15 @@ async function refitRuleFacet({
       error: "Replaced by the next nightly refit.",
       finishedAt: now,
     },
+    select: { config: true },
   });
+  for (const { config } of interrupted)
+    new TopicMetrics().ruleFit(
+      "interrupted",
+      (config as { refresh?: unknown }).refresh === true
+        ? "manual"
+        : "automatic",
+    );
   const run = {
     id: runId,
     projectId,
@@ -224,20 +208,20 @@ async function refitRuleFacet({
     });
     return false;
   }
-  await createTopicRun({
-    ...run,
-    config: {
-      ...embedding,
-      // The fit loads the newest of the rule's summaries in this window.
-      timeRange: {
-        from: new Date(
-          now.getTime() - TOPICS_MAX_SELECTION_RANGE_MS,
-        ).toISOString(),
-        to: now.toISOString(),
-      },
-    },
+  // After a facet update, a quiet map would never reach the usual minimum and stop placing new traces.
+  const published = previous
+    ? null
+    : await getTopicRuleMap(projectId, ruleId, facet.facetId);
+  await startRuleRefit({
+    runId,
+    projectId,
+    ruleId,
+    facet,
+    embeddingConfig,
+    now,
+    priority: NIGHTLY_REFIT_PRIORITY,
+    smallSample: !!published && published.facetVersion < facet.version,
   });
-  await enqueueTopicRuleRefit(projectId, runId, NIGHTLY_REFIT_PRIORITY);
   recordIncrement("langfuse.topics.nightly_refits", 1, { outcome: "started" });
   logger.info("Started nightly Topics refit", {
     projectId,
@@ -248,6 +232,53 @@ async function refitRuleFacet({
     firstMap: previous === null,
   });
   return true;
+}
+
+/** Creates a pending refit of the rule's map over the selection range and enqueues it. */
+export async function startRuleRefit({
+  runId,
+  projectId,
+  ruleId,
+  facet,
+  embeddingConfig,
+  now,
+  priority,
+  provisional = false,
+  smallSample = false,
+}: {
+  runId: string;
+  projectId: string;
+  ruleId: string;
+  facet: TopicFacetRef;
+  embeddingConfig: TopicEmbeddingConfig;
+  now: Date;
+  priority?: number;
+  /** The next nightly refit then includes summaries that finish later. */
+  provisional?: boolean;
+  /** Fits below the usual minimum of summaries, as a manual refresh does. */
+  smallSample?: boolean;
+}) {
+  await createTopicRun({
+    id: runId,
+    projectId,
+    facetId: facet.facetId,
+    facetVersion: facet.version,
+    ruleId,
+    config: {
+      embeddingModel: embeddingConfig.embeddingModel,
+      dimensions: embeddingConfig.embeddingDimensions,
+      // The fit loads a stable sample of the rule's summaries in this window.
+      timeRange: {
+        from: new Date(
+          now.getTime() - TOPICS_MAX_SELECTION_RANGE_MS,
+        ).toISOString(),
+        to: now.toISOString(),
+      },
+      ...(provisional ? { provisional: true } : {}),
+      ...(smallSample ? { refresh: true } : {}),
+    },
+  });
+  await enqueueTopicRuleRefit(projectId, runId, priority);
 }
 
 /** The rule's map of this facet version and embedding, which a refit continues. */
@@ -279,13 +310,10 @@ async function hasNewSummaries(
     now.getTime() - TOPICS_MAX_TIME_RANGE_MS,
   );
   if (from >= now.getTime()) return false;
-  const [{ count }] = await getTopicSummaryCounts(
-    projectId,
-    [facet],
-    embeddingConfig,
-    { from: new Date(from), to: now },
-  );
-  return count > 0;
+  return hasCompatibleTopicSummaries(projectId, facet, embeddingConfig, {
+    from: new Date(from),
+    to: now,
+  });
 }
 
 export class TopicsNightlyRefitRunner extends PeriodicExclusiveRunner {

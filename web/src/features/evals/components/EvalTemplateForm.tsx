@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useState } from "react";
 import Link from "next/link";
@@ -53,7 +54,7 @@ import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationMode
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
 import { DialogFooter, DialogBody } from "@/src/components/ui/dialog";
-import { AlertCircle, AlertTriangle, PlusIcon, Trash } from "@langfuse/icons";
+import { AlertCircle, PlusIcon, Trash } from "@langfuse/icons";
 import { useValidateCustomModel } from "@/src/features/evals/hooks/useValidateCustomModel";
 import {
   Select,
@@ -75,7 +76,7 @@ import {
   EvalTemplateTypeSelector,
   type EvalTemplateTypeSelectorMode,
 } from "@/src/features/evals/components/EvalTemplateTypeSelector";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
 
 type PartialEvalTemplate = Partial<EvalTemplate> &
@@ -88,9 +89,6 @@ export const EvalTemplateForm = (props: {
   preFilledFormValues?: EvalTemplateFormPreFill;
   templateTypeSelectorMode?: EvalTemplateTypeSelectorMode;
   onFormSuccess?: (template?: EvalTemplate) => void;
-  onBeforeSubmit?: (
-    template: RouterInput["evals"]["createTemplate"],
-  ) => boolean;
   isEditing?: boolean;
   setIsEditing?: (isEditing: boolean) => void;
   preventRedirect?: boolean;
@@ -104,7 +102,6 @@ export const EvalTemplateForm = (props: {
         existingEvalTemplateId={props.existingEvalTemplate?.id}
         existingEvalTemplateName={props.existingEvalTemplate?.name}
         cloneSourceId={props.cloneSourceId}
-        onBeforeSubmit={props.onBeforeSubmit}
         preFilledFormValues={
           // if a langfuse template is selected, use that, else use the existing template
           // no langfuse template is selected if there is already an existing template
@@ -199,7 +196,6 @@ const InnerEvalTemplateForm = (props: {
   existingEvalTemplateId?: string;
   existingEvalTemplateName?: string;
   onFormSuccess?: (template?: EvalTemplate) => void;
-  onBeforeSubmit?: (template: any) => boolean;
   isEditing?: boolean;
   setIsEditing?: (isEditing: boolean) => void;
   preventRedirect?: boolean;
@@ -313,6 +309,7 @@ const InnerEvalTemplateForm = (props: {
     validate: validateCodeEvalSource,
     reset: resetCodeEvalSourceValidation,
   } = useCodeEvalSourceValidation({
+    projectId: props.projectId,
     enabled: showCodeTemplateForm,
     sourceCode,
     sourceCodeLanguage,
@@ -420,11 +417,6 @@ const InnerEvalTemplateForm = (props: {
   async function submitEvalTemplate(
     evalTemplate: RouterInput["evals"]["createTemplate"],
   ) {
-    // Check if we need to perform any pre-submission validation or confirmation
-    if (props.onBeforeSubmit && !props.onBeforeSubmit(evalTemplate)) {
-      return; // Stop submission - the parent will handle it
-    }
-
     await createEvalTemplateMutation
       .mutateAsync(evalTemplate)
       .then((res) => {
@@ -621,29 +613,20 @@ const InnerEvalTemplateForm = (props: {
             evalCapabilities.compatibilityCheckWasPerformed &&
             !evalCapabilities.isNewCompatible && (
               <div className="w-full max-w-4xl">
-                <Alert variant="warning" icon={AlertTriangle}>
-                  <Alert.Description>
-                    <div className="flex flex-col gap-1">
-                      <span className="text-foreground font-bold">
-                        Please verify your SDK version
-                      </span>
-                      <span className="text-foreground text-sm">
-                        Code evaluators require JS SDK v4+ or Python SDK v3+.
-                        You can create this evaluator now, but it will only run
-                        once your project ingests data with a compatible SDK.{" "}
-                        <a
-                          href="https://langfuse.com/docs/observability/sdk/upgrade-path"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-dark-blue font-bold hover:opacity-80"
-                        >
-                          Learn more
-                        </a>
-                        .
-                      </span>
-                    </div>
-                  </Alert.Description>
-                </Alert>
+                <Banner
+                  variant="warning"
+                  title="Please verify your SDK version"
+                  actions={[
+                    {
+                      text: "Learn more",
+                      href: "https://langfuse.com/docs/observability/sdk/upgrade-path",
+                    },
+                  ]}
+                >
+                  Code evaluators require JS SDK v4+ or Python SDK v3+. You can
+                  create this evaluator now, but it will only run once your
+                  project ingests data with a compatible SDK.
+                </Banner>
               </div>
             )}
           <FormField
@@ -651,6 +634,7 @@ const InnerEvalTemplateForm = (props: {
             name="sourceCode"
             render={({ field }) => (
               <CodeEvalTemplateFormBody
+                projectId={props.projectId}
                 sourceCode={field.value ?? ""}
                 sourceCodeLanguage={sourceCodeLanguage}
                 onSourceCodeChange={(value) => {

@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import {
@@ -415,7 +416,7 @@ export const createEvalJobs = async ({
 
       // Fetch trace data and store it. If observation data is required, we'll make a separate lookup.
       // Those fields are used rarely, though.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       cachedTrace = await getTraceById({
         traceId: event.traceId,
         projectId: event.projectId,
@@ -738,14 +739,15 @@ export const createEvalJobs = async ({
         ? event.observationId
         : undefined;
     if (observationId) {
-      const observationExists = await checkObservationExists(
-        event.projectId,
-        observationId,
+      const observationExists = await checkObservationExists({
+        projectId: event.projectId,
+        id: observationId,
         // Fallback to jobTimestamp if no payload timestamp is set to allow for successful retry attempts.
-        "timestamp" in event
-          ? new Date(event.timestamp)
-          : new Date(jobTimestamp),
-      );
+        startTimeLowerBound:
+          "timestamp" in event
+            ? new Date(event.timestamp)
+            : new Date(jobTimestamp),
+      });
       if (!observationExists) {
         logger.warn(
           `Observation ${observationId} not found, will retry with exponential backoff`,
@@ -1279,6 +1281,7 @@ function toNormalizedScores(params: {
   }));
 }
 
+/** @internal */
 export async function executeLLMAsJudgeEvaluation(
   params: Omit<
     Parameters<typeof runLLMAsJudgeEvaluation>[0],
@@ -1591,6 +1594,7 @@ export const evaluate = async ({
   });
 };
 
+/** @internal */
 export async function extractVariablesFromTracingData({
   projectId,
   variables,
@@ -1701,7 +1705,7 @@ export async function extractVariablesFromTracingData({
       const traceCacheKey = `${projectId}:${traceId}`;
       let trace = traceCache.get(traceCacheKey);
       if (!traceCache.has(traceCacheKey)) {
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         trace = await getTraceById({
           traceId,
           projectId,

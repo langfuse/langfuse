@@ -14,7 +14,7 @@ import {
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
@@ -121,7 +121,7 @@ const sessionMocks = vi.hoisted(() => ({
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: {
-      user: { id: sessionMocks.userId, name: "Test User" },
+      user: { id: sessionMocks.userId, name: "Test User", organizations: [] },
       environment: { inAppAgentEnabled: sessionMocks.inAppAgentEnabled },
     },
   }),
@@ -142,6 +142,7 @@ vi.mock("@/src/features/projects/hooks", () => ({
   useQueryProjectOrOrganization: () => ({
     organization: { aiFeaturesEnabled: sessionMocks.aiFeaturesEnabled },
   }),
+  useProject: () => ({ project: null, organization: null }),
 }));
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
@@ -262,7 +263,7 @@ function renderExecutionUi({
 } = {}) {
   return render(
     <InAppAiAgentProvider defaultOpen={defaultOpen}>
-      <TooltipProvider>
+      <LayerProvider>
         {includeReopenButton ? <ReopenAssistantButton /> : null}
         <ControlledInAppAgentWindow
           isExpanded={false}
@@ -270,7 +271,7 @@ function renderExecutionUi({
           onExpandedChange={vi.fn()}
           showCloseButton={false}
         />
-      </TooltipProvider>
+      </LayerProvider>
     </InAppAiAgentProvider>,
   );
 }
@@ -667,14 +668,14 @@ describe("in-app agent execution", () => {
     );
 
     renderExecutionUi();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
 
     await waitFor(() => {
       expect(
         providerMocks.utils.inAppAgent.getConversation.fetch,
       ).toHaveBeenCalledOnce();
     });
-    expect(screen.getByRole("button", { name: "Stopping run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
     expect(screen.getByText("Stopping the run…")).toBeVisible();
   });
 
@@ -863,7 +864,7 @@ describe("in-app agent execution", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Stop run",
+        name: "Stop",
       }),
     );
 
@@ -876,7 +877,7 @@ describe("in-app agent execution", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: /stop(?:ping)? run/i }),
+        screen.queryByRole("button", { name: /^stop(?:ping)?$/i }),
       ).not.toBeInTheDocument();
     });
     expect(screen.getByText(finalText)).toBeVisible();
@@ -1047,9 +1048,9 @@ describe("in-app agent execution", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message Halo" }), {
       target: { value: "Investigate this" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
-    const stopButton = await screen.findByRole("button", { name: "Stop run" });
+    const stopButton = await screen.findByRole("button", { name: "Stop" });
     expect(queryActivityIndicator()).toBeInTheDocument();
     fireEvent.click(stopButton);
 
@@ -1058,7 +1059,7 @@ describe("in-app agent execution", () => {
     });
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: /stop(?:ping)? run/i }),
+        screen.queryByRole("button", { name: /^stop(?:ping)?$/i }),
       ).not.toBeInTheDocument();
     });
     expect(screen.getByText(finalText)).toBeVisible();
@@ -1068,7 +1069,7 @@ describe("in-app agent execution", () => {
       name: "Message Halo",
     });
     fireEvent.change(textbox, { target: { value: "Start a new analysis" } });
-    const sendButton = screen.getByRole("button", { name: "Send message" });
+    const sendButton = screen.getByRole("button", { name: "Ask" });
     expect(sendButton).toBeEnabled();
     fireEvent.click(sendButton);
     await waitFor(() => {
@@ -1180,7 +1181,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1252,7 +1253,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1269,7 +1270,7 @@ describe("in-app agent concurrent conversations", () => {
     expect(screen.getByText("First question")).toBeVisible();
 
     fireEvent.change(input, { target: { value: "Retry question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);

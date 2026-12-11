@@ -46,6 +46,7 @@ import {
 
 import {
   ApiError,
+  InvalidRequestError,
   type JSONValue,
   LangfuseConflictError,
   LangfuseNotFoundError,
@@ -610,11 +611,29 @@ export const getDatasetItemForApi = async ({
   };
 };
 
+function assertNoNulInDatasetItemIdentifiers(
+  input: CreateDatasetItemInput["input"],
+): void {
+  for (const [field, value] of Object.entries({
+    id: input.id,
+    datasetName: "datasetName" in input ? input.datasetName : undefined,
+    datasetId: "datasetId" in input ? input.datasetId : undefined,
+    sourceTraceId: input.sourceTraceId,
+    sourceObservationId: input.sourceObservationId,
+  })) {
+    if (value?.includes("\u0000")) {
+      throw new InvalidRequestError(field + " cannot contain NUL characters");
+    }
+  }
+}
+
 export const createDatasetItemForApi = async ({
   input,
   projectId,
   auditScope,
 }: CreateDatasetItemInput) => {
+  assertNoNulInDatasetItemIdentifiers(input);
+
   const datasetIdentifierForLog =
     "datasetId" in input ? input.datasetId : input.datasetName;
 
@@ -745,6 +764,7 @@ export const deleteDatasetItemForApi = async ({
  *
  * We take the first 8 bytes of a sha256 digest (16 hex chars), matching the
  * shape of the SDK's own seeded id helper (`sha256(seed).digest()[:8].hex()`).
+ * @internal
  */
 export const createStableExperimentId = ({
   projectId,

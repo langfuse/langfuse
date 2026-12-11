@@ -1,5 +1,6 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import Header from "@/src/components/layouts/header";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { AccessLoggingSwitch } from "@/src/ee/features/access-audit-log/components/AccessLoggingSwitch";
 import { useShowAccessLoggingSetting } from "@/src/ee/features/access-audit-log/hooks/useShowAccessLoggingSetting";
 import { ConnectedAuditLogsTable } from "@/src/ee/features/audit-log-viewer/AuditLogsTable/ConnectedAuditLogsTable";
@@ -15,25 +16,24 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
   const showAccessLogging = useShowAccessLoggingSetting();
 
   const body = (() => {
-    if (!hasEntitlement) {
-      return (
-        <p className="text-muted-foreground text-sm">
-          Audit logs are an Enterprise feature. Upgrade your plan to track all
-          changes made to your organization.
-        </p>
-      );
-    }
     if (!hasAccess) {
       return (
-        <Alert>
-          <Alert.Title>Access Denied</Alert.Title>
-          <Alert.Description>
-            Contact your organization administrator to request access.
-          </Alert.Description>
-        </Alert>
+        <Banner title="Access denied">
+          Contact your organization administrator to request access.
+        </Banner>
       );
     }
-    return <ConnectedAuditLogsTable scope="organization" orgId={props.orgId} />;
+    if (!hasEntitlement) {
+      return (
+        <PlanLockedPage lock="audit-logs">
+          <p className="text-muted-foreground text-sm">
+            Audit logs are an Enterprise feature. Upgrade your plan to track all
+            changes made to your organization.
+          </p>
+        </PlanLockedPage>
+      );
+    }
+    return <ConnectedAuditLogsTable.Organization orgId={props.orgId} />;
   })();
 
   return (

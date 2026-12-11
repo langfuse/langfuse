@@ -1,6 +1,8 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_FACETS,
   topicRuleFilterError,
   type TopicFacet,
@@ -8,9 +10,9 @@ import {
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { TopicRuleDialogView } from "./TopicRuleDialogView";
+import { TopicCostEstimateView } from "./TopicCostEstimateView";
 import {
   topicsFilterRegistry,
   useTopicTraceFilterState,
@@ -24,6 +26,7 @@ const facets: TopicFacet[] = DEFAULT_TOPIC_FACETS.map((facet) => ({
   description: facet.description,
   isBuiltIn: true,
   versions: [],
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 }));
 
 const generations: FilterState = [
@@ -63,6 +66,7 @@ type StoryProps = {
   dailyTraces?: number | null;
   saving?: boolean;
   saveError?: string | null;
+  topicsOff?: boolean;
 };
 
 function EditScanStory({
@@ -75,6 +79,7 @@ function EditScanStory({
   dailyTraces = 1,
   saving = false,
   saveError = null,
+  topicsOff = false,
 }: StoryProps) {
   const [name, setName] = useState(initialName);
   const [filter, setFilter] = useState(initialFilter);
@@ -113,9 +118,23 @@ function EditScanStory({
       onFacetIdsChange={setFacetIds}
       paused={paused}
       onPausedChange={setPaused}
+      topicsOff={topicsOff}
       samplingPercent={samplingPercent}
       onSamplingPercentChange={setSamplingPercent}
       dailyTraces={dailyTraces}
+      costEstimateField={
+        <TopicCostEstimateView
+          showUsage
+          estimate={null}
+          samplingPercent={samplingPercent}
+          dailyTraces={dailyTraces}
+          backfillTraces={null}
+          starting={false}
+          facetCount={facetIds.length}
+          error={null}
+          onStart={fn()}
+        />
+      }
       canSave={traceFilterState.ready && facetIds.length > 0}
       saving={saving}
       saveError={saveError}
@@ -127,16 +146,7 @@ function EditScanStory({
 const meta = preview.meta({
   component: EditScanStory,
   parameters: { layout: "fullscreen" },
-  decorators: [
-    (Story) => (
-      <DialogController<null>
-        initialState={() => null}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Live = meta.story({});
@@ -208,5 +218,20 @@ export const PauseHidesSample = meta.story({
     ).toBeNull();
     await expect(body.queryByText("LIVE")).toBeNull();
     await expect(body.getByText("PAUSED")).toBeInTheDocument();
+  },
+});
+
+export const TopicsOff = meta.story({
+  name: "(Test) A live map shows paused and locked while Topics is off",
+  args: { topicsOff: true },
+  play: async () => {
+    const body = within(document.body);
+    const live = await body.findByRole("switch", { name: "Live updates" });
+    await expect(live).toBeDisabled();
+    await expect(live).not.toBeChecked();
+    await expect(body.getByText("PAUSED")).toBeInTheDocument();
+    await expect(
+      body.getByText(/resumes when you turn Topics back on/),
+    ).toBeInTheDocument();
   },
 });

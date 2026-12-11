@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { useState } from "react";
 import { useStore } from "zustand";
 import { type Session } from "next-auth";
@@ -21,6 +22,7 @@ import { EventsSearchBarRow } from "./EventsSearchBarRow";
 const projects = ["project-a", "project-b"];
 const session: Session = {
   expires: "2999-01-01T00:00:00.000Z",
+  policies: [],
   environment: {
     enableExperimentalFeatures: false,
     selfHostedInstancePlan: null,
@@ -29,18 +31,15 @@ const session: Session = {
     id: "storybook-user",
     canCreateOrganizations: false,
     featureFlags: {
+      ...testFeatureFlags(),
       templateFlag: false,
-      excludeClickhouseRead: false,
       v4BetaToggleVisible: false,
-      observationEvals: false,
       experimentsV4Enabled: false,
-      langfuseTopics: false,
     },
     organizations: [
       {
         id: "storybook-organization",
         name: "Example organization",
-        role: "OWNER",
         cloudConfig: undefined,
         plan: "cloud:hobby",
         metadata: {},
@@ -49,7 +48,6 @@ const session: Session = {
         projects: projects.map((id) => ({
           id,
           name: id,
-          role: "ADMIN" as const,
           deletedAt: null,
           retentionDays: null,
           hasTraces: true,
@@ -144,6 +142,7 @@ function DeferredAiExample({
                 tableName="observations"
                 store={store}
                 commit={() => store.getState().draft}
+                hiddenFilters={[]}
                 observed={{}}
                 onApplyFilters={(filters) => {
                   applied(filters);

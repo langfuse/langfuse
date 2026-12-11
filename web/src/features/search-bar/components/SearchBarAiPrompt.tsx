@@ -16,7 +16,7 @@
 
 import * as React from "react";
 import { ArrowLeft, ArrowRight, Loader2 } from "@langfuse/icons";
-import { type QueryInput } from "@/src/components/design-system/QueryInput/QueryInput";
+import { type QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { useStore } from "zustand";
 
 import { type FilterState } from "@langfuse/shared";
@@ -268,9 +268,9 @@ export function SearchBarAiPrompt({
         className={cn(
           "border-input bg-background rounded-md border px-2",
           size === "large" ? "min-h-9 py-1.25" : "py-0.5",
-          "focus-within:ring-ring focus-within:ring-1",
+          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
           displayedError &&
-            "border-destructive focus-within:ring-destructive/40",
+            "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
         )}
       >
         {/* Refine context: the filters being refined are shown here AND sent to

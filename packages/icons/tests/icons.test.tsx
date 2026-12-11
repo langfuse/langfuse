@@ -5,7 +5,13 @@ import { Search, SearchIcon } from "@langfuse/icons";
 import { SiGithub } from "@langfuse/icons/si";
 import { TbBrandAzure } from "@langfuse/icons/tb";
 import {
+  AwsColorMark,
+  AzureColorMark,
   AzureMark,
+  GeminiColorMark,
+  GoogleCloudColorMark,
+  HaloMark,
+  LakeraMark,
   LangfuseMark,
   OpenRouterMark,
   XaiMark,
@@ -17,9 +23,15 @@ test("semantic sizes apply across icon libraries", () => {
     SiGithub,
     TbBrandAzure,
     LangfuseMark,
+    LakeraMark,
     OpenRouterMark,
     XaiMark,
     AzureMark,
+    AzureColorMark,
+    AwsColorMark,
+    GoogleCloudColorMark,
+    GeminiColorMark,
+    HaloMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -49,9 +61,15 @@ test("icons do not shrink in flex layouts by default", () => {
     SiGithub,
     TbBrandAzure,
     LangfuseMark,
+    LakeraMark,
     OpenRouterMark,
     XaiMark,
     AzureMark,
+    AzureColorMark,
+    AwsColorMark,
+    GoogleCloudColorMark,
+    GeminiColorMark,
+    HaloMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }

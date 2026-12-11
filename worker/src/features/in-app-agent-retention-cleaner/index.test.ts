@@ -34,12 +34,13 @@ vi.mock("@langfuse/shared/src/server", () => ({
   recordGauge: mocks.gauge,
   traceException: vi.fn(),
   getCurrentSpan: vi.fn(),
+  invalidateCachedApiKeys: vi.fn(),
 }));
 vi.mock("@langfuse/shared/src/server/ee/licenseCheck", () => ({
   isEnterpriseLicenseAvailable: mocks.licensed,
 }));
 vi.mock("@langfuse/shared/src/server/auth/apiKeys", () => ({
-  deleteInAppAgentMcpApiKeyFromDb: mocks.deleteKey,
+  deleteApiKeys: mocks.deleteKey,
 }));
 vi.mock("../../utils/RedisLock", () => ({
   RedisLock: class {
@@ -69,7 +70,7 @@ describe("InAppAgentRetentionCleaner", () => {
     ]);
     mocks.execute.mockResolvedValue(1);
     mocks.updateRuns.mockResolvedValue({ count: 1 });
-    mocks.deleteKey.mockResolvedValue(undefined);
+    mocks.deleteKey.mockResolvedValue([]);
   });
 
   it("does not inspect or delete data without a license", async () => {
@@ -82,12 +83,14 @@ describe("InAppAgentRetentionCleaner", () => {
 
   it("revokes keys before clearing pointers and deleting conversations", async () => {
     expect(await new InAppAgentRetentionCleaner().processBatch()).toBe(0);
-    expect(mocks.deleteKey).toHaveBeenCalledWith({
-      prisma: expect.objectContaining({ $queryRaw: mocks.query }),
-      id: "key",
-      projectId: "project",
-      redis: null,
-    });
+    expect(mocks.deleteKey).toHaveBeenCalledWith(
+      expect.objectContaining({ $queryRaw: mocks.query }),
+      {
+        id: "key",
+        projectId: "project",
+        isInAppAgentKey: true,
+      },
+    );
     expect(mocks.updateRuns).toHaveBeenCalledWith({
       where: { id: "run", projectId: "project", mcpApiKeyId: "key" },
       data: { mcpApiKeyId: null },
@@ -119,7 +122,7 @@ describe("InAppAgentRetentionCleaner", () => {
     mocks.query.mockResolvedValueOnce([
       { id: "conversation", projectId: "project" },
     ]);
-    mocks.deleteKey.mockResolvedValue(undefined);
+    mocks.deleteKey.mockResolvedValue([]);
     mocks.execute.mockResolvedValue(1);
     expect(await cleaner.processBatch()).toBe(0);
     expect(mocks.updateRuns).toHaveBeenCalledOnce();

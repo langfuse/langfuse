@@ -2,8 +2,17 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
+import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
+import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
+import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
+import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
+import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
+import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -235,8 +244,12 @@ const events = {
     "gallery_creation_source_select",
     "empty_state_template_select",
     "empty_state_browse_library",
-    "empty_state_detect_topics",
     "alert_create_clicked",
+    "setup_feedback_click",
+    "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -246,6 +259,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -291,6 +305,8 @@ const events = {
     "save_to_prompt_version_button_click",
   ],
   dashboard: [
+    "block_interaction",
+    "widget_conversion",
     "view",
     "widget_saved",
     "clone_dashboard",
@@ -318,6 +334,8 @@ const events = {
     "date_range_changed",
     "new_widget_form_open",
     "new_dashboard_form_open",
+    // Fired from the New dashboard dialog; `source` is blank | template | halo.
+    "new_dashboard_started",
     "delete_widget_form_open",
     "delete_dashboard_form_open",
     "delete_dashboard_button_click",
@@ -398,14 +416,38 @@ const events = {
     "create_new_button_click",
   ],
   onboarding: [
+    "empty_state_viewed",
+    "empty_state_action_clicked",
     "code_example_tab_switch",
     "tracing_check_active",
     "tracing_api_key_create_clicked",
     "tracing_agent_prompt_copy_clicked",
     "tracing_manual_docs_link_clicked",
     "signup_survey_submitted",
+    "tracing_setup_viewed",
+    "tracing_path_selected",
+    "tracing_agent_prompt_open_in_clicked",
+    "tracing_agent_install_copy_clicked",
+    "tracing_keys_copy_clicked",
+    "tracing_first_trace_seen",
+    "tracing_next_step_clicked",
+    "tracing_next_step_dismissed",
+    "tracing_next_step_learn_more_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
+  // Member invite funnel; submits are the two *_settings:send_membership_invitation.
+  members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Plan locks: what a lock showed and what was clicked. Props are typed in
+  // PlanLockEventMap: lock and plan ids only.
+  plan_lock: ["shown", "action_clicked"],
+  // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
+  public_share: [
+    "dialog_open",
+    "dialog_confirm",
+    "dialog_cancel",
+    "invite_instead_click",
+    "link_copied",
+  ],
   project_settings: [
     "project_delete",
     "rename_form_submit",
@@ -435,9 +477,11 @@ const events = {
     "delete_organization",
     "ai_features_toggle",
     "ai_telemetry_toggle",
+    "public_sharing_toggle",
     "feature_flag_default_toggled",
     "personal_feature_previews_opened",
     "user_feature_flag_toggled",
+    "enterprise_trial_redeemed",
   ],
   help_popup: ["opened", "href_clicked"],
   navigate_detail_pages: ["button_click_prev_or_next"],
@@ -447,14 +491,33 @@ const events = {
     "message_sent",
     "community_hours_click",
   ], // also used on landing page for consistency
+  // Typed in features/topics/topicsAnalytics.ts. Metadata only, and every
+  // event carries projectId and orgId.
   topics: [
+    "page_viewed",
+    "setup_flow_opened",
+    "setup_flow_step_completed",
+    "setup_flow_error",
+    "setup_flow_finished",
+    "map_viewed",
+    "map_created",
+    "map_refreshed",
+    "snapshot_started",
+    "map_selected",
+    "topic_selected",
     "results_view_select",
-    "setup_opened",
-    "setup_step_saved",
-    "setup_started",
+    "cost_estimate_started",
+    "stripe_toggle",
+    "feedback_open",
   ],
   in_app_agent: [
     "activity_opened",
+    // A user who cannot enable AI features copied a request for the
+    // organization admins or emailed them. Props: method ("copy" | "email"),
+    // entryPoint.
+    "ai_features_admin_request",
+    // AI features were turned on from the Halo dialog. Props: entryPoint.
+    "ai_features_enabled",
     "entry_point_click",
     "new_chat_started",
     "new_chat_turn",
@@ -479,11 +542,46 @@ const events = {
     "api_key_secret_revealed",
     "model_access_changed",
     "model_name_copied",
+    "custom_model_added",
+    "custom_model_removed",
+    "budget_saved",
+    "budget_removed",
+    "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "guardrail_created",
+    "guardrail_updated",
+    "guardrail_targets_updated",
+    "guardrail_deleted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
+  // Sidebar presentation, using state flags and static sources.
+  app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
+  billing_coupon: ["submitted"],
+  // Who asks for help from the billing page. Props are the plan, the billing
+  // provider and which control was used.
+  billing_page: ["contact_support_clicked"],
+  // How many open the confirm of a plan change and back out. Props are plan
+  // enums and the direction only.
+  billing_plan_change: ["confirm_opened"],
+  // Which plans people look at in the plan picker before they change or
+  // leave. Fires on a person's pick of a plan other than their own, not on
+  // the plan the picker opens on.
+  // Props are plan enums and the direction only.
+  billing_plan_picker: ["plan_selected"],
+  // Cancel flow funnel: why paying organizations leave and whether a next
+  // step keeps them. Props are reason and step enums and booleans only; the
+  // written note never leaves the billing request.
+  billing_cancellation: [
+    "dialog_opened",
+    "reason_submitted",
+    "next_step_shown",
+    "next_step_accepted",
+    "next_step_declined",
+    "confirmed",
+    "reactivation_confirmed",
+  ],
   // Launch surfaces answer "which entry point and state lead people into
   // gateway setup or key creation?" Props are state enums and counts only.
   ai_gateway_launch: [
@@ -566,7 +664,14 @@ type EventName = {
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
+  TopicsEventMap &
+  MembersEventMap &
+  TracingSetupEventMap &
+  OpenInAgentEventMap &
+  FeatureStateEventMap &
+  PlanLockEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {

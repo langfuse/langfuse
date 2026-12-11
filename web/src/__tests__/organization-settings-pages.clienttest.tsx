@@ -32,6 +32,10 @@ vi.mock(
   () => ({ ConnectedMembersSettingsTable: () => null }),
 );
 
+vi.mock("@/src/features/models/components/OrganizationModelsSettings", () => ({
+  OrganizationModelsSettings: () => null,
+}));
+
 vi.mock("@/src/components/ui/CodeJsonViewer", () => ({
   JSONView: () => null,
 }));
@@ -66,6 +70,13 @@ vi.mock("@/src/features/entitlements/hooks", () => ({
   useHasEntitlement: vi.fn(),
   usePlan: vi.fn(),
 }));
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: () => ({
+    state: { kind: "open" },
+    plan: "oss",
+    organizationId: undefined,
+  }),
+}));
 
 vi.mock("@/src/ee/features/sso-settings/components/SSOSettings", () => ({
   SSOSettings: () => null,
@@ -87,6 +98,13 @@ vi.mock("@/src/features/public-api/components/ApiKeyList", () => ({
 vi.mock("@/src/features/organizations/components/AIFeatureSwitch", () => ({
   default: () => null,
 }));
+
+vi.mock(
+  "@/src/ee/features/public-sharing/components/PublicSharingSettings",
+  () => ({
+    PublicSharingSettings: () => null,
+  }),
+);
 
 vi.mock("@/src/ee/features/billing/utils/isCloudBilling", () => ({
   useIsCloudBillingAvailable: vi.fn(),
@@ -132,6 +150,7 @@ describe("useOrganizationSettingsPages", () => {
     );
     vi.mocked(useHasOrganizationAccess).mockReturnValue(false);
     vi.mocked(usePlan).mockReturnValue("oss");
+    vi.mocked(isCloudPlan).mockReturnValue(false);
     vi.mocked(useIsCloudBillingAvailable).mockReturnValue(false);
     vi.mocked(useV4UpgradeUiFlag).mockReturnValue(false);
     vi.mocked(useIsFeatureEnabled).mockReturnValue(false);
@@ -173,6 +192,29 @@ describe("useOrganizationSettingsPages", () => {
     expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
       false,
     );
+  });
+
+  it("keeps organization API key settings, locked, on Cloud without the admin-api entitlement", () => {
+    vi.mocked(useHasEntitlement).mockImplementation(() => false);
+    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
+    vi.mocked(usePlan).mockReturnValue("cloud:hobby");
+    vi.mocked(isCloudPlan).mockReturnValue(true);
+
+    const { result } = renderHook(() => useOrganizationSettingsPages());
+
+    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
+      true,
+    );
+  });
+
+  it("shows Groups with groups:read even without the admin-api entitlement", () => {
+    grantScopesOf(Role.MEMBER);
+
+    expect(visibleSlugs()).toContain("groups");
+
+    vi.mocked(useHasEntitlement).mockImplementation(() => false);
+
+    expect(visibleSlugs()).toContain("groups");
   });
 
   it("gates the v4 migration link on deployment availability", () => {
@@ -251,6 +293,14 @@ describe("useOrganizationSettingsPages", () => {
 
     afterEach(() => {
       vi.mocked(isCloudPlan).mockReturnValue(false);
+    });
+
+    it("shows Models to owners and admins, not to members", () => {
+      grantScopesOf(Role.ADMIN);
+      expect(visibleSlugs()).toContain("models");
+
+      grantScopesOf(Role.MEMBER);
+      expect(visibleSlugs()).not.toContain("models");
     });
 
     it("shows Projects to AI_GATEWAY members with a project", () => {

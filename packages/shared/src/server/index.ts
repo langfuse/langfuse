@@ -14,6 +14,7 @@ export { type TransformMediaPayloadResult } from "./media/MediaPayloadProcessor"
 export { transformMediaPayload } from "./media/MediaPayloadProcessor";
 export { getMediaId } from "./media/mediaService";
 export { getMediaBucketPath } from "./media/mediaService";
+export { getMediaDownloadUrl } from "./media/getMediaDownloadUrl";
 export { upsertMediaRecord } from "./media/mediaService";
 export { linkMediaToTraceOrObservation } from "./media/mediaService";
 export { type UploadMediaForTraceResult } from "./media/mediaService";
@@ -30,12 +31,14 @@ export * from "./services/BufferedStreamUploader";
 export * from "./services/S3ChunkedUploadStrategy";
 export * from "./services/email/transport";
 export * from "./services/email/organizationInvitation/sendMembershipInvitationEmail";
+export * from "./services/email/featureEnablementRequest/sendFeatureEnablementRequestEmail";
 export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
 export * from "./services/email/cloudSpendAlert/sendCloudSpendAlertEmail";
 export * from "./services/email/usageThresholdWarning/sendUsageThresholdWarningEmail";
 export * from "./services/email/usageThresholdSuspension/sendUsageThresholdSuspensionEmail";
+export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
 export * from "./services/email/commentMention/sendCommentMentionEmail";
 export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
@@ -65,6 +68,7 @@ export * from "./evals/extractObservationVariables";
 export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
+export * from "./evals/traceEvalsProcessingGate";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -95,6 +99,7 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
 export * from "./llm/ai-sdk/providers/vertexAuth";
@@ -134,6 +139,7 @@ export * from "./utils/withTransaction";
 export * from "./utils/withSerializableRetry";
 export * from "./otel/utils";
 export * from "./clickhouse/client";
+export { initializeClickhouseAuth } from "./clickhouse/auth";
 export {
   getClickHouseCompatibilitySettings,
   getDetectedClickHouseVersion,
@@ -148,6 +154,7 @@ export * from "./repositories/definitions";
 export * from "../utils/IORepresentation/chatML/types";
 export * from "../server/ingestion/types";
 export * from "../server/ingestion/modelMatch";
+export * from "./ingestion/modelVisibility";
 export * from "./ingestion/ingestionAttribution";
 export * from "./ingestion/processEventBatch";
 export * from "../server/ingestion/validateAndInflateScore";
@@ -160,36 +167,26 @@ export { normalizeIO } from "./normalized-io/parser";
 export { type NormalizedEvalRecord } from "./normalized-io/projections/eval-record";
 export { toEvalRecord } from "./normalized-io/projections/eval-record";
 export { toToolColumns } from "./normalized-io/projections/tool-call-columns";
+export { toEvalVariables } from "./transcript/eval-threads";
+export { type CodeEvalTraceThread } from "./transcript/eval-threads";
 export { orderObservations } from "./transcript/ordering";
 export { assembleTranscript } from "./transcript/transcript";
-export {
-  redactModelPayload,
-  renderTranscript,
-} from "./transcript/topics-renderer";
-export { renderTranscriptFromObservations } from "./transcript/topics-renderer";
-export {
-  prepareAssembledTopicTranscript,
-  renderStoredTopicText,
-  TOPICS_TEXT_VERSION,
-} from "./transcript/topics-model-input";
-export { transcriptBlockTypes } from "./transcript/topics-renderer";
-export { topicsTranscriptConfig } from "./transcript/topics-renderer-config";
-export { transcriptRenderConfigSchema } from "./transcript/topics-renderer-config";
-export { type TranscriptRenderConfig } from "./transcript/topics-renderer-config";
-export { type TranscriptBlockType } from "./transcript/topics-renderer";
 export { type TranscriptOptions } from "./transcript/types";
 export { type TranscriptObservation } from "./transcript/types";
 export { type ThreadMessage } from "./transcript/types";
 export { type Turn } from "./transcript/types";
 export { type Thread } from "./transcript/types";
 export { type Transcript } from "./transcript/types";
-export { createTraceBatchInputStorage } from "./traceBatch/storage";
-export { TRACE_BATCH_INPUT_MAX_CHARACTERS } from "./traceBatch/storage";
-export { UnsupportedTraceBatchInputVersionError } from "./traceBatch/storage";
-export { type TraceBatchInputReference } from "./traceBatch/storage";
-export { type TraceBatchInputData } from "./traceBatch/storage";
-export { type TraceBatchInputStorage } from "./traceBatch/storage";
-export * from "../server/queries/public-api-filter-builder";
+export { createTraceTranscriptStorage } from "./eventsDispatch/storage";
+export { getTraceTranscriptMaxCharacters } from "./eventsDispatch/storage";
+export { serializeTraceTranscriptInputs } from "./eventsDispatch/storage";
+export { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
+export { TRACE_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
+export { TRACE_TRANSCRIPT_RETENTION_MS } from "./eventsDispatch/storage";
+export { UnsupportedTraceTranscriptVersionError } from "./eventsDispatch/storage";
+export { type TraceTranscriptReference } from "./eventsDispatch/storage";
+export { type TraceTranscriptData } from "./eventsDispatch/storage";
+export { type TraceTranscriptStorage } from "./eventsDispatch/storage";
 export { type PricingTierMatchAttributes } from "./pricing-tiers/types";
 export { type PricingTierMatchResult } from "./pricing-tiers/types";
 export { type PricingTierWithPrices } from "./pricing-tiers/types";
@@ -263,63 +260,13 @@ export { type FullObservationsWithScores } from "./queries/createGenerationsQuer
 export { type FullEventsObservation } from "./queries/createGenerationsQuery";
 export { type FullEventsObservations } from "./queries/createGenerationsQuery";
 export { type ObservationPriceFields } from "./queries/createGenerationsQuery";
-export { type Filter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { FilterList } from "./queries/clickhouse-sql/clickhouse-filter";
-export { StringFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { DateTimeFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { StringOptionsFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { CategoryOptionsFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { NumberFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { ArrayOptionsFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { BooleanFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { NumberObjectFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { StringObjectFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { NullFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { encodeBooleanScoreEntry } from "./queries/clickhouse-sql/clickhouse-filter";
-export { filtersRequireEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
-export { metadataFilterCanPruneEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
-export { type ClickhouseOperator } from "./queries/clickhouse-sql/clickhouse-filter";
-export { metadataFilterIsEventsCoreSafe } from "./queries/clickhouse-sql/events-core-truncation";
-export { orderByToClickhouseSql } from "./queries/clickhouse-sql/orderby-factory";
-export { orderByToEntries } from "./queries/clickhouse-sql/orderby-factory";
-export { createFilterFromFilterState } from "./queries/clickhouse-sql/factory";
-export { clickhouseSearchCondition } from "./queries/clickhouse-sql/search";
-export { type ClickhouseSearchConditionOptions } from "./queries/clickhouse-sql/search";
-export { FTS_EVENTS_TABLES } from "./queries/clickhouse-sql/fts";
-export { FTS_MATCH_OPERATOR } from "./queries/clickhouse-sql/fts";
-export { FTS_METADATA_FIELD } from "./queries/clickhouse-sql/fts";
-export { FTS_TEXT_FIELDS } from "./queries/clickhouse-sql/fts";
-export { FTS_TEXT_OPERATORS } from "./queries/clickhouse-sql/fts";
-export { bareFtsField } from "./queries/clickhouse-sql/fts";
-export { hasFtsSearchToken } from "./queries/clickhouse-sql/fts";
-export { isFtsAcceleratedIoOperator } from "./queries/clickhouse-sql/fts";
-export { isFtsEventsTable } from "./queries/clickhouse-sql/fts";
-export { isFtsMatchOperator } from "./queries/clickhouse-sql/fts";
-export { isFtsMetadataField } from "./queries/clickhouse-sql/fts";
-export { isFtsMetadataTarget } from "./queries/clickhouse-sql/fts";
-export { isFtsTextField } from "./queries/clickhouse-sql/fts";
-export { isFtsTextTarget } from "./queries/clickhouse-sql/fts";
+export { encodeBooleanScoreEntry } from "./repositories/events-score-aggregates";
+export { metadataFilterCanPruneEventsFull } from "./clickhouse/eventsFullPruning";
+export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
+export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
+export { FTS_MATCH_OPERATOR } from "../interfaces/filters";
+export { hasFtsSearchToken } from "./utils/searchText";
 export { postgresSearchCondition } from "./queries/postgres-sql/search";
-export { convertApiProvidedFilterToClickhouseFilter } from "./queries/public-api-filter-builder";
-export { createPublicApiObservationsColumnMapping } from "./queries/public-api-filter-builder";
-export { createPublicApiTracesColumnMapping } from "./queries/public-api-filter-builder";
-export { deriveFilters } from "./queries/public-api-filter-builder";
-export { type ApiColumnMapping } from "./queries/public-api-filter-builder";
-export { ALL_SESSION_EVENTS_FIELDS } from "./queries/clickhouse-sql/event-query-builder";
-export { CTEQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { EventsAggQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { EventsAggregationQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { EventsSessionAggregationQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { EventsQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { ExperimentsAggregationQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
-export { buildEventsFullTableSplitQuery } from "./queries/clickhouse-sql/event-query-builder";
-export { normalizeSessionCounts } from "./queries/clickhouse-sql/event-query-builder";
-export { type CTESchema } from "./queries/clickhouse-sql/event-query-builder";
-export { type CTEWithSchema } from "./queries/clickhouse-sql/event-query-builder";
-export { type QueryWithParams } from "./queries/clickhouse-sql/event-query-builder";
-export { type ExperimentsAggregationFieldSetName } from "./queries/clickhouse-sql/event-query-builder";
-export { type SessionEventsFields } from "./queries/clickhouse-sql/event-query-builder";
-export { type SplitQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
 export { type SessionEventsMetricsRow } from "./repositories/events-selects";
@@ -330,38 +277,8 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
-export { buildEventsFilterOptionColumnQuery } from "./queries/clickhouse-sql/event-filter-options";
-export { buildEventsFilterOptionsForColumnsQuery } from "./queries/clickhouse-sql/event-filter-options";
-export { buildEventsExactFilterOptionsForColumnsQuery } from "./queries/clickhouse-sql/event-filter-options";
-export { buildEventsMetadataValuesQuery } from "./queries/clickhouse-sql/event-filter-options";
-export { EVENTS_FILTER_OPTION_TOP_N } from "./queries/clickhouse-sql/event-filter-options";
-export { EVENTS_APPROX_TOTAL_COUNT_MARKER } from "./queries/clickhouse-sql/event-filter-options";
-export { normalizeEventFilterOptionColumn } from "./queries/clickhouse-sql/event-filter-options";
-export { type EventFilterOptionRow } from "./queries/clickhouse-sql/event-filter-options";
-export { type EventFilterOptionColumn } from "./queries/clickhouse-sql/event-filter-options";
-export { type EventFilterOptionScope } from "./queries/clickhouse-sql/event-filter-options";
-export { eventsScoresAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { eventsSessionsAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { eventsSessionScoresAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { eventsTraceMetadata } from "./queries/clickhouse-sql/query-fragments";
-export { eventsTracesAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { eventsTracesScoresAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { scoreBooleansAggregation } from "./queries/clickhouse-sql/query-fragments";
-export { buildEventsBlobExportStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
-export { buildEventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
-export { type EventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
-export { type EventsStreamQueryInput } from "./queries/clickhouse-sql/events-stream-query";
-export { buildEventsObservationRowSelection } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { eventSearchCondition } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { groupEventsObservationFilters } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { toLevelAgnosticScoreFilter } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { type EventsObservationFilterGroups } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { type EventsObservationRowSelectionInput } from "./queries/clickhouse-sql/events-observation-row-selection";
-export { extractTimeFilter } from "./queries/clickhouse-sql/filter-utils";
-export { isSeekEligibleFilter } from "./queries/clickhouse-sql/score-seek-eligibility";
-export { scoreOnlyFiltersAreSeekEligible } from "./queries/clickhouse-sql/score-seek-eligibility";
-export * from "./queries/clickhouse-sql/orderby-factory";
-export * from "./queries/clickhouse-sql/query-options";
+export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
+export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
 export { getScoresByIds } from "./repositories/scores";
@@ -406,7 +323,6 @@ export { getScoresForBlobStorageExportParquet } from "./repositories/scores";
 export { getScoresForAnalyticsIntegrations } from "./repositories/scores";
 export { hasAnyScore } from "./repositories/scores";
 export { getScoreMetadataById } from "./repositories/scores";
-export { getScoreCountsByProjectAndDay } from "./repositories/scores";
 export { ScoresCursorV3 } from "./repositories/scores";
 export { type ScoresCursorV3Type } from "./repositories/scores";
 export { EncodedScoresCursorV3 } from "./repositories/scores";
@@ -448,7 +364,6 @@ export { getTracesForBlobStorageExportParquet } from "./repositories/traces";
 export { getTracesForAnalyticsIntegrations } from "./repositories/traces";
 export { getTracesByIdsForAnyProject } from "./repositories/traces";
 export { getAgentGraphData } from "./repositories/traces";
-export { getTraceCountsByProjectAndDay } from "./repositories/traces";
 export { TRACE_FIELD_GROUPS } from "./repositories/traces";
 export { type TraceFieldGroup } from "./repositories/traces";
 export { type TraceQueryType } from "./repositories/traces";
@@ -490,7 +405,6 @@ export { getObservationsForBlobStorageExport } from "./repositories/observations
 export { getObservationsForBlobStorageExportRaw } from "./repositories/observations";
 export { getObservationsForBlobStorageExportParquet } from "./repositories/observations";
 export { getGenerationsForAnalyticsIntegrations } from "./repositories/observations";
-export { getObservationCountsByProjectAndDay } from "./repositories/observations";
 export { getCostByEvaluatorIds } from "./repositories/observations";
 export { getAvgCostByEvaluatorIdsFromObservations } from "./repositories/observations";
 export { generateObservationsForPublicApi } from "./repositories/observations";
@@ -501,6 +415,7 @@ export { type EventBatchIOToolCallFields } from "./repositories/events";
 export { type EventBatchIOWithExperimentOutput } from "./repositories/events";
 export { type EventBatchIOResult } from "./repositories/events";
 export { type ObservationIOSizeFields } from "./repositories/events";
+export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";
@@ -512,6 +427,7 @@ export { getObservationMetricsForPromptsFromEvents } from "./repositories/events
 export { getObservationsWithPromptNameFromEvents } from "./repositories/events";
 export { getTraceDeleteCursorPageFromEvents } from "./repositories/events";
 export { getObservationByIdFromEventsTable } from "./repositories/events";
+export { getObservationIdentityByIdFromEventsTable } from "./repositories/events";
 export { getTraceByIdFromEventsTable } from "./repositories/events";
 
 export { hasAnyTraceFromEventsTable } from "./repositories/events";
@@ -561,6 +477,13 @@ export { getAvgCostByEvaluatorIds } from "./repositories/events";
 export { getTotalCostByRule } from "./repositories/events";
 export { getTotalCostByEvaluatorIds } from "./repositories/events";
 export { getLatestEvaluatorRunCost } from "./repositories/events";
+export {
+  getGatewaySpendSinceFromEvents,
+  getGatewayApiKeysLastUsedAtFromEvents,
+  getGatewayGuardrailFlaggedCountsFromEvents,
+  getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  type GatewayGuardrailTimeBucket,
+} from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";
 export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
@@ -568,9 +491,10 @@ export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
-  getTraceBatchEventStream,
-  type TraceBatchEventRow,
-} from "./repositories/trace-batch";
+  getEventsDispatchEventStream,
+  getTopicCostEstimateEventStream,
+  type EventsDispatchEventRow,
+} from "./repositories/events-dispatch";
 export { type TableCount } from "./repositories/types";
 export { type DateTrunc } from "./repositories/dashboards";
 export { getScoreAggregate } from "./repositories/dashboards";
@@ -611,6 +535,7 @@ export { isRow } from "./repositories/clickhouse";
 export { isException } from "./repositories/clickhouse";
 export { type RowOrProgress } from "./repositories/clickhouse";
 export { parseClickhouseUTCDateTimeFormat } from "./repositories/clickhouse";
+export { recordSummaryOnSpan } from "./repositories/clickhouse";
 export { clickhouseCompliantRandomCharacters } from "./repositories/clickhouse";
 export { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "./repositories/constants";
 export { OBSERVATIONS_TO_TRACE_INTERVAL } from "./repositories/constants";
@@ -703,7 +628,6 @@ export { type AgnosticScoreFilterOptions } from "./repositories/experiments";
 export { type ScoreColumnDefinition } from "./repositories/experiments";
 export { type ScoreNameLevels } from "./repositories/experiments";
 export { type ExperimentEventsDataReturnType } from "./repositories/experiments";
-export { type ExperimentMetricsReturnType } from "./repositories/experiments";
 export { getDatasetExperimentMetricsFromEvents } from "./repositories/experiments";
 export { getExperimentsCountFromEvents } from "./repositories/experiments";
 export { getExperimentsFromEvents } from "./repositories/experiments";
@@ -722,6 +646,10 @@ export { type ExperimentOutputData } from "./repositories/experiments";
 export { type ExperimentItemBatchIO } from "./repositories/experiments";
 export { getExperimentItemsBatchIO } from "./repositories/experiments";
 export { getExperimentNamesFromEvents } from "./repositories/experiments";
+export { type QueryExperimentSummariesParams } from "./repositories/experiments-public-api";
+export { type QueryExperimentItemsParams } from "./repositories/experiments-public-api";
+export { queryExperimentSummaryRowsForPublicApi } from "./repositories/experiments-public-api";
+export { queryExperimentItemRowsForPublicApi } from "./repositories/experiments-public-api";
 export { getEvaluatorExecutionStatusCounts } from "./repositories/job-executions";
 export { getEvaluatorExecutionStatusCountsByEvaluatorId } from "./repositories/job-executions";
 export { generateDailyMetrics } from "./repositories/daily-metrics";
@@ -737,12 +665,21 @@ export { type AuditLogEntry } from "./repositories/auditLogs";
 export { getAuditLogs } from "./repositories/auditLogs";
 export { getAuditLogsCount } from "./repositories/auditLogs";
 export { getAuditLogsForExport } from "./repositories/auditLogs";
+export { toAuditLogExportRow } from "./repositories/auditLogs";
 export { convertPostgresAuditLogToClickhouse } from "./repositories/auditLogs";
 export { getAuditLogResourceRefs } from "./repositories/auditLogs";
 export { getSystemAuditLogActorForUserId } from "./repositories/auditLogs";
 export { getSystemAuditLogActorForApiKeyId } from "./repositories/auditLogs";
 export { type BillableEventType } from "./repositories/billable-events";
-export { getBillableUnitCountsByProjectInWindow } from "./repositories/billable-events";
+export {
+  BILLING_SETTLE_MS,
+  type BillableUnitBucketGranularity,
+  bucketStartSql,
+  getBillableEventsLedgerStart,
+  getBillableUnitCountsByProjectAndBucket,
+  getBillableUnitCountsByProjectInWindow,
+  getBillableUnitCountsForAllProjectsInRange,
+} from "./repositories/billable-events";
 export { getTopicSetupTraceCount } from "./repositories/topic-setup-events";
 export {
   getTopicSetupTraceBounds,
@@ -750,7 +687,9 @@ export {
   TOPIC_SETUP_WINDOW_DAYS,
 } from "./repositories/topic-setup-events";
 export { getTopicSetupTraceNames } from "./repositories/topic-setup-events";
+export { getTopicCostEstimateSample } from "./repositories/topic-setup-events";
 export {
+  getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTopicResultCounts,
   type TopicResultCounts,
   listCurrentTopicAssignments,
@@ -761,6 +700,7 @@ export {
   type TopicAssignmentStatus,
   type TopicResultCondition,
   type TopicResultCursor,
+  type TopicResultSummaryScope,
   type TopicSummaryRow,
   type TopicSummaryState,
 } from "./repositories/topic-results";
@@ -809,7 +749,10 @@ export { WidgetListResponseSchema } from "./services/DashboardService/types";
 export { type DashboardDefinition } from "./services/DashboardService/types";
 export { type DashboardDomain } from "./services/DashboardService/types";
 export { type DashboardListResponse } from "./services/DashboardService/types";
-export { type WidgetDomain } from "./services/DashboardService/types";
+export {
+  type WidgetDomain,
+  type WidgetReadDomain,
+} from "./services/DashboardService/types";
 export { type CreateWidgetInput } from "./services/DashboardService/types";
 export { type WidgetListResponse } from "./services/DashboardService/types";
 export { TableViewService } from "./services/TableViewService/TableViewService";
@@ -847,12 +790,6 @@ export { experimentPreAggCols } from "./tableMappings/mapExperimentTable";
 export { experimentScoreAggCols } from "./tableMappings/mapExperimentTable";
 export { experimentOrderByCols } from "./tableMappings/mapExperimentTable";
 export { experimentCols } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentSimpleFilterMappings } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentColumnMappings } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentColumnDefinitions } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentItemSimpleFilterMappings } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentItemColumnMappings } from "./tableMappings/mapExperimentTable";
-export { publicApiExperimentItemColumnDefinitions } from "./tableMappings/mapExperimentTable";
 export { dashboardColumnDefinitions } from "../tableDefinitions/mapDashboards";
 export { SCORE_BOOLEAN_VALUE_SQL } from "./tableMappings/mapScoresTable";
 export { scoresTableUiColumnDefinitions } from "./tableMappings/mapScoresTable";
@@ -938,7 +875,7 @@ export const getTracesIdentifierForSession =
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- Intentional public alias for the deprecated routing wrapper.
   getTracesIdentifierForSessionRoutingWrapper;
 
-export * from "./billing/billingLedgerShadow";
+export * from "./entitlements/getPlan";
 
 export { isDnsCompatibleBucketName } from "./outbound-url/validation";
 export { assembleTranscriptContext } from "./transcript/context";
@@ -946,6 +883,20 @@ export { isExecutionIssue } from "./transcript/context";
 export type { ExecutionIssue } from "./transcript/types";
 export type { TranscriptContext } from "./transcript/types";
 export { getTracingCountsByProjectInCreationIntervalFromEventsTable } from "./repositories/events";
+export { AI_GATEWAY_COST_SOURCE_CALCULATED } from "./otel/OtelIngestionProcessor";
+export { AI_GATEWAY_COST_SOURCE_METADATA_KEY } from "./otel/OtelIngestionProcessor";
 export { AI_GATEWAY_KEY_ID_METADATA_KEY } from "./otel/OtelIngestionProcessor";
 export { aiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 export { isAiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
+
+export {
+  SaveWidgetDefinitionInput,
+  projectedWidget,
+} from "./services/DashboardService/widget-definition-storage";
+
+export {
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
+} from "./services/DashboardService/chart-conversion";
+
+export { resolveCuratedDashboard } from "./services/DashboardService/curated-dashboard";

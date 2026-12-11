@@ -1,4 +1,9 @@
 import {
+  eventsTableNativeUiColumnDefinitions,
+  eventsTableUiColumnDefinitions,
+  experimentPreAggCols,
+} from "@langfuse/shared/src/server";
+import {
   buildEventsFilterOptionColumnQuery,
   buildEventsFilterOptionsForColumnsQuery,
   buildEventsExactFilterOptionsForColumnsQuery,
@@ -7,11 +12,8 @@ import {
   createFilterFromFilterState,
   EventsAggregationQueryBuilder,
   EventsQueryBuilder,
-  eventsTableNativeUiColumnDefinitions,
-  eventsTableUiColumnDefinitions,
-  experimentPreAggCols,
   ExperimentsAggregationQueryBuilder,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   eventsTableCachedInputCostSql,
   eventsTableCachedInputTokensSql,
@@ -21,7 +23,7 @@ import {
 describe("buildEventsFilterOptionsForColumnsQuery", () => {
   it.each([
     ["cachedInputTokens", eventsTableCachedInputTokensSql, "Float64"],
-    ["cachedInputCost", eventsTableCachedInputCostSql, "Decimal64(12)"],
+    ["cachedInputCost", eventsTableCachedInputCostSql, "Decimal128(12)"],
   ] as const)(
     "maps %s filters to the cached-read metric expression",
     (column, expression, clickhouseType) => {

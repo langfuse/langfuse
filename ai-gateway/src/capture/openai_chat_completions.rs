@@ -1,12 +1,19 @@
 //! `OpenAI` Chat Completions request, JSON response and streamed choice capture.
 use super::{
-    MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest, bounded_string, error_detail,
-    facts::ProviderFacts, parse_request, response::ResponseBody,
+    InputOmission, MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest,
+    bounded_string, error_detail,
+    estimate::{self, TokenEstimate},
+    facts::ProviderFacts,
+    response::ResponseBody,
 };
 use crate::resolution::IngestionMode;
 use axum::http::HeaderMap;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+
+use crate::guardrails::spec::{
+    JSON_LEAF, LEAF, Node, Object, ResponseSpec, delta, each, json_delta, parts, strict_parts, text,
+};
 
 const SCALAR_PARAMETERS: [&str; 17] = [
     "temperature",
@@ -47,12 +54,14 @@ const IDENTITY_FIELDS: [&str; 3] = ["role", "id", "type"];
 pub(super) struct OpenAiChatCompletionsCapture {
     pub(super) facts: ProviderFacts,
     mode: IngestionMode,
-    body: ResponseBody,
+    pub(super) body: ResponseBody,
     /// Present only in full mode; usage mode never records output.
     output: Option<Choices>,
     terminal: bool,
     request_complete: bool,
     response_valid: bool,
+    /// Generated text of a stream whose final usage has not arrived.
+    unreported_output: Option<TokenEstimate>,
 }
 
 /// A capture gap: the recorded output no longer matches what was relayed.
@@ -247,32 +256,56 @@ fn reserve(used: &mut usize, bytes: usize) -> Result<(), Gap> {
     }
 }
 
-/// The first generated text, refusal, tool or function arguments, or audio.
-fn has_generated_content(delta: &Map<String, Value>) -> bool {
-    let nonempty = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_str)
-            .is_some_and(|value| !value.is_empty())
-    };
-    let arguments = |call: &Value| nonempty(call.pointer("/function/arguments"));
-    nonempty(delta.get("content"))
-        || nonempty(delta.get("refusal"))
-        || delta
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .is_some_and(|calls| calls.iter().any(arguments))
-        || nonempty(
-            delta
-                .get("function_call")
-                .and_then(|call| call.get("arguments")),
-        )
-        || delta
-            .get("audio")
-            .is_some_and(|audio| nonempty(audio.get("data")) || nonempty(audio.get("transcript")))
+/// Counts the generated text, refusal, reasoning, tool input or function
+/// arguments and audio transcript in `delta`. Returns whether it starts the
+/// completion: generated text, refusal, function arguments or audio, but not
+/// reasoning or custom tool input.
+fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenEstimate>) -> bool {
+    fn nonempty(value: Option<&Value>) -> Option<&str> {
+        value.and_then(Value::as_str).filter(|v| !v.is_empty())
+    }
+    let calls = delta.get("tool_calls").and_then(Value::as_array);
+    let audio = delta.get("audio");
+    let completion = [
+        delta.get("content"),
+        delta.get("refusal"),
+        delta
+            .get("function_call")
+            .and_then(|call| call.get("arguments")),
+        audio.and_then(|audio| audio.get("transcript")),
+    ]
+    .into_iter()
+    .chain(
+        calls
+            .into_iter()
+            .flatten()
+            .map(|call| call.pointer("/function/arguments")),
+    )
+    .filter_map(nonempty);
+    let mut started = nonempty(audio.and_then(|audio| audio.get("data"))).is_some();
+    for text in completion {
+        if let Some(generated) = generated.as_deref_mut() {
+            generated.add(text);
+        }
+        started = true;
+    }
+    if let Some(generated) = generated {
+        // Some servers send the same reasoning under both names.
+        let reasoning =
+            nonempty(delta.get("reasoning_content")).or_else(|| nonempty(delta.get("reasoning")));
+        let custom_inputs = calls
+            .into_iter()
+            .flatten()
+            .filter_map(|call| nonempty(call.pointer("/custom/input")));
+        for text in reasoning.into_iter().chain(custom_inputs) {
+            generated.add(text);
+        }
+    }
+    started
 }
 
 impl OpenAiChatCompletionsCapture {
-    pub(super) fn new(headers: &HeaderMap, body: &[u8], mode: IngestionMode) -> Self {
+    pub(super) fn new(request: Result<RawRequest, InputOmission>, mode: IngestionMode) -> Self {
         let mut capture = Self {
             facts: ProviderFacts::default(),
             mode,
@@ -281,8 +314,9 @@ impl OpenAiChatCompletionsCapture {
             terminal: false,
             request_complete: false,
             response_valid: true,
+            unreported_output: None,
         };
-        match parse_request(headers, body) {
+        match request {
             Ok(request) => {
                 capture.capture_request(request);
                 capture.request_complete = true;
@@ -297,15 +331,39 @@ impl OpenAiChatCompletionsCapture {
 
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = ResponseBody::from_headers(headers);
+        self.unreported_output =
+            matches!(self.body, ResponseBody::Sse(_)).then(TokenEstimate::default);
         if matches!(self.body, ResponseBody::Unavailable) {
             self.response_valid = false;
         }
     }
 
-    pub(super) fn push_bytes(&mut self, bytes: &[u8]) -> bool {
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        // Usage of only zeros is a placeholder, not the final count.
+        let reported = self
+            .facts
+            .usage_details
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(estimate::reports_counts);
+        let Some(output) = self.unreported_output.as_ref().filter(|_| !reported) else {
+            return false;
+        };
+        let mut usage = Map::new();
+        estimate::complete_usage(
+            &mut usage,
+            ("prompt_tokens", input),
+            ("completion_tokens", output),
+            Some("total_tokens"),
+        );
+        self.facts.usage_details = Some(Value::Object(usage));
+        true
+    }
+
+    pub(super) fn push_bytes(&mut self, bytes: &[u8], parse_limit: usize) -> bool {
         let mut body = std::mem::replace(&mut self.body, ResponseBody::Unavailable);
         let mut completion_started = false;
-        if !body.push(bytes, |event| {
+        if !body.push(bytes, parse_limit, |event| {
             completion_started |= self.handle_event(event);
         }) {
             self.response_valid = false;
@@ -422,7 +480,7 @@ impl OpenAiChatCompletionsCapture {
             completion_started |= choice
                 .get("delta")
                 .and_then(Value::as_object)
-                .is_some_and(has_generated_content);
+                .is_some_and(|delta| count_generated(delta, self.unreported_output.as_mut()));
             if self
                 .output
                 .as_mut()
@@ -492,6 +550,121 @@ impl OpenAiChatCompletionsCapture {
         }
     }
 }
+
+/// Chat Completions keeps the whole conversation in `messages`. The last turn is
+/// the user's message, or the results of the assistant's (possibly parallel) tool
+/// calls: `tool` messages count as caller messages, so an assistant answer after
+/// them ends their turn.
+/// The top-level members guardrails scan.
+/// Where Chat Completions requests carry the conversation guardrails scan.
+pub(super) const REQUEST: crate::guardrails::spec::RequestSpec =
+    crate::guardrails::spec::RequestSpec {
+        members: &["messages"],
+        last_turn: guardrail_turn,
+    };
+
+pub(super) fn guardrail_turn(
+    members: &crate::guardrails::spec::Members<'_, '_>,
+) -> Result<crate::guardrails::text::LastTurn, crate::guardrails::text::Unreadable> {
+    let mut turn = crate::guardrails::text::LastTurn::default();
+    if let Some(messages) = members.get("messages")? {
+        turn.push_items(
+            "messages",
+            messages,
+            crate::guardrails::text::classify_role_message,
+            &crate::guardrails::spec::ROLE_MESSAGE,
+        )?;
+    }
+    Ok(turn)
+}
+
+/// Where Chat Completions responses carry model text.
+pub(super) const RESPONSE: ResponseSpec = ResponseSpec {
+    json: Object::new(&[("choices", each(&CHOICE))]).node(),
+    sse: Object::new(&[("choices", each(&CHOICE_DELTA))]).node(),
+};
+
+const CHOICE: Node = Object::new(&[("message", MESSAGE)]).node();
+const MESSAGE: Node = Object::new(&[
+    ("content", parts(LEAF)),
+    ("refusal", parts(LEAF)),
+    ("reasoning", parts(LEAF)),
+    ("reasoning_content", parts(LEAF)),
+    ("tool_calls", each(&TOOL_CALL)),
+    ("function_call", ARGUMENTS),
+])
+.strict()
+.node();
+const TOOL_CALL: Node = Object::new(&[
+    ("function", ARGUMENTS),
+    ("custom", Object::new(&[("input", text(LEAF))]).node()),
+])
+.node();
+const ARGUMENTS: Node = Object::new(&[("arguments", text(JSON_LEAF))]).node();
+
+const CHOICE_DELTA: Node = Object::new(&[("delta", DELTA)]).indexed(&["index"]).node();
+const DELTA: Node = Object::new(&[
+    ("content", strict_parts(delta("content"))),
+    ("refusal", strict_parts(delta("refusal"))),
+    ("reasoning", strict_parts(delta("reasoning"))),
+    (
+        "reasoning_content",
+        strict_parts(delta("reasoning_content")),
+    ),
+    ("tool_calls", each(&TOOL_CALL_DELTA)),
+    (
+        "function_call",
+        Object::new(&[("arguments", text(json_delta("function_call")))]).node(),
+    ),
+])
+.strict()
+.node();
+const TOOL_CALL_DELTA: Node = Object::new(&[
+    (
+        "function",
+        Object::new(&[("arguments", text(json_delta("tool_arguments")))]).node(),
+    ),
+    (
+        "custom",
+        Object::new(&[("input", text(delta("tool_input")))]).node(),
+    ),
+])
+.indexed(&["index"])
+.node();
+
+/// Where Chat Completions requests carry additional provider reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["reasoning_effort", "reasoningEffort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[
+            &["extra_body", "extraBody"],
+            &["google"],
+            &["thinking_config", "thinkingConfig"],
+            &["thinking_level", "thinkingLevel"],
+        ],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[
+            &["extra_body", "extraBody"],
+            &["google"],
+            &["thinking_config", "thinkingConfig"],
+            &["thinking_budget", "thinkingBudget"],
+        ],
+        crate::policy_limits::Check::Budget,
+    ),
+    (
+        &[&["enable_thinking"]],
+        crate::policy_limits::Check::EnableBool,
+    ),
+    (
+        &[&["thinking_budget", "thinkingBudget"]],
+        crate::policy_limits::Check::Budget,
+    ),
+];
 
 #[cfg(test)]
 mod tests;

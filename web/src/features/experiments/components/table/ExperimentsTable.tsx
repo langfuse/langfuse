@@ -59,7 +59,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type VisibilityState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
@@ -320,10 +319,8 @@ function ExperimentPromptBadges({
 
 export default function ExperimentsTable({
   projectId,
-  defaultFilter,
   fixedFilter = [],
   sessionFilterContextId,
-  showControlsInPageHeader = false,
 }: ExperimentsTableProps) {
   const router = useRouter();
 
@@ -420,19 +417,6 @@ export default function ExperimentsTable({
     // v4-only surface — drives `isV4` on filters:* analytics.
     isV4: true,
   });
-
-  // Apply default filter on mount (only if no existing filter)
-  const hasAppliedDefaultFilter = useRef(false);
-  useEffect(() => {
-    if (
-      defaultFilter &&
-      defaultFilter.length > 0 &&
-      !hasAppliedDefaultFilter.current
-    ) {
-      hasAppliedDefaultFilter.current = true;
-      queryFilter.setFilterState(defaultFilter, { origin: "system" });
-    }
-  }, [defaultFilter, queryFilter]);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -765,7 +749,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isTraceItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: traceItemScoreColumns,
@@ -777,7 +761,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isObservationItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: observationItemScoreColumns,
@@ -789,7 +773,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isExperimentScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: experimentScoreColumns,
@@ -971,18 +955,16 @@ export default function ExperimentsTable({
   return (
     <DataTableControlsProvider tableName={filterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader && (
-          <TableHeaderControls
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-            desktopOnly
-          />
-        )}
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+          desktopOnly
+        />
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={true}
               filterState={queryFilter.searchBarFilterState}
@@ -1016,8 +998,6 @@ export default function ExperimentsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               actionButtons={[
                 <ExperimentsMultiSelectActionMenu
                   key="experiments-multi-select-actions"

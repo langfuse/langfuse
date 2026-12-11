@@ -11,6 +11,33 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
+  it("defaults the unified preview on when v4 beta is available and honors opt-outs", () => {
+    const context = { v4BetaEnabled: true };
+    const optOut = getFeaturePreviewOptOutFlag("unifiedTraceSessionView");
+    expect(parseFlags([], context).unifiedTraceSessionView).toBe(true);
+    expect(
+      parseFlags([], { v4BetaEnabled: false }).unifiedTraceSessionView,
+    ).toBe(false);
+    expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
+    expect(
+      parseFlagsWithOrganizationDefaults([], [optOut], context)
+        .unifiedTraceSessionView,
+    ).toBe(false);
+  });
+
+  it.each(["sessionViewV2", "sessionViewV2Timeline"] as const)(
+    "does not default the unified preview on after opting out of %s",
+    (flag) => {
+      const context = { v4BetaEnabled: true };
+      const optOut = getFeaturePreviewOptOutFlag(flag);
+      expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
+      expect(
+        parseFlagsWithOrganizationDefaults([], [optOut], context)
+          .unifiedTraceSessionView,
+      ).toBe(false);
+    },
+  );
+
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
     { flag: "sessionViewV2Timeline" as const, expectedView: true },
@@ -31,6 +58,7 @@ describe("parseFlags", () => {
     expect(getOrganizationFeaturePreviewDefaults([])).toEqual([
       "sessionViewV2",
       "sessionViewV2Timeline",
+      "unifiedTraceSessionView",
     ]);
     expect(
       getOrganizationFeaturePreviewDefaults([
@@ -42,17 +70,6 @@ describe("parseFlags", () => {
         getFeaturePreviewOptOutFlag("sessionViewV2"),
       ]),
     ).toEqual([]);
-  });
-
-  it("requires personal Topics opt-in and ignores organization defaults", () => {
-    const context = {
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["langfuseTopics"], context)
-        .langfuseTopics,
-    ).toBe(false);
-    expect(parseFlags(["langfuseTopics"], context).langfuseTopics).toBe(true);
   });
 
   it("enables both session previews by default for every user", () => {

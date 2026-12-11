@@ -1,7 +1,7 @@
 import { prisma } from "@langfuse/shared/src/db";
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
-import { type McpFeatureModule } from "@/src/features/mcp/server/registry";
+import type { McpFeatureModule } from "@/src/features/mcp/server/tools";
 
 import {
   configureExternalMediaStorageTool,
@@ -36,8 +36,9 @@ export const externalMediaStorageFeature = {
       handler: handleTestExternalMediaStorage,
     },
   ],
+  // Organization keys have no projectId, so availability follows the organization.
   isEnabled: (context) =>
-    createExternalMediaStorageService(prisma).isFeatureEnabled(
-      context.projectId,
+    createExternalMediaStorageService(prisma).isOrganizationFeatureEnabled(
+      context.orgId,
     ),
 } as const satisfies McpFeatureModule;

@@ -32,13 +32,15 @@ import {
 } from "vitest";
 
 import { env } from "../../../env";
+import type { Condition } from "../../../server/repositories/events-predicate";
+import { agentScopeConditions } from "../../agentScope/server/agentScopeConditions";
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
   resetCaptures,
-} from "../../../server/repositories/goldenHarness";
+} from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -47,17 +49,17 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
       typeof import("../../../server/repositories/clickhouse")
     >();
   const { buildClickhouseMock } =
-    await import("../../../server/repositories/goldenHarness.js");
+    await import("../../../server/repositories/__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import { executeQuery } from "./queryExecutor";
 
 const PROJECT = "golden-project";
@@ -78,8 +80,14 @@ const BASE: QueryType = {
 };
 
 /** Runs one v2 observations query through the exec mock; returns the golden. */
-async function golden(overrides: Partial<QueryType>, singleLevel = true) {
-  await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel);
+async function golden(
+  overrides: Partial<QueryType>,
+  singleLevel = true,
+  extraEventsConditions?: readonly Condition[],
+) {
+  await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel, {
+    extraEventsConditions,
+  });
   return normalizeCapturedQueries(capturedQueries);
 }
 
@@ -295,6 +303,76 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: "eu",
     },
   ],
+  // toFloat64OrNull parses the truncated value, so routing keeps events_core
+  [
+    "metadata numberObject >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
+  // presence only: `has(names, k)`, no value comparison
+  [
+    "metadata is set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is set",
+      value: "",
+    },
+  ],
+  [
+    "metadata is not set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is not set",
+      value: "",
+    },
+  ],
+  // A negative match reads the full metadata value on events_full, since a
+  // cut value could hide the substring. No index prefilter applies, so it
+  // reads every row of the key.
+  [
+    "metadata does not contain",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "does not contain",
+      value: "eu",
+    },
+  ],
+  // stays on events_core: the value is under 200 code points, so the
+  // truncated copy holds it whole
+  [
+    "metadata starts with",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "starts with",
+      value: "eu",
+    },
+  ],
+  // `=` routes to events_full from 200 code points, the events_core
+  // truncation limit: a cut value equals every longer value it prefixes.
+  // 199 would stay on events_core.
+  [
+    "metadata = 200-char value",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "a".repeat(200),
+    },
+  ],
   // gateway key owner (a metadata key) on every owner-scoped gateway
   // analytics query; stays on events_core
   [
@@ -382,6 +460,26 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
         ).toMatchSnapshot();
       },
     );
+
+    it("build bucket=time agent scope at metadata truncation boundary", async () => {
+      expect(
+        await golden(
+          {
+            timeDimension: { granularity: "day" },
+            filters: [
+              {
+                column: "userId",
+                type: "string",
+                operator: "=",
+                value: "selected-user",
+              },
+            ],
+          },
+          true,
+          agentScopeConditions({ name: "研".repeat(200) }),
+        ),
+      ).toMatchSnapshot();
+    });
 
     // A given ORDER BY drops WITH FILL; two items, one matched as the bucket
     // alias and one as a metric.

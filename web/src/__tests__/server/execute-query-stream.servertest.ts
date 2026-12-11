@@ -4,6 +4,8 @@ import { createMocks, type Body } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   createOrgProjectAndApiKey,
+  createEvent,
+  createEventsCh,
   createTrace,
   createTracesCh,
   type TraceRecordInsertType,
@@ -45,13 +47,6 @@ const mockGetServerAuthSession = vi.fn();
 vi.mock("../../server/auth", () => ({
   getServerAuthSession: (...args: unknown[]) =>
     mockGetServerAuthSession(...args),
-}));
-
-// Admin webhook — not relevant to streaming logic, just suppress side-effects
-const mockSendAdminAccessWebhook = vi.fn();
-vi.mock("../../server/adminAccessWebhook", () => ({
-  sendAdminAccessWebhook: (...args: unknown[]) =>
-    mockSendAdminAccessWebhook(...args),
 }));
 
 // --- Helpers ---
@@ -129,12 +124,7 @@ describe("execute-query-stream handler", () => {
     toTimestamp = new Date(baseTime + 60 * 60 * 1000).toISOString();
   });
 
-  beforeEach(() => {
-    mockSendAdminAccessWebhook.mockClear();
-  });
-
   function makeSession(overrides?: {
-    supportAccess?: boolean;
     projects?: Array<{ id: string }>;
     v4BetaEnabled?: boolean;
   }) {
@@ -146,7 +136,6 @@ describe("execute-query-stream handler", () => {
         organizations: [
           {
             id: orgId,
-            supportAccess: overrides?.supportAccess ?? false,
             projects: overrides?.projects ?? [{ id: projectId }],
           },
         ],
@@ -245,36 +234,61 @@ describe("execute-query-stream handler", () => {
     });
   });
 
-  it("should send the admin access webhook when access comes from a support access grant", async () => {
-    mockGetServerAuthSession.mockResolvedValue(
-      makeSession({ supportAccess: true }),
-    );
-    const { req, res } = createPostMocks(makeBody());
-
-    await handler(req, res);
-
-    expect(mockSendAdminAccessWebhook).toHaveBeenCalledWith({
-      email: "test@example.com",
-      projectId,
-      orgId,
-    });
-    // Should still stream data successfully
-    const events = parseSSEEvents(res._getData());
-    expect(events.some((e) => e.event === "done")).toBe(true);
-  });
-
-  it("should not send the admin access webhook for regular members", async () => {
-    mockGetServerAuthSession.mockResolvedValue(makeSession());
-    const { req, res } = createPostMocks(makeBody());
-
-    await handler(req, res);
-
-    expect(mockSendAdminAccessWebhook).not.toHaveBeenCalled();
-    const events = parseSSEEvents(res._getData());
-    expect(events.some((e) => e.event === "done")).toBe(true);
-  });
-
   // --- Integration tests (real ClickHouse) ---
+
+  it("streams only observations matching the agent scope", async () => {
+    mockGetServerAuthSession.mockResolvedValue(makeSession());
+    const event = (metadata_names: string[], metadata_values: string[]) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: v4(),
+        type: "GENERATION",
+        start_time: new Date("2024-06-15T12:00:00Z"),
+        metadata_names,
+        metadata_values,
+      });
+    await createEventsCh([
+      event(["attributes.agent.name"], ["Researcher"]),
+      event(
+        ["lc_agent_name", "attributes.gen_ai.agent.name"],
+        ["Researcher", "Researcher"],
+      ),
+      event([], []),
+    ]);
+    const body = {
+      ...makeBody({ view: "observations" }),
+      version: "v2",
+      agentScope: { name: "Researcher" },
+    };
+
+    const { req, res } = createPostMocks(body);
+    await handler(req, res);
+
+    const events = parseSSEEvents(res._getData());
+    const rows = events
+      .filter((event) => event.event === "row")
+      .map((event) => JSON.parse(event.data));
+    expect(res._getStatusCode()).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].count_count)).toBe(2);
+    expect(events.at(-1)?.event).toBe("done");
+  });
+
+  it("returns 400 before streaming for unsupported or invalid agent scopes", async () => {
+    mockGetServerAuthSession.mockResolvedValue(makeSession());
+    const observationBody = makeBody({ view: "observations" });
+    for (const body of [
+      { ...observationBody, agentScope: { name: "Researcher" } },
+      { ...makeBody(), version: "v2", agentScope: { name: "Researcher" } },
+      { ...observationBody, version: "v2", agentScope: { name: "" } },
+    ]) {
+      const { req, res } = createPostMocks(body);
+      await handler(req, res);
+
+      expect(res._getStatusCode()).toBe(400);
+      expect(res.getHeader("Content-Type")).not.toBe("text/event-stream");
+    }
+  });
 
   it("should stream real trace count from ClickHouse and end with done", async () => {
     mockGetServerAuthSession.mockResolvedValue(makeSession());
@@ -356,7 +370,6 @@ describe("execute-query-stream backpressure", () => {
       organizations: [
         {
           id: "backpressure-org",
-          supportAccess: false,
           projects: [{ id: projectId }],
         },
       ],

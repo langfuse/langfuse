@@ -3,20 +3,22 @@ import { z } from "zod";
 import {
   DEFAULT_TRACE_ENVIRONMENT,
   EvalJobExecutionEventSchema,
-  UnsupportedTraceBatchInputVersionError,
-  createTraceBatchInputStorage,
+  UnsupportedTraceTranscriptVersionError,
+  createTraceTranscriptStorage,
   extractObservationVariables,
   logger,
   recordIncrement,
   buildEvalExecutionData,
   type ExtractedVariable,
 } from "@langfuse/shared/src/server";
-import { extractTranscriptEvalVariables } from "../../eventsDispatch/traceTranscriptEval";
 import { isEvalTargetEnvironmentAllowed } from "../isEvalTargetEnvironmentAllowed";
 import {
+  extractTranscriptEvalVariables,
   getCodeEvalVariableMapping,
+  getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
 } from "@langfuse/shared";
@@ -30,6 +32,7 @@ import {
 } from "@prisma/client";
 import { prisma, JobExecutionStatus } from "@langfuse/shared/src/db";
 import { UnrecoverableError } from "../../../errors/UnrecoverableError";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
   EvalFailureError,
   EvalFailureReason,
@@ -53,6 +56,7 @@ import { type ObservationForEval } from "./types";
 /**
  * Dependencies for processing observation evals.
  * Allows S3 operations to be injected for testability.
+ * @internal
  */
 export interface ObservationEvalProcessorDeps {
   downloadObservationFromS3: (path: string) => Promise<string>;
@@ -252,6 +256,7 @@ export async function processEval(
       executionResult = await executeCodeBasedEvaluation({
         ...executionParams,
         template,
+        targetType: isTraceTranscriptJob(event) ? "trace" : "observation",
         ...(resolved.type === "v2"
           ? { evaluatorId: resolved.evaluatorId }
           : {}),
@@ -293,6 +298,12 @@ async function downloadObservationForEval(
       observationS3Path as string,
     );
   } catch (e) {
+    if (isDecryptionError(e)) {
+      throw new UnrecoverableEvalFailureError(
+        `Invalid observation data from S3 at ${observationS3Path}: ${e.message}`,
+        EvalFailureReason.InvalidObservationData,
+      );
+    }
     // S3 download failures are retryable (network issues, temporary unavailability)
     throw new EvalFailureError(
       `Failed to download observation from S3 at ${observationS3Path}: ${e}`,
@@ -400,9 +411,23 @@ function observationTarget(params: {
     observationId: (observation) => observation.span_id,
     experimentId: (observation) => observation.experiment_id,
     extract(observation, variableMapping) {
+      const parsedMapping =
+        observationVariableMappingList.parse(variableMapping);
+      const threadsVariables = parsedMapping
+        .filter(
+          ({ selectedColumnId }) =>
+            selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+        )
+        .map(({ templateVariable }) => `"${templateVariable}"`);
+      if (threadsVariables.length > 0) {
+        throw new UnrecoverableEvalFailureError(
+          `Observation rules can't read threads: map ${threadsVariables.join(", ")} to observation columns in this rule's variable mapping.`,
+          EvalFailureReason.InvalidObservationData,
+        );
+      }
       return extractObservationVariables({
         observation,
-        variableMapping: observationVariableMappingList.parse(variableMapping),
+        variableMapping: parsedMapping,
       });
     },
   };
@@ -416,11 +441,15 @@ function transcriptTarget(
     async load(path = transcriptS3Path) {
       let stored;
       try {
-        stored = await createTraceBatchInputStorage().get(path);
+        stored = await createTraceTranscriptStorage().get(path);
       } catch (error) {
-        if (error instanceof UnsupportedTraceBatchInputVersionError)
+        if (error instanceof UnsupportedTraceTranscriptVersionError)
           throw error;
-        if (error instanceof SyntaxError || error instanceof z.ZodError) {
+        if (
+          error instanceof SyntaxError ||
+          error instanceof z.ZodError ||
+          isDecryptionError(error)
+        ) {
           throw new UnrecoverableEvalFailureError(
             `Invalid transcript at ${path}: ${error}`,
             EvalFailureReason.InvalidObservationData,
@@ -466,7 +495,7 @@ function transcriptTarget(
 }
 
 type StoredTraceInputs = Awaited<
-  ReturnType<ReturnType<typeof createTraceBatchInputStorage>["get"]>
+  ReturnType<ReturnType<typeof createTraceTranscriptStorage>["get"]>
 >;
 type StoredTranscript = StoredTraceInputs & {
   transcript: NonNullable<StoredTraceInputs["transcript"]>;
@@ -701,13 +730,15 @@ function buildV2Execution(params: {
     return { type: "cancelled" as const, reason: "version-missing" };
   }
   const organizationId = evaluator.project.orgId;
-  // TODO: a transcript code eval is not supported yet. Its empty mapping should be threads.
+  // Code versions store the observation variables, which a trace job cannot read.
   const variableMapping =
-    assignment?.variableMapping ??
-    version.variableMapping ??
-    (evaluator.type === EvalTemplateType.CODE && !isTraceTranscriptJob(event)
-      ? getCodeEvalVariableMapping()
-      : []);
+    evaluator.type === EvalTemplateType.CODE && isTraceTranscriptJob(event)
+      ? getTraceCodeEvalVariableMapping()
+      : (assignment?.variableMapping ??
+        version.variableMapping ??
+        (evaluator.type === EvalTemplateType.CODE
+          ? getCodeEvalVariableMapping()
+          : []));
   const config = {
     id: rule?.id ?? evaluator.id,
     createdAt: rule?.createdAt ?? evaluator.createdAt,

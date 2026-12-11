@@ -1,11 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   Prisma,
   type ApiKey,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
-import { InternalServerError } from "@langfuse/shared";
+import { InternalServerError, ServiceUnavailableError } from "@langfuse/shared";
+import { logger } from "@langfuse/shared/src/server";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
@@ -81,7 +82,7 @@ const assignmentsFor = (principalId: string) => {
   if (principalId === "apiKey/key_u")
     return [orgAssignment(principal, "ADMIN")];
   if (principalId === "apiKey/key_ug")
-    return [orgAssignment(principal, "AI_GATEWAY")];
+    return [orgAssignment(principal, "AI_GATEWAY_INFERENCE")];
   if (principalId === `user/${MEMBER_USER}`)
     return [orgAssignment(principal, "MEMBER")];
   if (principalId === `user/${ADMIN_USER}`)
@@ -107,8 +108,8 @@ const mockPrisma = (row: OrganizationWithProjects | null): PrismaClient =>
       findFirst: async () => row,
     },
     roleAssignment: {
-      findMany: async ({ where }: { where: { principalId: string } }) =>
-        assignmentsFor(where.principalId),
+      findMany: async ({ where }: { where: { principalId?: string } }) =>
+        where.principalId ? assignmentsFor(where.principalId) : [],
     },
     project: {
       findMany: async () => (row?.projects ?? []).map((p) => ({ id: p.id })),
@@ -346,6 +347,9 @@ describe("expansion table: scope USER, privateKey", () => {
     expect(
       authorize(ctx, TENANT, "gateway:invoke", OrganizationId(ORG)).success,
     ).toBe(true);
+    expect(
+      authorize(ctx, TENANT, "gateway:read", OrganizationId(ORG)).success,
+    ).toBe(false);
     expect(authorize(ctx, TENANT, "prompts:read", ProjectId(PRJ)).success).toBe(
       false,
     );
@@ -373,6 +377,30 @@ describe("expansion table: scope USER, privateKey", () => {
     expect(authorize(ctx, TENANT, "prompts:read", ProjectId(PRJ)).success).toBe(
       false,
     );
+  });
+
+  it("loads the user's, the user's groups' and the key's roles concurrently", async () => {
+    const prisma = mockPrisma(orgRow());
+    let inFlight = 0;
+    let maxInFlight = 0;
+    Object.assign(prisma.roleAssignment, {
+      findMany: async ({ where }: { where: { principalId?: string } }) => {
+        maxInFlight = Math.max(maxInFlight, ++inFlight);
+        await new Promise((resolve) => setImmediate(resolve));
+        inFlight--;
+        return where.principalId ? assignmentsFor(where.principalId) : [];
+      },
+    });
+    const resolved = await new ContextResolver(
+      new OrganizationRepository(prisma),
+      prisma,
+    ).resolve({ authorization: "privateKey", apiKey: userKey() });
+    if (!resolved.success) throw resolved.error;
+    expect(maxInFlight).toBe(3);
+    expect(resolved.context.policies.map((set) => set[0]?.roleId)).toEqual([
+      "system/MEMBER",
+      "system/ADMIN",
+    ]);
   });
 
   it("denies a user key without a user", async () => {
@@ -525,9 +553,14 @@ describe("role lookup", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each(["P2002", "P2003"])(
-    "propagates a backfill %s error",
+    "returns a generic 503 for a backfill %s error",
     async (code) => {
+      vi.spyOn(logger, "error").mockImplementation(() => logger);
       const prisma = mockPrisma(orgRow());
       const failure = new Prisma.PrismaClientKnownRequestError("write failed", {
         code,
@@ -539,24 +572,41 @@ describe("role lookup", () => {
         new OrganizationRepository(prisma),
         prisma,
       );
-      await expect(
-        resolver.resolve({ authorization: "privateKey", apiKey: apiKey() }),
-      ).rejects.toThrow(failure);
+      expect(
+        await resolver.resolve({
+          authorization: "privateKey",
+          apiKey: apiKey(),
+        }),
+      ).toMatchObject({
+        success: false,
+        error: {
+          httpCode: 503,
+          message: new ServiceUnavailableError().message,
+        },
+      });
     },
   );
 
-  it("does not backfill after a database error", async () => {
+  it("returns a generic 500 for a database error, logging the redacted diagnostic, and does not backfill", async () => {
+    const secret = "sk-lf-test-secret-12345678";
+    const log = vi.spyOn(logger, "error").mockImplementation(() => logger);
     const prisma = mockPrisma(orgRow());
-    const failure = new Error("role lookup unavailable");
+    const failure = new Error(`role lookup unavailable ${secret}`);
     prisma.roleAssignment.findMany = vi.fn().mockRejectedValue(failure);
     prisma.$transaction = vi.fn();
     const resolver = new ContextResolver(
       new OrganizationRepository(prisma),
       prisma,
     );
-    await expect(
-      resolver.resolve({ authorization: "privateKey", apiKey: apiKey() }),
-    ).rejects.toThrow(failure);
+    expect(
+      await resolver.resolve({ authorization: "privateKey", apiKey: apiKey() }),
+    ).toMatchObject({
+      success: false,
+      error: { httpCode: 500, message: new InternalServerError().message },
+    });
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain("role lookup unavailable");
+    expect(logged).not.toContain(secret);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

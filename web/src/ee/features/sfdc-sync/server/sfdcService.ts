@@ -16,7 +16,8 @@ import {
  * Two endpoints, four logical events:
  *   - `/manage-user` — upsertUser (lead/contact) on user signup
  *   - org endpoint  — upsertOrg (type:"updateOrg") on org create and on plan
- *                     changes (Stripe webhook). Mulesoft ignores user fields
+ *                     changes (Stripe and ClickHouse Billing webhooks).
+ *                     Mulesoft ignores user fields
  *                     on updateOrg, so the payload is org-only; members are
  *                     linked exclusively via setUserRole.
  *                   — setUserRole (type:"setUserRole") on member add or role change
@@ -137,6 +138,11 @@ const UpsertOrgPayload = z.object({
   // SFDC keeps any previously written value (e.g. across a later downgrade
   // push).
   convertedToPaidAt: z.iso.date().optional(),
+  // -> SFDC "Billing Organization" (Billing_Organization__c), a lookup to the
+  // ClickHouse control-plane org. Included only when the org is on ClickHouse
+  // Billing. The key is omitted otherwise so Mulesoft leaves an existing link
+  // untouched.
+  clickhouseOrgId: z.uuid().optional(),
 });
 
 const SetUserRolePayload = z.object({
@@ -172,6 +178,11 @@ export type UpsertOrgInput = {
   plan: SfdcPlan;
   /** First Hobby→paid conversion; omit while the org never converted. */
   convertedToPaidAt?: Date | null;
+  /**
+   * ClickHouse control-plane org UUID. Omit when the org has none so
+   * Mulesoft leaves the existing Billing_Organization__c link untouched.
+   */
+  clickhouseOrgId?: string | null;
 };
 export type SetUserRoleInput = {
   orgId: string;
@@ -266,6 +277,8 @@ export class SfdcService {
    * Org upsert on organization create and on plan changes. POSTs to the org
    * endpoint. Carries no user fields (Mulesoft ignores them on updateOrg) —
    * member links are established exclusively via setUserRole.
+   * `clickhouseOrgId` is included only for ClickHouse-billed orgs; omitting
+   * it leaves the Salesforce billing-org link unchanged.
    */
   async upsertOrg(input: UpsertOrgInput): Promise<boolean> {
     return this.run("upsertOrg", { orgId: input.orgId }, async () => {
@@ -276,6 +289,9 @@ export class SfdcService {
         plan: input.plan,
         ...(input.convertedToPaidAt
           ? { convertedToPaidAt: toIsoUtcDate(input.convertedToPaidAt) }
+          : {}),
+        ...(input.clickhouseOrgId
+          ? { clickhouseOrgId: input.clickhouseOrgId }
           : {}),
       });
       if (!parsed.success) {
@@ -606,7 +622,10 @@ export function getSfdcService(): SfdcService | null {
   return cached;
 }
 
-/** Test-only helper to reset the module-level cache between cases. */
+/**
+ * Test-only helper to reset the module-level cache between cases.
+ * @internal
+ */
 export function resetSfdcServiceCacheForTests(): void {
   cached = undefined;
 }

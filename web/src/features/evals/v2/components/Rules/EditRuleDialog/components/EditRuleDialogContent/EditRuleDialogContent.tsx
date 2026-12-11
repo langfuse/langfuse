@@ -4,18 +4,23 @@ import {
   EvalTemplateType,
   observationVariableMappingList,
   singleFilterList,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { useState } from "react";
 import { DialogBody } from "@/src/components/ui/dialog";
 import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleDialogFooter/RuleDialogFooter";
 import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/RuleSetup";
+import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
+import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 
 type Rule = RouterOutputs["evalsV2"]["rules"]["get"];
 
@@ -36,34 +41,42 @@ export function EditRuleDialogContent({
   hasWriteAccess: boolean;
   onClose: () => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const [ruleSetupStore] = useState(() =>
-    createRuleSetupStore({
-      name: rule.name,
-      filter: singleFilterList.catch([]).parse(rule.filter),
-      sampling: rule.sampling,
-      assignments: rule.assignments.map((assignment) => {
-        const preparedDefault = prepareModernRuleVariableMapping(
-          assignment.evaluator.latestVersion?.variableMapping,
-          assignment.evaluator.type,
-        );
-        return {
-          evaluatorId: assignment.evaluator.id,
-          evaluatorName: assignment.evaluator.name,
-          evaluatorType: assignment.evaluator.type,
-          defaultVariableMapping: preparedDefault.defaultVariableMapping,
-          variableMapping:
-            assignment.evaluator.type === EvalTemplateType.CODE ||
-            assignment.variableMapping == null
-              ? preparedDefault.initialVariableMapping
-              : observationVariableMappingList
-                  .catch([])
-                  .parse(assignment.variableMapping),
-        };
-      }),
-    }),
+    createRuleSetupStore(
+      {
+        name: rule.name,
+        filter: singleFilterList.catch([]).parse(rule.filter),
+        sampling: rule.sampling,
+        assignments: rule.assignments.map((assignment) => {
+          const preparedDefault = prepareModernRuleVariableMapping(
+            assignment.evaluator.latestVersion?.variableMapping,
+            assignment.evaluator.type,
+          );
+          return {
+            evaluatorId: assignment.evaluator.id,
+            evaluatorName: assignment.evaluator.name,
+            evaluatorType: assignment.evaluator.type,
+            defaultVariableMapping: preparedDefault.defaultVariableMapping,
+            variableMapping:
+              assignment.evaluator.type === EvalTemplateType.CODE ||
+              assignment.variableMapping == null
+                ? preparedDefault.initialVariableMapping
+                : observationVariableMappingList
+                    .catch([])
+                    .parse(assignment.variableMapping),
+          };
+        }),
+      },
+      { targetObject: rule.targetObject },
+    ),
   );
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "edit_rule",
+    targetObject: rule.targetObject,
+  });
   const update = api.evalsV2.rules.update.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.update"),
   });
@@ -76,39 +89,50 @@ export function EditRuleDialogContent({
     const nextIds = new Set(
       draft.assignments.map((assignment) => assignment.evaluatorId),
     );
-    const attachedCount = draft.assignments.filter(
-      (assignment) => !initialIds.has(assignment.evaluatorId),
-    ).length;
-    const detachedCount = rule.assignments.filter(
-      (assignment) => !nextIds.has(assignment.evaluator.id),
-    ).length;
+    const attachedTypes = draft.assignments
+      .filter((assignment) => !initialIds.has(assignment.evaluatorId))
+      .map(({ evaluatorType }) => evaluatorType);
+    const detachedTypes = rule.assignments
+      .filter((assignment) => !nextIds.has(assignment.evaluator.id))
+      .map(({ evaluator }) => evaluator.type);
     await update.mutateAsync({
       projectId,
       ruleId: rule.id,
       name: draft.name.trim(),
       filter: draft.filter,
       sampling: draft.sampling,
-      evaluatorMappings: draft.assignments.map((assignment) => ({
-        evaluatorId: assignment.evaluatorId,
-        variableMapping: assignment.variableMapping,
-      })),
+      evaluatorMappings:
+        rule.targetObject === TopicsTargetObject
+          ? traceTranscriptAssignments(draft.assignments)
+          : draft.assignments.map((assignment) => ({
+              evaluatorId: assignment.evaluatorId,
+              variableMapping: assignment.variableMapping,
+            })),
     });
     capture("evaluation_rules:update", {
       assignmentCount: draft.assignments.length,
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: rule.enabled,
+      targetObject: rule.targetObject,
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
-    if (attachedCount > 0) {
+    if (attachedTypes.length > 0) {
       capture("evaluation_rules:attach_evaluator", {
-        evaluatorCount: attachedCount,
+        evaluatorCount: attachedTypes.length,
         source: "rule_detail",
+        targetObject: rule.targetObject,
+        evaluatorTypes: [...new Set(attachedTypes)],
       });
     }
-    if (detachedCount > 0) {
+    if (detachedTypes.length > 0) {
       capture("evaluation_rules:detach_evaluator", {
-        evaluatorCount: detachedCount,
+        evaluatorCount: detachedTypes.length,
         source: "rule_detail",
+        targetObject: rule.targetObject,
+        evaluatorTypes: [...new Set(detachedTypes)],
       });
     }
     showSuccessToast({
@@ -126,22 +150,21 @@ export function EditRuleDialogContent({
   };
 
   return (
-    <>
+    <RuleSetupStoreProvider store={ruleSetupStore}>
       <DialogBody>
         <fieldset disabled={!hasWriteAccess} className="contents">
           <RuleSetup
+            filterStep={<RuleFilterStep projectId={projectId} mode="edit" />}
             projectId={projectId}
             evaluatorOptions={evaluatorOptions}
             evaluatorSearch={evaluatorSearch}
             onEvaluatorSearchChange={onEvaluatorSearchChange}
-            store={ruleSetupStore}
             nameAIAssistance={{ state: "unavailable" }}
             onNameStepOpenChange={() => undefined}
           />
         </fieldset>
       </DialogBody>
       <RuleDialogFooter
-        ruleSetupStore={ruleSetupStore}
         mutationPending={update.isPending}
         nameGenerationPending={false}
         isEditing
@@ -150,6 +173,6 @@ export function EditRuleDialogContent({
         onCancel={onClose}
         onSave={() => save().catch(() => undefined)}
       />
-    </>
+    </RuleSetupStoreProvider>
   );
 }

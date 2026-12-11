@@ -14,6 +14,7 @@ import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils"
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import { getAuthOptions } from "@/src/server/auth";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("userAccountRouter.setFeaturePreviewEnabled", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
@@ -24,69 +25,6 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
 
   afterEach(() => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
-  });
-
-  it.each([{ emailDomain: "example.com" }, { emailDomain: "langfuse.com" }])(
-    "rejects a Topics toggle in external view without a grant ($emailDomain)",
-    async (options) => {
-      const { caller, userId } = await createCaller({
-        ...options,
-        featureFlags: [
-          "templateFlag",
-          getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-        ],
-      });
-      await expect(
-        caller.userAccount.setFeaturePreviewEnabled({
-          flag: "langfuseTopics",
-          enabled: true,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { id: userId },
-      });
-      expect(user.featureFlags).toEqual([
-        "templateFlag",
-        getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-      ]);
-    },
-  );
-
-  it("lets internal staff manage Topics locally without changing other flags", async () => {
-    const { caller, userId } = await createCaller({
-      emailDomain: "clickhouse.com",
-    });
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: true,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", "langfuseTopics"]);
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).not.toContain("langfuseTopics");
-  });
-
-  it("lets an external user turn off an existing Topics grant", async () => {
-    const { caller, userId } = await createCaller({
-      featureFlags: ["templateFlag", "langfuseTopics"],
-    });
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", getFeaturePreviewOptOutFlag("langfuseTopics")]);
   });
 
   it("enables a preview, leaving other flags intact", async () => {
@@ -383,55 +321,44 @@ async function createCaller({
     },
   });
 
-  const session: Session = {
-    expires: "1",
+  const session: Session = createSession({
     user: {
       id: user.id,
       email: user.email,
       v4BetaEnabled: false,
       name: user.name,
-      canCreateOrganizations: true,
-      organizations: [
-        {
-          id: org.id,
-          name: org.name,
-          role: "OWNER",
-          plan,
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: org.aiFeaturesEnabled,
-          aiTelemetryEnabled: true,
-          projects: includeProjectInSession
-            ? [
-                {
-                  id: project.id,
-                  name: project.name,
-                  role: "ADMIN",
-                  deletedAt: null,
-                  retentionDays: null,
-                  hasTraces: false,
-                  metadata: {},
-                  createdAt: project.createdAt.toISOString(),
-                },
-              ]
-            : [],
-        },
-      ],
       featureFlags: testFeatureFlags({
         internalFeatures: !featureFlags.includes(
           getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
         ),
-        langfuseTopics: featureFlags.includes("langfuseTopics"),
         sessionViewV2: featureFlags.includes("sessionViewV2"),
         sessionViewV2Timeline: featureFlags.includes("sessionViewV2Timeline"),
         templateFlag: featureFlags.includes("templateFlag"),
       }),
     },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: "cloud:enterprise",
-    },
-  };
+    organizations: [
+      {
+        id: org.id,
+        name: org.name,
+        role: "OWNER",
+        plan,
+        aiFeaturesEnabled: org.aiFeaturesEnabled,
+        aiTelemetryEnabled: true,
+        projects: includeProjectInSession
+          ? [
+              {
+                id: project.id,
+                name: project.name,
+                role: "ADMIN",
+                retentionDays: null,
+                createdAt: project.createdAt.toISOString(),
+              },
+            ]
+          : [],
+      },
+    ],
+    environment: { selfHostedInstancePlan: "cloud:enterprise" },
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
 

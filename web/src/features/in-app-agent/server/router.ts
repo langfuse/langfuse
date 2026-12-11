@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { haloAutomationRouter } from "./automationRouter";
 
 import {
   ForbiddenError,
@@ -42,7 +43,6 @@ import {
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
-import { isTopicsProjectEnabled } from "@langfuse/shared/topics/server";
 import {
   cancelBackgroundRun,
   decideBackgroundApproval,
@@ -111,6 +111,7 @@ const IN_APP_AGENT_FEEDBACK_SCORE_NAME = "in_app_agent_feedback";
 const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
+  automations: haloAutomationRouter,
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that
@@ -246,10 +247,7 @@ export const inAppAgentRouter = createTRPCRouter({
         message: input.message,
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
-        topicsAvailable: canViewTopics(ctx.session, {
-          id: input.projectId,
-          topicsEnabled: isTopicsProjectEnabled(input.projectId),
-        }),
+        topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
       });

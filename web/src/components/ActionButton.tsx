@@ -1,6 +1,11 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import React, { useMemo } from "react";
-import { Lock, AlertCircle, ExternalLink, Sparkle } from "@langfuse/icons";
+import {
+  Lock,
+  AlertCircle,
+  SquareArrowOutUpRight,
+  Sparkle,
+} from "@langfuse/icons";
 import { Button, type ButtonProps } from "@/src/components/ui/button";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import Link from "next/link";
@@ -8,7 +13,13 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 
 export type ActionButtonProps = Pick<
   ButtonProps,
-  "disabled" | "onClick" | "size" | "title" | "type" | "variant"
+  | "aria-haspopup"
+  | "disabled"
+  | "onClick"
+  | "size"
+  | "title"
+  | "type"
+  | "variant"
 > & {
   icon?: React.ReactNode;
   loading?: boolean;
@@ -134,7 +145,10 @@ const isExternalUrl = (url: string) => {
 
 const ButtonContent = React.forwardRef<
   HTMLButtonElement,
-  Pick<ButtonProps, "onClick" | "size" | "title" | "type" | "variant"> & {
+  Pick<
+    ButtonProps,
+    "aria-haspopup" | "onClick" | "size" | "title" | "type" | "variant"
+  > & {
     icon?: React.ReactNode;
     isDisabled: boolean;
     loading: boolean;
@@ -174,11 +188,7 @@ const ButtonContent = React.forwardRef<
       ) : null}
       {children}
       {renderLink && isExternal ? (
-        <ExternalLink
-          size="sm"
-          aria-hidden
-          __rawClassName="ml-1 -translate-y-px"
-        />
+        <SquareArrowOutUpRight size="base" aria-hidden __rawClassName="ml-1" />
       ) : null}
     </>
   );

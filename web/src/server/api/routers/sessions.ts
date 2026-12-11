@@ -6,6 +6,7 @@ import {
   ref,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { capturePublicShareChanged } from "@/src/features/posthog-analytics/server/publicShareEvents";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   applyCommentFilters,
@@ -74,6 +75,7 @@ import {
 } from "@/src/utils/clientSideDomainTypes";
 import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
 import { mapAgentGraphRecord } from "@/src/features/trace-graph-view/fns/mapAgentGraphRecord";
+import { throwIfPublicSharingDisabled } from "@/src/ee/features/public-sharing/server/publicSharing";
 
 const storableSessionIdInput = z.string().refine(isStorableTraceSessionId, {
   message:
@@ -1228,7 +1230,7 @@ export const sessionRouter = createTRPCRouter({
   ),
   /**
    * Full raw I/O for one observation, for the session card's download
-   * fallback (LFE-10958). Session-authorized (public sessions included); the
+   * fallback. Session-authorized (public sessions included); the
    * repository query scopes by sessionId so a session grant cannot read
    * observations outside that session. Returns raw strings — the client
    * saves them to a file and never renders them.
@@ -1321,6 +1323,12 @@ export const sessionRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "objects:publish",
       });
+      if (input.public) {
+        await throwIfPublicSharingDisabled({
+          prisma: ctx.prisma,
+          projectId: input.projectId,
+        });
+      }
       await auditLog({
         session: ctx.session,
         resourceType: "session",
@@ -1328,7 +1336,7 @@ export const sessionRouter = createTRPCRouter({
         action: "publish",
         after: input.public,
       });
-      return ctx.prisma.traceSession.upsert({
+      const session = await ctx.prisma.traceSession.upsert({
         where: {
           id_projectId: {
             id: input.sessionId,
@@ -1344,5 +1352,10 @@ export const sessionRouter = createTRPCRouter({
           public: input.public,
         },
       });
+      capturePublicShareChanged(ctx.session.user.id, {
+        kind: "session",
+        isPublic: input.public,
+      });
+      return session;
     }),
 });
