@@ -1,6 +1,7 @@
 import {
   type Action,
   type Effect,
+  type EphemeralRoleId,
   type PrincipalId,
   type ResourceId,
   type RoleId,
@@ -12,7 +13,7 @@ export type Policy = {
   id: string;
   principalId?: PrincipalId;
   tenantId: TenantId;
-  roleId: RoleId;
+  roleId: RoleId | EphemeralRoleId;
   effect: Effect;
   actions: Action[];
   resources: ResourceId[];
