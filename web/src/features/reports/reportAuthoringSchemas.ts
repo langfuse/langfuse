@@ -15,6 +15,7 @@ export const reportDocumentReadSchema = z.strictObject({
   documentId: ReportDocumentIdSchema,
   revision: ReportVersionSchema.optional(),
   blockId: ReportDocumentIdSchema.optional(),
+  propertiesOnly: z.literal(true).optional(),
   startLine: lineNumber.optional(),
   endLine: lineNumber.optional(),
   afterBlockId: ReportDocumentIdSchema.optional(),

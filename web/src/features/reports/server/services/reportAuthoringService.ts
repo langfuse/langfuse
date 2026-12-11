@@ -10,6 +10,7 @@ import {
 } from "../../reportAuthoringSchemas";
 import {
   ReportDocumentIdSchema,
+  MAX_REPORT_DOCUMENT_BYTES,
   ReportDocumentSchema,
   ReportDraftSchema,
   ReportLayoutSchema,
@@ -95,6 +96,8 @@ export async function getReportDocumentSlice(
   const blockRange = afterBlockId !== undefined || beforeBlockId !== undefined;
   if (
     (lineRange && blockRange) ||
+    (input.propertiesOnly &&
+      (blockId || lineRange || blockRange || input.limit !== undefined)) ||
     (blockId && (lineRange || blockRange || input.limit !== undefined))
   ) {
     throw new TRPCError({
@@ -143,6 +146,14 @@ export async function getReportDocumentSlice(
     });
   }
   const blocks = document.blocks;
+  if (input.propertiesOnly) {
+    return {
+      reportId,
+      documentId,
+      revision: snapshot.number,
+      properties: document.properties,
+    };
+  }
   const metadata = {
     reportId,
     documentId,
@@ -157,7 +168,9 @@ export async function getReportDocumentSlice(
     for (let index = 0; index < blocks.length; index++) {
       const block = findBlock(blocks[index], blockId);
       if (!block) continue;
-      if (Buffer.byteLength(JSON.stringify(block)) > MAX_BLOCK_BYTES) {
+      if (
+        Buffer.byteLength(JSON.stringify(block)) > MAX_REPORT_DOCUMENT_BYTES
+      ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
           message:
@@ -211,7 +224,7 @@ export async function getReportDocumentSlice(
           isObject(block) && typeof block.id === "string"
             ? block.id.slice(0, 128)
             : undefined,
-        omitted: "Block exceeds the read limit.",
+        omitted: "Block exceeds the page size. Request it by block ID.",
       };
       const omittedSize = Buffer.byteLength(JSON.stringify(omitted)) + 1;
       if (bytes + omittedSize > MAX_BLOCK_BYTES) break;
