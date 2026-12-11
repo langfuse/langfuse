@@ -13,6 +13,7 @@ import {
   type InAppAgentWindowMessage,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { getInAppAgentQuickActionContext } from "@/src/features/in-app-agent/quickActions";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import {
@@ -722,7 +723,7 @@ const meta = preview.meta({
     onSubmitFeedback: fn(),
     quickActionContext: getInAppAgentQuickActionContext("/"),
     quickActionResetKey: "/",
-    screenContextDescription: { type: "page" as const },
+    pageContext: getInAppAgentAskPageContext("page"),
     showCloseButton: true,
   },
   render: (args) => <StatefulInAppAgentWindow {...args} />,
@@ -933,10 +934,73 @@ export const Empty = meta.story({
   },
 });
 
+/** The field names the page the assistant was opened on. */
+export const PageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("trace-list"),
+  },
+});
+
+export const PageTagLongName = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
+  },
+});
+
+/** Project home adds nothing beyond the project, so it has no tag. */
+export const NoPageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("home"),
+  },
+});
+
+/** After the first question the field keeps the page tag. */
+export const PageTagFollowUp = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency outliers",
+    pageContext: getInAppAgentAskPageContext(
+      "page",
+      "/project/project-1/annotation-queues",
+    ),
+    messages: [
+      {
+        id: "user-1",
+        role: "user",
+        content: { type: "text", text: "Why is this trace slow?" },
+      },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "It reranks 400 documents in a single call.",
+        },
+      },
+      {
+        id: "user-2",
+        role: "user",
+        content: { type: "text", text: "How did cost change this week?" },
+      },
+      {
+        id: "assistant-2",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "Model cost is up 8% on last week, driven by the reranker.",
+        },
+      },
+    ],
+  },
+});
+
 export const Conversation = meta.story({
   args: {
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "experimentRun" as const },
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
     messages: [
       {
         id: "user-1",
@@ -1100,7 +1164,7 @@ export const GroupedAssistantTurn = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "grouped-user",
@@ -1362,7 +1426,7 @@ export const MultiBlockAnswer = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "multiblock-user",
@@ -1680,7 +1744,7 @@ export const StepLimit = meta.story({
       "Send another message",
     );
     await expect(
-      canvas.getByRole("button", { name: "Worked for 12s" }),
+      canvas.getByRole("button", { name: "1 step · 12s" }),
     ).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Stopped after 51s" }),
@@ -1819,7 +1883,7 @@ export const FailedBeforeFirstToken = meta.story({
       "Send another message",
     );
     await expect(
-      canvas.getByRole("button", { name: "Worked for 12s" }),
+      canvas.getByRole("button", { name: "1 step · 12s" }),
     ).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /Failed after/ }),
@@ -1949,7 +2013,7 @@ export const ApprovalExpired = meta.story({
  * Every activity state in the row it belongs to, sharing one fixed-width slot
  * so the column stays straight despite the dots being narrower than the icons.
  *
- * The trigger badge counts the same rows, so it reads 3 here, not 4: the
+ * The trigger's name counts the same rows, so it reads 3 here, not 4: the
  * running conversation has nothing for the user to act on yet.
  */
 export const ConversationActivity = meta.story({
@@ -1964,7 +2028,7 @@ export const ConversationActivity = meta.story({
     const canvas = within(canvasElement);
 
     // Exact name (not the prefix match the activity-free stories use) so the
-    // badge count is asserted on the way in.
+    // count is asserted on the way in.
     await userEvent.click(
       canvas.getByRole("button", {
         name: "Conversation history (3 need attention)",
@@ -2035,7 +2099,7 @@ export const BackgroundHint = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "Compare cost against last week",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
     await waitFor(() => {
       expect(
         canvas.getByText(/I keep running in the background/),
@@ -2174,7 +2238,7 @@ export const BackgroundRunStops = meta.story({
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement);
 
-    await userEvent.click(canvas.getByRole("button", { name: "Stop run" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Stop" }));
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Stopping the run…",
     );
@@ -2200,7 +2264,7 @@ export const LoadingConversation = meta.story({
     const canvas = within(canvasElement);
 
     await expect(
-      canvas.queryByText("Hi I'm Halo, your Langfuse assistant"),
+      canvas.queryByRole("heading", { name: "What do you want to know?" }),
     ).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole("button", { name: /^Create a prompt/ }),
@@ -2269,9 +2333,7 @@ export const RateLimited = meta.story({
     await expect(textarea).toBeEnabled();
     await userEvent.type(textarea, "Follow up");
     await expect(textarea).toHaveValue("Follow up");
-    await expect(
-      canvas.getByRole("button", { name: "Send message" }),
-    ).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Ask" })).toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
     await expect(
@@ -2375,11 +2437,11 @@ export const RefocusAfterSubmit = meta.story({
     const previousAnswerCount = canvas.queryAllByText(answer).length;
 
     await expect(
-      canvas.queryByText("Hi I'm Halo, your Langfuse assistant"),
+      canvas.queryByRole("heading", { name: "What do you want to know?" }),
     ).not.toBeInTheDocument();
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "Check the latest latency regression");
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
 
     await waitFor(() => {
       expect(canvas.getAllByText(answer)).toHaveLength(previousAnswerCount + 1);
@@ -2431,7 +2493,9 @@ export const FeedbackControlsWaitForTurnEnd = meta.story({
       canvas.queryByRole("button", { name: "Bad response" }),
     ).not.toBeInTheDocument();
 
-    await userEvent.click(canvas.getByRole("button", { name: "Working…" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Working on it" }),
+    );
     await expect(canvas.getByText(midTurnText)).toBeVisible();
     expect(
       canvas.queryByRole("button", { name: "Good response" }),
@@ -2653,7 +2717,7 @@ export const ContinuedToolResultRendersOnce = meta.story({
     const canvas = within(canvasElement);
 
     await expect(canvas.queryByText("Called 2 tools")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Activity" }));
+    await userEvent.click(canvas.getByRole("button", { name: "1 step" }));
     await expect(
       canvas.getAllByLabelText("createDashboardWidget: succeeded"),
     ).toHaveLength(1);
@@ -2840,7 +2904,7 @@ export const LatestHidesWhenTheDrawerCollapses = meta.story({
     const viewport = getConversationViewport(canvasElement);
     const latest = { name: "Scroll to latest message" };
 
-    const drawer = canvas.getByRole("button", { name: /Worked for/ });
+    const drawer = canvas.getByRole("button", { name: "1 step · 51s" });
     await expect(canvas.queryByRole("button", latest)).not.toBeInTheDocument();
 
     // Read to the end of the opened drawer, then scroll back up. Going down
@@ -2920,7 +2984,7 @@ export const SendingReattachesAutoFollow = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "And the error rate?",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
 
     // Saying something is a request to follow along again.
     await waitFor(() =>

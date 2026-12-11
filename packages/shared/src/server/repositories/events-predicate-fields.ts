@@ -12,6 +12,7 @@
  */
 import { expressionBuilder, type Expression, type SqlBool } from "kysely";
 
+import type { AI_GATEWAY_GROUP_METADATA_PREFIX } from "../../features/ai-gateway/constants";
 import type { EventsPredicateFieldId } from "../../query-ast/sources";
 import { renderClickhouseExpression } from "../query-ast/compile";
 import type { ClickHouseDatabase } from "../query-ast/schema";
@@ -84,11 +85,22 @@ type EventsDb = { e: ClickHouseDatabase["events"] };
  * default, `(eb) => eb.ref("e.name")` type-checks and
  * `(eb) => eb.ref("scores.name")` does not.
  */
+/** Facts for an array lowering that matches prefixed keys directly on a column (e.g. `metadata_names`). */
+type ArrayLoweringFacts<B> = {
+  /**
+   * Prepended to each filter value when comparing against `value`. Inlined
+   * into the SQL text with `literal`, so its type names the constants it may hold.
+   */
+  valuePrefix?: typeof AI_GATEWAY_GROUP_METADATA_PREFIX;
+  /** Additional predicate required for a match (e.g. `service_name = 'langfuse-ai-gateway'`). */
+  guard?: (eb: B) => Expression<SqlBool>;
+};
+
 export type ScalarFieldLowering<B = EventsExpressionBuilder> =
   | (ScalarFacts &
       StringIndexFacts & { kind: "string"; value: Lowered<string, B> })
   | KindedLowering<"nullableString", B>
-  | KindedLowering<"array", B>
+  | (KindedLowering<"array", B> & ArrayLoweringFacts<B>)
   | KindedLowering<"scalar", B>;
 
 /** Value type of each kind without index facts. */

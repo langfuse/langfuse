@@ -35,7 +35,7 @@ import {
   anyValue,
   histogram,
   interval,
-  literal,
+  literalInt,
   quantile,
   toDate,
   toFloat64,
@@ -224,7 +224,7 @@ function timeBucket(granularity: z.infer<typeof granularities>) {
 
 /**
  * `row_limit` as a `limit 25` literal. The query schema admits integers
- * 1–1000; the check keeps `literal` to integers for callers that skip it.
+ * 1–1000; the check rejects negatives for callers that skip it.
  */
 function rowLimitLiteral(rowLimit: number) {
   if (!Number.isSafeInteger(rowLimit) || rowLimit < 0) {
@@ -232,7 +232,7 @@ function rowLimitLiteral(rowLimit: number) {
       `row_limit must be a non-negative integer, got ${rowLimit}.`,
     );
   }
-  return literal(rowLimit);
+  return literalInt(rowLimit);
 }
 
 /** Throws `InvalidRequestError` unless `view` declares every relation in `relationTables`. */

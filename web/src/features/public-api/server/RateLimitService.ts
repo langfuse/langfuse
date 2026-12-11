@@ -12,6 +12,7 @@ import {
 } from "@langfuse/shared";
 import {
   ClickHouseResourceError,
+  isAiGatewayIngestionApiKey,
   recordIncrement,
   logger,
   createNewRedisInstance,
@@ -93,6 +94,12 @@ export class RateLimitService {
     }
 
     if (env.LANGFUSE_RATE_LIMITS_ENABLED === "false") {
+      return new RateLimitHelper(undefined);
+    }
+
+    // AI gateway OTLP exports authenticate with a signed gateway JWT (`gateway:<jti>`)
+    // and are exempt from ingestion rate limits; inference has its own limits on /resolve.
+    if (isAiGatewayIngestionApiKey(scope.publicKey)) {
       return new RateLimitHelper(undefined);
     }
 

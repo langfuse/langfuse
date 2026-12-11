@@ -50,11 +50,6 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "observations-list" },
     },
     {
-      name: "trace setup page",
-      url: "/project/project-1/traces/setup",
-      expected: { type: "page" },
-    },
-    {
       name: "prompt version",
       url: "/project/project-1/prompts/folder%2Fcheckout?version=12",
       expected: {
@@ -123,8 +118,28 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "topics" },
     },
     {
+      name: "project home",
+      url: "/project/project-1?dateRange=7d",
+      expected: { type: "home" },
+    },
+    {
+      name: "dashboard detail",
+      url: "/project/project-1/dashboards/dashboard-1",
+      expected: { type: "dashboard" },
+    },
+    {
+      name: "section page without a specific screen description",
+      url: "/project/project-1/scores/analytics",
+      expected: { type: "page" },
+    },
+    {
+      name: "new prompt form",
+      url: "/project/project-1/prompts/new",
+      expected: { type: "page" },
+    },
+    {
       name: "unknown project page",
-      url: "/project/project-1/scores",
+      url: "/project/project-1/not-a-section",
       expected: { type: "page" },
     },
     {

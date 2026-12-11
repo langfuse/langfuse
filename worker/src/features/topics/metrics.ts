@@ -51,6 +51,7 @@ export function topicFailureOwner(
       "configuration",
       "rate_limit",
       "content_filter",
+      "context_length_exceeded",
       "input_too_large",
       "invalid_output",
     ].includes(reason)
@@ -141,6 +142,12 @@ export function recordTopicModelCall(
   else if (httpStatus >= 400 && httpStatus < 500) status = "4xx";
   else if (httpStatus >= 500 && httpStatus < 600) status = "5xx";
   recordIncrement("langfuse.topics.llm_calls", 1, { stage, adapter, status });
+  if (reason === "context_length_exceeded") {
+    recordIncrement("langfuse.topics.context_length_exceeded", 1, {
+      stage,
+      adapter,
+    });
+  }
 }
 
 /** Request body size of one model call, counted when it is sent, whether or not it succeeds. */

@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { describe, expect, it } from "vitest";
 
 import { resolveInitialRuleFilters } from "./resolveInitialRuleFilters";
@@ -38,11 +38,11 @@ describe("resolveInitialRuleFilters", () => {
       },
     ];
 
-    expect(resolveInitialRuleFilters(filters, TopicsTargetObject)).toBe(
-      filters,
-    );
-    expect(resolveInitialRuleFilters(undefined, TopicsTargetObject)).toEqual(
-      [],
-    );
+    expect(
+      resolveInitialRuleFilters(filters, EvalTargetObject.TRACE_TRANSCRIPT),
+    ).toBe(filters);
+    expect(
+      resolveInitialRuleFilters(undefined, EvalTargetObject.TRACE_TRANSCRIPT),
+    ).toEqual([]);
   });
 });

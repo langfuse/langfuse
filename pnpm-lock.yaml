@@ -290,6 +290,25 @@ importers:
         specifier: ^2.9.0
         version: 2.9.1
 
+  packages/mcp-bench:
+    dependencies:
+      tsx:
+        specifier: ^4.20.5
+        version: 4.23.15
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../config-typescript
+      '@types/node':
+        specifier: ^24.3.0
+        version: 24.3.0
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/native:
     devDependencies:
       '@napi-rs/cli':
@@ -437,8 +456,8 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0
       jsonpath-plus:
-        specifier: 10.3.0
-        version: 10.3.0
+        specifier: 11.0.1
+        version: 11.0.1
       kysely:
         specifier: 0.29.9
         version: 0.29.9
@@ -9765,9 +9784,9 @@ packages:
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
-  jsonpath-plus@10.3.0:
-    resolution: {integrity: sha512-8TNmfeTCk2Le33A3vRRwtuworG/L5RrgMvdjhKZxvyShO+mBu2fP50OWUjRLNtvw344DdDarFh9buFAZs5ujeA==}
-    engines: {node: '>=18.0.0'}
+  jsonpath-plus@11.0.1:
+    resolution: {integrity: sha512-90mihoEZ3z+uNdZOrmIpwyZnuDzJvi78LzyuToqlOZgHTlykNT/7fURdSjrHCzdSuxWq3r9bjo1H3DIMs3SLow==}
+    engines: {node: '>=22.0.0'}
     hasBin: true
 
   jsonwebtoken@9.0.3:
@@ -21412,7 +21431,7 @@ snapshots:
 
   jsonc-parser@3.3.1: {}
 
-  jsonpath-plus@10.3.0:
+  jsonpath-plus@11.0.1:
     dependencies:
       '@jsep-plugin/assignment': 1.3.0(jsep@1.4.0)
       '@jsep-plugin/regex': 1.0.4(jsep@1.4.0)

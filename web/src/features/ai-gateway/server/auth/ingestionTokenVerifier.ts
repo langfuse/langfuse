@@ -164,7 +164,6 @@ export async function verifyGatewayIngestionAuthorization(
         select: {
           id: true,
           cloudConfig: true,
-          cloudFreeTierUsageThresholdState: true,
           accessAuditLogEnabled: true,
         },
       },
@@ -192,8 +191,9 @@ export async function verifyGatewayIngestionAuthorization(
       plan: getOrganizationPlanServerSide(cloudConfig),
       rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
       publicKey: aiGatewayIngestionApiKey(claims.jti),
-      isIngestionSuspended:
-        project.organization.cloudFreeTierUsageThresholdState === "BLOCKED",
+      // AI gateway OTLP exports stay accepted even when an org's free-tier
+      // ingestion is suspended so gateway traces are not dropped.
+      isIngestionSuspended: false,
       isInAppAgentKey: false,
       accessAuditLogEnabled: project.organization.accessAuditLogEnabled,
     },

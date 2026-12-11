@@ -355,7 +355,6 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
                           value={field.value}
                           onChange={field.onChange}
                           onBlur={field.onBlur}
-                          minHeight={200}
                         />
                       </FormControl>
                       <FormMessage />

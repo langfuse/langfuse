@@ -6,10 +6,8 @@ import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreR
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { ExperimentRunBadge } from "../ExperimentRunBadge";
-import {
-  ExperimentGridCell,
-  ExperimentGridCellEmpty,
-} from "./ExperimentGridCell";
+import { ExperimentGridCell } from "./ExperimentGridCell";
+import { ExperimentGridCellEmpty } from "./ExperimentGridCellEmpty";
 import {
   type ExperimentItemsTableRow,
   getExperimentColorStyles,
@@ -163,7 +161,7 @@ export const ExperimentGridView = ({
                 {expName}
               </span>
               {useExperimentColors && (
-                <ExperimentRunBadge colorClass={colorStyles?.badgeClass} strong>
+                <ExperimentRunBadge colorClass={colorStyles?.badgeClass}>
                   {isBaseline ? "Baseline" : "Comp"}
                 </ExperimentRunBadge>
               )}
@@ -235,7 +233,7 @@ export const ExperimentGridView = ({
                 )?.experimentName
               }
               columnVisibility={columnVisibility}
-              markerClassName={colorStyles?.markerClass}
+              markerColor={colorStyles?.markerColor}
               onAnnotate={
                 canAnnotate &&
                 peekView?.openPeek &&

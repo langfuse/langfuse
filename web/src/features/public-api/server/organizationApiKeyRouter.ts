@@ -41,7 +41,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         scope: "organization:CRUD_apiKeys",
       });
 
-      return ctx.prisma.apiKey.findMany({
+      const apiKeys = await ctx.prisma.apiKey.findMany({
         where: {
           orgId: input.orgId,
           scope: { in: orgBoundApiKeyScopes },
@@ -70,11 +70,21 @@ export const organizationApiKeysRouter = createTRPCRouter({
               publicKey: true,
             },
           },
+          roleAssignments: {
+            select: { systemRole: true },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
         },
         orderBy: {
           createdAt: "asc",
         },
       });
+
+      return apiKeys.map(({ roleAssignments, ...apiKey }) => ({
+        ...apiKey,
+        role: roleAssignments.at(0)?.systemRole ?? null,
+      }));
     }),
   create: protectedOrganizationProcedure
     .input(

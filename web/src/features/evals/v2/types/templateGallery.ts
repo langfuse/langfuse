@@ -6,7 +6,6 @@ import type {
   EvaluatorPromptMessage,
   experimentTargetEvalVariableColumns,
   PersistedEvalOutputDefinition,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
@@ -25,7 +24,9 @@ export type EvaluatorSetupDraft = {
   name: string;
   description: string | null;
   definition: NormalizedEvaluatorDefinition;
-  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+  targetObject?:
+    | typeof EvalTargetObject.EVENT
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   sourceCodeDrafts?: Partial<Record<EvalTemplateSourceCodeLanguage, string>>;
 };
 

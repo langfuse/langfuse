@@ -1,6 +1,5 @@
 import {
   EvalTargetObject,
-  TopicsTargetObject,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
@@ -74,7 +73,7 @@ describe("validateEvaluatorFiltersForTarget", () => {
       ] satisfies FilterState,
     },
     {
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: [
         {
           type: "string",
@@ -161,7 +160,7 @@ describe("validateEvaluatorFiltersForTarget", () => {
 
   it("rejects unsupported trace transcript filters", () => {
     const result = validateEvaluatorFiltersForTarget({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: [
         { type: "number", column: "promptVersion", operator: ">", value: 1 },
         {

@@ -1,6 +1,6 @@
 import { JobConfigState, prisma } from "../../db";
 import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscriptEval";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
@@ -84,7 +84,7 @@ async function lookupProcessingSampling(projectId: string): Promise<number> {
   const rules = await prisma.evaluationRule.findMany({
     where: {
       projectId,
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       status: JobConfigState.ACTIVE,
       assignments: {
         some: {

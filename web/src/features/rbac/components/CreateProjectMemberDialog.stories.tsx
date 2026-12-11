@@ -115,6 +115,26 @@ export const ProjectMember = meta.story({
   },
 });
 
+export const ProjectRolesLocked = meta.story({
+  name: "(Test) Shows the project role locked when the plan lacks it",
+  args: {
+    ...defaultArgs,
+    project: { id: "project-1", name: "Support assistant" },
+    projectRoleLock: {
+      id: "project-roles",
+      state: { kind: "plan", liftingPlan: "cloud:team", via: "upgrade" },
+      plan: "cloud:hobby",
+      organizationId: "org-1",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("button", { name: "Set a project role" }),
+    ).toBeDisabled();
+  },
+});
+
 export const LimitedPlan = meta.story({
   args: { ...defaultArgs, seatLimit: ownerSeats(1, 2) },
 });
@@ -388,7 +408,7 @@ export const KeepsOnlyFailedEmails = meta.story({
       body.getByTitle("alan@example.com (already a member)"),
     ).toBeInTheDocument();
     await expect(body.getByRole("alert")).toHaveTextContent(
-      "Your 5 Hobby seats are taken.",
+      "You've used all 5 seats on Hobby.",
     );
     await expect(
       body.getByTitle("edsger@example.com (no seat left on your plan)"),
@@ -642,7 +662,7 @@ export const OwnerSeatsTaken = meta.story({
     ).toBeDisabled();
     await userEvent.click(
       body.getByRole("button", {
-        name: "Upgrade to Core for unlimited seats ↗",
+        name: "Upgrade to Core ↗",
       }),
     );
 
