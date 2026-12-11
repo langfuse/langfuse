@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
 import { ChevronLeft, ChevronRight } from "@langfuse/icons";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
 import {
@@ -72,6 +73,7 @@ export function SessionTraceNavigationBar({
       <div className="flex shrink-0 items-center gap-0.5">
         <SessionArrow
           label="Previous trace in session"
+          shortcut="ArrowLeft"
           icon={<ChevronLeft size="sm" />}
           href={previousHref}
           shallow={previousShallow}
@@ -79,6 +81,7 @@ export function SessionTraceNavigationBar({
         />
         <SessionArrow
           label="Next trace in session"
+          shortcut="ArrowRight"
           icon={<ChevronRight size="sm" />}
           href={nextHref}
           shallow={nextShallow}
@@ -91,12 +94,14 @@ export function SessionTraceNavigationBar({
 
 function SessionArrow({
   label,
+  shortcut,
   icon,
   href,
   shallow,
   onClick,
 }: {
   label: string;
+  shortcut: "ArrowLeft" | "ArrowRight";
   icon: ReactNode;
   href?: LinkProps["href"];
   shallow?: boolean;
@@ -104,23 +109,34 @@ function SessionArrow({
 }) {
   const className =
     "text-foreground-secondary hover:text-foreground-secondary h-6 w-6";
-  return href ? (
-    <Button asChild variant="ghost" size="icon" className={className}>
-      <Link href={href} shallow={shallow} aria-label={label}>
-        {icon}
-      </Link>
-    </Button>
-  ) : (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      disabled={!onClick}
-      className={className}
-      onClick={onClick}
-    >
-      {icon}
-    </Button>
+  return (
+    <Tooltip label={label} shortcut={{ keys: [shortcut] }}>
+      {({ getTriggerProps }) =>
+        href ? (
+          <Button asChild variant="ghost" size="icon" className={className}>
+            <Link
+              href={href}
+              shallow={shallow}
+              aria-label={label}
+              {...getTriggerProps()}
+            >
+              {icon}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            disabled={!onClick}
+            className={className}
+            {...getTriggerProps({ onClick })}
+          >
+            {icon}
+          </Button>
+        )
+      }
+    </Tooltip>
   );
 }
 
@@ -135,17 +151,18 @@ function useSessionTraceNavigationKeys({
 }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      // A focused control that uses the arrow keys, such as a tab, has handled the event.
+      if (event.defaultPrevented) return;
+      if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (isTypingTarget(event.target) || foreignDialogOpen(rootRef.current)) {
+      if (ownsArrowKeys(event.target) || foreignDialogOpen(rootRef.current)) {
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key === "k" && onPrevious) {
+      if (event.key === "ArrowLeft" && onPrevious) {
         event.preventDefault();
         onPrevious();
-      } else if (key === "j" && onNext) {
+      } else if (event.key === "ArrowRight" && onNext) {
         event.preventDefault();
         onNext();
       }
@@ -155,14 +172,32 @@ function useSessionTraceNavigationKeys({
   }, [onNext, onPrevious, rootRef]);
 }
 
-function isTypingTarget(target: EventTarget | null) {
-  return (
+/** Typing, media seeking and sideways scrolling keep the arrow keys. */
+function ownsArrowKeys(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement &&
-      (target.isContentEditable || target.getAttribute("role") === "textbox"))
-  );
+    target instanceof HTMLMediaElement ||
+    target.isContentEditable ||
+    target.getAttribute("role") === "textbox"
+  ) {
+    return true;
+  }
+  for (
+    let element: HTMLElement | null = target;
+    element && element !== document.body;
+    element = element.parentElement
+  ) {
+    if (
+      element.scrollWidth > element.clientWidth + 1 &&
+      /auto|scroll/.test(getComputedStyle(element).overflowX)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function foreignDialogOpen(root: HTMLElement | null) {

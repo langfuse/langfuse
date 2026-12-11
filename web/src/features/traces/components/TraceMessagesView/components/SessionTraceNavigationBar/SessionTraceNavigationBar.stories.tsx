@@ -90,10 +90,10 @@ export const Narrow = meta.story({
 });
 
 export const Keyboard = meta.story({
-  name: "(Test) Shift+K selects the previous trace",
+  name: "(Test) Left arrow selects the previous trace",
   play: async () => {
     previousCount = 0;
-    await userEvent.keyboard("{Shift>}k{/Shift}");
+    await userEvent.keyboard("{ArrowLeft}");
     expect(previousCount).toBe(1);
   },
 });
