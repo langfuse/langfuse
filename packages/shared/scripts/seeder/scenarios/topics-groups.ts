@@ -477,7 +477,7 @@ export const topicsGroupsScenario: ScenarioDefinition = {
     for (const [index, facet] of FACETS.entries()) {
       if (facet.kind !== "label") continue;
       const settings = {
-        clustering: { mode: "per_label", excludedLabels: [] },
+        clustering: { mode: "per_label" },
         display: { hiddenLabels: facet.hiddenLabels },
       };
       await prisma.facetEvaluatorOutputConfig.upsert({

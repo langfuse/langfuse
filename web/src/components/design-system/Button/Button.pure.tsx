@@ -9,6 +9,10 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner.pure";
+import {
+  KeyboardShortcut,
+  type KeyboardShortcutProps,
+} from "../KeyboardShortcut/KeyboardShortcut.pure";
 import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
 
 const buttonVariants = cva(
@@ -75,6 +79,7 @@ type ButtonProps = {
       onClick?: never;
       /** Reports clicks to analytics; it cannot change navigation. */
       onAnalyticsEvent?: (event: "click") => void;
+      shortcut?: never;
       type?: never;
     }
   | ({
@@ -86,6 +91,8 @@ type ButtonProps = {
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
       onAnalyticsEvent?: never;
+      /** Display only: draws the keys after the label. The caller binds them. */
+      shortcut?: { keys: KeyboardShortcutProps["keys"] };
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
@@ -147,6 +154,10 @@ export function Button(props: ButtonProps) {
   }
 
   const Icon = props.icon;
+  const isFilled =
+    props.variant === undefined ||
+    props.variant === "primary" ||
+    props.variant === "destructive";
 
   return (
     <button
@@ -175,6 +186,15 @@ export function Button(props: ButtonProps) {
       >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
+        {props.shortcut ? (
+          <span aria-hidden="true" className="inline-flex">
+            <KeyboardShortcut
+              keys={props.shortcut.keys}
+              variant={isFilled ? "inherit" : "default"}
+              size={props.size === "sm" ? "sm" : "default"}
+            />
+          </span>
+        ) : null}
       </span>
       {props.loading && (
         <span className="absolute inset-0 flex items-center justify-center">

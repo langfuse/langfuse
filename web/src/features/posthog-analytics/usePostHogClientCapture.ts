@@ -512,6 +512,12 @@ const events = {
   ],
   in_app_agent: [
     "activity_opened",
+    // A user who cannot enable AI features copied a request for the
+    // organization admins or emailed them. Props: method ("copy" | "email"),
+    // entryPoint.
+    "ai_features_admin_request",
+    // AI features were turned on from the Halo dialog. Props: entryPoint.
+    "ai_features_enabled",
     "entry_point_click",
     "new_chat_started",
     "new_chat_turn",
