@@ -138,7 +138,7 @@ export function ApiKeySettingsTable({
   return (
     <TableCard
       tableName="API keys"
-      columnOrderKey="apiKeysColumnOrder-v2"
+      columnOrderKey="apiKeysColumnOrder-v3"
       columns={columns}
       actions={actions}
       search={{ ...search, placeholder: "Search by name" }}
