@@ -64,7 +64,7 @@ export function GatewayLaunchBanner({
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="text-base font-bold">AI Gateway</span>
               <p className="text-muted-foreground text-base">
-                Trace and monitor your AI usage by installing the Langfuse AI
+                Trace and monitor all AI usage by installing the Langfuse AI
                 Gateway in 2 minutes.
               </p>
             </div>
