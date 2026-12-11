@@ -158,9 +158,14 @@ describe("GatewayMcpToolCatalogService", () => {
         description: "Search repositories by name.",
         type: "read_only",
         parameters: [
-          { name: "query", required: true },
-          { name: "page", required: false },
-          { name: "perPage", required: false },
+          { name: "query", type: "string", description: null, required: true },
+          { name: "page", type: "number", description: null, required: false },
+          {
+            name: "perPage",
+            type: "number",
+            description: null,
+            required: false,
+          },
         ],
       },
       {
@@ -168,9 +173,9 @@ describe("GatewayMcpToolCatalogService", () => {
         description: "Open a new issue.",
         type: "write",
         parameters: [
-          { name: "owner", required: true },
-          { name: "title", required: true },
-          { name: "body", required: false },
+          { name: "owner", type: "string", description: null, required: true },
+          { name: "title", type: "string", description: null, required: true },
+          { name: "body", type: "string", description: null, required: false },
         ],
       },
       {
@@ -178,14 +183,14 @@ describe("GatewayMcpToolCatalogService", () => {
         description: "Permanently removes data.",
         type: "destructive",
         parameters: [
-          { name: "owner", required: true },
-          { name: "branch", required: true },
+          { name: "owner", type: "string", description: null, required: true },
+          { name: "branch", type: "string", description: null, required: true },
         ],
       },
       {
         name: "unannotated_tool",
         description: null,
-        type: "unspecified",
+        type: "write",
         parameters: [],
       },
     ]);

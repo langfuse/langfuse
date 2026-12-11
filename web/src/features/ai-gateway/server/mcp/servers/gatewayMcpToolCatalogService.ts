@@ -18,7 +18,7 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 
-const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v1";
+const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v2";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
 const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
@@ -30,6 +30,8 @@ const MAX_TOOLS = 1000;
 const MAX_PARAMS_PER_TOOL = 100;
 const MAX_TOOL_NAME_LENGTH = 256;
 const MAX_TOOL_DESCRIPTION_LENGTH = 2000;
+const MAX_PARAM_TYPE_LENGTH = 64;
+const MAX_PARAM_DESCRIPTION_LENGTH = 500;
 const MAX_ERROR_MESSAGE_LENGTH = 240;
 
 const cachedToolsEntrySchema = z.object({
@@ -37,10 +39,12 @@ const cachedToolsEntrySchema = z.object({
     z.object({
       name: z.string(),
       description: z.string().nullable(),
-      type: z.enum(["read_only", "write", "destructive", "unspecified"]),
+      type: z.enum(["read_only", "write", "destructive"]),
       parameters: z.array(
         z.object({
           name: z.string(),
+          type: z.string().nullable(),
+          description: z.string().nullable(),
           required: z.boolean(),
         }),
       ),
@@ -533,7 +537,7 @@ function normalizeTool(raw: unknown): GatewayMcpTool | null {
 }
 
 function classifyToolType(annotations: unknown): GatewayMcpToolType {
-  if (!isPlainObject(annotations)) return "unspecified";
+  if (!isPlainObject(annotations)) return "write";
   if (annotations.readOnlyHint === true) return "read_only";
   if (annotations.destructiveHint === false) return "write";
   if (
@@ -543,7 +547,7 @@ function classifyToolType(annotations: unknown): GatewayMcpToolType {
   ) {
     return "destructive";
   }
-  return "unspecified";
+  return "write";
 }
 
 function extractParameters(inputSchema: unknown): GatewayMcpToolParameter[] {
@@ -564,18 +568,54 @@ function extractParameters(inputSchema: unknown): GatewayMcpToolParameter[] {
   const requiredParams: GatewayMcpToolParameter[] = [];
   const optionalParams: GatewayMcpToolParameter[] = [];
 
-  for (const name of Object.keys(properties)) {
+  for (const [name, rawProp] of Object.entries(properties)) {
     if (requiredParams.length + optionalParams.length >= MAX_PARAMS_PER_TOOL) {
       break;
     }
-    if (requiredSet.has(name)) {
-      requiredParams.push({ name, required: true });
+    const param: GatewayMcpToolParameter = {
+      name,
+      type: extractParameterType(rawProp),
+      description: extractParameterDescription(rawProp),
+      required: requiredSet.has(name),
+    };
+    if (param.required) {
+      requiredParams.push(param);
     } else {
-      optionalParams.push({ name, required: false });
+      optionalParams.push(param);
     }
   }
 
   return [...requiredParams, ...optionalParams];
+}
+
+function extractParameterType(rawProp: unknown): string | null {
+  if (!isPlainObject(rawProp)) return null;
+  if (typeof rawProp.type === "string" && rawProp.type.trim().length > 0) {
+    return rawProp.type.trim().slice(0, MAX_PARAM_TYPE_LENGTH);
+  }
+  if (Array.isArray(rawProp.type)) {
+    const types = rawProp.type
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    if (types.length > 0) {
+      return types.join(" | ").slice(0, MAX_PARAM_TYPE_LENGTH);
+    }
+  }
+  if (Array.isArray(rawProp.enum)) {
+    return "enum";
+  }
+  return null;
+}
+
+function extractParameterDescription(rawProp: unknown): string | null {
+  if (!isPlainObject(rawProp) || typeof rawProp.description !== "string") {
+    return null;
+  }
+  const trimmed = rawProp.description.trim();
+  return trimmed.length > 0
+    ? trimmed.slice(0, MAX_PARAM_DESCRIPTION_LENGTH)
+    : null;
 }
 
 function extractJsonRpcErrorMessage(error: unknown): string | null {
