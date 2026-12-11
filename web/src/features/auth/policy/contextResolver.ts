@@ -99,9 +99,7 @@ export class ContextResolver {
       getPoliciesForUser(this.prisma, userId),
     ]);
     if (!found.success) return found;
-    const organizations = found.organizations.map((organization) =>
-      toPrincipalOrganization(organization),
-    );
+    const organizations = found.organizations.map(toPrincipalOrganization);
     return {
       success: true,
       context: {
@@ -120,10 +118,7 @@ export class ContextResolver {
     const organizations = user.organizationMemberships.map((membership) =>
       withProjectReadAccess(
         policies,
-        toPrincipalOrganization(
-          membership.organization,
-          membership.supportAccess,
-        ),
+        toPrincipalOrganization(membership.organization),
       ),
     );
     const principal: Principal = {
@@ -359,7 +354,6 @@ function boundResourceFor(
 /** toPrincipalOrganization maps an org row to its PrincipalOrganization */
 function toPrincipalOrganization(
   org: OrganizationWithProjects,
-  supportAccess = false,
 ): PrincipalOrganization {
   const cloudConfig = getCloudConfig(org);
   return {
@@ -370,7 +364,6 @@ function toPrincipalOrganization(
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
     accessAuditLogEnabled: org.accessAuditLogEnabled,
-    ...(supportAccess && { supportAccess }),
   };
 }
 
@@ -423,14 +416,8 @@ export type EphemeralCredential = {
 export type SessionCredential = {
   authorization: "session";
   user: Pick<User, "id" | "name" | "email"> & {
-    organizationMemberships: SessionMembership[];
+    organizationMemberships: { organization: OrganizationWithProjects }[];
   };
-};
-
-/** SessionMembership is an org a session reaches, directly or through support access */
-type SessionMembership = {
-  organization: OrganizationWithProjects;
-  supportAccess?: boolean;
 };
 
 /** AdminCredential is the verified self-host admin key. */

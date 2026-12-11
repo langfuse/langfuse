@@ -73,7 +73,6 @@ function principalOrganization(
     projectIds: org.projects.map((project) => project.id),
     isIngestionSuspended: false,
     accessAuditLogEnabled: org.accessAuditLogEnabled,
-    supportAccess: org.supportAccess,
   };
 }
 

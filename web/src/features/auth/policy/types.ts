@@ -26,7 +26,6 @@ export type PrincipalOrganization = {
   isIngestionSuspended: boolean;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
   accessAuditLogEnabled?: boolean;
-  supportAccess?: boolean;
 };
 
 /** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */
