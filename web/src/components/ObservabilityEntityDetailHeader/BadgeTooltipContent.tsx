@@ -20,11 +20,15 @@ export function BadgeTooltipContent({
   description,
 }: BadgeTooltipContentProps) {
   return (
-    <div className="ph-no-capture flex flex-col gap-1 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-foreground inline-flex items-center gap-1.5 font-bold break-words">
-          {LeadingIcon && <LeadingIcon aria-hidden size="sm" />}
-          {title}
+    <div className="ph-no-capture flex min-w-0 flex-col gap-1 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="text-foreground flex max-w-full min-w-0 items-center gap-1.5 font-bold">
+          {LeadingIcon && (
+            <span className="inline-flex shrink-0">
+              <LeadingIcon aria-hidden size="sm" />
+            </span>
+          )}
+          <span className="min-w-0 wrap-anywhere">{title}</span>
         </span>
         <Badge text={originLabel} color="filled" size="sm" />
       </div>
