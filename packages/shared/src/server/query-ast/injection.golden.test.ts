@@ -38,23 +38,23 @@ if (!clickhouseFormatAvailable() || !clickhouseLocalAvailable()) {
 }
 
 // A string literal as `clickhouse format` prints it: quoted, `\`-escaped.
-const STRING_TOKEN = String.raw`'(?:[^'\\]|\\.)*'`;
+const STRING_TOKEN = /^'(?:[^'\\]|\\.)*'$/;
 // A number as `clickhouse format` prints it.
-const NUMBER_TOKEN = String.raw`-?(?:[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|inf|nan)`;
-
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NUMBER_TOKEN = /^-?(?:[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|inf|nan)$/;
+// A negated number: ClickHouse folds `-0` and `-nan`, and prints `-(-1)`.
+const NEGATED_NUMBER_TOKEN =
+  /^(?:-?(?:[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|inf|nan)|-\(-?(?:[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|inf|nan)\))$/;
 
 /**
  * Formats `hostile` and `benign`, and asserts they are the same statement
- * except for the one token where `benign` has `marker`. Returns that token of
- * `hostile`, as ClickHouse re-prints it from its parse tree.
+ * except for the one token where `benign` has `marker`, and that this token
+ * is one `token`. Returns it, as ClickHouse re-prints it from its parse tree.
  */
 function swappedToken(
   hostile: string,
   benign: string,
   marker: string,
-  tokenPattern: string,
+  token: RegExp,
 ): string {
   const parts = formatSql(benign).split(marker);
   expect(
@@ -63,11 +63,17 @@ function swappedToken(
   ).toHaveLength(2);
   const [before, after] = parts;
   const formatted = formatSql(hostile);
-  const match = new RegExp(
-    `^${escapeRegExp(before)}(${tokenPattern})${escapeRegExp(after)}$`,
-  ).exec(formatted);
-  expect(match, `same tree as the benign query:\n${formatted}`).not.toBeNull();
-  return match![1];
+  const sameAround =
+    formatted.length >= before.length + after.length &&
+    formatted.startsWith(before) &&
+    formatted.endsWith(after);
+  expect(sameAround, `same tree as the benign query:\n${formatted}`).toBe(true);
+  const swapped = formatted.slice(
+    before.length,
+    formatted.length - after.length,
+  );
+  expect(swapped, `one token:\n${formatted}`).toMatch(token);
+  return swapped;
 }
 
 /** The value ClickHouse reads from one re-printed literal token. */
@@ -162,12 +168,11 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
           .where("t.environment", "=", "production"),
       );
     swappedToken(binaryMinus(value), binaryMinus(12345), "12345", NUMBER_TOKEN);
-    // ClickHouse folds `-0` and `-nan`, and prints a negated negative as `-(-1)`.
     swappedToken(
       negation(value),
       negation(12345),
       "-12345",
-      `(?:-?${NUMBER_TOKEN}|-\\(${NUMBER_TOKEN}\\))`,
+      NEGATED_NUMBER_TOKEN,
     );
   });
 
