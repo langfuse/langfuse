@@ -8,6 +8,7 @@ import {
   AwsColorMark,
   AzureColorMark,
   AzureMark,
+  FireworksMark,
   GeminiColorMark,
   GoogleCloudColorMark,
   LakeraMark,
@@ -30,6 +31,7 @@ test("semantic sizes apply across icon libraries", () => {
     AwsColorMark,
     GoogleCloudColorMark,
     GeminiColorMark,
+    FireworksMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -67,6 +69,7 @@ test("icons do not shrink in flex layouts by default", () => {
     AwsColorMark,
     GoogleCloudColorMark,
     GeminiColorMark,
+    FireworksMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }

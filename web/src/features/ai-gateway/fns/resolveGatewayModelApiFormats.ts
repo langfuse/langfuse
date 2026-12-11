@@ -41,8 +41,10 @@ export function resolveGatewayModelApiFormats(
     case "OPENROUTER":
     case "VERCEL":
       return MULTI_API_DEFAULT_FORMATS;
-    // A deployment's name does not say which model it serves.
+    // Unlisted Azure deployments and custom Fireworks models do not indicate
+    // which format they serve.
     case "AZURE":
+    case "FIREWORKS":
       return AZURE_DEFAULT_FORMATS;
     case "GOOGLE_AI_STUDIO":
       return [

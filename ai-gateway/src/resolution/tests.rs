@@ -1787,6 +1787,92 @@ async fn alibaba_cloud_connections_reject_invalid_formats_hosts_and_auth() {
     }
 }
 
+fn fireworks_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("fireworks");
+    body
+}
+
+#[tokio::test]
+async fn fireworks_connections_serve_supported_formats_with_bearer_auth_from_their_base_url() {
+    const FIREWORKS: &str = "https://api.fireworks.ai/inference/v1";
+    const FIREWORKS_US: &str = "https://us.api.fireworks.ai/inference/v1";
+    let bearer = json!({"type": "Bearer", "token": "fw-key"});
+    for api_format in [
+        ApiFormat::OpenAiResponses,
+        ApiFormat::OpenAiChatCompletions,
+        ApiFormat::OpenAiEmbeddings,
+        ApiFormat::AnthropicMessages,
+    ] {
+        let body = fireworks_success(api_format.as_str(), FIREWORKS, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "fireworks:accounts/fireworks/models/deepseek-v3p1",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "fireworks");
+        assert_eq!(context.connection().base_url(), FIREWORKS);
+        assert!(!context.connection().has_custom_base_url());
+    }
+
+    let web = FakeWeb::start(move |_| async move {
+        response(fireworks_success(
+            "openai.chat-completions",
+            FIREWORKS_US,
+            &json!({"type": "Bearer", "token": "fw-key"}),
+        ))
+    })
+    .await;
+    let context = web
+        .control_plane()
+        .resolve_at(
+            GATEWAY_KEY,
+            ApiFormat::OpenAiChatCompletions,
+            "fireworks:accounts/fireworks/models/muse-spark-open",
+            0,
+            NOW_TIME,
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert_eq!(context.connection().base_url(), FIREWORKS_US);
+    assert!(context.connection().has_custom_base_url());
+
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "fw-key"});
+    for (api_format, base_url, auth) in [
+        (ApiFormat::OpenAiDecisions, FIREWORKS, &bearer),
+        (ApiFormat::AnthropicMessages, FIREWORKS, &x_api_key),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "ftp://us.api.fireworks.ai/inference/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://user:pass@us.api.fireworks.ai/inference/v1",
+            &bearer,
+        ),
+    ] {
+        assert_invalid_context_for(
+            fireworks_success(api_format.as_str(), base_url, auth),
+            api_format,
+        )
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn rejects_incompatible_or_incomplete_execution_contexts() {
     let mutations = [

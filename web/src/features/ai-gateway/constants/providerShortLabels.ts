@@ -9,4 +9,5 @@ export const providerShortLabels = {
   AZURE: "Azure",
   GOOGLE_AI_STUDIO: "Google AI",
   VERTEX: "Vertex AI",
+  FIREWORKS: "Fireworks",
 } satisfies Record<GatewayProvider, string>;

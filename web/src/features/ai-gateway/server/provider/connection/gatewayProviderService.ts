@@ -545,11 +545,12 @@ export class GatewayProviderService {
     const provider = connection.provider as GatewayProviderName;
     // Vercel's catalog says whether a model is a decision model, which serves
     // only Decisions, Azure's which formats a deployment serves, and Alibaba
-    // Cloud's whether a model is an embedding model.
+    // Cloud's and Fireworks' whether a model is an embedding model.
     const catalog =
       provider === "VERCEL" ||
       provider === "AZURE" ||
-      provider === "ALIBABA_CLOUD"
+      provider === "ALIBABA_CLOUD" ||
+      provider === "FIREWORKS"
         ? await this.modelCatalogService.getModelCatalog({
             organizationId: params.organizationId,
             connectionId: connection.id,
@@ -979,9 +980,13 @@ async function validateGatewayCredential(
 
   const definition = getGatewayProviderDefinition(params.provider);
   const check = definition.credentialCheck;
-  if ("path" in check) {
+  if ("path" in check || "originPath" in check) {
+    const baseUrl = params.baseURL ?? definition.baseUrl;
     return checkCredentialEndpoint({
-      url: new URL(`${params.baseURL ?? definition.baseUrl}${check.path}`),
+      url:
+        "originPath" in check
+          ? new URL(check.originPath, baseUrl)
+          : new URL(`${baseUrl}${check.path}`),
       credential: params.credential,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,
