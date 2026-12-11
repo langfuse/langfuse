@@ -63,7 +63,7 @@ const bedrockFallbackDraft = {
   bodyRules: [
     {
       id: "r1",
-      op: "default" as const,
+      op: "set" as const,
       key: "max_tokens",
       valueType: "number" as const,
       value: "4096",

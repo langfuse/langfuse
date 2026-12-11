@@ -2326,7 +2326,6 @@ fn decodes_v3_request_config() {
     let valid = v3_request_config_payload(
         3,
         &serde_json::json!({
-            "default_params": { "max_tokens": 4096 },
             "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
             "drop_params": ["thinking", "service_tier"],
             "timeout_ms": 15000,
@@ -2335,8 +2334,7 @@ fn decodes_v3_request_config() {
             "fallback_status_codes": [408, 429, 500, 503],
             "headers": {
                 "set": { "anthropic-beta": "context-1m-2025-08-07" },
-                "remove": ["x-legacy-flag"],
-                "forward": ["x-tenant-id"]
+                "remove": ["x-legacy-flag"]
             }
         }),
     );

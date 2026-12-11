@@ -47,8 +47,7 @@ import type { VirtualModelConfigDraftErrors } from "@/src/features/ai-gateway/co
 type SectionKey = "body" | "retries" | "headers";
 
 const BODY_OP_OPTIONS: { value: VirtualModelBodyRuleOp; label: string }[] = [
-  { value: "default", label: "Set default" },
-  { value: "override", label: "Override" },
+  { value: "set", label: "Set" },
   { value: "remove", label: "Remove" },
 ];
 
@@ -77,13 +76,11 @@ const HEADER_OP_OPTIONS: { value: VirtualModelHeaderRuleOp; label: string }[] =
   [
     { value: "set", label: "Set" },
     { value: "remove", label: "Remove" },
-    { value: "forward", label: "Forward" },
   ];
 
 const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelHeaderRuleOp, string> = {
   set: "x-team",
   remove: "anthropic-beta",
-  forward: "x-tenant-id",
 };
 
 export type VirtualModelConfigEditorProps = {
@@ -284,7 +281,7 @@ function BodyRulesSection({
       ...rules,
       {
         id: crypto.randomUUID(),
-        op: "override",
+        op: "set",
         key: "",
         valueType: "string",
         value: "",
@@ -394,7 +391,7 @@ function BodyRuleRow({
 
   return (
     <div className="flex items-center gap-2">
-      <div className="w-32 shrink-0">
+      <div className="w-28 shrink-0">
         <SelectInput<VirtualModelBodyRuleOp>
           aria-label="Body action"
           value={rule.op}

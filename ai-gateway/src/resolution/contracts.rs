@@ -552,14 +552,10 @@ pub(crate) struct TargetHeaderConfig {
     pub set: BTreeMap<String, String>,
     #[serde(default)]
     pub remove: Vec<String>,
-    #[serde(default)]
-    pub forward: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct TargetRequestConfig {
-    #[serde(default)]
-    pub default_params: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
     pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
@@ -578,13 +574,9 @@ pub(crate) struct TargetRequestConfig {
 
 impl TargetRequestConfig {
     pub(crate) fn has_param_edits(&self) -> bool {
-        self.default_params
+        self.override_params
             .as_ref()
             .is_some_and(|map| !map.is_empty())
-            || self
-                .override_params
-                .as_ref()
-                .is_some_and(|map| !map.is_empty())
             || !self.drop_params.is_empty()
     }
 }
@@ -672,34 +664,6 @@ impl RoutingPlan {
                 .fallback_steps
                 .iter()
                 .any(|step| step.targets.len() > 1)
-    }
-
-    pub(crate) fn forwarded_header_names(&self) -> Vec<&str> {
-        let mut names = Vec::new();
-        let targets = std::iter::once(&self.first_step.first_target)
-            .chain(&self.first_step.other_targets)
-            .chain(
-                self.fallback_steps
-                    .iter()
-                    .flat_map(|step| step.targets.iter()),
-            );
-        for target in targets {
-            if let Some(headers) = target
-                .request_config
-                .as_ref()
-                .and_then(|config| config.headers.as_ref())
-            {
-                for name in &headers.forward {
-                    if !names
-                        .iter()
-                        .any(|existing: &&str| existing.eq_ignore_ascii_case(name))
-                    {
-                        names.push(name.as_str());
-                    }
-                }
-            }
-        }
-        names
     }
 
     pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {

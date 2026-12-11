@@ -21,9 +21,10 @@ export const GATEWAY_RESERVED_EXTRA_HEADER_NAMES: ReadonlySet<string> = new Set(
   ],
 );
 
-// Virtual model header rules (set / remove / forward) must additionally block
-// provider credential headers, body framing headers, cloud metadata headers,
-// cookies, forwarding spoofing headers, and Langfuse control headers.
+// Virtual model header rules (set / remove) must additionally block
+// provider credential headers, tenant routing headers, body framing headers,
+// cloud metadata headers, cookies, forwarding spoofing headers, and Langfuse
+// control headers.
 export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_HEADER_NAMES: ReadonlySet<string> =
   new Set([
     ...GATEWAY_RESERVED_EXTRA_HEADER_NAMES,
@@ -34,13 +35,17 @@ export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_HEADER_NAMES: ReadonlySet<string> =
     "forwarded",
     "metadata",
     "metadata-flavor",
+    "openai-organization",
+    "openai-project",
     "set-cookie",
     "x-goog-api-key",
+    "x-real-ip",
   ]);
 
 export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_HEADER_PREFIXES = [
   "proxy-",
   "x-amz-",
+  "x-amzn-",
   "x-aws-ec2-metadata-",
   "x-forwarded-",
   "langfuse-",

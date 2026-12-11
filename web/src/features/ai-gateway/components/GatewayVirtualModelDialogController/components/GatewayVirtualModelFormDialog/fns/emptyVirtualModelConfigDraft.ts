@@ -1,6 +1,6 @@
 import { GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 
-export type VirtualModelBodyRuleOp = "default" | "override" | "remove";
+export type VirtualModelBodyRuleOp = "set" | "remove";
 
 export type VirtualModelBodyValueType =
   | "string"
@@ -16,7 +16,7 @@ export type VirtualModelBodyRuleDraft = {
   value: string;
 };
 
-export type VirtualModelHeaderRuleOp = "set" | "remove" | "forward";
+export type VirtualModelHeaderRuleOp = "set" | "remove";
 
 export type VirtualModelHeaderRuleDraft = {
   id: string;

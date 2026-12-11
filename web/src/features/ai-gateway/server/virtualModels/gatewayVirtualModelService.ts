@@ -60,10 +60,6 @@ export class GatewayVirtualModelService {
   ): GatewayVirtualModelConfig | undefined {
     if (!config) return undefined;
 
-    const defaultParams =
-      config.defaultParams && Object.keys(config.defaultParams).length > 0
-        ? config.defaultParams
-        : undefined;
     const overrideParams =
       config.overrideParams && Object.keys(config.overrideParams).length > 0
         ? config.overrideParams
@@ -75,7 +71,6 @@ export class GatewayVirtualModelService {
     const headers = normalizeHeaderConfig(config.headers);
 
     const normalized: GatewayVirtualModelConfig = {
-      ...(defaultParams ? { defaultParams } : {}),
       ...(overrideParams ? { overrideParams } : {}),
       ...(dropParams && dropParams.length > 0 ? { dropParams } : {}),
       ...(config.timeoutMs !== undefined
@@ -455,12 +450,10 @@ function normalizeHeaderConfig(
   const set =
     setEntries.length > 0 ? Object.fromEntries(setEntries) : undefined;
   const remove = normalizeUniqueStrings(headers.remove, true);
-  const forward = normalizeUniqueStrings(headers.forward, true);
 
   const normalized: GatewayVirtualModelHeaderConfig = {
     ...(set ? { set } : {}),
     ...(remove && remove.length > 0 ? { remove } : {}),
-    ...(forward && forward.length > 0 ? { forward } : {}),
   };
 
   return Object.keys(normalized).length > 0 ? normalized : undefined;

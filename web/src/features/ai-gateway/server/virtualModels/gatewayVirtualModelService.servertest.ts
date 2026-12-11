@@ -198,8 +198,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
 
   it("rejects forbidden headers, reserved parameter keys, and out-of-range reliability bounds", () => {
     const valid = GatewayVirtualModelConfigSchema.safeParse({
-      defaultParams: { max_tokens: 4096 },
-      overrideParams: { output_config: { effort: "medium" } },
+      overrideParams: { max_tokens: 4096, output_config: { effort: "medium" } },
       dropParams: ["thinking", "service_tier"],
       timeoutMs: 15_000,
       ttftTimeoutMs: 5_000,
@@ -208,7 +207,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       headers: {
         set: { "anthropic-beta": "context-1m-2025-08-07" },
         remove: ["x-legacy"],
-        forward: ["x-tenant-id"],
       },
     });
     expect(valid.success).toBe(true);
@@ -220,6 +218,10 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       "api-key",
       "x-goog-api-key",
       "x-amz-security-token",
+      "x-amzn-bedrock-guardrailidentifier",
+      "openai-organization",
+      "openai-project",
+      "x-real-ip",
       "langfuse-session-id",
       "x-langfuse-trace-id",
       "host",
@@ -240,11 +242,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
           headers: { remove: [forbidden] },
         }).success,
       ).toBe(false);
-      expect(
-        GatewayVirtualModelConfigSchema.safeParse({
-          headers: { forward: [forbidden] },
-        }).success,
-      ).toBe(false);
     }
 
     expect(
@@ -259,7 +256,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     ).toBe(false);
 
     for (const invalid of [
-      { defaultParams: { model: "other" } },
+      { overrideParams: { model: "other" } },
       { overrideParams: { stream: false } },
       { overrideParams: { "output_config.effort": "medium" } },
       { overrideParams: { "$.max_tokens": 100 } },
@@ -288,7 +285,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
         headers: {
           set: { "Anthropic-Beta": "context-1m-2025-08-07" },
           remove: [" X-Legacy ", "x-legacy"],
-          forward: ["X-Tenant-Id"],
         },
       }),
     ).toEqual({
@@ -297,7 +293,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       headers: {
         set: { "anthropic-beta": "context-1m-2025-08-07" },
         remove: ["x-legacy"],
-        forward: ["x-tenant-id"],
       },
     });
 
@@ -306,7 +301,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       gatewayAiConnection: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as PrismaClient;
 
-    // 10 targets each carrying ~14 KB of defaultParams = ~140 KB > 128 KiB cap.
+    // 10 targets each carrying ~14 KB of overrideParams = ~140 KB > 128 KiB cap.
     const largeValue = "a".repeat(14_000);
     const steps = Array.from({ length: 5 }, () => ({
       strategy: "weighted" as const,
@@ -315,13 +310,13 @@ describe("virtual model schemas, API format compatibility, and access policy pat
           connectionId: "conn-1",
           model: "gpt-5",
           weight: 50,
-          config: { defaultParams: { big: largeValue } },
+          config: { overrideParams: { big: largeValue } },
         },
         {
           connectionId: "conn-2",
           model: "gpt-4.1",
           weight: 50,
-          config: { defaultParams: { big: largeValue } },
+          config: { overrideParams: { big: largeValue } },
         },
       ],
     }));

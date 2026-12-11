@@ -1968,8 +1968,7 @@ async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_param
                 "conn-1",
                 "gpt-5",
                 Some(json!({
-                    "default_params": { "max_output_tokens": 4096, "temperature": 0.1 },
-                    "override_params": { "service_tier": "priority" }
+                    "override_params": { "max_output_tokens": 4096, "service_tier": "priority" }
                 })),
             ),
             openai_v3_step(
@@ -2019,7 +2018,7 @@ async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_param
 }
 
 #[tokio::test]
-async fn virtual_model_v3_applies_header_overrides_and_forwarding_before_bedrock_sigv4() {
+async fn virtual_model_v3_applies_header_overrides_before_bedrock_sigv4() {
     const REQUEST: &[u8] =
         br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
 
@@ -2027,11 +2026,9 @@ async fn virtual_model_v3_applies_header_overrides_and_forwarding_before_bedrock
         let auth = request.headers()[header::AUTHORIZATION].to_str().unwrap();
         assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIA-BEDROCK-KEY/"));
         assert!(auth.contains("x-custom-tag"));
-        assert!(auth.contains("x-tenant-id"));
         assert!(!request.headers().contains_key("anthropic-beta"));
         assert!(!request.headers().contains_key("x-unlisted-caller"));
         assert_eq!(request.headers()["x-custom-tag"], "vm-header-value");
-        assert_eq!(request.headers()["x-tenant-id"], "acme-eu");
         Response::builder()
             .header("content-type", "application/json")
             .body(Body::from(r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#))
@@ -2066,8 +2063,7 @@ async fn virtual_model_v3_applies_header_overrides_and_forwarding_before_bedrock
                 "request_config": {
                     "headers": {
                         "set": { "x-custom-tag": "vm-header-value" },
-                        "remove": ["anthropic-beta"],
-                        "forward": ["x-tenant-id"]
+                        "remove": ["anthropic-beta"]
                     }
                 }
             }]
@@ -2086,7 +2082,6 @@ async fn virtual_model_v3_applies_header_overrides_and_forwarding_before_bedrock
         &headers(&[
             ("content-type", "application/json"),
             ("anthropic-beta", "context-1m-2025-08-07"),
-            ("x-tenant-id", "acme-eu"),
             ("x-unlisted-caller", "should-drop"),
         ]),
         REQUEST,

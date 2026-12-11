@@ -9,7 +9,6 @@ import type {
 import {
   emptyVirtualModelConfigDraft,
   type VirtualModelBodyRuleDraft,
-  type VirtualModelBodyRuleOp,
   type VirtualModelBodyValueType,
   type VirtualModelConfigDraft,
   type VirtualModelHeaderRuleDraft,
@@ -24,8 +23,16 @@ export function toVirtualModelConfigDraft(
   const nextId = (prefix: string) => `${prefix}-${ruleCounter++}`;
 
   const bodyRules: VirtualModelBodyRuleDraft[] = [
-    ...mapParamRules(config.defaultParams, "default", nextId),
-    ...mapParamRules(config.overrideParams, "override", nextId),
+    ...Object.entries(config.overrideParams ?? {}).map(([key, value]) => {
+      const typed = toTypedRuleValue(value);
+      return {
+        id: nextId("set"),
+        op: "set" as const,
+        key,
+        valueType: typed.valueType,
+        value: typed.value,
+      };
+    }),
     ...(config.dropParams ?? []).map((key) => ({
       id: nextId("drop"),
       op: "remove" as const,
@@ -48,12 +55,6 @@ export function toVirtualModelConfigDraft(
       name,
       value: "",
     })),
-    ...(config.headers?.forward ?? []).map((name) => ({
-      id: nextId("hfwd"),
-      op: "forward" as const,
-      name,
-      value: "",
-    })),
   ];
 
   return {
@@ -66,24 +67,6 @@ export function toVirtualModelConfigDraft(
     retries: config.retries ?? 0,
     fallbackOn: toFallbackTags(config.fallbackStatusCodes),
   };
-}
-
-function mapParamRules(
-  params: Record<string, GatewayVirtualModelJsonValue> | undefined,
-  op: Exclude<VirtualModelBodyRuleOp, "remove">,
-  nextId: (prefix: string) => string,
-): VirtualModelBodyRuleDraft[] {
-  if (!params) return [];
-  return Object.entries(params).map(([key, value]) => {
-    const typed = toTypedRuleValue(value);
-    return {
-      id: nextId(op),
-      op,
-      key,
-      valueType: typed.valueType,
-      value: typed.value,
-    };
-  });
 }
 
 function toTypedRuleValue(value: GatewayVirtualModelJsonValue): {

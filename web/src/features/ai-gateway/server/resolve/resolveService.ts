@@ -585,7 +585,6 @@ function toWireTargetRequestConfig(
 ): GatewayResolveTargetRequestConfig | undefined {
   if (!config) return undefined;
   const wire: GatewayResolveTargetRequestConfig = {
-    ...(config.defaultParams ? { default_params: config.defaultParams } : {}),
     ...(config.overrideParams
       ? { override_params: config.overrideParams }
       : {}),

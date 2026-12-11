@@ -19,28 +19,28 @@ export const RequestBodyOpen = meta.story({
       bodyRules: [
         {
           id: "r1",
-          op: "default",
+          op: "set",
           key: "max_tokens",
           valueType: "number",
           value: "4096",
         },
         {
           id: "r2",
-          op: "override",
+          op: "set",
           key: "service_tier",
           valueType: "string",
           value: "priority",
         },
         {
           id: "r3",
-          op: "override",
+          op: "set",
           key: "store",
           valueType: "boolean",
           value: "true",
         },
         {
           id: "r4",
-          op: "override",
+          op: "set",
           key: "thinking",
           valueType: "json",
           value: '{"type":"enabled","budget_tokens":4000}',
@@ -82,7 +82,6 @@ export const HeadersOpen = meta.story({
       headerRules: [
         { id: "h1", op: "set", name: "x-team", value: "platform" },
         { id: "h2", op: "remove", name: "anthropic-beta", value: "" },
-        { id: "h3", op: "forward", name: "x-tenant-id", value: "" },
       ],
     },
     errors: {},
@@ -98,7 +97,7 @@ export const WithValidationErrors = meta.story({
       bodyRules: [
         {
           id: "r1",
-          op: "override",
+          op: "set",
           key: "model",
           valueType: "string",
           value: "gpt-5",
@@ -112,7 +111,7 @@ export const WithValidationErrors = meta.story({
     errors: {
       body: 'The "model" parameter cannot be overridden',
       timeoutMs: "Timeout must be at least 1000 ms",
-      headers: "The authorization header cannot be overridden or forwarded",
+      headers: "The authorization header cannot be overridden",
     },
     hasOverrides: true,
     defaultOpenSection: "body",

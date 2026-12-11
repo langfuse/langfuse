@@ -398,7 +398,6 @@ const GatewayResolveVirtualModelSchema = z
 
 const GatewayResolveTargetRequestConfigSchema = z
   .object({
-    default_params: GatewayVirtualModelStoredConfigSchema.shape.defaultParams,
     override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
     drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
     timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,

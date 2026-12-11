@@ -37,7 +37,7 @@ export function parseVirtualModelConfigDraft(
 ): ParsedVirtualModelConfigDraft {
   const errors: VirtualModelConfigDraftErrors = {};
 
-  const { defaultParams, overrideParams, dropParams } = parseBodyRules(
+  const { overrideParams, dropParams } = parseBodyRules(
     draft.bodyRules,
     errors,
   );
@@ -55,7 +55,6 @@ export function parseVirtualModelConfigDraft(
   const headers = parseHeaderRules(draft.headerRules, errors);
 
   const candidate: Record<string, unknown> = {
-    ...(defaultParams ? { defaultParams } : {}),
     ...(overrideParams ? { overrideParams } : {}),
     ...(dropParams.length > 0 ? { dropParams } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -110,11 +109,9 @@ function parseBodyRules(
   rules: readonly VirtualModelBodyRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
 ): {
-  defaultParams?: Record<string, GatewayVirtualModelJsonValue>;
   overrideParams?: Record<string, GatewayVirtualModelJsonValue>;
   dropParams: string[];
 } {
-  const defaultMap = new Map<string, GatewayVirtualModelJsonValue>();
   const overrideMap = new Map<string, GatewayVirtualModelJsonValue>();
   const dropParams: string[] = [];
 
@@ -145,17 +142,14 @@ function parseBodyRules(
       if (!errors.body) errors.body = parsedRule.error;
       continue;
     }
-    const targetMap = rule.op === "default" ? defaultMap : overrideMap;
-    if (targetMap.has(key)) {
+    if (overrideMap.has(key)) {
       if (!errors.body) errors.body = `Duplicate parameter rule: ${key}`;
       continue;
     }
-    targetMap.set(key, parsedRule.value);
+    overrideMap.set(key, parsedRule.value);
   }
 
   return {
-    defaultParams:
-      defaultMap.size > 0 ? Object.fromEntries(defaultMap) : undefined,
     overrideParams:
       overrideMap.size > 0 ? Object.fromEntries(overrideMap) : undefined,
     dropParams,
@@ -251,13 +245,10 @@ function parseFallbackTags(
 function parseHeaderRules(
   rules: readonly VirtualModelHeaderRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
-):
-  | { set?: Record<string, string>; remove?: string[]; forward?: string[] }
-  | undefined {
+): { set?: Record<string, string>; remove?: string[] } | undefined {
   const setEntries: [string, string][] = [];
   const seenSet = new Set<string>();
   const remove: string[] = [];
-  const forward: string[] = [];
 
   for (const rule of rules) {
     const name = rule.name.trim();
@@ -274,21 +265,17 @@ function parseHeaderRules(
       }
       seenSet.add(lower);
       setEntries.push([name, rule.value]);
-    } else if (rule.op === "remove") {
-      remove.push(name);
     } else {
-      forward.push(name);
+      remove.push(name);
     }
   }
 
-  const hasAny =
-    setEntries.length > 0 || remove.length > 0 || forward.length > 0;
+  const hasAny = setEntries.length > 0 || remove.length > 0;
   if (!hasAny) return undefined;
 
   return {
     ...(setEntries.length > 0 ? { set: Object.fromEntries(setEntries) } : {}),
     ...(remove.length > 0 ? { remove } : {}),
-    ...(forward.length > 0 ? { forward } : {}),
   };
 }
 
@@ -298,12 +285,7 @@ function assignSchemaIssue(
   errors: VirtualModelConfigDraftErrors,
 ) {
   const root = path[0];
-  if (
-    (root === "defaultParams" ||
-      root === "overrideParams" ||
-      root === "dropParams") &&
-    !errors.body
-  ) {
+  if ((root === "overrideParams" || root === "dropParams") && !errors.body) {
     errors.body = message;
   } else if (root === "timeoutMs" && !errors.timeoutMs) {
     errors.timeoutMs = message;

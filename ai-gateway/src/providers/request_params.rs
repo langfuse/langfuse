@@ -1,5 +1,4 @@
-//! Per-target top-level request body parameter shaping
-//! (`default_params` -> `override_params` -> `drop_params`).
+//! Per-target top-level request body parameter shaping (`override_params` -> `drop_params`).
 //!
 //! Only called when a target configures parameter edits; targets without edits stay
 //! on the zero-copy `[prefix, model, suffix]` forwarding path. When edits apply,
@@ -35,9 +34,8 @@ enum MemberValue<'a> {
     Owned(Box<RawValue>),
 }
 
-/// Applies `model` rewrite plus top-level `default_params` -> `override_params` ->
-/// `drop_params` to `base_body`, returning zero-copy `Bytes` slices for untouched
-/// large members.
+/// Applies `model` rewrite plus top-level `override_params` -> `drop_params` to
+/// `base_body`, returning zero-copy `Bytes` slices for untouched large members.
 pub(super) fn apply_param_edits(
     base_body: &Bytes,
     provider_model: &str,
@@ -58,20 +56,6 @@ pub(super) fn apply_param_edits(
     }
     if !replaced_model {
         members.push(("model".to_owned(), MemberValue::Owned(model_raw)));
-    }
-
-    if let Some(defaults) = &config.default_params {
-        for (key, default_value) in defaults {
-            if is_reserved(key) {
-                continue;
-            }
-            if !members.iter().any(|(name, _)| name == key) {
-                members.push((
-                    key.clone(),
-                    MemberValue::Owned(to_raw_value(default_value)?),
-                ));
-            }
-        }
     }
 
     if let Some(overrides) = &config.override_params {
@@ -99,24 +83,13 @@ pub(super) fn apply_param_edits(
     build_chunked_object(base_body, &members)
 }
 
-/// Applies the same top-level `default_params` -> `override_params` -> `drop_params`
-/// edits to an in-memory `model_parameters` map so telemetry and spend-limit tier
-/// matching reflect the actual parameters sent on the serving attempt.
+/// Applies the same top-level `override_params` -> `drop_params` edits to an
+/// in-memory `model_parameters` map so telemetry and spend-limit tier matching
+/// reflect the actual parameters sent on the serving attempt.
 pub(crate) fn apply_param_edits_to_map(
     params: &mut Map<String, Value>,
     config: &TargetRequestConfig,
 ) {
-    if let Some(defaults) = &config.default_params {
-        for (key, default_value) in defaults {
-            if is_reserved(key) {
-                continue;
-            }
-            params
-                .entry(key.clone())
-                .or_insert_with(|| default_value.clone());
-        }
-    }
-
     if let Some(overrides) = &config.override_params {
         for (key, override_value) in overrides {
             if is_reserved(key) {
@@ -244,19 +217,15 @@ mod tests {
     }
 
     #[test]
-    fn executes_default_then_override_then_drop_and_zero_copy_slices_large_members() {
+    fn executes_override_then_drop_and_zero_copy_slices_large_members() {
         let large_text = "a".repeat(ZERO_COPY_SLICE_THRESHOLD + 256);
         let raw_json = format!(
             r#"{{"model":"route:coding","messages":[{{"role":"user","content":"1.0e2 \u00e9 {large_text}"}}],"temperature":0.7,"output_config":{{"format":"json"}},"thinking":{{"type":"enabled","budget_tokens":4000}}}}"#
         );
         let raw = Bytes::from(raw_json);
         let config: TargetRequestConfig = serde_json::from_value(json!({
-            "default_params": {
-                "max_tokens": 8192,
-                "temperature": 0.1,
-                "output_config": { "effort": "low" }
-            },
             "override_params": {
+                "max_tokens": 8192,
                 "output_config": { "effort": "medium" },
                 "service_tier": "priority"
             },
@@ -284,7 +253,6 @@ mod tests {
         assert_eq!(parsed["model"], "claude-sonnet-4-6");
         assert_eq!(parsed["max_tokens"], 8192);
         assert_eq!(parsed["temperature"], 0.7);
-        // Top-level override replaces the whole top-level key without deep merging.
         assert_eq!(parsed["output_config"], json!({ "effort": "medium" }));
         assert_eq!(parsed["service_tier"], "priority");
         assert!(parsed.get("thinking").is_none());

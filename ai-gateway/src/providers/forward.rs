@@ -136,18 +136,11 @@ pub(super) async fn forward(
     capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
     capture.record_guardrails(&permit.guardrails);
 
-    let forwarded_header_names = context
-        .routing_plan()
-        .map(crate::resolution::RoutingPlan::forwarded_header_names)
-        .unwrap_or_default();
-    let caller_headers = (!forwarded_header_names.is_empty())
-        .then(|| transport::prefilter_forwarded_headers(headers, &forwarded_header_names));
     let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
         cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
-        caller_headers,
         base_body,
         body_prefix,
         body_suffix,
@@ -397,7 +390,6 @@ struct ForwardAttempts {
     cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
-    caller_headers: Option<HeaderMap>,
     base_body: Bytes,
     body_prefix: Bytes,
     body_suffix: Bytes,
@@ -459,15 +451,6 @@ impl ForwardAttempts {
         } else {
             self.base_headers.clone()
         };
-        if let Some(header_config) = request_config.and_then(|config| config.headers.as_ref())
-            && let Some(caller_headers) = &self.caller_headers
-        {
-            transport::forward_allowlisted_headers(
-                caller_headers,
-                &header_config.forward,
-                &mut upstream_headers,
-            );
-        }
         for (name, value) in extra_headers {
             upstream_headers.insert(name, value);
         }

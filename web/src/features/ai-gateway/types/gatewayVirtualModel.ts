@@ -185,7 +185,6 @@ const GatewayVirtualModelHeaderConfigSchema = z
       })
       .optional(),
     remove: GatewayVirtualModelHeaderListSchema.optional(),
-    forward: GatewayVirtualModelHeaderListSchema.optional(),
   })
   .strict();
 export type GatewayVirtualModelHeaderConfig = z.infer<
@@ -194,7 +193,6 @@ export type GatewayVirtualModelHeaderConfig = z.infer<
 
 export const GatewayVirtualModelConfigSchema = z
   .object({
-    defaultParams: GatewayVirtualModelParamsMapSchema.optional(),
     overrideParams: GatewayVirtualModelParamsMapSchema.optional(),
     dropParams: z
       .array(GatewayVirtualModelDropParamSchema)
@@ -280,7 +278,6 @@ export const GatewayVirtualModelStoredHeaderConfigSchema = z
   .object({
     set: z.record(z.string(), z.string()).optional(),
     remove: z.array(z.string()).optional(),
-    forward: z.array(z.string()).optional(),
   })
   .strict();
 
@@ -291,9 +288,6 @@ export const GatewayVirtualModelStoredHeaderConfigSchema = z
  */
 export const GatewayVirtualModelStoredConfigSchema = z
   .object({
-    defaultParams: z
-      .record(z.string(), GatewayVirtualModelJsonValueSchema)
-      .optional(),
     overrideParams: z
       .record(z.string(), GatewayVirtualModelJsonValueSchema)
       .optional(),
@@ -425,7 +419,7 @@ function getVirtualModelHeaderError(params: {
       lowerName.startsWith(prefix),
     )
   ) {
-    return `The ${trimmedName} header cannot be overridden or forwarded`;
+    return `The ${trimmedName} header cannot be overridden`;
   }
   if (params.value !== undefined) {
     if (params.value.length > GATEWAY_HEADER_MAX_VALUE_LENGTH) {
