@@ -4,6 +4,7 @@ import {
 } from "@langfuse/shared/dashboards";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { multiQueryTabUnits } from "./multiQueryFormulas";
+import { chartUnitGroup } from "./multiQueryPresentation";
 
 export function nextEditorId(prefix: string, existing: { id: string }[]) {
   let index = 1;
@@ -32,7 +33,7 @@ export function incompatibleTabUnits(
   const units = [
     ...new Set([...multiQueryTabUnits(tab, readPath).values()].flat()),
   ];
-  return units.length > 1 ? units : [];
+  return new Set(units.map(chartUnitGroup)).size > 1 ? units : [];
 }
 
 const formulaReference = /[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*/g;

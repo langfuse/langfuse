@@ -50,6 +50,7 @@ import {
 import {
   aliasRef,
   arrayJoin,
+  arraySize,
   count,
   cube,
   grouping,
@@ -61,6 +62,7 @@ import {
   rollup,
   toStartOfInterval,
   tupleArrayField,
+  typedValue,
   useFinal,
   withFill,
 } from "../query-ast/extensions";
@@ -191,6 +193,24 @@ export function tupleArrayFieldRecipe(db: Kysely<ClickHouseDatabase>): void {
     tupleArrayField(eb.ref("e.skills_available"), "skillName").as("names"),
   ]);
   // select e.skills_available.skillName as names from events_core as e …
+  // #endregion
+}
+
+export function arraySizeRecipe(
+  db: Kysely<ClickHouseDatabase>,
+  dims: number,
+): void {
+  // #region array-size
+  db.selectFrom("topic_facet_summaries as s")
+    .select("s.trace_id")
+    .where((eb) =>
+      eb(
+        arraySize(eb.ref("s.embedding")),
+        "=",
+        typedValue<number>(dims, "UInt32"),
+      ),
+    );
+  // … where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}
   // #endregion
 }
 

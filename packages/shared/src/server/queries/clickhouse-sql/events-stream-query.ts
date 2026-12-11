@@ -10,10 +10,23 @@ import type {
   PredicateCondition,
   PredicateSearch,
 } from "../../../query-ast/predicate";
+import {
+  AliasNode,
+  IdentifierNode,
+  TableNode,
+  type KyselyPlugin,
+  type OperationNode,
+  type PluginTransformQueryArgs,
+  type PluginTransformResultArgs,
+  type QueryId,
+  type ReferenceNode,
+  type RootOperationNode,
+} from "kysely";
 import type { FilterCondition } from "../../../types";
 import { compileClickhouseQuery } from "../../query-ast/compile";
 import { getClickhouseKysely } from "../../query-ast/dialect";
 import { limitBy, toStartOfMinute } from "../../query-ast/extensions";
+import { ClickHouseOperationNodeTransformer } from "../../query-ast/transformer";
 import { eventsFieldSetKeys } from "../../repositories/events-field-sets";
 import {
   lowerEventsPredicate,
@@ -171,9 +184,80 @@ export const buildEventsBlobExportStreamQuery = ({
     skipScoresDedup: shouldSkipScoresDedup(projectId),
     rowLimit,
   });
-  const { sql, params } = compileClickhouseQuery(query, projectId);
+  const { sql, params } = compileClickhouseQuery(
+    query.withPlugin(new ExportEventsRelationPlugin()),
+    projectId,
+  );
   return { query: sql, params, startTimeFrom };
 };
+
+/**
+ * The events relation's name in the export. Score names become output
+ * aliases of the formatted export, which drops those equal to a relation
+ * name (`EVENTS_BATCH_EXPORT_RELATION_NAMES`), so no score column can
+ * shadow it.
+ */
+const EXPORT_EVENTS_RELATION = "__lf_e";
+
+/**
+ * Renames the relation `e` to {@link EXPORT_EVENTS_RELATION} before the
+ * compiler passes run, which then scope, route and type the renamed tree:
+ *
+ *     from events as e where e.name = …
+ *     →  from events as __lf_e where __lf_e.name = …
+ *
+ * The shared events selects and predicates write `e.…`; only the export
+ * renames it. Renamed: a table aliased `e` and every reference qualified by
+ * `e` (`e.col`, `e.*`). A select output named `e` is no relation and stays.
+ */
+class ExportEventsRelationPlugin implements KyselyPlugin {
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    return new ExportEventsRelationTransformer().transformNode(args.node);
+  }
+
+  async transformResult(args: PluginTransformResultArgs) {
+    return args.result;
+  }
+}
+
+/** `e`, the alias the shared events selects and predicates qualify by. */
+const isEventsRelation = (node: OperationNode): boolean =>
+  IdentifierNode.is(node) && node.name === "e";
+
+class ExportEventsRelationTransformer extends ClickHouseOperationNodeTransformer {
+  protected override transformAlias(
+    node: AliasNode,
+    queryId?: QueryId,
+  ): AliasNode {
+    const transformed = super.transformAlias(node, queryId);
+    return TableNode.is(transformed.node) && isEventsRelation(transformed.alias)
+      ? AliasNode.create(
+          transformed.node,
+          IdentifierNode.create(EXPORT_EVENTS_RELATION),
+        )
+      : transformed;
+  }
+
+  protected override transformReference(
+    node: ReferenceNode,
+    queryId?: QueryId,
+  ): ReferenceNode {
+    const transformed = super.transformReference(node, queryId);
+    const table = transformed.table;
+    return table && isEventsRelation(table.table.identifier)
+      ? {
+          ...transformed,
+          table: {
+            ...table,
+            table: {
+              ...table.table,
+              identifier: IdentifierNode.create(EXPORT_EVENTS_RELATION),
+            },
+          },
+        }
+      : transformed;
+  }
+}
 
 /**
  * The export rows, uncompiled: events with both score aggregates joined,
@@ -197,13 +281,13 @@ function blobExportRowsQuery({
 }) {
   return (
     getClickhouseKysely()
-      .with("scores_agg", (qb) =>
+      .with("__lf_scores_agg", (qb) =>
         observationScoresAggregate(qb, {
           startTimeFrom,
           skipDedup: skipScoresDedup,
         }),
       )
-      .with("trace_scores_agg", (qb) =>
+      .with("__lf_trace_scores_agg", (qb) =>
         traceScoresAggregate(qb, {
           startTimeFrom,
           skipDedup: skipScoresDedup,
@@ -211,25 +295,25 @@ function blobExportRowsQuery({
       )
       .selectFrom("events as e")
       // On the trace too, unlike the planner's join on `s.observation_id` alone.
-      .leftJoin("scores_agg as s", (join) =>
+      .leftJoin("__lf_scores_agg as __lf_s", (join) =>
         join
-          .onRef("s.trace_id", "=", "e.trace_id")
-          .onRef("s.observation_id", "=", "e.span_id"),
+          .onRef("__lf_s.trace_id", "=", "e.trace_id")
+          .onRef("__lf_s.observation_id", "=", "e.span_id"),
       )
-      .leftJoin("trace_scores_agg as ts", (join) =>
+      .leftJoin("__lf_trace_scores_agg as __lf_ts", (join) =>
         join
-          .onRef("ts.trace_id", "=", "e.trace_id")
-          .onRef("ts.project_id", "=", "e.project_id"),
+          .onRef("__lf_ts.trace_id", "=", "e.trace_id")
+          .onRef("__lf_ts.project_id", "=", "e.project_id"),
       )
       .select(eventsRowFieldSelects(eventsFieldSetKeys("export", "metadata")))
       .select([
         "e.input as input",
         "e.output as output",
-        "s.scores_avg as scores_avg",
-        "s.score_categories as score_categories",
-        "s.score_categories_tuples as score_categories_tuples",
-        "ts.scores_avg as trace_scores_avg",
-        "ts.score_categories_tuples as trace_score_categories_tuples",
+        "__lf_s.scores_avg as scores_avg",
+        "__lf_s.score_categories as score_categories",
+        "__lf_s.score_categories_tuples as score_categories_tuples",
+        "__lf_ts.scores_avg as trace_scores_avg",
+        "__lf_ts.score_categories_tuples as trace_score_categories_tuples",
       ])
       .$if(predicate.children.length > 0, (qb) =>
         qb.where((eb) => lowerEventsPredicate(eb, predicate)),
@@ -238,7 +322,7 @@ function blobExportRowsQuery({
         qb.where((eb) =>
           eb.and(
             scoreConditions.map((condition) =>
-              lowerEventsScoreCondition(eb, condition, ["s", "ts"]),
+              lowerEventsScoreCondition(eb, condition, ["__lf_s", "__lf_ts"]),
             ),
           ),
         ),

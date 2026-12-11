@@ -13,7 +13,6 @@ import {
   type EvalTemplateType,
   type FilterState,
   type ObservationVariableMapping,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -34,7 +33,7 @@ import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/comp
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
-import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import {
@@ -259,7 +258,9 @@ export function EvaluatorSetupPage(
       initialSampleFilter: initialEvaluator?.sampleFilter,
       initialType: props.mode === "create" ? props.initialType : undefined,
       initialTargetObject:
-        props.mode === "edit" ? props.initialTargetObject : undefined,
+        props.mode === "edit"
+          ? props.initialTargetObject
+          : initialDraft?.targetObject,
       defaultModel: projectDefaultModel.defaultModel,
       mode: props.mode,
     }),
@@ -356,7 +357,9 @@ export function EvaluatorSetupPage(
     sampleFilter: FilterState;
     hasCompletedTestCall: boolean;
     testRunCostUsd: number | null;
-    targetObject: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+    targetObject:
+      | typeof EvalTargetObject.EVENT
+      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
     rulesNeedingOverride: RuleNeedingOverride[];
   } | null>(null);
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
@@ -650,7 +653,8 @@ export function EvaluatorSetupPage(
       });
       if (!definition) return;
       const { name, description } = metadata;
-      const isTraceTranscript = state.targetObject === TopicsTargetObject;
+      const isTraceTranscript =
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
       const sampleFilter = isTraceTranscript
         ? state.traceSampleFilter
         : state.sampleFilter;
@@ -671,7 +675,7 @@ export function EvaluatorSetupPage(
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
           targetObject: isTraceTranscript
-            ? TopicsTargetObject
+            ? EvalTargetObject.TRACE_TRANSCRIPT
             : EvalTargetObject.EVENT,
           rulesNeedingOverride: overrideRules,
         });
@@ -736,7 +740,8 @@ export function EvaluatorSetupPage(
         const overrideRules = await findRulesNeedingOverride();
         // Evaluators opened on Trace messages already have trace rules.
         const switchedToTraceMessages =
-          isTraceTranscript && props.initialTargetObject !== TopicsTargetObject;
+          isTraceTranscript &&
+          props.initialTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
         const needsSavedDialog =
           overrideRules.length > 0 || switchedToTraceMessages;
         if (shouldOfferRuleAttachment(evaluator) && needsSavedDialog) {
@@ -831,7 +836,8 @@ export function EvaluatorSetupPage(
     });
     const selectedObservation = state.selectedObservation;
     if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest = state.targetObject === TopicsTargetObject;
+    const isTraceTest =
+      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
     capture("evaluators:test", {
       evaluatorType: state.type,
       targetObject: state.targetObject,

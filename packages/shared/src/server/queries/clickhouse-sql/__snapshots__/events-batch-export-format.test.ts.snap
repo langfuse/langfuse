@@ -2,40 +2,40 @@
 
 exports[`buildEventsBatchExportFormattedQuery > places score columns like the JS path and quotes their names 1`] = `
 "SELECT
-  r.id AS \`id\`,
-  r.trace_id AS \`traceId\`,
-  nullIf(r.trace_name, '') AS \`traceName\`,
-  r.type AS \`type\`,
-  r.name AS \`name\`,
-  r.start_time AS \`startTime\`,
-  r.end_time AS \`endTime\`,
-  r.completion_start_time AS \`completionStartTime\`,
-  r.environment AS \`environment\`,
-  r.version AS \`version\`,
-  r.user_id AS \`userId\`,
-  r.session_id AS \`sessionId\`,
-  r.level AS \`level\`,
-  r.status_message AS \`statusMessage\`,
-  r.prompt_name AS \`promptName\`,
-  r.prompt_id AS \`promptId\`,
-  r.prompt_version AS \`promptVersion\`,
-  r.model_id AS \`modelId\`,
-  r.provided_model_name AS \`providedModelName\`,
-  r.model_parameters AS \`modelParameters\`,
-  toJSONString(r.usage_details) AS \`usageDetails\`,
-  toJSONString(r.cost_details) AS \`costDetails\`,
-  r.total_cost AS \`totalCost\`,
-  r.input AS \`input\`,
-  r.output AS \`output\`,
-  toJSONString(mapFromArrays(arrayFilter((k, u) -> u = 1, arrayReverse(mapKeys(r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(r.metadata)))), arrayFilter((v, u) -> u = 1, arrayReverse(mapValues(r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(r.metadata)))))) AS \`metadata\`,
-  r.latency AS \`latencyMs\`,
-  r.time_to_first_token AS \`timeToFirstTokenMs\`,
-  toJSONString(r.tags) AS \`tags\`,
-  r.__scores[{exportScoreName1: String}] AS \`release\`,
-  r.parent_observation_id AS \`parentObservationId\`,
-  r.__scores[{exportScoreName3: String}] AS \`comments\`,
-  r.__scores[{exportScoreName0: String}] AS \`quality\`,
-  r.__scores[{exportScoreName2: String}] AS \`we\\\`ird\\\\name\`
+  __lf_r.id AS \`id\`,
+  __lf_r.trace_id AS \`traceId\`,
+  nullIf(__lf_r.trace_name, '') AS \`traceName\`,
+  __lf_r.type AS \`type\`,
+  __lf_r.name AS \`name\`,
+  __lf_r.start_time AS \`startTime\`,
+  __lf_r.end_time AS \`endTime\`,
+  __lf_r.completion_start_time AS \`completionStartTime\`,
+  __lf_r.environment AS \`environment\`,
+  __lf_r.version AS \`version\`,
+  __lf_r.user_id AS \`userId\`,
+  __lf_r.session_id AS \`sessionId\`,
+  __lf_r.level AS \`level\`,
+  __lf_r.status_message AS \`statusMessage\`,
+  __lf_r.prompt_name AS \`promptName\`,
+  __lf_r.prompt_id AS \`promptId\`,
+  __lf_r.prompt_version AS \`promptVersion\`,
+  __lf_r.model_id AS \`modelId\`,
+  __lf_r.provided_model_name AS \`providedModelName\`,
+  __lf_r.model_parameters AS \`modelParameters\`,
+  toJSONString(__lf_r.usage_details) AS \`usageDetails\`,
+  toJSONString(__lf_r.cost_details) AS \`costDetails\`,
+  __lf_r.total_cost AS \`totalCost\`,
+  __lf_r.input AS \`input\`,
+  __lf_r.output AS \`output\`,
+  toJSONString(mapFromArrays(arrayFilter((k, u) -> u = 1, arrayReverse(mapKeys(__lf_r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))), arrayFilter((v, u) -> u = 1, arrayReverse(mapValues(__lf_r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))))) AS \`metadata\`,
+  __lf_r.latency AS \`latencyMs\`,
+  __lf_r.time_to_first_token AS \`timeToFirstTokenMs\`,
+  toJSONString(__lf_r.tags) AS \`tags\`,
+  __lf_r.__scores[{exportScoreName1: String}] AS \`release\`,
+  __lf_r.parent_observation_id AS \`parentObservationId\`,
+  __lf_r.__scores[{exportScoreName3: String}] AS \`comments\`,
+  __lf_r.__scores[{exportScoreName0: String}] AS \`quality\`,
+  __lf_r.__scores[{exportScoreName2: String}] AS \`we\\\`ird\\\\name\`
 FROM (
   SELECT
     *,
@@ -54,6 +54,6 @@ FROM (
     arrayDistinct(arrayConcat(__numeric_score_names, arrayMap(s -> s.1, arrayConcat(score_categories_tuples, trace_score_categories_tuples)))) AS __score_names
   FROM (
 SELECT 1
-  ) AS export_rows
-) AS r"
+  ) AS __lf_export_rows
+) AS __lf_r"
 `;

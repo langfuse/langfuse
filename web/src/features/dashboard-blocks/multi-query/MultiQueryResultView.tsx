@@ -1,6 +1,7 @@
 import { prepareMultiQueryTimeSeriesData } from "./multiQueryTimeSeries";
 import { SeriesLegend } from "./SeriesLegend";
 import {
+  chartUnitGroup,
   multiQueryFormatter,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
@@ -73,7 +74,9 @@ export function MultiQueryResultView({
   const visibleValues = canToggle
     ? result.values.filter((row) => !hidden.has(row.seriesId))
     : result.values;
-  const groups = new Set(visibleSeries.map((item) => item.unit));
+  const groups = new Set(
+    visibleSeries.map((item) => chartUnitGroup(item.unit)),
+  );
   const groupedTable = useMemo(
     () =>
       showTable
@@ -185,12 +188,7 @@ export function MultiQueryResultView({
           }
         : data;
     }
-    if (result.values.length === 0)
-      return {
-        type: "empty",
-        message: "No matching data",
-        description: "Try a wider date range or different query filters.",
-      };
+    if (result.values.length === 0) return { type: "empty" };
     if (visibleSeries.length === 0 && result.series.length > 0)
       return {
         type: "empty",
@@ -233,13 +231,6 @@ export function MultiQueryResultView({
       };
     return undefined;
   })();
-  // The card title already says it when the metric has the same name.
-  const numberName =
-    !content &&
-    config.display.chartType === "NUMBER" &&
-    visibleSeries[0]?.label !== config.label
-      ? visibleSeries[0]?.label
-      : undefined;
   return (
     <div
       className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
@@ -287,11 +278,6 @@ export function MultiQueryResultView({
           />
         )}
       </div>
-      {numberName ? (
-        <p className="text-muted-foreground shrink-0 px-4 text-center text-sm">
-          {numberName}
-        </p>
-      ) : null}
       {canToggle && (
         <div className="shrink-0 px-4 pt-4">
           <SeriesLegend

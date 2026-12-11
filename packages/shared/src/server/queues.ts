@@ -12,7 +12,7 @@ import { PromptDomainSchema } from "../domain/prompts";
 import { ObservationAddToDatasetConfigSchema } from "../features/batchAction/addToDatasetTypes";
 import {
   BatchEvalEvaluatorMappingSchema,
-  EvalTargetObjectSchema,
+  LegacyEvalTargetObjectSchema,
   observationVariableMappingList,
 } from "../features/evals/types";
 import { EvalExecutionMode } from "../features/evals/evalConfigBlocking";
@@ -90,6 +90,7 @@ export const BatchExportJobSchema = z.object({
 export const InAppAgentRunQueueEventSchema = z.object({
   projectId: z.string(),
   runId: z.string(),
+  automationRunId: z.string().optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
@@ -250,7 +251,7 @@ export const BatchActionProcessingEventSchema = z.discriminatedUnion(
     }),
     z.object({
       actionId: z.literal("eval-create"),
-      targetObject: EvalTargetObjectSchema,
+      targetObject: LegacyEvalTargetObjectSchema,
       configId: z.string(),
       projectId: z.string(),
       cutoffCreatedAt: z.date(),

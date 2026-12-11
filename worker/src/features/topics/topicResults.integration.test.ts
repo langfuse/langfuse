@@ -20,7 +20,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 describe("current Topics summaries and assignments", () => {
   const orgId = randomUUID();
@@ -575,7 +575,7 @@ describe("current Topics results with several rules sharing a facet", () => {
         data: {
           projectId,
           name,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [],
           sampling: 1,
           delay: 0,

@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { type ReactNode } from "react";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -26,18 +27,6 @@ export const VerifiedDomainsSettings = ({ orgId }: { orgId: string }) => {
     </>
   );
 
-  if (!hasEntitlement) {
-    return (
-      <div>
-        {heading}
-        <Banner title="Not available">
-          Verified Domains and Enterprise SSO are not available on your plan.
-          Please upgrade to access this feature.
-        </Banner>
-      </div>
-    );
-  }
-
   if (!hasAccess) {
     return (
       <div>
@@ -46,6 +35,20 @@ export const VerifiedDomainsSettings = ({ orgId }: { orgId: string }) => {
           You do not have permission to manage verified domains for this
           organization.
         </Banner>
+      </div>
+    );
+  }
+
+  if (!hasEntitlement) {
+    return (
+      <div>
+        {heading}
+        <PlanLockedPage lock="verified-domains">
+          <Banner title="Not available">
+            Verified Domains and Enterprise SSO are not available on your plan.
+            Please upgrade to access this feature.
+          </Banner>
+        </PlanLockedPage>
       </div>
     );
   }

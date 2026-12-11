@@ -27,6 +27,8 @@ fn xai_chat_completion(usage: Value) -> InferenceFacts {
         response_body_bytes: 0,
         metadata: json!({ "provider": "xai" }),
         outcome: RelayOutcome::Eof,
+        client_disconnected: false,
+        usage_estimated: false,
         charged_cost_details: None,
         rejection: None,
         inference,

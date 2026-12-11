@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-02T14:00:00.000Z";
+const publishedAt = "2026-12-08T23:13:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -366,11 +366,11 @@ function homeSections(v4: boolean): Section[] {
           "score-counts",
           chart(
             "Score counts",
-            "Numeric and boolean score counts by name, type and source.",
+            "Numeric and boolean score counts by name and source.",
             query(
               "count",
               scoreCount,
-              ["name", "dataType", "source"],
+              ["name", "source"],
               [],
               "scores-numeric",
             ),
@@ -441,8 +441,8 @@ export const curatedDashboardWidgets = widgets.map(({ id, definition }) => ({
 /** Only managed dashboards receive the new layout; project copies retain their saved placements. */
 export function selectCuratedDashboard<
   T extends { id: string; owner: string; definition: DashboardDefinition },
->(dashboard: T, enabled: boolean, isV4 = false): T {
-  if (!enabled || dashboard.owner !== "LANGFUSE") return dashboard;
+>(dashboard: T, isV4 = false): T {
+  if (dashboard.owner !== "LANGFUSE") return dashboard;
   const definition = layouts.get(`${dashboard.id}:${isV4 ? "v4" : "v3"}`);
   return definition
     ? { ...dashboard, definition: structuredClone(definition) }

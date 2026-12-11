@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
 import type { HomeWidgetRecipeContext } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
@@ -47,6 +47,8 @@ export interface PresetWidgetContext {
     onActiveKeyChange: (key: string | undefined) => void;
   };
   className: string;
+  /** Intrinsic content wrapper measured in content-sized grid mode so the outer card can still fill its cell. */
+  contentRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -62,7 +64,7 @@ const HOME_PRESETS: Record<
   "home-traces": (ctx) => (
     <TracesBarListCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -75,7 +77,7 @@ const HOME_PRESETS: Record<
   "home-model-costs": (ctx) => (
     <ModelCostTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -116,7 +118,7 @@ const HOME_PRESETS: Record<
     <ModelUsageCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -224,6 +226,7 @@ const HOME_PRESETS: Record<
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
+      contentRef={ctx.contentRef}
       agg={ctx.agg}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
@@ -246,7 +249,7 @@ type HomePresetMetadata = {
 
 /**
  * Display metadata for the preset picker (Add Widget dialog). `illustration`
- * keys into ChartTypeIllustration. `v2` overrides the label for a card that
+ * chart-type illustration keys. `v2` overrides the label for a card that
  * measures something else on the v2 read path.
  */
 const HOME_PRESET_METADATA: Record<

@@ -351,7 +351,6 @@ export function V4MigrationAgentUpgradeSection({
   const [generatedKeys, setGeneratedKeys] = useState<{
     projectId: string;
     secretKey: string;
-    publicKey: string;
   } | null>(null);
   const generatedKeysForProject =
     generatedKeys?.projectId === projectId ? generatedKeys : null;
@@ -381,12 +380,8 @@ export function V4MigrationAgentUpgradeSection({
         projectId,
         name: "v4-migration-key",
       })
-      .then(({ secretKey, publicKey }) => {
-        setGeneratedKeys({
-          projectId,
-          secretKey,
-          publicKey,
-        });
+      .then(({ secretKey }) => {
+        setGeneratedKeys({ projectId, secretKey });
         capture(`project_settings:api_key_create`);
       })
       .catch((error) => {
@@ -415,7 +410,7 @@ export function V4MigrationAgentUpgradeSection({
   const envBlock = generatedKeysForProject
     ? [
         `LANGFUSE_BASE_URL=${typeof window === "undefined" ? "" : window.location.origin}`,
-        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.publicKey}`,
+        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.projectId}`,
         `LANGFUSE_SECRET_KEY=${generatedKeysForProject.secretKey}`,
       ].join("\n")
     : null;
@@ -431,7 +426,7 @@ export function V4MigrationAgentUpgradeSection({
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <RainbowButton className="w-full" onClick={handleCopyPrompt}>
+        <RainbowButton fullWidth onClick={handleCopyPrompt}>
           <Copy size="base" __rawClassName="mr-1.5" />
           <span className="min-w-0 truncate" title="Copy prompt">
             Copy prompt

@@ -1,6 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
-
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
+import { EvalTargetObject } from "@langfuse/shared";
 
 export const TRACE_FILTER_TOOLTIP =
   "A trace matches if at least one of its observations matches all filters. All filters must match that same observation. Example: name = llm-call and level = ERROR matches traces with a failed llm-call observation. A trace whose llm-call succeeded while a different observation failed does not match.";
@@ -10,7 +8,7 @@ const OBSERVATION_FILTER_TOOLTIP =
 
 /** Copy for the rule scope step; projects without trace evals keep the observation-only wording. */
 export function ruleScopeCopy(
-  targetObject: RuleTargetObject,
+  targetObject: EvalTargetObject,
   scopeSelectable: boolean,
 ) {
   if (!scopeSelectable) {
@@ -25,7 +23,7 @@ export function ruleScopeCopy(
   }
   const stepDescription =
     "Do you want to evaluate a single observation, or all the messages within a trace?";
-  if (targetObject === TopicsTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
     return {
       stepDescription,
       filterTitle: "Filter",

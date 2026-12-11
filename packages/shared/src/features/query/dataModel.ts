@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { z } from "zod";
 import {
   type ViewVersion,
@@ -17,6 +18,7 @@ import {
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
@@ -572,7 +574,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -581,7 +583,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -602,7 +604,7 @@ export const observationsView = {
       // Calculate average output tokens per second. Denominator uses seconds to align
       // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
       // duration.
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -622,7 +624,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -631,7 +633,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",
@@ -1431,6 +1433,18 @@ export const eventsObservationsView = {
       highCardinality: true,
       uiHidden: true,
     },
+    aiGatewayGroupId: {
+      // Group membership is stamped on gateway spans as
+      // `langfuse.gateway.groups.<groupId> = "<name>"`.
+      sql: `arrayMap(name -> substring(name, ${AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1}), arrayFilter(name -> (events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}') AND startsWith(name, '${AI_GATEWAY_GROUP_METADATA_PREFIX}'), events_observations.metadata_names))`,
+      alias: "aiGatewayGroupId",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Identifiers of the organization groups the AI Gateway key owner belonged to at request time.",
+      highCardinality: true,
+      uiHidden: true,
+    },
     tags: {
       sql: "events_observations.tags",
       alias: "tags",
@@ -1657,7 +1671,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -1666,7 +1680,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -1684,7 +1698,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokensPerSecond: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1704,7 +1718,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -1713,7 +1727,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",

@@ -1,4 +1,5 @@
 import { agentGraphScenario } from "./agent-graph";
+import { agentScopeScenario } from "./agent-scope";
 import { agentTimelineScenario } from "./agent-timeline";
 import { annotationQueueScenario } from "./annotation-queue";
 import { assistantSkillsScenario } from "./assistant-skills";
@@ -25,6 +26,7 @@ import { timelineAnnotatedScenario } from "./timeline-annotated";
 import { timelineShapesScenario } from "./timeline-shapes";
 import { topicsScenario } from "./topics";
 import { topicsMapScenario } from "./topics-map";
+import { topicsGroupsScenario } from "./topics-groups";
 import { traceTreeScenario } from "./trace-tree";
 import { ScenarioDefinition } from "./types";
 
@@ -35,6 +37,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "trace-tree": traceTreeScenario,
   "agent-timeline": agentTimelineScenario,
   "agent-graph": agentGraphScenario,
+  "agent-scope": agentScopeScenario,
   "assistant-skills": assistantSkillsScenario,
   "deep-chain": deepChainScenario,
   "evaluator-gallery": evaluatorGalleryScenario,
@@ -60,6 +63,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "timeline-shapes": timelineShapesScenario,
   topics: topicsScenario,
   "topics-map": topicsMapScenario,
+  "topics-groups": topicsGroupsScenario,
 };
 
 export * from "./types";

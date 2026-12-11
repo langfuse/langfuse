@@ -13,9 +13,18 @@ runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
 The compatibility test pins the rendered SQL for migrations 0001–0047.
-The only differences from the originally shipped SQL are `alter_sync = 2`
-settings on metadata ALTERs in both modes. A later statement can reach a
-replica before it has applied the preceding ALTER, even with `ON CLUSTER`.
+The differences from the originally shipped SQL are:
+
+- `alter_sync = 2` settings on metadata ALTERs in both modes. A later
+  statement can reach a replica before it has applied the preceding ALTER,
+  even with `ON CLUSTER`.
+- `enable_block_number_column = 1, enable_block_offset_column = 1` in the
+  `CREATE TABLE` of `scores` (0003) and `dataset_run_items_rmt` (0024).
+  ClickHouse accepts these settings only at table creation, so migration 0048
+  is a no-op.
+
+A no-op migration contains only `--` comment lines and `SELECT 1;`. It is the
+one kind of migration that needs no `{CLICKHOUSE_CLUSTER_CLAUSE}`.
 
 Use these explicit placeholders:
 

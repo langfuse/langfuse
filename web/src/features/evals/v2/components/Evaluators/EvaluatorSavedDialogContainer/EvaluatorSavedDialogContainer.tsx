@@ -3,13 +3,12 @@
 import {
   EvalTemplateType,
   EvalTargetObject,
-  TopicsTargetObject,
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { getRuleNavigationUrl } from "@/src/features/evals/v2/utils/ruleNavigation";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -47,7 +46,9 @@ type EvaluatorSavedDialogEvaluator = {
   hasCompletedTestCall?: boolean;
   testRunCostUsd?: number | null;
   /** Defaults to observations. */
-  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+  targetObject?:
+    | typeof EvalTargetObject.EVENT
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
 };
 
 export function EvaluatorSavedDialogContainer({
@@ -67,9 +68,10 @@ export function EvaluatorSavedDialogContainer({
 }) {
   const capture = useEvalCapture();
   const utils = api.useUtils();
-  const isTraceTranscript = evaluator.targetObject === TopicsTargetObject;
+  const isTraceTranscript =
+    evaluator.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const ruleTargetObjects = isTraceTranscript
-    ? [TopicsTargetObject]
+    ? [EvalTargetObject.TRACE_TRANSCRIPT]
     : [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT];
   const activation = useActivationEstimate({ projectId });
   const requestActivation = activation.requestActivation;
@@ -150,7 +152,9 @@ export function EvaluatorSavedDialogContainer({
     () =>
       classifySampleFiltersForRule(
         evaluator.sampleFilter,
-        isTraceTranscript ? TopicsTargetObject : EvalTargetObject.EVENT,
+        isTraceTranscript
+          ? EvalTargetObject.TRACE_TRANSCRIPT
+          : EvalTargetObject.EVENT,
       ),
     [evaluator.sampleFilter, isTraceTranscript],
   );
@@ -231,7 +235,9 @@ export function EvaluatorSavedDialogContainer({
       evaluatorId: evaluator.id,
       filter: supportedRuleFilters,
       sampling,
-      ...(isTraceTranscript ? { targetObject: TopicsTargetObject } : {}),
+      ...(isTraceTranscript
+        ? { targetObject: EvalTargetObject.TRACE_TRANSCRIPT }
+        : {}),
     });
     if (result.action === "created") {
       capture("evaluation_rules:create", {
@@ -647,16 +653,21 @@ export function EvaluatorSavedDialogContainer({
           <ul className="mt-1 list-disc pl-4">
             {rulesNeedingOverride.map((rule) => (
               <li key={rule.id}>
-                <TextLink
-                  path={getRuleNavigationUrl({
+                <Link
+                  className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                  href={getRuleNavigationUrl({
                     projectId,
                     ruleId: rule.id,
                     targetObject: rule.targetObject,
                     enabled: rule.enabled,
                   })}
-                  value={rule.name}
-                  external
-                />
+                  title={rule.name}
+                  prefetch={false}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {rule.name}
+                </Link>
               </li>
             ))}
           </ul>
@@ -746,7 +757,7 @@ export function EvaluatorSavedDialogContainer({
         initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
         {...(isTraceTranscript
           ? {
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               lockScope: true,
               initialFilter: supportedRuleFilters,
             }

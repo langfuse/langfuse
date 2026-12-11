@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type Role, type SystemRole } from "../../db";
 import {
   organizationRoleAccessRights,
@@ -47,8 +46,13 @@ export type SystemRolePolicy =
     }
   | { resourceKind: "project"; actions: ProjectAction[]; effect: Effect };
 
-/** SystemRoleTag marks a role's intended principal kind, or `"legacy"` for a role still valid on existing keys but no longer offered for new ones. */
-export type SystemRoleTag = "principal:apiKey" | "principal:user" | "legacy";
+/** SystemRoleTag marks a role's principal kind, the api-key owner scopes it can be assigned to, or `"legacy"` for a role still valid on existing keys but no longer offered for new ones. */
+export type SystemRoleTag =
+  | "principal:apiKey"
+  | "principal:user"
+  | "owner:organization"
+  | "owner:project"
+  | "legacy";
 
 /** SystemRoleDefinition is an in-code system role's catalog entry: metadata plus its resource-less policies. */
 export type SystemRoleDefinition = {
@@ -98,28 +102,43 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       name: "Owner",
       description: "Full access, plus billing and account deletion.",
       policies: userRoleAccessRights("OWNER"),
-      tags: ["principal:user"],
+      tags: ["principal:user", "principal:apiKey", "owner:organization"],
     },
     ADMIN: {
       id: "ADMIN",
       name: "Admin",
       description: "All read and write privileges.",
       policies: userRoleAccessRights("ADMIN"),
-      tags: ["principal:user", "principal:apiKey"],
+      tags: [
+        "principal:user",
+        "principal:apiKey",
+        "owner:organization",
+        "owner:project",
+      ],
     },
     MEMBER: {
       id: "MEMBER",
       name: "Member",
       description: "Work within the organization and its projects.",
       policies: userRoleAccessRights("MEMBER"),
-      tags: ["principal:user", "principal:apiKey"],
+      tags: [
+        "principal:user",
+        "principal:apiKey",
+        "owner:organization",
+        "owner:project",
+      ],
     },
     VIEWER: {
       id: "VIEWER",
       name: "Viewer",
       description: "Read-only privileges.",
       policies: userRoleAccessRights("VIEWER"),
-      tags: ["principal:user", "principal:apiKey"],
+      tags: [
+        "principal:user",
+        "principal:apiKey",
+        "owner:organization",
+        "owner:project",
+      ],
     },
     NONE: {
       id: "NONE",
@@ -133,7 +152,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       name: "Project API key",
       description: "Read and write within a single project.",
       policies: [allow("project", projectKeyActions)],
-      tags: ["principal:apiKey", "legacy"],
+      tags: ["principal:apiKey", "legacy", "owner:project"],
     },
     LEGACY_ORGANIZATION_API_KEY: {
       id: "LEGACY_ORGANIZATION_API_KEY",
@@ -143,7 +162,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
         allow("organization", allOrganizationActions),
         allow("project", orgKeyProjectActions),
       ],
-      tags: ["principal:apiKey", "legacy"],
+      tags: ["principal:apiKey", "legacy", "owner:organization"],
     },
     INGEST: {
       id: "INGEST",
@@ -174,14 +193,14 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
           "skills:read",
         ]),
       ],
-      tags: ["principal:apiKey"],
+      tags: ["principal:apiKey", "owner:organization", "owner:project"],
     },
     SCORES_INGEST: {
       id: "SCORES_INGEST",
       name: "Scores ingestion",
       description: "Submit scores from a web application.",
       policies: [allow("project", ["scores:save"])],
-      tags: ["principal:apiKey"],
+      tags: ["principal:apiKey", "owner:organization", "owner:project"],
     },
     AI_GATEWAY: {
       id: "AI_GATEWAY",
@@ -195,50 +214,31 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       name: "AI Gateway inference",
       description: "Route model requests through the AI Gateway.",
       policies: [allow("organization", ["gateway:invoke"])],
-      tags: ["principal:apiKey"],
+      tags: ["principal:apiKey", "owner:organization"],
     },
   };
 
-/** roleHasProjectPolicy reports whether a role grants any project-kind policy. */
-export const roleHasProjectPolicy = (role: SystemRole): boolean =>
-  systemRoleAccessRights[role].policies.some(
-    (policy) => policy.resourceKind === "project",
+/** getSystemRoles lists, in catalog order, the system roles matching every given filter. */
+export function getSystemRoles(filter: SystemRoleFilter = {}): SystemRole[] {
+  return (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
+    matchesFilter(systemRoleAccessRights[role].tags, filter),
   );
+}
 
-/** isApiKeyRole reports whether a role may back an api key at all, including legacy roles still valid on existing keys. */
-export const isApiKeyRole = (role: SystemRole): boolean =>
-  systemRoleAccessRights[role].tags.includes("principal:apiKey");
+/** matchesFilter reports whether a role's tags satisfy every given filter. */
+function matchesFilter(
+  tags: SystemRoleTag[],
+  { owner, principal, legacy }: SystemRoleFilter,
+): boolean {
+  if (owner && !tags.includes(`owner:${owner}`)) return false;
+  if (principal && !tags.includes(`principal:${principal}`)) return false;
+  if (legacy === undefined) return true;
+  return tags.includes("legacy") === legacy;
+}
 
-/** isAssignableAtCreate reports whether a role is offered when creating a new api key: an api-key role that is not retired as legacy. */
-export const isAssignableAtCreate = (role: SystemRole): boolean =>
-  isApiKeyRole(role) && !systemRoleAccessRights[role].tags.includes("legacy");
-
-/** isLegacyApiKeyRole reports whether a role is a retired legacy api-key role. */
-export const isLegacyApiKeyRole = (role: SystemRole): boolean =>
-  isApiKeyRole(role) && systemRoleAccessRights[role].tags.includes("legacy");
-
-/** legacyApiKeyRoleForScope is the full-access role a scope's keys carried before per-key roles. */
-export const legacyApiKeyRoleForScope = (
-  scope: "project" | "organization",
-): SystemRole =>
-  scope === "project"
-    ? "LEGACY_PROJECT_API_KEY"
-    : "LEGACY_ORGANIZATION_API_KEY";
-
-/** apiKeyRolesAcceptedForScope is the roles a scope's create input accepts: the UI roles plus the scope's legacy role. */
-export const apiKeyRolesAcceptedForScope = (
-  scope: "project" | "organization",
-): SystemRole[] => [
-  ...apiKeyRolesForScope(scope),
-  legacyApiKeyRoleForScope(scope),
-];
-
-/** apiKeyRolesForScope lists, in catalog order, the roles offered when creating an api key at the given scope: project-capable roles for a project key, every creatable api-key role for an organization key. */
-export const apiKeyRolesForScope = (
-  scope: "project" | "organization",
-): SystemRole[] =>
-  (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
-    scope === "project"
-      ? isAssignableAtCreate(role) && roleHasProjectPolicy(role)
-      : isAssignableAtCreate(role),
-  );
+/** SystemRoleFilter narrows getSystemRoles to roles an api key of an owner scope can hold, roles of a principal kind, or legacy or current roles. */
+type SystemRoleFilter = {
+  owner?: "project" | "organization";
+  principal?: "user" | "apiKey";
+  legacy?: boolean;
+};

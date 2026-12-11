@@ -10,7 +10,7 @@ import {
   Wrench,
 } from "@langfuse/icons";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   type FilterState,
   type TimeFilter,
   type TracingSearchType,
@@ -55,8 +55,8 @@ import {
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
@@ -181,7 +181,7 @@ export type SampleObservationSelectorBaseProps = {
   /** "detail" shows one sample in the trace view instead of the table. */
   samplePresentation?: "table" | "detail";
   /** Trace targets keep the filter and list no matching observations. */
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
 };
 
 /** Matches grouped by trace, in the order each trace first matches. */
@@ -231,7 +231,7 @@ export function SampleObservationSelectorBase(
     targetObject,
   } = props;
   const showTraceDetail = samplePresentation === "detail";
-  const isTraceTarget = targetObject === TopicsTargetObject;
+  const isTraceTarget = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const activeRegistry = registry ?? EVENTS_FIELD_REGISTRY;
   const [filterMode, setFilterMode] =
     useLocalStorage<EvaluatorFilterExperience>(
@@ -665,16 +665,18 @@ export function SampleObservationSelectorBase(
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
-          <ObservationFilterBuilder
-            columns={builderColumns}
-            filterState={filterState}
-            onChange={setFilters}
-            queryOnlyColumnIds={queryOnlyColumnIds}
-            operators={builderOperators}
-          />
+          <ScopedPopoverLayer>
+            <ObservationFilterBuilder
+              columns={builderColumns}
+              filterState={filterState}
+              onChange={setFilters}
+              queryOnlyColumnIds={queryOnlyColumnIds}
+              operators={builderOperators}
+            />
+          </ScopedPopoverLayer>
         )}
         {showTraceDetail && (
           <div className="flex items-center gap-2">

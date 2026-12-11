@@ -102,6 +102,7 @@ export function ConnectedMetricsFilterBuilder({
       view={view}
       filters={filters}
       onChange={onChange}
+      layout="indented"
       {...data}
     />
   );

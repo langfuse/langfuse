@@ -7,6 +7,7 @@ import {
   ValueNode,
   expressionBuilder,
   sql,
+  type Expression,
   type ExpressionBuilder,
 } from "kysely";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -30,17 +31,21 @@ import {
 } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
+  array,
   arrayDistinct,
   arrayEnumerateUniq,
   arrayExists,
+  arrayFilter,
   arrayJoinElements,
   arrayLength,
   arrayMap,
   arrayReverse,
+  arraySize,
   assumeNotNull,
   avgIf,
   cast,
   cityHash64,
+  concat,
   count,
   cube,
   dateDiff,
@@ -56,6 +61,7 @@ import {
   leftUTF8,
   limitBy,
   literal,
+  literalInt,
   mapExists,
   mapFilter,
   mapLength,
@@ -76,6 +82,7 @@ import {
   toStartOfHour,
   toStartOfInterval,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleArrayField,
   tupleElement,
   typedNull,
@@ -94,6 +101,7 @@ import {
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
@@ -119,7 +127,7 @@ describe("schema-typed selection (condition 7)", () => {
     expect(compiled.toLowerCase()).toContain("project_id");
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events")
       .select((eb) => [eb.fn.sum("environment").as("s")]);
@@ -130,18 +138,46 @@ describe("schema-typed selection (condition 7)", () => {
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
   });
 
-  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+  it("types the argument by its relation: a numeric CTE column named like a registry Map column compiles", () => {
+    const withX = getClickhouseKysely().with("x", (db) =>
+      db.selectFrom("scores").select(["scores.id", "scores.value as metadata"]),
+    );
+    const fromX = withX
+      .selectFrom("x")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+    // The qualifier decides: the left-most relation, `scores as t`, has a Map `metadata`.
+    const joined = withX
+      .selectFrom("scores as t")
+      .innerJoin("x", "x.id", "t.id")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+
+    expect(() => compileClickhouseQuery(fromX, projectId)).not.toThrow();
+    expect(() => compileClickhouseQuery(joined, projectId)).not.toThrow();
+  });
+
+  it("does not check a subcolumn the registry does not type", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("scores")
+      .select((eb) => [eb.fn.sum(db.dynamic.ref("metadata.a")).as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
+  });
+
+  it("rejects sum() over a column whose relation types it non-numeric, naming that type", () => {
     const qb = getClickhouseKysely()
-      .selectFrom("topics as t")
+      .selectFrom("scores as t")
       .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+      new TypeCompatibilityError(
+        'Aggregate sum() is not compatible with Map(String, String) column "t.metadata"',
+      ),
     );
   });
 
   it("does not type a column named like an Object prototype key", () => {
-    // `constructor` is no registry column, so the pass has no type to reject.
+    // `constructor` is no registry column, so the check has no type to reject.
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
@@ -226,10 +262,7 @@ describe("metadata subscript access (condition 7b)", () => {
         () =>
           metadataValue(
             eb.ref("e.metadata_names"),
-            arrayMap<string, string>(
-              () => eb.ref("e.input"),
-              eb.ref("e.metadata_names"),
-            ),
+            arrayMap(() => eb.ref("e.input"), [eb.ref("e.metadata_names")]),
             "k",
           ),
       ],
@@ -406,6 +439,26 @@ describe("arrayReverse", () => {
   });
 });
 
+describe("array", () => {
+  it("renders constant elements inline and types the array by its elements", () => {
+    const keys = array(literal("a"), literal("b"));
+    expectTypeOf(keys.expressionType).toEqualTypeOf<
+      ("a" | "b")[] | undefined
+    >();
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap((key) => concat(key, eb.ref("e.name")), [keys]).as("keyed"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayMap(v -> concat(v, e.name), array('a', 'b')) as keyed from events_core as e where e.project_id = {p1:String}",
+    );
+    expect(Object.keys(params)).toEqual(["p1"]);
+  });
+});
+
 describe("tupleArrayField", () => {
   it("reads a named tuple element as a subcolumn and stays on events_core", () => {
     const qb = getClickhouseKysely()
@@ -482,23 +535,53 @@ describe("tupleArrayField", () => {
   });
 });
 
+describe("arraySize", () => {
+  it("compares the size0 subcolumn of an array column to a typed bind", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topic_facet_summaries as s")
+      .select("s.trace_id")
+      .where((eb) =>
+        eb(
+          arraySize(eb.ref("s.embedding")),
+          "=",
+          typedValue<number>(1536, "UInt32"),
+        ),
+      );
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select s.trace_id from topic_facet_summaries as s where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}",
+    );
+    expect(params).toEqual({ p1: projectId, p2: 1536 });
+  });
+
+  it("rejects an unqualified column: only a qualified column has subcolumns", () => {
+    expect(() =>
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [arraySize(eb.ref("embedding")).as("n")]),
+    ).toThrow(
+      'arraySize reads a subcolumn of a qualified column: pass eb.ref("<alias>.<column>"), got embedding.',
+    );
+  });
+});
+
 describe("arrayMap", () => {
   it("names nested lambda parameters apart so the inner one does not shadow", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events as e")
       .select((eb) => [
-        arrayMap<string, string[]>(
+        arrayMap(
           (name) =>
-            arrayMap<string, string>(
+            arrayMap(
               (tag) => eb.fn<string>("concat", [name, tag]),
-              eb.ref("e.tags"),
+              [eb.ref("e.tags")],
             ),
-          eb.ref("e.metadata_names"),
+          [eb.ref("e.metadata_names")],
         ).as("nested"),
-        arrayMap<string, string>(
-          (value) => leftUTF8(value, 2),
-          eb.ref("e.tags"),
-        ).as("sibling"),
+        arrayMap((value) => leftUTF8(value, 2), [eb.ref("e.tags")]).as(
+          "sibling",
+        ),
       ]);
 
     const { sql: compiled } = compileClickhouseQuery(qb, projectId);
@@ -508,27 +591,169 @@ describe("arrayMap", () => {
     expect(compiled).toContain("arrayMap(v -> leftUTF8(v, 2), e.tags)");
   });
 
-  // Nested parameters get the depth as suffix (`v`, then `v1`), so a custom
-  // outer `v1` would be shadowed by the default one level down.
-  it("rejects a parameter name ending in a digit", () => {
+  it("types each parameter as its array's element", () => {
     const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
-    expect(() =>
-      arrayMap<string, string>((tag) => tag, eb.ref("e.tags"), "v1"),
-    ).toThrow(/must be a plain identifier that does not end in a digit/);
+    arrayMap(
+      (tag, occurrence) => {
+        expectTypeOf(tag.expressionType).toEqualTypeOf<string | undefined>();
+        expectTypeOf(occurrence.expressionType).toEqualTypeOf<
+          number | undefined
+        >();
+        return tag;
+      },
+      [eb.ref("e.tags"), arrayEnumerateUniq(eb.ref("e.tags"))],
+    );
+    arrayMap((tag) => tag, [eb.ref("e.tags")], {
+      // @ts-expect-error -- one name per array
+      params: ["k", "u"],
+    });
+  });
+});
+
+describe("lambda helpers", () => {
+  const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+  const names = eb.ref("e.metadata_names");
+  const values = eb.ref("e.metadata_values");
+  const helpers: [string, (params: [string, string]) => Expression<unknown>][] =
+    [
+      [
+        "arrayFilter",
+        (params) =>
+          arrayFilter((n, v) => eb(n, "=", v), [names, values], { params }),
+      ],
+      [
+        "arrayExists",
+        (params) =>
+          arrayExists((n, v) => eb(n, "=", v), [names, values], { params }),
+      ],
+      [
+        "arrayMap",
+        (params) =>
+          arrayMap((n, v) => concat(n, v), [names, values], { params }),
+      ],
+    ];
+
+  it.each(helpers)("%s names the parameters as `params` says", (fn, call) => {
+    expect(
+      renderClickhouseExpression(call(["k", "u"])).startsWith(
+        `${fn}((k, u) -> `,
+      ),
+    ).toBe(true);
+  });
+
+  // Nested parameters get the depth as suffix (`x`, then `x1`), so a custom
+  // outer `x1` would be shadowed by the default one level down.
+  it.each(helpers)(
+    "%s rejects a parameter name ending in a digit",
+    (_fn, call) => {
+      expect(() => call(["x1", "u"])).toThrow(
+        /must be a plain identifier that does not end in a digit/,
+      );
+    },
+  );
+
+  it.each(helpers)(
+    "%s rejects a parameter name given twice: the second would shadow the first",
+    (_fn, call) => {
+      expect(() => call(["k", "k"])).toThrow(
+        /Lambda parameter "k" is named twice/,
+      );
+    },
+  );
+
+  it("takes one name per array", () => {
+    arrayFilter((tag) => eb(tag, "=", literal("a")), [eb.ref("e.tags")], {
+      // @ts-expect-error -- one name per array
+      params: ["k", "u"],
+    });
+    arrayExists((tag) => eb(tag, "=", literal("a")), [eb.ref("e.tags")], {
+      // @ts-expect-error -- one name per array
+      params: ["k", "u"],
+    });
   });
 });
 
 describe("arrayExists", () => {
   it("names nested lambda parameters apart so the inner one does not shadow", () => {
     const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
-    const nested = arrayExists<string>(
-      (name) =>
-        arrayExists<string>((tag) => eb(tag, "=", name), eb.ref("e.tags")),
-      eb.ref("e.metadata_names"),
+    const nested = arrayExists(
+      (name) => arrayExists((tag) => eb(tag, "=", name), [eb.ref("e.tags")]),
+      [eb.ref("e.metadata_names")],
     );
 
     expect(renderClickhouseExpression(nested)).toBe(
       "arrayExists(x -> arrayExists(x1 -> x1 = x, e.tags), e.metadata_names)",
+    );
+  });
+
+  it("passes one parameter per array, x, y, z", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    const exists = arrayExists(
+      (name, value, occurrence) => {
+        expectTypeOf(occurrence.expressionType).toEqualTypeOf<
+          number | undefined
+        >();
+        return eb.and([eb(name, "=", value), eb(occurrence, "=", literal(1))]);
+      },
+      [
+        eb.ref("e.metadata_names"),
+        eb.ref("e.metadata_values"),
+        arrayEnumerateUniq(eb.ref("e.metadata_names")),
+      ],
+    );
+
+    expect(renderClickhouseExpression(exists)).toBe(
+      "arrayExists((x, y, z) -> (x = y and z = 1), e.metadata_names, e.metadata_values, arrayEnumerateUniq(e.metadata_names))",
+    );
+  });
+});
+
+describe("arrayFilter", () => {
+  const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+
+  it("names a nested lambda's parameters apart from the outer one", () => {
+    const nested = arrayMap(
+      (name) =>
+        arrayFilter(
+          (tag, occurrence) =>
+            eb.and([eb(tag, "!=", name), eb(occurrence, "=", literal(1))]),
+          [eb.ref("e.tags"), arrayEnumerateUniq(eb.ref("e.tags"))],
+        ),
+      [eb.ref("e.metadata_names")],
+    );
+
+    expect(renderClickhouseExpression(nested)).toBe(
+      "arrayMap(v -> arrayFilter((x1, y1) -> (x1 != v and y1 = 1), e.tags, arrayEnumerateUniq(e.tags)), e.metadata_names)",
+    );
+  });
+
+  it("types each parameter as its array's element and returns the first array's type", () => {
+    const filtered = arrayFilter(
+      (tag, occurrence) => {
+        expectTypeOf(tag.expressionType).toEqualTypeOf<string | undefined>();
+        expectTypeOf(occurrence.expressionType).toEqualTypeOf<
+          number | undefined
+        >();
+        return eb(occurrence, "=", literal(1));
+      },
+      [eb.ref("e.tags"), arrayEnumerateUniq(eb.ref("e.tags"))],
+    );
+    expectTypeOf(filtered.expressionType).toEqualTypeOf<string[] | undefined>();
+
+    arrayFilter(
+      // @ts-expect-error -- two parameters over one array
+      (tag, _occurrence) => eb(tag, "=", literal("a")),
+      [eb.ref("e.tags")],
+    );
+    arrayFilter(
+      // @ts-expect-error -- one parameter over two arrays
+      (tag) => eb(tag, "=", literal("a")),
+      [eb.ref("e.tags"), arrayEnumerateUniq(eb.ref("e.tags"))],
+    );
+    arrayFilter(
+      // @ts-expect-error -- at most three arrays
+      (tag, _b, _c, _d) => eb(tag, "=", literal("a")),
+      [eb.ref("e.tags"), eb.ref("e.tags"), eb.ref("e.tags"), eb.ref("e.tags")],
     );
   });
 });
@@ -575,8 +800,8 @@ describe("tupleElement", () => {
       renderClickhouseExpression(
         arrayMap(
           (skill) => tupleElement<string>(skill, "skillName"),
-          eb.ref("e.skills_available"),
-          "skill",
+          [eb.ref("e.skills_available")],
+          { params: ["skill"] },
         ),
       ),
     ).toBe("arrayMap(skill -> skill.skillName, e.skills_available)");
@@ -640,7 +865,7 @@ describe("assumeNotNull", () => {
             assumeNotNull(
               tupleElement<string | null>(skill, "langfuseSkillId"),
             ),
-          eb.ref("e.skills_available"),
+          [eb.ref("e.skills_available")],
         ).as("skill_ids"),
       ]);
 
@@ -691,6 +916,7 @@ describe("compiler passes in production", () => {
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
       SchemaReferencePlugin,
+      DuplicateOutputNamePlugin,
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
@@ -767,7 +993,7 @@ describe("compileClickhouseCondition", () => {
     });
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where((eb) => eb(eb.fn.sum("e.environment"), ">", 0)),
@@ -1032,6 +1258,9 @@ describe("64-bit results", () => {
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      toUnixTimestamp64Milli(eb.ref("e.start_time")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
   });
 
   it("types a result over a Nullable date as nullable", () => {
@@ -1093,6 +1322,13 @@ describe("literal", () => {
       ),
     ).toThrow(QueryCompileError);
   });
+
+  it.each([1.5, NaN, Infinity, 2 ** 53])(
+    "rejects %s as a literalInt, which writes only integer digits",
+    (value) => {
+      expect(() => literalInt(value)).toThrow(QueryCompileError);
+    },
+  );
 });
 
 describe("cast", () => {
@@ -1104,20 +1340,17 @@ describe("cast", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events as e")
       .select((eb) => [
-        arrayMap<string, number[] | string[]>(
+        arrayMap(
           (name) =>
             ifElse(
               has(eb.ref("e.tags"), name),
               cast<number[] | string[]>(
-                arrayMap<string, number>(
-                  (tag) => toFloat64(tag),
-                  eb.ref("e.tags"),
-                ),
+                arrayMap((tag) => toFloat64(tag), [eb.ref("e.tags")]),
                 scoreVariant,
               ),
               cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant),
             ),
-          eb.ref("e.metadata_names"),
+          [eb.ref("e.metadata_names")],
         ).as("scores"),
       ]);
 
@@ -1302,6 +1535,20 @@ describe("time buckets", () => {
     );
     expect(compiled).toContain(
       "select toStartOfHour(e.start_time) as h, toMonday(e.start_time) as w, toStartOfMonth(e.start_time) as m, toStartOfInterval(e.start_time, toIntervalMinute(5)) as five, arrayJoin(e.tags) as tag from",
+    );
+  });
+
+  it("renders epoch milliseconds of an aggregated date", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [
+          toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+        ]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      "select toUnixTimestamp64Milli(min(s.unit_start_time)) as fromMs from topic_facet_summaries as s where s.project_id = {p1:String}",
     );
   });
 

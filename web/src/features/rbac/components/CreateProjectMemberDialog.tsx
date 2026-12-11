@@ -1,12 +1,20 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "@langfuse/icons";
+import { Lock, Plus } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
-import { type SubmitEvent, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type SubmitEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { LockMessage } from "@/src/features/plan-locks/components/LockMessage/LockMessage";
+import { LockPopover } from "@/src/features/plan-locks/components/LockPopover/LockPopover";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
@@ -120,6 +128,8 @@ type CreateProjectMemberDialogProps = {
   organizationName: string;
   hasOnlySingleProjectAccess: boolean;
   hasProjectRoleEntitlement: boolean;
+  /** Set on Cloud when the plan lacks project roles: the field shows locked, naming the plan that has them. */
+  projectRoleLock?: ComponentProps<typeof LockMessage> | null;
   canManageOrgOwnership: boolean;
   canManageProjectOwnership: boolean;
   isAiGatewayEnabled: boolean;
@@ -152,6 +162,7 @@ export function CreateProjectMemberDialog({
   organizationName,
   hasOnlySingleProjectAccess,
   hasProjectRoleEntitlement,
+  projectRoleLock = null,
   canManageOrgOwnership,
   canManageProjectOwnership,
   isAiGatewayEnabled,
@@ -339,20 +350,34 @@ export function CreateProjectMemberDialog({
               )}
             </Form.Field>
           )}
+          {projectRoleLock &&
+            project !== undefined &&
+            !hasOnlySingleProjectAccess && (
+              <div>
+                <LockPopover message={<LockMessage {...projectRoleLock} />}>
+                  <span className="text-xs">
+                    <InlineButton
+                      icon={Lock}
+                      text="Set a project role"
+                      disabled
+                    />
+                  </span>
+                </LockPopover>
+              </div>
+            )}
           {canSetProjectRole && !isProjectRoleShown && (
             <div>
-              <Button
-                type="button"
-                variant="text"
-                size="sm"
-                icon={Plus}
-                text="Set a project role"
-                // The button goes once pressed, so the focus moves on to the addresses.
-                onClick={() => {
-                  setIsProjectRoleShown(true);
-                  focusAddresses();
-                }}
-              />
+              <span className="inline-flex text-xs">
+                <InlineButton
+                  icon={Plus}
+                  text="Set a project role"
+                  // The button goes once pressed, so the focus moves on to the addresses.
+                  onClick={() => {
+                    setIsProjectRoleShown(true);
+                    focusAddresses();
+                  }}
+                />
+              </span>
             </div>
           )}
           {(hasOnlySingleProjectAccess ||

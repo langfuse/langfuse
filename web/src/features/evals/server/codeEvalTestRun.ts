@@ -155,7 +155,10 @@ async function runCodeEvalTestForObservation(params: {
         id: params.evalTemplateId,
         name: managedTemplate.name,
         version: 1,
-        sourceCode: managedTemplate.evaluator.source,
+        sourceCode:
+          managedTemplate.evaluator.sourceByLanguage[
+            managedTemplate.evaluator.language
+          ],
         sourceCodeLanguage: managedTemplate.evaluator.language,
       };
     }

@@ -4,8 +4,10 @@
  *
  *  - `ClickHouseDatabase` — the Kysely row types (column autocomplete and typed
  *    comparisons).
- *  - `TABLE_DATA_TYPES` — the coarse runtime type per column, per table, the
- *    aggregate type-check pass consults (`typecheck.ts`).
+ *  - `REGISTRY_COLUMN_NAMES` — every column name, which no FROM/JOIN alias
+ *    may take (`shadowing.ts`).
+ *  - `NUMERIC_BIND_TYPES` — the bind types `sum()` / `avg()` accept
+ *    (`compiler.ts`).
  *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
  *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
@@ -28,7 +30,8 @@
 
 /**
  * ClickHouse column types the registry understands. Each maps to a TS row type
- * (for Kysely) and a coarse runtime category (for the type-check pass).
+ * (for Kysely), a bind type (for the compiler) and a coarse runtime category
+ * (for the `sum()` / `avg()` check).
  */
 export type ChColumnType =
   | "String"
@@ -51,7 +54,14 @@ export type ChColumnType =
   | "Map(String, Decimal(18,12))"
   | "Map(String, String)"
   | "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))"
-  | "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))";
+  | "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))"
+  | "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))"
+  | "Array(Float64)"
+  | "Array(Float32)"
+  | "Array(BFloat16)"
+  | "Nullable(Float32)"
+  | "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)"
+  | "Enum8('initial' = 1, 'online' = 2)";
 
 /** One `skills_available` element, read as an object keyed by tuple name. */
 type SkillRef = {
@@ -59,6 +69,36 @@ type SkillRef = {
   skillVersion: number | null;
   skillName: string;
 };
+
+/**
+ * One `topics.representative_summaries` element, read as an object keyed by
+ * tuple name: the facet summary that represents the topic.
+ */
+type RepresentativeSummaryRef = {
+  facet_id: string;
+  facet_version: number;
+  trace_id: string;
+  session_id: string;
+};
+
+/**
+ * Value names of an `Enum8(…)` type as the registry spells it, so the TS
+ * union follows the spelling the DDL servertest checks:
+ * `EnumNames<"Enum8('initial' = 1, 'online' = 2)">` → `"initial" | "online"`.
+ * Reads `'<name>' = <value>` entries separated by `, `; a name containing a
+ * quote is not parsed. Anything other than `Enum8(…)` → `never`.
+ */
+type EnumNames<T extends string> = T extends `Enum8(${infer Entries})`
+  ? EnumEntryNames<Entries>
+  : never;
+
+/** Names of `'a' = 1, 'b' = 2`, one entry per recursion step. */
+type EnumEntryNames<Entries extends string> =
+  Entries extends `'${infer Name}' = ${string}, ${infer Rest}`
+    ? Name | EnumEntryNames<Rest>
+    : Entries extends `'${infer Name}' = ${string}`
+      ? Name
+      : never;
 
 /**
  * Logical TS type of a column: the value a caller binds, and what a result
@@ -98,10 +138,21 @@ type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
                         ? SkillRef[]
                         : T extends "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))"
                           ? (SkillRef & { filePath: string })[]
-                          : never;
+                          : T extends "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))"
+                            ? RepresentativeSummaryRef[]
+                            : T extends
+                                  | "Array(Float64)"
+                                  | "Array(Float32)"
+                                  | "Array(BFloat16)"
+                              ? number[]
+                              : T extends "Nullable(Float32)"
+                                ? number | null
+                                : T extends `Enum8(${string})`
+                                  ? EnumNames<T>
+                                  : never;
 
-/** Coarse runtime category the aggregate type-check pass reasons about. */
-export type ColumnDataType = "string" | "number" | "date" | "array" | "map";
+/** Coarse runtime category of a column type; `NUMERIC_BIND_TYPES` keeps the `number` ones. */
+type ColumnDataType = "string" | "number" | "date" | "array" | "map";
 
 const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   String: "string",
@@ -128,6 +179,18 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
     "array",
   "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))":
     "array",
+  "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))":
+    "array",
+  "Array(Float64)": "array",
+  "Array(Float32)": "array",
+  "Array(BFloat16)": "array",
+  "Nullable(Float32)": "number",
+  // An enum reads and binds as its value name, so it aggregates like a
+  // String. ORDER BY sorts it by the numeric value: `origin DESC` puts
+  // `online` (2) before `initial` (1).
+  "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
+    "string",
+  "Enum8('initial' = 1, 'online' = 2)": "string",
 };
 
 /**
@@ -374,6 +437,11 @@ const TABLE_REGISTRY = {
       labels: "Array(String)",
       cost_details: "Map(String, Decimal(18,12))",
       metadata: "String",
+      centroid: "Array(Float64)",
+      representative_summaries:
+        "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+      parent_stable_id: "String",
+      type: "String",
     },
   }),
   // No dedup: the latest-summary key spans facet versions and is computed
@@ -394,6 +462,7 @@ const TABLE_REGISTRY = {
       trigger_type: "String",
       execution_id: "String",
       summary: "String",
+      labels: "Array(String)",
       transcript_id: "String",
       transcript_version: "String",
       transcript_bytes: "UInt32",
@@ -406,6 +475,9 @@ const TABLE_REGISTRY = {
       total_cost: "Decimal(18,12)",
       created_at: "DateTime64(3, 'UTC')",
       metadata: "String",
+      processing_state:
+        "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)",
+      embedding: "Array(BFloat16)",
     },
   }),
   // No dedup: each read keys the latest row differently (per source, per
@@ -426,6 +498,11 @@ const TABLE_REGISTRY = {
       topic_stable_id: "String",
       topic_id: "String",
       created_at: "DateTime64(3, 'UTC')",
+      unit_hash: "UInt64",
+      distance: "Nullable(Float32)",
+      runner_up_distance: "Nullable(Float32)",
+      origin: "Enum8('initial' = 1, 'online' = 2)",
+      coordinates: "Array(Float32)",
     },
   }),
   // Append-only billing ledger, one row per ingestion of a billable unit
@@ -592,36 +669,16 @@ export const UNMODELED_COLUMNS: Record<
     "ingestion_sdk_name",
     "ingestion_sdk_version",
   ],
-  // Column types the registry has no `ChColumnType` for (Enum8, float
-  // arrays, `Nullable(Float32)`, tuple arrays) and columns no Topics read
-  // selects.
-  topics: ["centroid", "representative_summaries"],
+  topics: [],
+  // The `calculated_*_cost` columns stay out until a read needs them.
   topic_facet_summaries: [
-    "processing_state",
-    "embedding",
     "calculated_input_cost",
     "calculated_output_cost",
     "calculated_total_cost",
   ],
-  topic_assignments: [
-    "unit_hash",
-    "distance",
-    "runner_up_distance",
-    "origin",
-    "coordinates",
-  ],
+  topic_assignments: [],
   billable_events: ["event_time", "event_bytes"],
 };
-
-/**
- * Coarse runtime type per column, per registry table, consumed by the aggregate
- * type-check pass: `TABLE_DATA_TYPES.scores.metadata` → `"map"`,
- * `TABLE_DATA_TYPES.topics.metadata` → `"string"`.
- */
-export const TABLE_DATA_TYPES: Record<
-  string,
-  Record<string, ColumnDataType>
-> = perTableColumns(RUNTIME_TYPE);
 
 /**
  * Column names of all registry tables together. The shadowing pass rejects a
@@ -649,7 +706,7 @@ export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
 
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
- * the coarse {@link TABLE_DATA_TYPES} category, so an integer literal compared
+ * the coarse {@link RUNTIME_TYPE} category, so an integer literal compared
  * to `value` still becomes `{p:Float64}`.
  */
 const BIND_TYPE: Record<ChColumnType, string> = {
@@ -679,7 +736,31 @@ const BIND_TYPE: Record<ChColumnType, string> = {
     "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))",
   "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))":
     "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))",
+  "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))":
+    "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+  "Array(Float64)": "Array(Float64)",
+  "Array(Float32)": "Array(Float32)",
+  "Array(BFloat16)": "Array(BFloat16)",
+  "Nullable(Float32)": "Float32",
+  // ClickHouse compares an enum to its value name, so a caller's name binds
+  // as a String. A name the enum lacks matches no row; a numeric string
+  // matches the value with that number ('3' matches 'complete').
+  "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
+    "String",
+  "Enum8('initial' = 1, 'online' = 2)": "String",
 };
+
+/**
+ * Bind types of the numeric registry column types, the ones `sum()` / `avg()`
+ * accept: `Float64` and `UInt16` are in, `Map(String, String)` is not.
+ */
+export const NUMERIC_BIND_TYPES: ReadonlySet<string> = new Set(
+  Object.values(TABLE_REGISTRY).flatMap((table) =>
+    Object.values(table.columns).flatMap((chType) =>
+      RUNTIME_TYPE[chType] === "number" ? [BIND_TYPE[chType]] : [],
+    ),
+  ),
+);
 
 /** Bind type per column, per registry table. */
 export const TABLE_BIND_TYPES: Record<

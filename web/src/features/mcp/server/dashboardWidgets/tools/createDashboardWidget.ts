@@ -5,6 +5,7 @@ import {
 } from "@langfuse/shared";
 import { metricAggregations } from "@langfuse/shared/query";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import { getWidgetImportFilterConfig } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
@@ -53,8 +54,11 @@ export const CreateDashboardWidgetBaseSchema = z.object({
   ),
   dimensions: z
     .array(z.object({ field: z.string().min(1) }))
+    .max(MAX_PIVOT_TABLE_DIMENSIONS, {
+      error: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+    })
     .describe(
-      "Breakdown dimensions. Non-pivot charts support at most one dimension.",
+      `Breakdown dimensions. Pivot tables support at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions. Non-pivot charts support at most one dimension.`,
     ),
   metrics: z
     .array(

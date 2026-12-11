@@ -4,6 +4,7 @@ import {
   isPublicApiEvaluatorType,
   toApiReadMappings,
   toPublicEvaluatorType,
+  toPublicRuleTarget,
   toStoredMappingList,
 } from "@/src/features/public-api/server/evaluation/evaluationAdapters";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
@@ -17,15 +18,18 @@ import {
 } from "./rule-schema";
 
 export function createMcpRuleService(context: ServerContext) {
-  return new RuleService(prisma, ({ action, ruleId }) =>
-    auditLog({
-      action,
-      resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: ruleId,
-      projectId: context.projectId,
-      orgId: context.orgId,
-      apiKeyId: context.apiKeyId,
-    }),
+  return new RuleService(
+    prisma,
+    ({ action, ruleId }) =>
+      auditLog({
+        action,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: ruleId,
+        projectId: context.projectId,
+        orgId: context.orgId,
+        apiKeyId: context.apiKeyId,
+      }),
+    { includeTraceTranscriptRules: true },
   );
 }
 
@@ -66,6 +70,7 @@ export function toMcpEvaluationRule(
   return EvaluationRuleResponseSchema.parse({
     id: rule.id,
     name: rule.name,
+    target: toPublicRuleTarget(rule),
     enabled: rule.enabled,
     sampling: rule.sampling,
     filter: rule.filter,

@@ -2,10 +2,10 @@ import {
   EvalTemplateType,
   EvalTargetObject,
   JobConfigState,
-  TopicsTargetObject,
   coerceLegacyEmptyMetadataFilters,
   normalizeEvaluationRuleTarget,
   type FilterState,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import {
@@ -81,7 +81,7 @@ export async function fetchEvalRules(
   }
   if (shouldFetchTranscriptRules) {
     targets.push({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       assignments: { some: transcriptAssignments },
     });
   }
@@ -116,11 +116,11 @@ export async function fetchEvalRules(
 
   for (const rule of rows) {
     const filter = coerceLegacyEmptyMetadataFilters(rule.filter) as FilterState;
-    if (rule.targetObject === TopicsTargetObject) {
+    if (rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       rules.traceTranscriptRules.push({
         ...rule,
         ruleId: rule.id,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         filter,
       });
     } else {
@@ -129,9 +129,7 @@ export async function fetchEvalRules(
         ruleId: rule.id,
         // Experiment rules schedule their root observation through the same filter path.
         ...normalizeEvaluationRuleTarget({
-          targetObject: rule.targetObject as
-            | typeof EvalTargetObject.EVENT
-            | typeof EvalTargetObject.EXPERIMENT,
+          targetObject: rule.targetObject as ObservationEvalTargetObject,
           filter,
         }),
         assignments: rule.assignments.filter((assignment) =>

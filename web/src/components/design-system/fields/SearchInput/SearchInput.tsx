@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -8,9 +7,8 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 
 const searchInputVariants = cva(
   "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-md border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
@@ -36,13 +34,14 @@ type SearchInputProps = {
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
   placeholder: string;
+  "aria-label"?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   onBlur?: (value: string) => void;
   dropdown?: {
     label: React.ReactNode;
     labelAccessory?: React.ReactNode;
-    content: React.ReactNode;
+    items: DropdownMenuItemDefinition[];
   };
 } & VariantProps<typeof searchInputVariants>;
 
@@ -53,6 +52,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       onChange,
       onSubmit,
       placeholder,
+      "aria-label": ariaLabel,
       disabled = false,
       autoFocus = false,
       onBlur,
@@ -81,6 +81,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           data-1p-ignore
           value={value}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           disabled={disabled}
           autoFocus={autoFocus}
           onChange={(event) => onChange(event.currentTarget.value)}
@@ -88,6 +89,18 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               onSubmit(value);
+            }
+            // A typed query takes the first Escape, so handlers around the
+            // field only see the key once it is empty. Layers that dismiss
+            // from a document capture listener still close on that keystroke.
+            if (
+              event.key === "Escape" &&
+              value !== "" &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              onChange("");
             }
           }}
           className="placeholder:text-muted-foreground disabled:bg-muted/50 min-w-0 flex-1 appearance-none border-0 bg-transparent py-1 pr-2 pl-0 font-mono text-xs shadow-none outline-hidden focus:border-0 focus:shadow-none focus:ring-0 focus:ring-offset-0 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-search-cancel-button]:hidden"
@@ -116,9 +129,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           </button>
         )}
         {dropdown && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <DropdownMenu
+            disabled={disabled}
+            items={dropdown.items}
+            placement="bottom-end"
+          >
+            {({ getTriggerProps }) => (
               <button
+                {...getTriggerProps()}
                 type="button"
                 disabled={disabled}
                 className="hover:bg-accent hover:text-accent-foreground flex w-30 shrink-0 items-center justify-between gap-1 px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50"
@@ -138,10 +156,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 </span>
                 <DropdownIndicator />
               </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {dropdown.content}
-            </DropdownMenuContent>
+            )}
           </DropdownMenu>
         )}
       </div>

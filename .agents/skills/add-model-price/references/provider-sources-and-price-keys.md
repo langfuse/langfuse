@@ -194,8 +194,12 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `gpt-daybreak-*-latest`. `gpt-5-chat-latest` is an existing exception.
 - **Cyber models** — `gpt-6-cyber` and `gpt-5.6-cyber` have public model pages
   and prices, so they are priced (Standard and Large Context only; neither page
-  lists Fast or Flex). `gpt-6-cyber` publishes no Large Context cache-write
-  rate, so that tier writes at its input rate.
+  lists Fast or Flex). Both price cache writes at 1.25x the tier's own input
+  rate (the 30m default), in both the Standard and Large Context tiers;
+  `gpt-6-cyber`'s own model page now publishes the Large Context cache-write
+  rate explicitly ($50/MTok 30m, $100/MTok 12h on a $40/MTok Large Context
+  input rate), confirming the same 1.25x relationship as Standard ($25/MTok on
+  $20/MTok input).
 - **Out of scope** — The deprecated `gpt-5.5-cyber-preview` and
   `gpt-5.4-cyber`, GPT-Rosalind (`gpt-rosalind-research`,
   `gpt-rosalind-discovery`, `gpt-6-rosalind`), and the open-weight `gpt-oss-*`
@@ -231,7 +235,9 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
   Thinking is billed at the output rate; pricing is flat across the full 1M
   context (no Large Context tier). All four are in `googleAIStudioModels`
-  only, pending Vertex AI lifecycle confirmation. `gemini-4-argon` stepped up
+  and `vertexAIModels`: each Vertex AI model page
+  (`docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-<name>`)
+  lists the model as GA and available on the `global` endpoint. `gemini-4-argon` stepped up
   to Carbon's rates ($4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority) on
   2026-12-01, and is now itself deprecated, routing to `gemini-4-carbon` —
   see "Scheduled Changes" for its shutdown date.
@@ -316,7 +322,7 @@ need action.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | `gemini-4-argon` shuts down, auto-routing to `gemini-4-carbon` (its price already matches Carbon's). Remove it from `googleAIStudioModels`; keep its pricing entry.                                                                                                              |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
-| 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |
+| 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`. The same batch also shuts down `gpt-5-pro`, `gpt-5-pro-2025-10-06`, `o3-pro`, and `o3-pro-2025-06-10`, which already have pricing entries but are not in `openAIModels`, so no array change is needed for them.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
 | 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |

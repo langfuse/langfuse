@@ -1,5 +1,7 @@
 import { type InferResult } from "kysely";
 
+import { type TopicAssignment, type TopicSummaryState } from "../../topics";
+
 import { getClickhouseKysely } from "./dialect";
 import { queryClickhouseAst } from "./exec";
 import {
@@ -7,6 +9,7 @@ import {
   count,
   groupArray,
   limitBy,
+  literal,
   mapKeys,
   mapValues,
   uniq,
@@ -34,7 +37,7 @@ export type Equal<A, B> =
  * - unknown column name: TS types
  * - view exposing only declared columns: TS types
  * - sum() over a String column: NOT caught by TS (Kysely's sum() argument
- *   is any ReferenceExpression) — caught by the runtime validation pass
+ *   is any ReferenceExpression) — caught by the query compiler (`assertNumericArguments`)
  * - column-name auto-complete: yes, from ClickHouseDatabase schema keys
  */
 export function schemaTypeAssertions(): void {
@@ -52,7 +55,7 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events").select((eb) => eb.fn.sum("total_cost").as("s"));
 
   // Intentionally valid at the TS layer — Kysely does not constrain sum()
-  // to numeric columns. The runtime pass in typecheck.ts rejects this.
+  // to numeric columns. compileClickhouseQuery rejects this.
   db.selectFrom("events").select((eb) => eb.fn.sum("environment").as("s"));
 
   db.selectFrom("events")
@@ -92,6 +95,68 @@ export function schemaTypeAssertions(): void {
   ];
   // @ts-expect-error skills_available elements have no filePath
   type _NoFilePath = SkillsRow["skills_available"][number]["filePath"];
+}
+
+/**
+ * Compile-time assertions that the Topics columns read as the Topics domain
+ * types. An enum's TS union is parsed from its registry spelling, which the
+ * DDL servertest holds to ClickHouse, so a value a migration adds to the
+ * enum fails here until the domain union has it too. `tsc` is the test.
+ */
+export function topicsColumnTypeAssertions(): void {
+  const db = getClickhouseKysely();
+
+  const _summaries = db
+    .selectFrom("topic_facet_summaries as s")
+    .select(["s.processing_state", "s.embedding"]);
+  type SummaryRow = InferResult<typeof _summaries>[number];
+  const _summaryRow: Equal<
+    SummaryRow,
+    { processing_state: TopicSummaryState; embedding: number[] }
+  > = true;
+
+  const _assignments = db
+    .selectFrom("topic_assignments as a")
+    .select([
+      "a.origin",
+      "a.distance",
+      "a.runner_up_distance",
+      "a.coordinates",
+      "a.unit_hash",
+    ]);
+  type AssignmentRow = InferResult<typeof _assignments>[number];
+  const _assignmentRow: Equal<
+    AssignmentRow,
+    {
+      origin: TopicAssignment["origin"];
+      distance: number | null;
+      runner_up_distance: number | null;
+      coordinates: number[];
+      unit_hash: number;
+    }
+  > = true;
+
+  const _topics = db
+    .selectFrom("topics as t")
+    .select(["t.centroid", "t.representative_summaries"]);
+  type TopicRow = InferResult<typeof _topics>[number];
+  const _topicRow: Equal<
+    TopicRow,
+    {
+      centroid: number[];
+      representative_summaries: {
+        facet_id: string;
+        facet_version: number;
+        trace_id: string;
+        session_id: string;
+      }[];
+    }
+  > = true;
+
+  db.selectFrom("topic_facet_summaries as s")
+    .select("s.trace_id")
+    // @ts-expect-error an enum column compares to one of its value names
+    .where("s.processing_state", "=", "finished");
 }
 
 /**
@@ -207,4 +272,39 @@ export async function queryClickhouseAstTypeAssertions(): Promise<void> {
     .select(["e.span_id as id", "e.start_time"]);
   const rows = await queryClickhouseAst(builder, { projectId: "p" });
   const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
+}
+
+/**
+ * `literal` inlines its value into the SQL text, so it takes only literal
+ * types; a value typed `string`, `number` or `boolean` could be request data.
+ */
+export function literalTypeAssertions(
+  input: string,
+  amount: number,
+  flag: boolean,
+): void {
+  const LEVELS = ["ERROR", "WARNING"] as const;
+  const unit = "day" as "day" | "hour";
+  literal("ERROR");
+  literal(25);
+  literal(true);
+  literal(null);
+  literal(unit);
+  LEVELS.map((level) => literal(level));
+  // @ts-expect-error a `string` could be request data
+  literal(input);
+  // @ts-expect-error a `number` could be request data
+  literal(amount);
+  // @ts-expect-error a `boolean` is no literal type
+  literal(flag);
+  // @ts-expect-error a template string widens to `string`
+  literal(`${input}`);
+  // @ts-expect-error a template literal type holds many values
+  literal(`x${input}` as const);
+  // @ts-expect-error a branded string holds many values
+  literal(input as string & { __brand: "Id" });
+  // @ts-expect-error an intrinsic string type holds many values
+  literal(input.toUpperCase() as Uppercase<string>);
+  // @ts-expect-error one open member makes the whole union open
+  literal(input as "a" | `x${string}`);
 }

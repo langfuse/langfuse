@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { createSessionCache } from "../../cache/createSessionCache";
 
 type TemporaryCredentials = Awaited<
   ReturnType<ReturnType<typeof fromTemporaryCredentials>>
@@ -9,13 +10,6 @@ type TemporaryCredentials = Awaited<
 
 // Role chaining caps sessions at one hour.
 const SESSION_DURATION_SECONDS = 3600;
-export const REFRESH_MARGIN_MS = 10 * 60 * 1000;
-const MAX_CACHED_SESSIONS = 10_000;
-export const FAILURE_BACKOFF_MS = 30 * 1000;
-// Callers presign URLs that live up to 5 minutes, so a session must outlive
-// them. A session closer to expiry than this is not served, even while its
-// refresh is pending or backing off.
-export const MIN_REMAINING_MS = 6 * 60 * 1000;
 
 // A stalled STS call would otherwise hold the shared in-flight refresh forever.
 const STS_CLIENT_CONFIG = {
@@ -30,127 +24,8 @@ export function generateCustomerRoleExternalId() {
   return `lf-${randomBytes(16).toString("hex")}`;
 }
 
-function needsRefresh(
-  credentials: TemporaryCredentials,
-  refreshMarginMs = REFRESH_MARGIN_MS,
-) {
-  return (
-    credentials.expiration !== undefined &&
-    credentials.expiration.getTime() - Date.now() < refreshMarginMs
-  );
-}
-
-function isTooCloseToExpiry(
-  credentials: TemporaryCredentials,
-  minRemainingMs = MIN_REMAINING_MS,
-) {
-  return (
-    credentials.expiration !== undefined &&
-    credentials.expiration.getTime() - Date.now() < minRemainingMs
-  );
-}
-
-type CacheEntry = {
-  version: string;
-  credentials?: TemporaryCredentials;
-  inFlight?: Promise<TemporaryCredentials>;
-  failure?: { error: unknown; retryAfter: number };
-};
-
-/**
- * Caches one session per key. Concurrent callers share the in-flight request,
- * and a new version (e.g. the integration's updatedAt) discards the old
- * session. While a refresh is pending or after it fails, callers keep the
- * previous session if it has at least MIN_REMAINING_MS left. After a failure,
- * no new refresh starts for FAILURE_BACKOFF_MS: callers keep that session or,
- * without one, get the failure, so a broken role does not cause an STS call
- * per request.
- */
-export function createSessionCache() {
-  const entries = new Map<string, CacheEntry>();
-
-  const startRefresh = ({
-    key,
-    version,
-    valid,
-    assume,
-  }: {
-    key: string;
-    version: string;
-    valid: TemporaryCredentials | undefined;
-    assume: () => Promise<TemporaryCredentials>;
-  }) => {
-    const inFlight = assume().then(
-      (credentials) => {
-        if (entries.get(key)?.inFlight === inFlight) {
-          entries.set(key, { version, credentials });
-        }
-        return credentials;
-      },
-      (error: unknown) => {
-        if (entries.get(key)?.inFlight === inFlight) {
-          entries.set(key, {
-            version,
-            credentials: valid,
-            failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
-          });
-        }
-        throw error;
-      },
-    );
-    // Callers served from the previous session do not await the refresh.
-    inFlight.catch(() => {});
-    return inFlight;
-  };
-
-  const store = (key: string, entry: CacheEntry) => {
-    entries.delete(key);
-    if (entries.size >= MAX_CACHED_SESSIONS) {
-      const oldestKey = entries.keys().next().value;
-      if (oldestKey !== undefined) entries.delete(oldestKey);
-    }
-    entries.set(key, entry);
-  };
-
-  return async (
-    key: string,
-    version: string,
-    assume: () => Promise<TemporaryCredentials>,
-    options?: { refreshMarginMs?: number; minRemainingMs?: number },
-  ) => {
-    const entry = entries.get(key);
-    const current = entry?.version === version ? entry : undefined;
-    const valid = getValidCredentials(current, options?.minRemainingMs);
-
-    if (valid && !needsRefresh(valid, options?.refreshMarginMs)) return valid;
-    if (current?.inFlight) return valid ?? current.inFlight;
-    if (isBackingOff(current)) {
-      if (valid) return valid;
-      throw current?.failure?.error;
-    }
-
-    const inFlight = startRefresh({ key, version, valid, assume });
-    store(key, { version, credentials: valid, inFlight });
-    return valid ?? inFlight;
-  };
-}
-
-function getValidCredentials(
-  entry: CacheEntry | undefined,
-  minRemainingMs = MIN_REMAINING_MS,
-) {
-  return entry?.credentials &&
-    !isTooCloseToExpiry(entry.credentials, minRemainingMs)
-    ? entry.credentials
-    : undefined;
-}
-
-function isBackingOff(entry: CacheEntry | undefined) {
-  return entry?.failure !== undefined && Date.now() < entry.failure.retryAfter;
-}
-
-const crossAccountRoleSessions = createSessionCache();
-const customerRoleSessions = createSessionCache();
+const crossAccountRoleSessions = createSessionCache<TemporaryCredentials>();
+const customerRoleSessions = createSessionCache<TemporaryCredentials>();
 
 /**
  * Failure to assume Langfuse's own cross-account role, or none is configured. This is

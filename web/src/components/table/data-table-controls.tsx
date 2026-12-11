@@ -1,5 +1,5 @@
 /* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/no-margin-on-root-elements */
 import {
   type default as React,
   useContext,
@@ -8,15 +8,8 @@ import {
   useRef,
   useCallback,
 } from "react";
-import { ScrollArea } from "@/src/components/ui/scroll-area";
+import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
 import {
   facetNameRank,
   getFacetSummary,
@@ -42,8 +35,6 @@ import {
   Plus,
   UnfoldVertical,
   X,
-  X as IconX,
-  Search,
   WandSparkles,
   InfoIcon,
 } from "@langfuse/icons";
@@ -62,6 +53,10 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
+import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import type {
@@ -605,7 +600,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -629,7 +623,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -653,7 +646,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -1169,51 +1161,19 @@ export function DataTableControls({
           // against the field. pb-2.5 + the header's own 6px = 16px below
           // the field, at rest and scrolled alike.
           <div className="bg-surface shrink-0 px-3 pt-0.5 pb-2.5">
-            <div className="relative">
-              <Search
-                size="base"
-                color="muted"
-                __rawClassName="absolute top-1/2 left-2 -translate-y-1/2"
-              />
-              <Input
-                placeholder="Search filters"
-                aria-label="Search filters"
-                value={facetSearch}
-                onChange={(event) => {
-                  setFacetSearch(event.target.value);
-                  noteFacetSearch("facet_list", event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  // Escape clears the query; only once it is empty does it
-                  // reach the collapse-on-Escape chrome around it. Inside the
-                  // mobile Filters sheet the sheet still closes on the same
-                  // keystroke — Radix dismisses from a document capture-phase
-                  // listener, which no handler inside the tree can get ahead
-                  // of — so the clear button always works where this cannot.
-                  if (event.key === "Escape" && facetSearch !== "") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setFacetSearch("");
-                    noteFacetSearch("facet_list", "");
-                  }
-                }}
-                className="h-8 pr-6 pl-7 font-mono text-xs"
-              />
-              {facetSearch !== "" && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setFacetSearch("");
-                    noteFacetSearch("facet_list", "");
-                  }}
-                  aria-label="Clear filter search"
-                  className="absolute top-1/2 right-0.5 h-5 w-5 -translate-y-1/2"
-                >
-                  <IconX size="base" color="default" />
-                </Button>
-              )}
-            </div>
+            <SearchInput
+              placeholder="Search filters"
+              aria-label="Search filters"
+              value={facetSearch}
+              onChange={(query) => {
+                setFacetSearch(query);
+                noteFacetSearch("facet_list", query);
+              }}
+              onSubmit={(query) => {
+                setFacetSearch(query);
+                noteFacetSearch("facet_list", query);
+              }}
+            />
           </div>
         )}
         {layout === "inline" ? (
@@ -1233,11 +1193,7 @@ export function DataTableControls({
           </div>
         ) : (
           <ScrollArea
-            // contain:paint — during handle drags the browser (notably
-            // Firefox) can leave stale fragments of the sticky headers
-            // painted outside the shrinking panel; paint containment pins
-            // every layer inside the scroll root.
-            className="min-h-0 flex-1 [contain:paint]"
+            layout="facetPanel"
             ref={scrollRootRef}
             onFocusCapture={(event) => {
               lastFocusedRef.current = event.target as HTMLElement;
@@ -1320,7 +1276,6 @@ interface KeyValueFacetProps extends BaseFacetProps {
   displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface NumericKeyValueFacetProps extends BaseFacetProps {
@@ -1328,7 +1283,6 @@ interface NumericKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: NumericKeyValueFilterEntry[];
   onChange: (filters: NumericKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface BooleanKeyValueFacetProps extends BaseFacetProps {
@@ -1336,7 +1290,6 @@ interface BooleanKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: BooleanKeyValueFilterEntry[];
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface StringKeyValueFacetProps extends BaseFacetProps {
@@ -1352,12 +1305,12 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
 const FilterAccordionItemPrimitive = AccordionPrimitive.Item;
 
 const FilterAccordionContent = ({
-  className,
   children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) => (
-  <AccordionPrimitive.Content className="overflow-hidden text-sm" {...props}>
-    <div className={cn("pt-1 pb-2", className)}>{children}</div>
+}: {
+  children: React.ReactNode;
+}) => (
+  <AccordionPrimitive.Content className="overflow-hidden text-sm">
+    <div className="pt-1 pb-2">{children}</div>
   </AccordionPrimitive.Content>
 );
 
@@ -1456,7 +1409,7 @@ function FilterAccordionItem({
           </FacetHeader>
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
-      <FilterAccordionContent className="pb-2">
+      <FilterAccordionContent>
         <fieldset
           disabled={isDisabled}
           className={cn(
@@ -1907,7 +1860,6 @@ function KeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: KeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1934,7 +1886,7 @@ function KeyValueFacet({
           displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1957,7 +1909,6 @@ function NumericKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: NumericKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1982,7 +1933,7 @@ function NumericKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -2005,7 +1956,6 @@ function BooleanKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: BooleanKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2030,7 +1980,7 @@ function BooleanKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -2138,49 +2088,32 @@ function TextFilterSection({
     <div className="space-y-2">
       {/* Operator picker */}
       <div className="px-3">
-        <Select
+        <SelectInput
           value={selectedOperator}
-          onValueChange={(operator) =>
-            setSelectedOperator(operator as "contains" | "does not contain")
-          }
-        >
-          <SelectTrigger className="h-7 w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="contains" className="text-xs">
-              contains
-            </SelectItem>
-            <SelectItem value="does not contain" className="text-xs">
-              does not contain
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          onValueChange={setSelectedOperator}
+          placeholder="Operator"
+          aria-label="Operator"
+          options={[
+            { value: "contains", label: "contains" },
+            { value: "does not contain", label: "does not contain" },
+          ]}
+        />
       </div>
 
       {/* Input + Add button */}
       <div className="flex items-center gap-2 px-3">
-        <Input
+        <FilterValueInput
           value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              handleAdd();
-            }
-          }}
+          onChange={setInputValue}
+          onSubmit={handleAdd}
           placeholder="Enter value..."
-          className="h-7 flex-1 text-xs"
         />
-        <Button
-          size="sm"
+        <DsButton
           variant="ghost"
+          text="Add"
           onClick={handleAdd}
           disabled={inputValue.length === 0}
-          className="h-7 shrink-0 px-2 text-xs"
-        >
-          Add
-        </Button>
+        />
       </div>
 
       {/* Active filters list */}
