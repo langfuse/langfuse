@@ -36,7 +36,7 @@ import { GatewayMcpToolTypeBadge } from "./components/GatewayMcpToolTypeBadge/Ga
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const DEFAULT_PAGE_SIZE = 25;
 
-const TYPE_FILTERS: ReadonlyArray<{
+const CORE_TYPE_FILTERS: ReadonlyArray<{
   value: GatewayMcpToolTypeFilter;
   label: string;
 }> = [
@@ -76,9 +76,13 @@ export function GatewayMcpServerToolsTab({
     searchQuery: "",
     typeFilter: "all",
   });
+  const effectiveTypeFilter =
+    typeFilter === "unspecified" && counts.unspecified === 0
+      ? "all"
+      : typeFilter;
   const { filteredTools } = filterGatewayMcpTools(tools, {
     searchQuery,
-    typeFilter,
+    typeFilter: effectiveTypeFilter,
   });
 
   const lastPageIndex = Math.max(
@@ -95,6 +99,13 @@ export function GatewayMcpServerToolsTab({
   const showRefreshErrorBanner =
     !showLoading && error !== null && tools.length > 0;
   const showEmptyState = !showLoading && tools.length === 0;
+  const typeFilterOptions =
+    counts.unspecified > 0
+      ? [
+          ...CORE_TYPE_FILTERS,
+          { value: "unspecified" as const, label: "Unspecified" },
+        ]
+      : CORE_TYPE_FILTERS;
 
   const tableData: AsyncTableData<GatewayMcpTool[]> = showLoading
     ? { status: "loading" }
@@ -143,13 +154,16 @@ export function GatewayMcpServerToolsTab({
             />
           </div>
           <div className="overflow-x-auto">
-            <Tabs value={typeFilter} onValueChange={handleTypeFilterChange}>
+            <Tabs
+              value={effectiveTypeFilter}
+              onValueChange={handleTypeFilterChange}
+            >
               <Tabs.List
                 variant="inset"
                 size="md"
                 aria-label="Filter by tool type"
               >
-                {TYPE_FILTERS.map((option) => (
+                {typeFilterOptions.map((option) => (
                   <Tabs.Trigger
                     key={option.value}
                     value={option.value}
@@ -391,9 +405,12 @@ function buildToolColumns(
       minSize: 110,
       enableResizing: false,
       loadingCell: <SkeletonText length={10} />,
-      renderCell: (_type, { row }) => (
-        <GatewayMcpToolTypeBadge type={row.original.type} />
-      ),
+      renderCell: (_type, { row }) =>
+        row.original.type === "unspecified" ? (
+          <EmptyValue />
+        ) : (
+          <GatewayMcpToolTypeBadge type={row.original.type} />
+        ),
     }),
   ];
 }
@@ -403,6 +420,7 @@ function isToolTypeFilter(value: string): value is GatewayMcpToolTypeFilter {
     value === "all" ||
     value === "read_only" ||
     value === "write" ||
-    value === "destructive"
+    value === "destructive" ||
+    value === "unspecified"
   );
 }

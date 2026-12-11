@@ -37,6 +37,12 @@ const SAMPLE_TOOLS: GatewayMcpTool[] = [
       { name: "branch", type: "string", description: null, required: true },
     ],
   },
+  {
+    name: "custom_action",
+    description: "Runs an unannotated helper.",
+    type: "unspecified",
+    parameters: [],
+  },
 ];
 
 describe("filterGatewayMcpTools", () => {
@@ -46,10 +52,11 @@ describe("filterGatewayMcpTools", () => {
       typeFilter: "all",
     });
     expect(byParam.counts).toEqual({
-      all: 3,
+      all: 4,
       read_only: 1,
       write: 1,
       destructive: 1,
+      unspecified: 1,
     });
     expect(byParam.filteredTools.map((tool) => tool.name)).toEqual([
       "search_repositories",
@@ -64,11 +71,11 @@ describe("filterGatewayMcpTools", () => {
     ]);
 
     const byDescription = filterGatewayMcpTools(SAMPLE_TOOLS, {
-      searchQuery: "repository",
-      typeFilter: "write",
+      searchQuery: "unannotated",
+      typeFilter: "unspecified",
     });
     expect(byDescription.filteredTools.map((tool) => tool.name)).toEqual([
-      "create_issue",
+      "custom_action",
     ]);
   });
 });
