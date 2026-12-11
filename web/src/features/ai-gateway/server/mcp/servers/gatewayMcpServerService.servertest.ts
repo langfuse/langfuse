@@ -2,7 +2,7 @@ import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { describe, expect, it } from "vitest";
 
-import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/gatewayMcpServerService";
+import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpServerNameSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 

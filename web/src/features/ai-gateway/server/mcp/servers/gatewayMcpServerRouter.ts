@@ -5,7 +5,7 @@ import {
   requireGatewayMcpAdmin,
   requireGatewayMcpRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
-import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/gatewayMcpServerService";
+import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import {
   GatewayMcpCapabilitySchema,
   GatewayMcpServerNameSchema,

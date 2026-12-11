@@ -13,7 +13,7 @@ import {
   createGatewayIngestionGrant,
   requireGatewayIngestionConfig,
 } from "@/src/features/ai-gateway/server/resolve/resolveService";
-import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
+import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 
 const GatewayMcpCapabilityWireSchema = z.enum([
   "tools",
