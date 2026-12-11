@@ -2,7 +2,7 @@
 
 Server-only half of the query-builder AST module: the Kysely-based ClickHouse compiler, validation passes, physical registry, execution context, and exec integration. It is internal to `packages/shared`: neither the `@langfuse/shared/src/server` barrel nor the package exports reach it (only `query-ast/schema` is exported), so web and worker reach AST reads through shared repository functions. The client-safe half (predicate AST, `FilterState` codec, semantic source registry) lives under `packages/shared/src/query-ast/`.
 
-This folder is a compile-only ClickHouse dialect on Kysely 0.29: real `OperationNode`s for ARRAY JOIN, LIMIT BY, FINAL, and metadata map subscripts; a mandatory tenancy injection pass keyed on one `projectId`; per-table dedup lowering from the registry; schema-typed selection; virtual views as WITH CTEs; catalog parity.
+This folder is a compile-only ClickHouse dialect on Kysely: real `OperationNode`s for ARRAY JOIN, LIMIT BY, FINAL, and metadata map subscripts; a mandatory tenancy injection pass keyed on one `projectId`; per-table dedup lowering from the registry; schema-typed selection; virtual views as WITH CTEs; catalog parity.
 
 Two audiences: **[Using it](#using-it)** if you are calling the compiler from a
 repository, **[Developing the dialect](#developing-the-dialect)** if you are
@@ -535,9 +535,9 @@ widening behavior.
 - `eb.fn("ch_function", [...])` — a ClickHouse function by name. The name must be on `ALLOWED_FUNCTIONS` (`functions.ts`), since a function can read a table or server state. The return type defaults to `unknown`; no arity or return checking.
 - New columns — add them to the table registry in `schema.ts` (one `defineTable` entry per relation) as queries need them. That single declaration drives the row types, the runtime column-type map, and the tenanted-table set. Take each type from the latest ClickHouse migration, `Nullable(…)` kept and `LowCardinality(T)` registered as `T`: binds take their type from it. A physical column the registry does not model is listed in `UNMODELED_COLUMNS` in `schema.ts`. `query-ast-registry-ddl.servertest.ts` fails when a migration adds a column to a registered table that is in neither, and prints the `defineTable` line to paste; model it or list it. It also fails on a declared column whose type differs from ClickHouse, and on an `UNMODELED_COLUMNS` entry that is modeled or no longer exists.
 
-### The one Kysely-internals coupling (upgrade hazard)
+### Custom node dispatch
 
-`compiler.ts` wraps Kysely's `protected readonly` `visitNode` / `nodeStack` to dispatch each `CustomNode` (`ArrayIndexNode` for `metadata[key]`, `FinalTableNode` for `FINAL`, `GroupingSetsNode` for `GROUPING SETS`, `ROLLUP` and `CUBE`, `ParametricAggregateNode` for `quantile(0.95)(x)`, `TupleSubcolumnNode` for `q.col.field`) through `compileCustomNode`, because they are not Kysely's closed `OperationNode` kinds. Kysely is pinned to **0.29.9** for this reason. Re-verify this hack on any Kysely bump; it is the single place that reaches past Kysely's documented surface. Everything else (plugins, dialect, transformer overrides) uses public or documented-protected API.
+`compiler.ts` overrides Kysely's `protected` `visitNodeImpl` hook to dispatch each `CustomNode` (`ArrayIndexNode` for `metadata[key]`, `FinalTableNode` for `FINAL`, `GroupingSetsNode` for `GROUPING SETS`, `ROLLUP` and `CUBE`, `ParametricAggregateNode` for `quantile(0.95)(x)`, `TupleSubcolumnNode` for `q.col.field`) through `compileCustomNode`, because they are not Kysely's closed `OperationNode` kinds. Every other node falls through to `super.visitNodeImpl`. This is the visitor counterpart of `OperationNodeTransformer.transformNodeImpl`, so the dialect uses only public or documented-protected Kysely API and Kysely is not pinned.
 
 ### Types are asserted at compile time
 

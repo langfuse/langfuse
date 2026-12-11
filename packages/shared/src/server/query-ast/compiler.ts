@@ -433,31 +433,24 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   /** Placeholders are named `<paramPrefix>1`, `<paramPrefix>2`, … */
   constructor(private readonly paramPrefix = "p") {
     super();
-    // A `CustomNode` (nodes.ts) is a kind Kysely's dispatch cannot reach and
-    // Kysely has no public hook to register one, so we patch its protected
-    // readonly visitNode/nodeStack to route each to `compileCustomNode`. Kysely
-    // is pinned to 0.29.9 for this; see README.md ("upgrade hazard").
-    const parentVisit = this.visitNode.bind(this);
-    // Anti-pattern: cast through `unknown` once to reassign Kysely's readonly
-    // `visitNode` and read `nodeStack`.
-    const self = this as unknown as {
-      visitNode: (node: OperationNode) => void;
-      nodeStack: OperationNode[];
-    };
-    self.visitNode = (node: OperationNode) => {
-      const custom = asCustomNode(node);
-      if (!custom) return parentVisit(node);
-      if (GroupingSetsNode.is(custom)) {
-        assertGroupingSetsPlacement(custom, self.nodeStack);
-      }
-      self.nodeStack.push(node);
-      compileCustomNode(
-        custom,
-        (child) => this.visitNode(child),
-        (sql) => this.append(sql),
-      );
-      self.nodeStack.pop();
-    };
+  }
+
+  /**
+   * Routes each `CustomNode` (nodes.ts), a kind outside Kysely's closed
+   * `OperationNode` set, to `compileCustomNode`. Kysely's `visitNode` has
+   * already pushed `node` onto `nodeStack`.
+   */
+  protected override visitNodeImpl(node: OperationNode): void {
+    const custom = asCustomNode(node);
+    if (!custom) return super.visitNodeImpl(node);
+    if (GroupingSetsNode.is(custom)) {
+      assertGroupingSetsPlacement(custom, this.nodeStack.slice(0, -1));
+    }
+    compileCustomNode(
+      custom,
+      (child) => this.visitNode(child),
+      (sql) => this.append(sql),
+    );
   }
 
   compileQuery(node: RootOperationNode, queryId: QueryId) {
@@ -1141,8 +1134,8 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   }
 
   /**
-   * Wholesale copy of Kysely's `DefaultQueryCompiler.visitSelectQuery` (kept in
-   * sync with the pinned 0.29.9) with three ClickHouse-only insertions:
+   * Wholesale copy of Kysely's `DefaultQueryCompiler.visitSelectQuery` (re-sync
+   * it on a Kysely bump) with three ClickHouse-only insertions:
    *   - the ARRAY JOIN block, emitted after JOINs and before WHERE (line ~193)
    *   - the WITH FILL block, emitted right after ORDER BY
    *   - the LIMIT BY block, emitted before LIMIT (line ~225)
