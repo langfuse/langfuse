@@ -61,6 +61,8 @@ export interface TableProps<TData> {
   enableColumnResizing?: boolean;
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
+  /** `muted` paints the header row darker than the body. */
+  headerTone?: "muted";
 }
 
 // A new empty array on every loading render counts as new data, and TanStack
@@ -72,10 +74,6 @@ const rowHeightClasses = {
   m: "h-24",
   l: "h-64",
 };
-
-function alignsToEnd(className?: string) {
-  return className?.split(/\s+/).includes("text-right") ?? false;
-}
 
 export function Table<TData extends object>({
   tableName,
@@ -99,6 +97,7 @@ export function Table<TData extends object>({
   rowHeight,
   enableColumnResizing = true,
   topBorder = true,
+  headerTone,
 }: TableProps<TData>) {
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
     if (!actions) return columns;
@@ -227,20 +226,15 @@ export function Table<TData extends object>({
                       aria-sort={ariaSort}
                       className={twMerge(
                         clsx(
-                          "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          "group text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          headerTone === "muted" ? "bg-muted" : "bg-surface",
                           column.headerClassName,
                           column.hideBelowMd && "hidden md:table-cell",
                         ),
                       )}
                       style={{ width: header.getSize() }}
                     >
-                      <div
-                        className={clsx(
-                          "flex min-w-0 items-center select-none",
-                          alignsToEnd(column.headerClassName) &&
-                            "w-full justify-end",
-                        )}
-                      >
+                      <div className="flex min-w-0 items-center select-none">
                         {!header.isPlaceholder && !isSortable && (
                           <span
                             className="truncate leading-normal"
@@ -457,8 +451,6 @@ export function Table<TData extends object>({
                           <div
                             className={clsx(
                               "flex min-w-0 items-center",
-                              alignsToEnd(column.cellClassName) &&
-                                "w-full justify-end",
                               rowHeight === "s" && "h-8",
                               rowHeight === "m" && "h-20",
                               rowHeight === "l" && "h-60",

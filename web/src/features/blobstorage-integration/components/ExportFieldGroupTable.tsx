@@ -23,15 +23,6 @@ const ExportFieldGroupTableContext =
     onToggle: () => undefined,
   });
 
-function fieldCount(columns: string): string {
-  const fields = columns
-    .split(", ")
-    .map((field) => field.trim())
-    .filter((field) => field.length > 0 && !field.includes(" "));
-  if (fields.length === 0) return "—";
-  return String(fields.length);
-}
-
 function IncludeCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
   const table = use(ExportFieldGroupTableContext);
   const { required, value, label } = row.original;
@@ -50,12 +41,6 @@ function IncludeCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
         }
       />
     </div>
-  );
-}
-
-function FieldCountCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
-  return (
-    <span className="tabular-nums">{fieldCount(row.original.columns)}</span>
   );
 }
 
@@ -84,17 +69,6 @@ const columns: ColumnDef<ExportFieldGroupRow>[] = [
     minSize: 240,
     enableResizing: false,
   }),
-  {
-    id: "fieldCount",
-    header: "Fields",
-    size: 72,
-    minSize: 64,
-    maxSize: 80,
-    enableResizing: false,
-    headerClassName: "text-right",
-    cellClassName: "text-right",
-    cell: FieldCountCell,
-  },
 ];
 
 export function ExportFieldGroupTable({
@@ -108,15 +82,14 @@ export function ExportFieldGroupTable({
 }) {
   return (
     <ExportFieldGroupTableContext value={{ selected, onToggle }}>
-      <div className="px-2">
-        <Table
-          tableName="export field groups"
-          columns={columns}
-          data={{ status: "success", data: rows }}
-          enableColumnResizing={false}
-          topBorder={false}
-        />
-      </div>
+      <Table
+        tableName="export field groups"
+        columns={columns}
+        data={{ status: "success", data: rows }}
+        enableColumnResizing={false}
+        topBorder={false}
+        headerTone="muted"
+      />
     </ExportFieldGroupTableContext>
   );
 }
