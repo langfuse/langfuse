@@ -175,8 +175,11 @@ export const ObservationDetailViewHeader = memo(
             observation.startTime,
           ),
         });
-        if (typeof router.query.agent === "string") {
-          for (const key of ["filter", "search", "searchType"]) {
+        if (
+          typeof router.query.agent === "string" ||
+          router.query.isAgentRun === "true"
+        ) {
+          for (const key of ["filter", "search", "searchType", "isAgentRun"]) {
             const value = router.query[key];
             if (typeof value === "string") query.set(key, value);
             else if (Array.isArray(value))
