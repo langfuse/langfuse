@@ -98,7 +98,11 @@ describe("toApiAccessScope", () => {
   it("500s an unmappable principal kind", () => {
     expect(() =>
       toApiAccessScope(
-        { kind: "user", userId: "u_1", organizations: [] },
+        {
+          kind: "user",
+          user: { id: "u_1", name: null, email: null },
+          organizations: [],
+        },
         { orgId: "org_1", projectId: null },
       ),
     ).toThrow(InternalServerError);

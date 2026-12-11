@@ -3,6 +3,7 @@ import {
   type ApiKeyScope,
   type Prisma,
   type PrismaClient,
+  type User,
   prisma as defaultPrisma,
 } from "@langfuse/shared/src/db";
 import {
@@ -64,6 +65,8 @@ export class ContextResolver {
           return this.resolveAdmin();
         case "ephemeral":
           return await this.resolveEphemeral(params);
+        case "session":
+          return await this.resolveSession(params);
         case "publicKey":
         case "privateKey":
           return await this.resolveApiKey(params);
@@ -107,6 +110,23 @@ export class ContextResolver {
         ],
       },
     };
+  }
+
+  /** resolveSession binds a signed-in user to their orgs and readable projects */
+  private async resolveSession({ user }: SessionCredential): Promise<Resolved> {
+    const policies = [await getPoliciesForUser(this.prisma, user.id)];
+    const organizations = user.organizationMemberships.map((membership) =>
+      withProjectReadAccess(
+        policies,
+        toPrincipalOrganization(membership.organization),
+      ),
+    );
+    const principal: Principal = {
+      kind: "user",
+      user: { id: user.id, name: user.name, email: user.email },
+      organizations,
+    };
+    return { success: true, context: { principal, policies } };
   }
 
   /** resolveApiKey materializes an api key's context from its org and stored roles. */
@@ -309,6 +329,9 @@ function tenantOf(
 /** credentialLabel names a credential in diagnostics by its id, never its secret. */
 function credentialLabel(params: ResolveContextParams): string {
   if ("apiKey" in params) return `api key ${params.apiKey.id}`;
+  if (params.authorization === "session") {
+    return `session of user ${params.user.id}`;
+  }
   if ("userId" in params)
     return `ephemeral credential of user ${params.userId}`;
   return "the admin key";
@@ -328,7 +351,7 @@ function boundResourceFor(
   return { orgId: org.orgId, projectId: apiKey.projectId! };
 }
 
-/** toPrincipalOrganization derives an org's `PrincipalOrganization` caps and liveness from its raw row. */
+/** toPrincipalOrganization maps an org row to its PrincipalOrganization */
 function toPrincipalOrganization(
   org: OrganizationWithProjects,
 ): PrincipalOrganization {
@@ -344,6 +367,22 @@ function toPrincipalOrganization(
   };
 }
 
+/** withProjectReadAccess keeps the org's projects the policies grant project:read on */
+function withProjectReadAccess(
+  policies: Policy[][],
+  org: PrincipalOrganization,
+): PrincipalOrganization {
+  const tenant = OrganizationId(org.orgId);
+  return {
+    ...org,
+    projectIds: org.projectIds.filter(
+      (projectId) =>
+        authorize({ policies }, tenant, "project:read", ProjectId(projectId))
+          .success,
+    ),
+  };
+}
+
 /** getCloudConfig parses an org's raw cloud-config json, or undefined when unset. */
 function getCloudConfig(
   org: OrganizationWithProjects,
@@ -351,10 +390,11 @@ function getCloudConfig(
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
 }
 
-/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, or the admin key. */
+/** ResolveContextParams is a verified credential */
 export type ResolveContextParams =
   | ApiKeyCredential
   | EphemeralCredential
+  | SessionCredential
   | AdminCredential;
 
 /** ApiKeyCredential is a verified api key with how it was presented. */
@@ -370,6 +410,14 @@ export type EphemeralCredential = {
   userId: string;
   actions: Action[];
   resources: ResourceId[];
+};
+
+/** SessionCredential is a signed-in user with their org memberships */
+export type SessionCredential = {
+  authorization: "session";
+  user: Pick<User, "id" | "name" | "email"> & {
+    organizationMemberships: { organization: OrganizationWithProjects }[];
+  };
 };
 
 /** AdminCredential is the verified self-host admin key. */
