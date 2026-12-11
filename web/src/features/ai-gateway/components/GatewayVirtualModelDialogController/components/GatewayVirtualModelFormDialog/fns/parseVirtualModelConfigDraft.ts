@@ -109,6 +109,8 @@ function isDefaultFallbackTags(tags: readonly string[]): boolean {
   );
 }
 
+type ParamTree = Map<string, ParamTree | GatewayVirtualModelJsonValue>;
+
 function parseBodyRules(
   rules: readonly VirtualModelBodyRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
@@ -117,8 +119,8 @@ function parseBodyRules(
   overrideParams?: Record<string, GatewayVirtualModelJsonValue>;
   dropParams: string[];
 } {
-  const defaultParams: Record<string, GatewayVirtualModelJsonValue> = {};
-  const overrideParams: Record<string, GatewayVirtualModelJsonValue> = {};
+  const defaultTree: ParamTree = new Map();
+  const overrideTree: ParamTree = new Map();
   const dropParams: string[] = [];
 
   for (const rule of rules) {
@@ -146,9 +148,9 @@ function parseBodyRules(
       }
       continue;
     }
-    const targetMap = rule.op === "default" ? defaultParams : overrideParams;
-    const pathError = insertAtDotPath(
-      targetMap,
+    const targetTree = rule.op === "default" ? defaultTree : overrideTree;
+    const pathError = insertIntoParamTree(
+      targetTree,
       path,
       parsedValue as GatewayVirtualModelJsonValue,
     );
@@ -159,15 +161,15 @@ function parseBodyRules(
 
   return {
     defaultParams:
-      Object.keys(defaultParams).length > 0 ? defaultParams : undefined,
+      defaultTree.size > 0 ? paramTreeToRecord(defaultTree) : undefined,
     overrideParams:
-      Object.keys(overrideParams).length > 0 ? overrideParams : undefined,
+      overrideTree.size > 0 ? paramTreeToRecord(overrideTree) : undefined,
     dropParams,
   };
 }
 
-function insertAtDotPath(
-  root: Record<string, GatewayVirtualModelJsonValue>,
+function insertIntoParamTree(
+  root: ParamTree,
   path: string,
   value: GatewayVirtualModelJsonValue,
 ): string | null {
@@ -187,24 +189,34 @@ function insertAtDotPath(
   let current = root;
   for (let index = 0; index < segments.length - 1; index++) {
     const segment = segments[index]!;
-    const existing = current[segment];
+    const existing = current.get(segment);
     if (existing === undefined) {
-      const next: Record<string, GatewayVirtualModelJsonValue> = {};
-      current[segment] = next;
+      const next: ParamTree = new Map();
+      current.set(segment, next);
       current = next;
-    } else if (
-      existing !== null &&
-      typeof existing === "object" &&
-      !Array.isArray(existing)
-    ) {
+    } else if (existing instanceof Map) {
       current = existing;
     } else {
       return `Conflicting rules for parameter path: ${path}`;
     }
   }
   const leaf = segments[segments.length - 1]!;
-  current[leaf] = value;
+  if (current.get(leaf) instanceof Map) {
+    return `Conflicting rules for parameter path: ${path}`;
+  }
+  current.set(leaf, value);
   return null;
+}
+
+function paramTreeToRecord(
+  tree: ParamTree,
+): Record<string, GatewayVirtualModelJsonValue> {
+  return Object.fromEntries(
+    Array.from(tree.entries(), ([key, node]) => [
+      key,
+      node instanceof Map ? paramTreeToRecord(node) : node,
+    ]),
+  );
 }
 
 function parseOptionalInteger(
@@ -255,7 +267,7 @@ function parseHeaderRules(
 ):
   | { set?: Record<string, string>; remove?: string[]; forward?: string[] }
   | undefined {
-  const set: Record<string, string> = {};
+  const setEntries: [string, string][] = [];
   const seenSet = new Set<string>();
   const remove: string[] = [];
   const forward: string[] = [];
@@ -274,7 +286,7 @@ function parseHeaderRules(
         continue;
       }
       seenSet.add(lower);
-      set[name] = rule.value;
+      setEntries.push([name, rule.value]);
     } else if (rule.op === "remove") {
       remove.push(name);
     } else {
@@ -283,11 +295,11 @@ function parseHeaderRules(
   }
 
   const hasAny =
-    Object.keys(set).length > 0 || remove.length > 0 || forward.length > 0;
+    setEntries.length > 0 || remove.length > 0 || forward.length > 0;
   if (!hasAny) return undefined;
 
   return {
-    ...(Object.keys(set).length > 0 ? { set } : {}),
+    ...(setEntries.length > 0 ? { set: Object.fromEntries(setEntries) } : {}),
     ...(remove.length > 0 ? { remove } : {}),
     ...(forward.length > 0 ? { forward } : {}),
   };
