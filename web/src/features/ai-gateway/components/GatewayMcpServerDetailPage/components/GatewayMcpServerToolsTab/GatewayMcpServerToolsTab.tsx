@@ -177,8 +177,10 @@ export function GatewayMcpServerToolsTab({
   );
 
   const syncedLabel = formatGatewayMcpSyncedAt(syncedAt);
-  const showErrorEmptyState =
-    !isLoading && error !== null && tools.length === 0;
+  const showLoading = isLoading || (isRefreshing && tools.length === 0);
+  const showRefreshErrorBanner =
+    !showLoading && error !== null && tools.length > 0;
+  const showEmptyState = !showLoading && tools.length === 0;
   const typeFilterOptions =
     counts.unspecified > 0
       ? [
@@ -187,7 +189,7 @@ export function GatewayMcpServerToolsTab({
         ]
       : CORE_TYPE_FILTERS;
 
-  const tableData: AsyncTableData<GatewayMcpTool[]> = isLoading
+  const tableData: AsyncTableData<GatewayMcpTool[]> = showLoading
     ? { status: "loading" }
     : { status: "success", data: pageRows };
 
@@ -216,23 +218,8 @@ export function GatewayMcpServerToolsTab({
         </Banner>
       ) : null}
 
-      {error ? (
-        <Banner
-          variant="warning"
-          title="Could not sync tools from server"
-          actions={
-            canManage && tools.length === 0
-              ? [
-                  {
-                    text: "Refresh",
-                    icon: RefreshCw,
-                    disabled: isRefreshing,
-                    onClick: onRefresh,
-                  },
-                ]
-              : undefined
-          }
-        >
+      {showRefreshErrorBanner ? (
+        <Banner variant="warning" title="Could not refresh tools">
           <span className="ph-no-capture">{error}</span>
         </Banner>
       ) : null}
@@ -263,7 +250,7 @@ export function GatewayMcpServerToolsTab({
                     key={option.value}
                     value={option.value}
                     label={option.label}
-                    count={isLoading ? undefined : counts[option.value]}
+                    count={showLoading ? undefined : counts[option.value]}
                   />
                 ))}
               </Tabs.List>
@@ -298,21 +285,13 @@ export function GatewayMcpServerToolsTab({
         </div>
       </div>
 
-      {showErrorEmptyState ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border px-6 py-12 text-center">
-          <p className="text-muted-foreground text-sm">
-            No cached tools are available for this MCP server.
-          </p>
-          {canManage ? (
-            <Button
-              variant="outline"
-              icon={RefreshCw}
-              text="Refresh tools"
-              loading={isRefreshing}
-              onClick={onRefresh}
-            />
-          ) : null}
-        </div>
+      {showEmptyState ? (
+        <ToolsEmptyState
+          error={error}
+          canManage={canManage}
+          isRefreshing={isRefreshing}
+          onRefresh={onRefresh}
+        />
       ) : (
         <div className="flex min-h-64 flex-1 flex-col">
           <TableCardContainer height="fill">
@@ -320,13 +299,9 @@ export function GatewayMcpServerToolsTab({
               tableName="gateway-mcp-tools"
               columns={COLUMNS}
               data={tableData}
-              noResultsMessage={
-                tools.length === 0
-                  ? "This MCP server does not expose any tools."
-                  : "No tools match the current filters."
-              }
+              noResultsMessage="No tools match the current filters."
             />
-            {!isLoading && filteredTools.length > 0 ? (
+            {!showLoading && filteredTools.length > 0 ? (
               <PaginationBar
                 mode="offset"
                 totalCount={filteredTools.length}
@@ -341,6 +316,51 @@ export function GatewayMcpServerToolsTab({
           </TableCardContainer>
         </div>
       )}
+    </div>
+  );
+}
+
+type ToolsEmptyStateProps = {
+  error: string | null;
+  canManage: boolean;
+  isRefreshing: boolean;
+  onRefresh: () => void;
+};
+
+function ToolsEmptyState({
+  error,
+  canManage,
+  isRefreshing,
+  onRefresh,
+}: ToolsEmptyStateProps) {
+  if (error !== null) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 rounded-lg border px-6 py-12 text-center">
+        <p className="text-foreground text-sm font-bold">
+          Could not load tools
+        </p>
+        <p className="ph-no-capture text-muted-foreground max-w-md text-sm">
+          {error}
+        </p>
+        {canManage ? (
+          <Button
+            variant="outline"
+            icon={RefreshCw}
+            text="Refresh"
+            loading={isRefreshing}
+            onClick={onRefresh}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-1 rounded-lg border px-6 py-12 text-center">
+      <p className="text-foreground text-sm font-bold">No tools found</p>
+      <p className="text-muted-foreground text-sm">
+        This MCP server doesn&apos;t expose any tools.
+      </p>
     </div>
   );
 }

@@ -163,7 +163,11 @@ export function GatewayMcpServerDetailPage() {
   }
 
   const { server, gatewayBaseUrl } = serverQuery.data;
-  const toolsCount = toolsQuery.data ? toolsQuery.data.tools.length : undefined;
+  const toolsCount =
+    toolsQuery.data &&
+    (toolsQuery.data.tools.length > 0 || toolsQuery.data.error === null)
+      ? toolsQuery.data.tools.length
+      : undefined;
   const tabsProps = buildDetailTabs(
     organizationId,
     server.id,
@@ -240,7 +244,9 @@ export function GatewayMcpServerDetailPage() {
         <ConnectedGatewayMcpServerToolsTab
           organizationId={organizationId}
           serverId={server.id}
-          isLoading={toolsQuery.isPending}
+          isLoading={
+            toolsQuery.isPending || (toolsQuery.isFetching && !toolsQuery.data)
+          }
           data={toolsQuery.data}
           queryError={
             toolsQuery.isError
