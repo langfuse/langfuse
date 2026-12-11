@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
-import { ArrowLeft, ArrowRight } from "@langfuse/icons";
-import { HeaderActionButton } from "@/src/components/HeaderActionButton";
+import { ChevronLeft, ChevronRight } from "@langfuse/icons";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
@@ -13,7 +12,6 @@ import {
 export function SessionTraceNavigationBar({
   position,
   total,
-  sessionHref,
   currentTraceId,
   timeline,
   onSelectTrace,
@@ -26,7 +24,6 @@ export function SessionTraceNavigationBar({
 }: {
   position: number;
   total: number;
-  sessionHref: string;
   currentTraceId: string;
   timeline: readonly SessionTraceSpan[];
   onSelectTrace?: (traceId: string) => void;
@@ -46,18 +43,12 @@ export function SessionTraceNavigationBar({
       ref={rootRef}
       className="@container/sessionnav flex min-w-0 flex-1 items-center justify-end gap-3"
     >
-      {/* Bottom padding equals the tab underline, so the text shares the tabs' baseline. */}
-      <span className="text-muted-foreground hidden shrink-0 pb-0.5 text-sm leading-none whitespace-nowrap tabular-nums @3xs/sessionnav:inline">
-        Trace {position}/{total} in{" "}
-        <Link
-          href={sessionHref}
-          className="text-link hover:text-link-hover hover:underline"
-        >
-          this session
-        </Link>
+      {/* Same line box as a tab label, lifted by the tab underline, so both share a baseline. */}
+      <span className="text-muted-foreground hidden shrink-0 pb-0.5 text-sm leading-normal whitespace-nowrap tabular-nums @3xs/sessionnav:inline">
+        {position}/{total} in this session
       </span>
       {showTrack ? (
-        <div className="hidden max-w-md min-w-0 flex-1 @sm/sessionnav:flex">
+        <div className="hidden max-w-xs min-w-0 flex-1 @sm/sessionnav:flex">
           <SessionTraceTrack
             traces={timeline.map((span) => ({
               id: span.id,
@@ -83,7 +74,7 @@ export function SessionTraceNavigationBar({
         <SessionArrow
           label="Previous trace in session"
           shortcut={["Shift", "K"]}
-          icon={<ArrowLeft size="base" />}
+          icon={<ChevronLeft size="sm" />}
           href={previousHref}
           shallow={previousShallow}
           onClick={onPrevious}
@@ -91,7 +82,7 @@ export function SessionTraceNavigationBar({
         <SessionArrow
           label="Next trace in session"
           shortcut={["Shift", "J"]}
-          icon={<ArrowRight size="base" />}
+          icon={<ChevronRight size="sm" />}
           href={nextHref}
           shallow={nextShallow}
           onClick={onNext}
@@ -116,36 +107,35 @@ function SessionArrow({
   shallow?: boolean;
   onClick?: () => void;
 }) {
-  if (!href) {
-    return (
-      <HeaderActionButton
-        label={label}
-        shortcut={shortcut}
-        icon={icon}
-        disabled={!onClick}
-        onClick={onClick}
-      />
-    );
-  }
+  const className =
+    "text-foreground-secondary hover:text-foreground-secondary h-6 w-6";
   return (
     <Tooltip label={label} shortcut={{ keys: [...shortcut] }}>
-      {({ getTriggerProps }) => (
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          className="text-foreground-secondary hover:text-foreground-secondary h-7 w-7"
-        >
-          <Link
-            href={href}
-            shallow={shallow}
+      {({ getTriggerProps }) =>
+        href ? (
+          <Button asChild variant="ghost" size="icon" className={className}>
+            <Link
+              href={href}
+              shallow={shallow}
+              aria-label={label}
+              {...getTriggerProps()}
+            >
+              {icon}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label={label}
-            {...getTriggerProps()}
+            disabled={!onClick}
+            className={className}
+            {...getTriggerProps({ onClick })}
           >
             {icon}
-          </Link>
-        </Button>
-      )}
+          </Button>
+        )
+      }
     </Tooltip>
   );
 }

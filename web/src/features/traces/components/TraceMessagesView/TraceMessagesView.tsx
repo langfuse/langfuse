@@ -5,7 +5,7 @@ import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { GitBranch } from "@langfuse/icons";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
-import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import {
   useTraceData,
@@ -153,9 +153,15 @@ function SingleTraceMessagesView({
 }
 
 function TraceViewTabBar({
+  label,
+  tabs,
   sessionNavigation: showSessionNavigation,
-  ...tabBar
-}: Pick<ComponentProps<typeof TabBar>, "label" | "tabs"> & {
+}: {
+  label: string;
+  tabs: (Pick<ComponentProps<typeof Tabs.Trigger>, "disabled"> & {
+    value: string;
+    label: string;
+  })[];
   sessionNavigation: boolean;
 }) {
   const router = useRouter();
@@ -163,29 +169,38 @@ function TraceViewTabBar({
     enabled: showSessionNavigation,
   });
   return (
-    <TabBar {...tabBar}>
+    <div className="flex shrink-0 items-center border-b px-2">
+      {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
+      <div className="shrink-0">
+        <Tabs.List variant="underline" divider="none" aria-label={label}>
+          {tabs.map((tab) => (
+            <Tabs.Trigger key={tab.value} {...tab} />
+          ))}
+        </Tabs.List>
+      </div>
       {showSessionNavigation && sessionNavigation ? (
-        <SessionTraceNavigationBar
-          position={sessionNavigation.position}
-          total={sessionNavigation.total}
-          sessionHref={sessionNavigation.sessionHref}
-          currentTraceId={sessionNavigation.currentTraceId}
-          timeline={sessionNavigation.timeline}
-          onSelectTrace={(traceId) => {
-            const selected = sessionNavigation.timeline.find(
-              (span) => span.id === traceId,
-            );
-            openNeighbor(router, selected?.link)?.();
-          }}
-          onPrevious={openNeighbor(router, sessionNavigation.previous)}
-          onNext={openNeighbor(router, sessionNavigation.next)}
-          previousHref={sessionNavigation.previous?.href}
-          nextHref={sessionNavigation.next?.href}
-          previousShallow={sessionNavigation.previous?.shallow}
-          nextShallow={sessionNavigation.next?.shallow}
-        />
+        <div className="flex min-w-0 flex-1 items-center justify-end pl-6">
+          <SessionTraceNavigationBar
+            position={sessionNavigation.position}
+            total={sessionNavigation.total}
+            currentTraceId={sessionNavigation.currentTraceId}
+            timeline={sessionNavigation.timeline}
+            onSelectTrace={(traceId) => {
+              const selected = sessionNavigation.timeline.find(
+                (span) => span.id === traceId,
+              );
+              openNeighbor(router, selected?.link)?.();
+            }}
+            onPrevious={openNeighbor(router, sessionNavigation.previous)}
+            onNext={openNeighbor(router, sessionNavigation.next)}
+            previousHref={sessionNavigation.previous?.href}
+            nextHref={sessionNavigation.next?.href}
+            previousShallow={sessionNavigation.previous?.shallow}
+            nextShallow={sessionNavigation.next?.shallow}
+          />
+        </div>
       ) : null}
-    </TabBar>
+    </div>
   );
 }
 

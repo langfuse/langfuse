@@ -63,7 +63,6 @@ export function useTraceMessagesNavigation({
       : {
           position: traceIndex + 1,
           total: sessionTraces.length,
-          sessionHref: `/project/${trace.projectId}/sessions/${encodeURIComponent(trace.sessionId)}`,
           previous: neighborLink({
             target: previousTrace,
             isPeekMode,

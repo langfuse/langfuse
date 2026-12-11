@@ -8,15 +8,16 @@ type SessionTracePiece = ReturnType<
   typeof layoutSessionTracePieces
 >["pieces"][number];
 
-const pillClassName = "rounded-sm";
-const idleClassName = "border-border border-x border-dashed";
+const pillClassName = "rounded-xs";
 
 const pieceClassName = {
-  fill: `bg-observation-trace-line shadow-sm dark:shadow-none ${pillClassName}`,
-  muted: `bg-observation-trace-line/20 ${pillClassName}`,
-  idle: idleClassName,
-  rest: idleClassName,
+  fill: `bg-link ${pillClassName}`,
+  muted: `bg-link/20 ${pillClassName}`,
+  idle: "",
+  rest: "",
 } as const;
+
+const clockClassName = "ph-no-capture absolute inset-y-0 flex items-center";
 
 export type SessionTraceTrackTrace = {
   id: string;
@@ -52,7 +53,7 @@ export function SessionTraceTrack({
       ref={trackRef}
       role="group"
       aria-label="Session timeline"
-      className="bg-muted relative flex h-[22px] min-w-0 flex-1 overflow-hidden rounded-md p-0.5"
+      className="bg-muted relative flex h-5 min-w-0 flex-1 overflow-hidden rounded-sm"
     >
       {pieces.map((piece, index) => {
         const trace = piece.trace;
@@ -196,52 +197,68 @@ function TrackTimes({
     tone === "fill" ? "text-background" : "text-muted-foreground";
 
   return (
-    <div className="pointer-events-none absolute inset-0 text-[10px] leading-none tabular-nums">
+    <div className="pointer-events-none absolute inset-0 text-sm leading-normal tabular-nums">
       <span
         ref={startRef}
         className={cn(
-          "ph-no-capture absolute top-1/2 left-1.5 -translate-y-1/2",
+          clockClassName,
+          "left-1.5",
           edgeClass(edgeTone.start),
           !visible.start && "invisible",
         )}
       >
-        {startClock}
+        <ClockText>{startClock}</ClockText>
       </span>
       <span
         ref={endRef}
         className={cn(
-          "ph-no-capture absolute top-1/2 right-1.5 -translate-y-1/2",
+          clockClassName,
+          "right-1.5",
           edgeClass(edgeTone.end),
           !visible.end && "invisible",
         )}
       >
-        {endClock}
+        <ClockText>{endClock}</ClockText>
       </span>
       {active ? (
         <span
           ref={activeStartRef}
           className={cn(
-            "text-background ph-no-capture absolute top-1/2 -translate-y-1/2",
+            clockClassName,
+            "text-background",
             visible.active === "none" && "invisible",
           )}
           style={{ left: visible.activeStartLeft }}
         >
-          {active.clock}
+          <ClockText>{active.clock}</ClockText>
         </span>
       ) : null}
       {active ? (
         <span
           ref={activeEndRef}
           className={cn(
-            "text-background ph-no-capture absolute top-1/2 -translate-y-1/2",
+            clockClassName,
+            "text-background",
             visible.active !== "both" && "invisible",
           )}
           style={{ left: visible.activeEndLeft }}
         >
-          {active.endClock}
+          <ClockText>{active.endClock}</ClockText>
         </span>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The same line box as the label beside the track, lifted by the tab
+ * underline, so the smaller clock text sits on that label's baseline.
+ */
+function ClockText({ children }: { children: string }) {
+  return (
+    <span className="pb-0.5">
+      <span className="text-2xs">{children}</span>
+    </span>
   );
 }
 
@@ -316,10 +333,10 @@ function TraceSegmentButton({
           type="button"
           aria-label={label}
           className={cn(
-            "ph-no-capture h-full w-full min-w-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-observation-trace-line",
+            "ph-no-capture focus-visible:outline-link h-full w-full min-w-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
             piece.tone === "fill"
-              ? "bg-observation-trace-line hover:brightness-110 min-w-1 rounded-sm shadow-sm dark:shadow-none"
-              : "bg-observation-trace-line/20 hover:bg-observation-trace-line/30 rounded-sm",
+              ? cn(pieceClassName.fill, "min-w-1 hover:brightness-110")
+              : cn(pieceClassName.muted, "hover:bg-link/30"),
           )}
           data-edge={edge}
           data-active={piece.tone === "fill" ? "" : undefined}
@@ -357,7 +374,7 @@ function IdleGap({
           role="img"
           data-edge={edge}
           aria-label={label}
-          className={cn("h-full w-full min-w-0", pieceClassName.idle)}
+          className="h-full w-full min-w-0"
           {...getTriggerProps()}
           tabIndex={-1}
         />

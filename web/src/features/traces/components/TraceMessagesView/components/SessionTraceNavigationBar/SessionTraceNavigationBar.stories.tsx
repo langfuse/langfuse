@@ -30,7 +30,6 @@ const meta = preview.meta({
   args: {
     position: 12,
     total: 36,
-    sessionHref: "/project/project-1/sessions/session-1",
     currentTraceId: "trace-12",
     timeline,
     onPrevious: () => {
@@ -71,7 +70,7 @@ export const NoSession = meta.story({
     expect(
       canvas.queryByRole("group", { name: "Session timeline" }),
     ).toBeNull();
-    await expect(canvas.getByText(/Trace 12\/36/)).toBeVisible();
+    await expect(canvas.getByText(/12\/36 in/)).toBeVisible();
   },
 });
 
@@ -79,9 +78,7 @@ export const Narrow = meta.story({
   name: "(Test) Narrow bar keeps the arrows in view",
   play: async ({ canvas, canvasElement }) => {
     const frame = canvasElement.parentElement;
-    const row = canvas
-      .getByRole("link", { name: "this session" })
-      .closest("div");
+    const row = canvas.getByText(/in this session/).closest("div");
     if (!frame || !row) throw new Error("Missing bar");
     frame.style.width = "260px";
     await new Promise((resolve) => setTimeout(resolve, 20));
