@@ -394,13 +394,7 @@ impl ForwardAttempts {
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
     ) -> Result<Option<request_params::EditedBody>, ProviderError> {
-        // Non-generation/narrow-schema endpoints (`count_tokens`,
-        // `responses/compact`) reject extra generation parameters, so keep them
-        // on the plain `[prefix, model, suffix]` path.
-        if matches!(
-            self.route,
-            Route::AnthropicCountTokens | Route::OpenAiResponsesCompact
-        ) {
+        if !route_supports_param_edits(self.route) {
             return Ok(None);
         }
         let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
@@ -638,11 +632,23 @@ async fn send_attempts(
     ))
 }
 
+/// Narrow-schema utility endpoints (`count_tokens`, `responses/compact`) reject
+/// extra generation parameters, so target body edits do not apply there.
+fn route_supports_param_edits(route: Route) -> bool {
+    !matches!(
+        route,
+        Route::AnthropicCountTokens | Route::OpenAiResponsesCompact
+    )
+}
+
 fn check_target_policy_limits(
     route: Route,
     limits: crate::resolution::RequestPolicyLimits,
     request_config: Option<&TargetRequestConfig>,
 ) -> Result<(), crate::resolution::ResolutionError> {
+    if !route_supports_param_edits(route) {
+        return Ok(());
+    }
     let Some(config) = request_config else {
         return Ok(());
     };
@@ -701,7 +707,11 @@ async fn execute_single_attempt(
                 execution
                     .capture
                     .update_spend_target(connection.provider(), pricing);
-                execution.capture.apply_target_params(request_config);
+                execution.capture.apply_target_params(
+                    route_supports_param_edits(attempts.route)
+                        .then_some(request_config)
+                        .flatten(),
+                );
             }
         }
     }
