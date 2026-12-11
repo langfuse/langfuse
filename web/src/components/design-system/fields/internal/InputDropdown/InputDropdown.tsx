@@ -30,6 +30,8 @@ const contentVariants = cva(
           "min-w-0 w-[min(max(32rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))]",
         "select-trigger":
           "min-w-32 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
+        "select-wide":
+          "min-w-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-[min(max(24rem,var(--radix-select-trigger-width)),var(--radix-select-content-available-width))]",
       },
     },
   },
@@ -200,7 +202,10 @@ type OptionContentProps = {
   count?: number;
   markerColor?: keyof typeof markerColors;
   /** Trailing metadata pills that truncate to preserve room for the label. */
-  badges?: readonly Pick<ComponentProps<typeof Badge>, "text" | "title">[];
+  badges?: readonly Pick<
+    ComponentProps<typeof Badge>,
+    "text" | "title" | "color"
+  >[];
   title: string;
   checked: boolean;
 };
@@ -270,7 +275,7 @@ function OptionLabel({
           <span className="hidden min-w-0 items-center gap-2 @min-[8.5rem]:flex">
             {badges?.map((badge, index) => (
               <span key={index} className="flex min-w-0">
-                <Badge color="filled" size="sm" {...badge} />
+                <Badge size="sm" {...badge} color={badge.color ?? "filled"} />
               </span>
             ))}
           </span>

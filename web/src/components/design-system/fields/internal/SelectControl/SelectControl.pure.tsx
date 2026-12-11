@@ -7,13 +7,19 @@ import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator.
 import { InputControl } from "../InputControl/InputControl.pure";
 
 const triggerPadding = {
-  field: "py-2 pl-3",
-  compact: "pl-1.5",
+  field: {
+    default: "py-2 pl-3",
+    sm: "py-1 pl-2",
+  },
+  compact: {
+    default: "pl-1.5",
+    sm: "pl-1.5",
+  },
 } as const;
 
 type SelectControlProps = Pick<
   ComponentProps<typeof InputControl>,
-  "disabled" | "error" | "height" | "prefix" | "ref"
+  "disabled" | "error" | "height" | "prefix" | "ref" | "size"
 > & {
   children: ReactNode;
   /** `compact` matches tag inputs, whose content sits closer to the border. */
@@ -38,15 +44,19 @@ export function SelectControl({
   error,
   disabled,
   height = "fixed",
+  size = "default",
   inset = "field",
   prefix,
   clear,
   ...props
 }: SelectControlProps) {
+  const resolvedSize = size ?? "default";
+
   return (
     <InputControl
       contentLayout="none"
       height={height}
+      size={resolvedSize}
       focusTarget="within"
       error={error}
       disabled={disabled}
@@ -56,8 +66,8 @@ export function SelectControl({
       <div className="relative flex w-full min-w-0 items-center">
         <Slot
           className={clsx(
-            "flex h-full min-w-0 flex-1 items-center gap-1 text-left outline-hidden focus:ring-0",
-            triggerPadding[inset],
+            "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left outline-hidden focus:ring-0",
+            triggerPadding[inset][resolvedSize],
             // Reserve room for the trailing indicator and its gap.
             clear ? "pr-7" : "pr-6",
           )}
@@ -89,7 +99,10 @@ export function SelectControl({
               />
             </button>
           ) : (
-            <DropdownIndicator color={error ? "destructive" : "tertiary"} />
+            <DropdownIndicator
+              size={resolvedSize === "sm" ? "sm" : undefined}
+              color={error ? "destructive" : "tertiary"}
+            />
           )}
         </span>
       </div>

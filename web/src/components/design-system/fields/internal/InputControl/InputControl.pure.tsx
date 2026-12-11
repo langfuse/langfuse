@@ -5,11 +5,15 @@ import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type Ref } from "react";
 
 const inputControlVariants = cva(
-  "placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
+      size: {
+        default: "text-sm",
+        sm: "text-xs",
+      },
       height: {
-        fixed: "h-8",
+        fixed: null,
         auto: "h-auto",
       },
       showFocusWithin: {
@@ -38,8 +42,19 @@ const inputControlVariants = cva(
       disabled: false,
       error: false,
       height: "fixed",
+      size: "default",
     },
     compoundVariants: [
+      {
+        height: "fixed",
+        size: "default",
+        className: "h-8",
+      },
+      {
+        height: "fixed",
+        size: "sm",
+        className: "h-7",
+      },
       {
         showFocusWithin: true,
         error: false,
@@ -74,7 +89,10 @@ type InputControlProps = Omit<
   ComponentPropsWithoutRef<typeof Slot>,
   "className" | "prefix"
 > &
-  Pick<VariantProps<typeof inputControlVariants>, "height" | "focused"> & {
+  Pick<
+    VariantProps<typeof inputControlVariants>,
+    "height" | "focused" | "size"
+  > & {
     focusTarget?: "self" | "within" | null;
     contentLayout: "none" | "text" | "spread";
     ref?: Ref<HTMLDivElement>;
@@ -98,6 +116,7 @@ type InputControlProps = Omit<
 export function InputControl({
   contentLayout,
   height,
+  size,
   focusTarget,
   focused,
   error,
@@ -110,6 +129,7 @@ export function InputControl({
   const segmented = prefix !== undefined || trailingAction !== undefined;
   const controlVariants = {
     height,
+    size,
     showFocusWithin: segmented || focusTarget === "within",
     focused: focused ?? false,
     segmented,
@@ -119,7 +139,10 @@ export function InputControl({
   const PrefixIcon = prefix?.icon;
   const slotClassName = clsx(
     segmented
-      ? "placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent py-0 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+      ? [
+          "placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent py-0 shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed",
+          size === "sm" ? "text-xs" : "text-sm",
+        ]
       : inputControlVariants(controlVariants),
     contentLayout === "text" && (segmented ? "px-3" : "min-w-14 px-3 py-2"),
     contentLayout === "spread" &&

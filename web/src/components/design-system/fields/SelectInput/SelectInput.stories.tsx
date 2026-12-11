@@ -599,3 +599,87 @@ export const TestForwardsTriggerProps = meta.story({
     await expect(body.getByRole("option", { name: "GPT-4.1" })).toHaveFocus();
   },
 });
+
+export const TestSmallWithSelectedBadge = meta.story({
+  name: "(Test) Small size truncates long label while keeping selected badge intact",
+  args: {
+    value: "long-score",
+    placeholder: "Select metric",
+    size: "sm",
+    dropdownWidth: "wide",
+    shouldShowSelectedBadges: true,
+    options: [
+      {
+        type: "group",
+        id: "scores",
+        label: "Scores",
+        options: [
+          {
+            value: "long-score",
+            label: "groundedness_factual_consistency_evaluation_v2",
+            badges: [
+              {
+                text: "observation",
+                color: "blue",
+                title: "Observation-level score",
+              },
+            ],
+          },
+          {
+            value: "run-score",
+            label: "overall_run_pass_rate",
+            badges: [
+              {
+                text: "experiment",
+                color: "amber",
+                title: "Experiment-level score",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: "group",
+        id: "base",
+        label: "Base Metrics",
+        options: [{ value: "cost", label: "Cost ($)" }],
+      },
+    ],
+    onValueChange: fn(),
+  },
+  render: (args) => {
+    const [value, setValue] = useState(args.value);
+    return (
+      <div className="w-56">
+        <SelectInput
+          {...args}
+          value={value}
+          onValueChange={(next) => {
+            setValue(next);
+            args.onValueChange(next);
+          }}
+        />
+      </div>
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    await canvasElement.ownerDocument.fonts.ready;
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox");
+
+    const label = within(trigger).getByText(
+      "groundedness_factual_consistency_evaluation_v2",
+    );
+    const badge = within(trigger).getByText("observation");
+    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+
+    await userEvent.click(trigger);
+    await userEvent.click(
+      await body.findByRole("option", { name: /overall_run_pass_rate/ }),
+    );
+    await expect(args.onValueChange).toHaveBeenCalledWith("run-score");
+    await expect(within(trigger).getByText("experiment")).toBeVisible();
+  },
+});
