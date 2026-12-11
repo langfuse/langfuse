@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   EvalTargetObject,
-  NonTranscriptEvalTargetObjectSchema,
   singleFilterList,
   type langfuseObjects,
   TimeScopeSchema,
@@ -15,7 +14,12 @@ export { getJsonPathCompatibilityWarning } from "@/src/features/evals/utils/json
 export const evalConfigFormSchema = z
   .object({
     scoreName: z.string(),
-    target: NonTranscriptEvalTargetObjectSchema,
+    target: z.enum([
+      EvalTargetObject.TRACE,
+      EvalTargetObject.DATASET,
+      EvalTargetObject.EVENT,
+      EvalTargetObject.EXPERIMENT,
+    ]),
     filter: singleFilterList.nullable(),
     mapping: z.array(wipVariableMapping),
     sampling: z.coerce.number().gt(0).lte(1),

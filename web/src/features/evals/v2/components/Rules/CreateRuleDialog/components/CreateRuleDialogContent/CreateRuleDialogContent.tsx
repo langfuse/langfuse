@@ -1,6 +1,10 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { EvalTargetObject, type FilterState } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  type FilterState,
+  type ObservationEvalTargetObject,
+} from "@langfuse/shared";
 import { useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
@@ -57,7 +61,7 @@ export function CreateRuleDialogContent({
   initialFilter: FilterState | undefined;
   initialTargetObject?: EvalTargetObject;
   targetObject?:
-    | Extract<EvalTargetObject, "event" | "experiment">
+    | ObservationEvalTargetObject
     | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
   evaluatorSearch: string;
