@@ -189,27 +189,12 @@ async fn forward_mcp_request(
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
-    let Ok(upstream_url) = Url::parse(resolved.server().url()) else {
-        return mcp_http_error(
-            StatusCode::BAD_GATEWAY,
-            "invalid_upstream_url",
-            "Configured MCP server URL is invalid",
-            correlation,
-        );
+    let upstream_url = match validate_upstream_url(inference, resolved.server().url()) {
+        Ok(url) => url,
+        Err((code, message)) => {
+            return mcp_http_error(StatusCode::BAD_GATEWAY, code, message, correlation);
+        }
     };
-
-    if inference
-        .mcp_outbound_policy()
-        .check_url(&upstream_url)
-        .is_err()
-    {
-        return mcp_http_error(
-            StatusCode::BAD_GATEWAY,
-            "blocked_upstream_url",
-            "Configured MCP server destination is not allowed",
-            correlation,
-        );
-    }
 
     let (telemetry_session, upstream_headers, is_notification, method) = {
         let telemetry_session =
@@ -263,6 +248,12 @@ async fn forward_mcp_request(
     }
 
     if is_notification && upstream_response.status() == StatusCode::ACCEPTED {
+        telemetry_session.finish(
+            Some(StatusCode::ACCEPTED.as_u16()),
+            McpObservationLevel::Default,
+            None,
+            None,
+        );
         return accepted_response();
     }
 
@@ -289,6 +280,28 @@ async fn forward_mcp_request(
         execution_limits,
     )
     .await
+}
+
+fn validate_upstream_url(
+    inference: &InferenceService,
+    raw_url: &str,
+) -> Result<Url, (&'static str, &'static str)> {
+    let url = Url::parse(raw_url).map_err(|_| {
+        (
+            "invalid_upstream_url",
+            "Configured MCP server URL is invalid",
+        )
+    })?;
+    inference
+        .mcp_outbound_policy()
+        .check_url(&url)
+        .map_err(|_| {
+            (
+                "blocked_upstream_url",
+                "Configured MCP server destination is not allowed",
+            )
+        })?;
+    Ok(url)
 }
 
 async fn send_upstream_request(
@@ -392,7 +405,16 @@ async fn handle_buffered_upstream_response(
         .await
     {
         Ok(result) => result,
-        Err(error) => return resolution_error_response(error, correlation),
+        Err(error) => {
+            let response = resolution_error_response(error, correlation);
+            telemetry_session.finish(
+                Some(response.status().as_u16()),
+                McpObservationLevel::Error,
+                Some("Failed to process upstream MCP response".to_owned()),
+                None,
+            );
+            return response;
+        }
     };
 
     // Always grant at least `stall_timeout` to deliver an already-complete buffered body.

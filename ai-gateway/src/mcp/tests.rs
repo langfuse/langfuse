@@ -790,3 +790,103 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
     let raw = precision_res.text().await.unwrap();
     assert!(raw.contains("20000000000000000000001"));
 }
+
+#[tokio::test]
+async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_without_disconnect()
+{
+    let uploaded_spans: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let spans_for_sink = Arc::clone(&uploaded_spans);
+
+    let upstream = FakeServer::start(|req| async move {
+        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        if body["method"] == "server/discover" {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .body(Body::from("data: plain upstream error\n\n"))
+                .unwrap();
+        }
+        Response::builder()
+            .status(StatusCode::ACCEPTED)
+            .body(Body::empty())
+            .unwrap()
+    })
+    .await;
+
+    let upstream_url = upstream.url.clone();
+    let web = FakeServer::start(move |req| {
+        let upstream_url = upstream_url.clone();
+        let spans = Arc::clone(&spans_for_sink);
+        async move {
+            match req.uri().path() {
+                "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                    let payload = mcp_resolve_payload(&upstream_url, &["tools"], "usage");
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap()
+                }
+                "/api/public/otel/v1/traces" => {
+                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                    spans.lock().unwrap().push(upload_json(&bytes));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let mut gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    let sse_error_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(sse_error_res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let sse_error_body = sse_error_res.text().await.unwrap();
+    assert_eq!(sse_error_body, "data: plain upstream error\n\n");
+
+    let accepted_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "method": "prompts/get", "params": {"name": "welcome"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(accepted_res.status(), StatusCode::ACCEPTED);
+
+    if let Some(telemetry) = gateway.telemetry.take() {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+
+    let batches = uploaded_spans.lock().unwrap();
+    assert_eq!(batches.len(), 1);
+    let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    assert_eq!(
+        span_string_attr(span, "langfuse.observation.level"),
+        Some("DEFAULT")
+    );
+    assert!(span_string_attr(span, "langfuse.observation.status_message").is_none());
+}

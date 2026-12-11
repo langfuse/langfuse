@@ -114,7 +114,7 @@ pub(super) fn relay_sse_response(
         })
     });
 
-    let body = if needs_response_filtering(&method, &server) {
+    let body = if status.is_success() && needs_response_filtering(&method, &server) {
         let filtered = filtered_sse_stream(upstream_chunks, method, server, reservation);
         transport::relay_observed_stream(
             filtered,
