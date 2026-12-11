@@ -3,6 +3,10 @@ import Link, { type LinkProps } from "next/link";
 import { ChevronLeft, ChevronRight } from "@langfuse/icons";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
+import {
+  hasBlockingOverlay,
+  isTypingTarget,
+} from "@/src/features/scores/lib/keyboardShortcuts";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
 import {
   sessionContainsTrace,
@@ -156,7 +160,7 @@ function useSessionTraceNavigationKeys({
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (ownsArrowKeys(event.target) || foreignDialogOpen(rootRef.current)) {
+      if (ownsArrowKeys(event.target) || hasBlockingOverlay(rootRef.current)) {
         return;
       }
       if (event.key === "ArrowLeft" && onPrevious) {
@@ -175,16 +179,7 @@ function useSessionTraceNavigationKeys({
 /** Typing, media seeking and sideways scrolling keep the arrow keys. */
 function ownsArrowKeys(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
-  if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    target instanceof HTMLMediaElement ||
-    target.isContentEditable ||
-    target.getAttribute("role") === "textbox"
-  ) {
-    return true;
-  }
+  if (isTypingTarget(target) || target instanceof HTMLMediaElement) return true;
   for (
     let element: HTMLElement | null = target;
     element && element !== document.body;
@@ -196,17 +191,6 @@ function ownsArrowKeys(target: EventTarget | null) {
     ) {
       return true;
     }
-  }
-  return false;
-}
-
-function foreignDialogOpen(root: HTMLElement | null) {
-  const dialogs = document.querySelectorAll('[role="dialog"]');
-  for (const dialog of dialogs) {
-    if (dialog.getAttribute("aria-hidden") === "true") continue;
-    if (dialog.getAttribute("data-state") === "closed") continue;
-    if (root && dialog.contains(root)) continue;
-    return true;
   }
   return false;
 }

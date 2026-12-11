@@ -1,3 +1,4 @@
+import { type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { SessionTraceTrack } from "./SessionTraceTrack";
@@ -21,6 +22,15 @@ const few = [
 ];
 
 let selected = -1;
+
+/** As wide as the track gets in the trace tab row. */
+function atTabRowWidth(args: ComponentProps<typeof SessionTraceTrack>) {
+  return (
+    <div className="flex w-80">
+      <SessionTraceTrack {...args} />
+    </div>
+  );
+}
 
 const meta = preview.meta({
   component: SessionTraceTrack,
@@ -47,29 +57,49 @@ export const FewTraces = meta.story({
 });
 
 export const ManyTraces = meta.story({
-  name: "(Test) Many traces are not clickable but show their details",
+  name: "(Test) Many traces stay on the track and show their details",
   args: {
     activeIndex: 40,
     traces: Array.from({ length: 400 }, (_, index) =>
       trace(`trace-${index + 1}`, index, 0.2),
     ),
   },
+  render: atTabRowWidth,
   play: async ({ canvas, canvasElement }) => {
     const track = canvas.getByRole("group", { name: "Session timeline" });
     expect(within(track).queryAllByRole("button")).toHaveLength(0);
-    const bar = within(track).getByRole("img", { name: /Trace 41 of 400/ });
-    const box = bar.getBoundingClientRect();
-    const underPointer = canvasElement.ownerDocument.elementFromPoint(
-      box.left + 0.5,
-      box.top + box.height / 2,
+    const last = within(track).getByRole("img", { name: /Trace 400 of 400/ });
+    expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(
+      track.getBoundingClientRect().right + 1,
     );
-    expect(bar.contains(underPointer)).toBe(true);
-    await userEvent.hover(bar);
+    await userEvent.hover(
+      within(track).getByRole("img", { name: /Trace 41 of 400/ }),
+    );
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );
     await expect(tooltip).toHaveTextContent("trace-41");
     await expect(tooltip).toHaveTextContent("Started");
+  },
+});
+
+export const CrowdedTraces = meta.story({
+  name: "(Test) A crowded trace is what the pointer hits",
+  args: {
+    activeIndex: 0,
+    traces: Array.from({ length: 40 }, (_, index) =>
+      trace(`trace-${index + 1}`, index, 1),
+    ),
+  },
+  render: atTabRowWidth,
+  play: async ({ canvas, canvasElement }) => {
+    const bar = canvas.getByRole("img", { name: /Trace 20 of 40/ });
+    const box = bar.getBoundingClientRect();
+    const underPointer = canvasElement.ownerDocument.elementFromPoint(
+      box.right - 1,
+      box.top + box.height / 2,
+    );
+    expect(bar.contains(underPointer)).toBe(true);
   },
 });
 

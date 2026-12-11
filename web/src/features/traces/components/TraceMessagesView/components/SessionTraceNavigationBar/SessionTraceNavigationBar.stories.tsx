@@ -1,5 +1,6 @@
 import { expect, userEvent } from "storybook/test";
 import preview from "@/.storybook/preview";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { SessionTraceNavigationBar } from "./SessionTraceNavigationBar";
 import { type SessionTraceSpan } from "./sessionTraceProgress";
 
@@ -95,5 +96,26 @@ export const Keyboard = meta.story({
     previousCount = 0;
     await userEvent.keyboard("{ArrowLeft}");
     expect(previousCount).toBe(1);
+  },
+});
+
+export const FocusedTab = meta.story({
+  name: "(Test) A tab focused with the keyboard keeps the arrow keys",
+  render: (args) => (
+    <div className="flex items-center">
+      <Tabs value="messages" onValueChange={() => undefined}>
+        <Tabs.List variant="underline" divider="none" aria-label="Trace views">
+          <Tabs.Trigger value="trace" label="Trace" />
+          <Tabs.Trigger value="messages" label="Messages" />
+        </Tabs.List>
+      </Tabs>
+      <SessionTraceNavigationBar {...args} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    previousCount = 0;
+    canvas.getByRole("tab", { name: "Messages" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(previousCount).toBe(0);
   },
 });

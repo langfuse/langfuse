@@ -43,7 +43,7 @@ export function useTraceMessagesNavigation({
   const nextTrace =
     traceIndex >= 0 ? sessionTraces?.[traceIndex + 1] : undefined;
   useEffect(() => {
-    if (isPlaceholderData) return;
+    if (!enabled || isPlaceholderData) return;
     for (const neighbor of [previousTrace, nextTrace]) {
       if (!neighbor) continue;
       utils.events.transcriptByTraceId.prefetch(
@@ -56,9 +56,17 @@ export function useTraceMessagesNavigation({
         { staleTime: 60 * 1_000 },
       );
     }
-  }, [isPlaceholderData, previousTrace, nextTrace, trace.projectId, utils]);
+  }, [
+    enabled,
+    isPlaceholderData,
+    previousTrace,
+    nextTrace,
+    trace.projectId,
+    utils,
+  ]);
+  const inSession = Boolean(trace.sessionId) && !isAnnotationMode;
   const sessionNavigation =
-    !trace.sessionId || isAnnotationMode || !sessionTraces || traceIndex < 0
+    !inSession || !sessionTraces || traceIndex < 0
       ? null
       : {
           position: traceIndex + 1,
@@ -94,7 +102,7 @@ export function useTraceMessagesNavigation({
           })),
         };
 
-  return { messageTrace, sessionNavigation };
+  return { messageTrace, sessionNavigation, inSession };
 }
 
 function neighborLink({

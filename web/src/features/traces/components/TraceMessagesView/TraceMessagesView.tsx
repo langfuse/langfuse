@@ -1,5 +1,5 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type MouseEvent } from "react";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
@@ -165,7 +165,7 @@ function TraceViewTabBar({
   sessionNavigation: boolean;
 }) {
   const router = useRouter();
-  const { sessionNavigation } = useTraceMessagesNavigation({
+  const { sessionNavigation, inSession } = useTraceMessagesNavigation({
     enabled: showSessionNavigation,
   });
   return (
@@ -173,17 +173,7 @@ function TraceViewTabBar({
       {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
       <div
         className="shrink-0"
-        onClick={(event) => {
-          // A tab clicked with the pointer gives up focus, so the arrow keys step through the session, not the tabs.
-          const focused = document.activeElement;
-          if (
-            event.detail > 0 &&
-            focused instanceof HTMLElement &&
-            event.currentTarget.contains(focused)
-          ) {
-            focused.blur();
-          }
-        }}
+        onClick={inSession ? releasePointerFocus : undefined}
       >
         <Tabs.List variant="underline" divider="none" aria-label={label}>
           {tabs.map((tab) => (
@@ -215,6 +205,18 @@ function TraceViewTabBar({
       ) : null}
     </div>
   );
+}
+
+/** In a session, a tab clicked with the pointer gives up focus, so the arrow keys step through the session, not the tabs. */
+function releasePointerFocus(event: MouseEvent<HTMLElement>) {
+  const focused = document.activeElement;
+  if (
+    event.detail > 0 &&
+    focused instanceof HTMLElement &&
+    event.currentTarget.contains(focused)
+  ) {
+    focused.blur();
+  }
 }
 
 function openNeighbor(

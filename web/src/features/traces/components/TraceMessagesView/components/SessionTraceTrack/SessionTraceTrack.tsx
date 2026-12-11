@@ -13,14 +13,13 @@ const pillClassName = "rounded-xs";
 const pieceClassName = {
   fill: `bg-link ${pillClassName}`,
   muted: `bg-link/20 ${pillClassName}`,
-  idle: "",
-  rest: "",
 } as const;
 
 const clockClassName = "ph-no-capture absolute inset-y-0 flex items-center";
 
 const HOVER_REACH_PX = 4;
 const CELL_PADDING_PX = 1;
+const MIN_BAR_PX = 0.5;
 
 export type SessionTraceTrackTrace = {
   id: string;
@@ -43,15 +42,24 @@ export function SessionTraceTrack({
   const layout = layoutSessionTracePieces(traces, activeIndex);
   const pieces = layout.pieces;
   const tracePieces = pieces.filter((piece) => piece.trace);
+  // A long session thins the padding, so every trace keeps a bar on the track.
+  const cellPaddingPx =
+    width > 0 && pieces.length > 0
+      ? Math.min(
+          CELL_PADDING_PX,
+          Math.max(0, (width / pieces.length - MIN_BAR_PX) / 2),
+        )
+      : CELL_PADDING_PX;
   const clickable =
     Boolean(onSelect) &&
     tracesFitHitTarget(
       pieces.map((piece) => piece.width),
       tracePieces.map((piece) => piece.width),
       width,
+      cellPaddingPx,
     );
   const totalWidth = pieces.reduce((sum, piece) => sum + piece.width, 0);
-  const flexiblePx = Math.max(0, width - 2 * CELL_PADDING_PX * pieces.length);
+  const flexiblePx = Math.max(0, width - 2 * cellPaddingPx * pieces.length);
   const pxPerWidth = totalWidth > 0 ? flexiblePx / totalWidth : 0;
 
   return (
@@ -70,8 +78,12 @@ export function SessionTraceTrack({
         return (
           <span
             key={trace ? trace.id : `${piece.tone}-${index}`}
-            className="flex h-full min-w-0 px-px"
-            style={{ flexGrow: piece.width, flexBasis: 0 }}
+            className="flex h-full min-w-0"
+            style={{
+              flexGrow: piece.width,
+              flexBasis: 0,
+              paddingInline: cellPaddingPx,
+            }}
           >
             {renderPiece(
               piece,
@@ -79,7 +91,12 @@ export function SessionTraceTrack({
               traces.length,
               onSelect,
               edge,
-              hoverReach(pieces[index - 1], pieces[index + 1], pxPerWidth),
+              hoverReach(
+                pieces[index - 1],
+                pieces[index + 1],
+                pxPerWidth,
+                cellPaddingPx,
+              ),
             )}
           </span>
         );
@@ -350,13 +367,14 @@ function hoverReach(
   before: SessionTracePiece | undefined,
   after: SessionTracePiece | undefined,
   pxPerWidth: number,
+  cellPaddingPx: number,
 ): HoverReach {
   const reach = (neighbour: SessionTracePiece | undefined) => {
     if (!neighbour) return HOVER_REACH_PX;
     const gapCellPx = neighbour.trace
       ? 0
-      : neighbour.width * pxPerWidth + 2 * CELL_PADDING_PX;
-    return Math.min(HOVER_REACH_PX, (gapCellPx + 2 * CELL_PADDING_PX) / 3);
+      : neighbour.width * pxPerWidth + 2 * cellPaddingPx;
+    return Math.min(HOVER_REACH_PX, (gapCellPx + 2 * cellPaddingPx) / 3);
   };
   return { start: reach(before), end: reach(after) };
 }
@@ -383,8 +401,9 @@ function TraceSegment({
           aria-label={label}
           className={cn(
             "ph-no-capture relative h-full w-full min-w-0",
-            pieceClassName[piece.tone],
-            piece.tone === "fill" && "min-w-1",
+            piece.tone === "fill"
+              ? cn(pieceClassName.fill, "min-w-1")
+              : pieceClassName.muted,
           )}
           data-edge={edge}
           data-active={piece.tone === "fill" ? "" : undefined}
