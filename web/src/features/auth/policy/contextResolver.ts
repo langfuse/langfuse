@@ -1,10 +1,9 @@
-import { type Session } from "next-auth";
-
 import {
   type ApiKey,
   type ApiKeyScope,
   type Prisma,
   type PrismaClient,
+  type User,
   prisma as defaultPrisma,
 } from "@langfuse/shared/src/db";
 import {
@@ -113,13 +112,17 @@ export class ContextResolver {
     };
   }
 
-  /** resolveSession binds a signed-in user to their session's orgs, keeping only the projects their policies let them read. */
-  private async resolveSession({
-    session,
-  }: SessionCredential): Promise<Resolved> {
-    const userPolicies = await getPoliciesForUser(this.prisma, session.user.id);
-    const policies = [userPolicies];
-    const principal = toUserPrincipal(session.user, policies);
+  /** resolveSession binds a signed-in user to the orgs they reach, keeping only the projects their policies let them read. */
+  private async resolveSession({ user }: SessionCredential): Promise<Resolved> {
+    const policies = [await getPoliciesForUser(this.prisma, user.id)];
+    const organizations = user.organizationMemberships.map((membership) =>
+      readableOrganization(toMemberOrganization(membership), policies),
+    );
+    const principal: Principal = {
+      kind: "user",
+      user: { id: user.id, name: user.name, email: user.email },
+      organizations,
+    };
     return { success: true, context: { principal, policies } };
   }
 
@@ -323,7 +326,9 @@ function tenantOf(
 /** credentialLabel names a credential in diagnostics by its id, never its secret. */
 function credentialLabel(params: ResolveContextParams): string {
   if ("apiKey" in params) return `api key ${params.apiKey.id}`;
-  if ("session" in params) return `session of user ${params.session.user.id}`;
+  if (params.authorization === "session") {
+    return `session of user ${params.user.id}`;
+  }
   if ("userId" in params)
     return `ephemeral credential of user ${params.userId}`;
   return "the admin key";
@@ -359,47 +364,30 @@ function toPrincipalOrganization(
   };
 }
 
-/** toUserPrincipal maps a session user to its principal, binding only the org projects the policies let the user read. */
-function toUserPrincipal(user: SessionUser, policies: Policy[][]): Principal {
-  return {
-    kind: "user",
-    user: { id: user.id, name: user.name ?? null, email: user.email ?? null },
-    organizations: user.organizations.map((org) =>
-      toSessionOrganization(org, policies),
-    ),
-  };
+/** toMemberOrganization derives the principal org of a membership, marking one reached through a support access grant. */
+function toMemberOrganization({
+  organization,
+  supportAccess,
+}: SessionMembership): PrincipalOrganization {
+  const org = toPrincipalOrganization(organization);
+  if (!supportAccess) return org;
+  return { ...org, supportAccess };
 }
 
-/** toSessionOrganization maps a session org to its principal org, keeping its readable projects. */
-function toSessionOrganization(
-  org: SessionOrganization,
+/** readableOrganization keeps the org's projects the policies grant project:read on. */
+function readableOrganization(
+  org: PrincipalOrganization,
   policies: Policy[][],
 ): PrincipalOrganization {
+  const tenant = OrganizationId(org.orgId);
   return {
-    orgId: org.id,
-    organizationCreatedAt: org.createdAt,
-    plan: org.plan,
-    rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
-    projectIds: readableProjectIds(org, policies),
-    isIngestionSuspended: org.isIngestionSuspended,
-    accessAuditLogEnabled: org.accessAuditLogEnabled,
-    supportAccess: org.supportAccess,
-  };
-}
-
-/** readableProjectIds lists the org's projects the policies grant project:read on. */
-function readableProjectIds(
-  org: SessionOrganization,
-  policies: Policy[][],
-): string[] {
-  const tenant = OrganizationId(org.id);
-  return org.projects
-    .map((project) => project.id)
-    .filter(
+    ...org,
+    projectIds: org.projectIds.filter(
       (projectId) =>
         authorize({ policies }, tenant, "project:read", ProjectId(projectId))
           .success,
-    );
+    ),
+  };
 }
 
 /** getCloudConfig parses an org's raw cloud-config json, or undefined when unset. */
@@ -431,10 +419,18 @@ export type EphemeralCredential = {
   resources: ResourceId[];
 };
 
-/** SessionCredential is a signed-in session, built before its principal and policies are resolved. */
+/** SessionCredential is a signed-in user's row with the org memberships and support access grants that reach their orgs. */
 export type SessionCredential = {
   authorization: "session";
-  session: Omit<Session, "principal" | "policies"> & { user: SessionUser };
+  user: Pick<User, "id" | "name" | "email"> & {
+    organizationMemberships: SessionMembership[];
+  };
+};
+
+/** SessionMembership is an org a session reaches, with its live projects, and whether a support access grant reaches it. */
+type SessionMembership = {
+  organization: OrganizationWithProjects;
+  supportAccess?: boolean;
 };
 
 /** AdminCredential is the verified self-host admin key. */
@@ -444,7 +440,3 @@ type AdminCredential = { authorization: "admin" };
 export type Resolved =
   | (Success & { context: AuthorizationContext })
   | ErrorResult<InternalServerError | ServiceUnavailableError>;
-
-type SessionUser = NonNullable<Session["user"]>;
-
-type SessionOrganization = SessionUser["organizations"][number];

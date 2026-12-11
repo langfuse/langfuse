@@ -993,7 +993,7 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          return withAuthorizationContext({
+          const builtSession = {
             ...session,
             environment: {
               enableExperimentalFeatures:
@@ -1121,7 +1121,15 @@ export async function getAuthOptions(
                     hasPassword: Boolean(dbUser.password),
                   }
                 : null,
+          };
+          if (!dbUser || !isSignedIn(builtSession)) {
+            return { ...builtSession, user: null, policies: [] };
+          }
+          const ctx = await toAuthorizationContext({
+            ...dbUser,
+            organizationMemberships,
           });
+          return toSession(ctx, builtSession);
         });
       },
       async signIn({ user, account, profile, email: emailFlow }) {
@@ -1404,42 +1412,45 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** withAuthorizationContext attaches the user's principal and policies to a built session, narrowing its projects to those the user can read. */
-async function withAuthorizationContext(
-  session: Omit<Session, "principal" | "policies">,
-): Promise<Session> {
-  if (!isSignedIn(session)) {
-    return { ...session, user: null, principal: undefined, policies: [] };
-  }
+/** toAuthorizationContext resolves a signed-in user's row to their principal and policies. */
+async function toAuthorizationContext(
+  user: SessionCredential["user"],
+): Promise<AuthorizationContext> {
   const resolved = await new ContextResolver().resolve({
     authorization: "session",
-    session,
+    user,
   });
   if (!resolved.success) throw resolved.error;
-  const ctx = resolved.context;
+  return resolved.context;
+}
+
+/** toSession attaches the authorization context to a signed-in session, narrowing its projects to those the context may read. */
+function toSession(
+  ctx: AuthorizationContext,
+  session: SignedInSession,
+): Session {
   return {
     ...session,
     user: {
       ...session.user,
       organizations: readableOrganizations(ctx, session),
     },
-    principal: ctx.principal,
-    policies: ctx.policies,
+    ...ctx,
   };
 }
 
 /** isSignedIn reports whether the session has a signed-in user. */
 function isSignedIn(
   session: Omit<Session, "principal" | "policies">,
-): session is SessionCredential["session"] {
+): session is SignedInSession {
   return session.user !== null && session.user !== undefined;
 }
 
 /** readableOrganizations narrows each session org's projects to those the context may read. */
 function readableOrganizations(
   ctx: AuthorizationContext,
-  session: SessionCredential["session"],
-): SessionCredential["session"]["user"]["organizations"] {
+  session: SignedInSession,
+): SignedInSession["user"]["organizations"] {
   return session.user.organizations.map((org) => ({
     ...org,
     projects: org.projects.filter((project) =>
@@ -1447,3 +1458,8 @@ function readableOrganizations(
     ),
   }));
 }
+
+/** SignedInSession is a built session with a signed-in user, before its authorization context is attached. */
+type SignedInSession = Omit<Session, "principal" | "policies"> & {
+  user: NonNullable<Session["user"]>;
+};

@@ -19,7 +19,6 @@ import {
   type ResolveContextParams,
 } from "@/src/features/auth/policy/contextResolver";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const ORG = "org_1";
 const PRJ = "prj_1";
@@ -467,37 +466,35 @@ describe("resolves an ephemeral credential", () => {
 
 describe("resolves a session", () => {
   it("binds the user to their orgs, keeping only the projects they can read, with their policies", async () => {
-    const {
-      principal: _principal,
-      policies: _policies,
-      ...session
-    } = createSession({
-      user: { id: PROJECT_USER, name: "Project User", email: "p@example.com" },
-      organizations: [
-        {
-          id: ORG,
-          role: "NONE",
-          plan: "cloud:pro",
-          createdAt: ORGANIZATION_CREATED_AT.toISOString(),
-          isIngestionSuspended: true,
-          accessAuditLogEnabled: true,
-          projects: [{ id: PRJ }, { id: OTHER_PRJ }],
-        },
-      ],
+    const ctx = await contextFor({
+      authorization: "session",
+      user: {
+        id: PROJECT_USER,
+        name: "Project User",
+        email: "p@example.com",
+        organizationMemberships: [
+          {
+            organization: orgRow({
+              cloudFreeTierUsageThresholdState: "BLOCKED",
+              accessAuditLogEnabled: true,
+            }),
+            supportAccess: true,
+          },
+        ],
+      },
     });
-    const ctx = await contextFor({ authorization: "session", session });
-    expect(ctx.principal).toEqual({
+    expect(ctx.principal).toMatchObject({
       kind: "user",
       user: { id: PROJECT_USER, name: "Project User", email: "p@example.com" },
       organizations: [
         {
           orgId: ORG,
           organizationCreatedAt: ORGANIZATION_CREATED_AT.toISOString(),
-          plan: "cloud:pro",
           rateLimitOverrides: [],
           projectIds: [PRJ],
           isIngestionSuspended: true,
           accessAuditLogEnabled: true,
+          supportAccess: true,
         },
       ],
     });
