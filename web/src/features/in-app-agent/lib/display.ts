@@ -14,6 +14,10 @@ import type { InAppAgentUiMessage } from "../schema";
  * The state is produced twice from the same events: once on the web server when
  * building a conversation snapshot, and once incrementally on the client as
  * live events arrive. Both use these same functions, so the two agree.
+ *
+ * It also keeps the page each user message was sent from: the server reads it
+ * from the run-start event, the client from the run command, because the
+ * browser never receives the run-start input.
  */
 
 type InAppAgentDisplayPlacement = {

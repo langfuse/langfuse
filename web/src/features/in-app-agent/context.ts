@@ -40,8 +40,8 @@ const USER_CONTEXT_DESCRIPTIONS = new Set([
   "browser_languages",
 ]);
 
-// Entity-granular classifier of a project URL, used for the screen-context
-// banner and focused quick actions. getInAppAgentQuickActionContext() in
+// Entity-granular classifier of a project URL, used for the page tag and
+// focused quick actions. getInAppAgentQuickActionContext() in
 // quickActions.ts classifies the same URL coarsely by section for the picker.
 export function getInAppAgentScreenContextDescription(
   currentUrl: string,
