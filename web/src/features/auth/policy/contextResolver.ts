@@ -352,7 +352,14 @@ function boundResourceFor(
 function toPrincipalOrganization(
   org: OrganizationWithProjects,
 ): PrincipalOrganization {
-  const cloudConfig = getCloudConfig(org);
+  return withCloudConfig(org, getCloudConfig(org));
+}
+
+/** withCloudConfig derives an org's `PrincipalOrganization` from its raw row and parsed cloud config. */
+function withCloudConfig(
+  org: OrganizationWithProjects,
+  cloudConfig: CloudConfigSchema | undefined,
+): PrincipalOrganization {
   return {
     orgId: org.id,
     organizationCreatedAt: org.createdAt.toISOString(),
@@ -369,7 +376,7 @@ function toMemberOrganization({
   organization,
   supportAccess,
 }: SessionMembership): PrincipalOrganization {
-  const org = toPrincipalOrganization(organization);
+  const org = withCloudConfig(organization, getValidCloudConfig(organization));
   if (!supportAccess) return org;
   return { ...org, supportAccess };
 }
@@ -395,6 +402,15 @@ function getCloudConfig(
   org: OrganizationWithProjects,
 ): CloudConfigSchema | undefined {
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
+}
+
+/** getValidCloudConfig parses an org's raw cloud-config json, or undefined when unset or invalid. */
+function getValidCloudConfig(
+  org: OrganizationWithProjects,
+): CloudConfigSchema | undefined {
+  const parsed = CloudConfigSchema.safeParse(org.cloudConfig);
+  if (!parsed.success) return undefined;
+  return parsed.data;
 }
 
 /** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, a signed-in session, or the admin key. */

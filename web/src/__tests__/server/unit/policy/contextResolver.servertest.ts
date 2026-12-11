@@ -502,6 +502,24 @@ describe("resolves a session", () => {
       new Set([SystemRoleId("NONE"), SystemRoleId("VIEWER")]),
     );
   });
+
+  it("resolves an org whose cloud config does not parse", async () => {
+    const ctx = await contextFor({
+      authorization: "session",
+      user: {
+        id: PROJECT_USER,
+        name: "Project User",
+        email: "p@example.com",
+        organizationMemberships: [
+          { organization: orgRow({ cloudConfig: { plan: 42 } }) },
+        ],
+      },
+    });
+    expect(ctx.principal).toMatchObject({
+      kind: "user",
+      organizations: [{ orgId: ORG, rateLimitOverrides: [] }],
+    });
+  });
 });
 
 describe("attribution", () => {
