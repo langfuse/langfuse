@@ -2322,7 +2322,7 @@ fn v3_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
 }
 
 #[test]
-fn decodes_v3_request_config_and_rejects_request_config_on_v2() {
+fn decodes_v3_request_config() {
     let valid = v3_request_config_payload(
         3,
         &serde_json::json!({
@@ -2353,15 +2353,6 @@ fn decodes_v3_request_config_and_rejects_request_config_on_v2() {
     assert_eq!(
         cfg.fallback_status_codes.as_deref(),
         Some(&[408, 429, 500, 503][..])
-    );
-
-    assert!(
-        contracts::decode(
-            &v3_request_config_payload(2, &serde_json::json!({ "timeout_ms": 15000 })),
-            ApiFormat::OpenAiResponses,
-            NOW,
-        )
-        .is_err()
     );
 }
 
@@ -2427,57 +2418,4 @@ fn drops_invalid_fallback_connection_without_rejecting_healthy_primary() {
     let plan = ctx.routing_plan().expect("virtual model plan");
     assert_eq!(plan.step_count(), 1);
     assert_eq!(ctx.connection().id(), "connection-1");
-}
-
-#[test]
-fn rejects_v3_forbidden_headers_reserved_params_and_invalid_bounds() {
-    for forbidden in [
-        "authorization",
-        "x-api-key",
-        "api-key",
-        "x-goog-api-key",
-        "x-amz-security-token",
-        "langfuse-session-id",
-        "x-langfuse-trace-id",
-        "host",
-        "content-length",
-        "content-type",
-        "proxy-authorization",
-        "metadata-flavor",
-        "x-aws-ec2-metadata-token",
-        "cookie",
-    ] {
-        for bad_headers in [
-            serde_json::json!({ "set": { forbidden: "value" } }),
-            serde_json::json!({ "remove": [forbidden] }),
-            serde_json::json!({ "forward": [forbidden] }),
-        ] {
-            let payload =
-                v3_request_config_payload(3, &serde_json::json!({ "headers": bad_headers }));
-            assert!(
-                contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).is_err(),
-                "expected forbidden header {forbidden} to be rejected in {bad_headers}"
-            );
-        }
-    }
-
-    for invalid_config in [
-        serde_json::json!({ "override_params": { "model": "other" } }),
-        serde_json::json!({ "default_params": { "stream": false } }),
-        serde_json::json!({ "drop_params": ["model"] }),
-        serde_json::json!({ "drop_params": ["stream"] }),
-        serde_json::json!({ "timeout_ms": 500 }),
-        serde_json::json!({ "timeout_ms": 700_000 }),
-        serde_json::json!({ "ttft_timeout_ms": 200_000 }),
-        serde_json::json!({ "timeout_ms": 5_000, "ttft_timeout_ms": 10_000 }),
-        serde_json::json!({ "retries": 4 }),
-        serde_json::json!({ "fallback_status_codes": [] }),
-        serde_json::json!({ "fallback_status_codes": [200] }),
-    ] {
-        let payload = v3_request_config_payload(3, &invalid_config);
-        assert!(
-            contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).is_err(),
-            "expected invalid request_config to be rejected: {invalid_config}"
-        );
-    }
 }

@@ -84,7 +84,7 @@ pub(crate) fn request_headers(source: &HeaderMap, api_format: ApiFormat) -> Head
 }
 
 /// Appends allowlisted caller headers onto `dest`, skipping any header listed
-/// as hop-by-hop via `Connection` or forbidden by virtual-model header rules.
+/// as hop-by-hop via `Connection`. The control plane validates the allowlist.
 pub(crate) fn forward_allowlisted_headers(
     source: &HeaderMap,
     allowlist: &[String],
@@ -98,10 +98,7 @@ pub(crate) fn forward_allowlisted_headers(
         let allowed = allowlist
             .iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(lower));
-        if allowed
-            && crate::resolution::valid_virtual_model_header_name(lower)
-            && !is_hop_by_hop(source, lower)
-        {
+        if allowed && !is_hop_by_hop(source, lower) {
             dest.append(name.clone(), value.clone());
         }
     }

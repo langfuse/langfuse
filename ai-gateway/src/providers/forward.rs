@@ -37,7 +37,6 @@ use crate::{
     observability::{RequestObservation, Wait},
     resolution::{
         ApiFormat, ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig,
-        valid_virtual_model_header_name,
     },
     transport,
 };
@@ -537,17 +536,11 @@ fn apply_target_header_overrides(
     config: &crate::resolution::TargetHeaderConfig,
 ) -> Result<(), ProviderError> {
     for name in &config.remove {
-        if !valid_virtual_model_header_name(name) {
-            return Err(ProviderError::Configuration);
-        }
         let parsed =
             HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
         headers.remove(&parsed);
     }
     for (name, value) in &config.set {
-        if !valid_virtual_model_header_name(name) {
-            return Err(ProviderError::Configuration);
-        }
         let parsed_name =
             HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
         let parsed_value =

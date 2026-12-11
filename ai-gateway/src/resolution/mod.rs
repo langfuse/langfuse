@@ -13,7 +13,7 @@ pub use contracts::{
 pub(crate) use contracts::{
     ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
     RoutingStrategy, SpendLimit, TargetHeaderConfig, TargetRequestConfig, string_enum,
-    valid_extra_header, valid_virtual_model_header_name,
+    valid_extra_header,
 };
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
