@@ -12,7 +12,7 @@ const meta = preview.meta({
     request: "",
     onRequestChange: fn(),
     onAsk: fn(),
-    onStarterPicked: fn(),
+    onStarterPick: fn(),
     recentChats: [
       { id: "aconv_1", title: "Why did latency spike on Tuesday?" },
       { id: "aconv_2", title: "Cost by model over the past 7 days" },
@@ -80,19 +80,8 @@ export const AiFeaturesOff = meta.story({
   },
 });
 
-export const TestStarterPreviewsThenFillsItsPrompt = meta.story({
-  name: "(Test) A starter previews its prompt, then fills the field",
-  render: function Render(args) {
-    const [request, setRequest] = useState("");
-
-    return (
-      <InAppAgentHomeComposerView
-        {...args}
-        request={request}
-        onRequestChange={setRequest}
-      />
-    );
-  },
+export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
+  name: "(Test) A starter previews its prompt and reports the pick",
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -110,12 +99,9 @@ export const TestStarterPreviewsThenFillsItsPrompt = meta.story({
     await expect(field).toHaveValue("");
 
     await userEvent.click(starter);
-    await waitFor(() => expect(field).toHaveValue(prompt));
-    await waitFor(() => expect(field).toHaveFocus());
-    await expect(args.onStarterPicked).toHaveBeenCalledWith({
-      starterId: "home-cost-changes",
-      context: "observability",
-      position: 3,
-    });
+    await expect(args.onStarterPick).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "home-cost-changes", prompt }),
+      { context: "observability", position: 3 },
+    );
   },
 });

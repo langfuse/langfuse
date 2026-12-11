@@ -1,9 +1,6 @@
-import {
-  encodeFiltersGeneric,
-  getGenerationLikeTypes,
-  type FilterState,
-  type ScoreDataTypeType,
-} from "@langfuse/shared";
+import { useState } from "react";
+import { type FilterState, type ScoreDataTypeType } from "@langfuse/shared";
+import { langfuseDashboardCatalog } from "@langfuse/shared/dashboards";
 import {
   dashboardQuery,
   type TypedFilter,
@@ -16,11 +13,22 @@ import {
 } from "@/src/features/dashboard/components/HomeAtAGlanceView";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import {
-  createTracesTimeFilter,
-  traceViewQuery,
-} from "@/src/features/dashboard/lib/dashboard-utils";
+  buildScoreRecordsHref,
+  buildTableFilterHref,
+} from "@/src/features/dashboard/lib/buildTableFilterHref";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { getInAppAgentQuickActions } from "@/src/features/in-app-agent/quickActions";
+import {
+  HOME_CARD_ROW_LIMIT,
+  homeModelCostQuery,
+  homeScoresInput,
+  homeTotalTracesQuery,
+  homeTraceFields,
+  homeTracesByNameQuery,
+  withHomeTimeFilter,
+} from "@/src/features/dashboard/lib/homeCardQueries";
+import { type TableVersion } from "@/src/features/dashboard/lib/viewFilterToTableFilter";
+import { useFillInlineAskFromStarter } from "@/src/features/in-app-agent/components/InAppAgentInlineAskProvider";
+import { IN_APP_AGENT_HOME_CARD_STARTERS } from "@/src/features/in-app-agent/quickActions";
 import { isCategoricalDataType } from "@/src/features/scores/lib/helpers";
 import { api } from "@/src/utils/api";
 import { TIME_RANGES, type TimeRange } from "@/src/utils/date-range-utils";
@@ -30,10 +38,15 @@ import {
   numberFormatter,
 } from "@/src/utils/numbers";
 
-// Same queries and row limit as the Home dashboard widgets these cards
-// summarise, so a dashboard that shows them shares their cache entries.
-const WIDGET_ROW_LIMIT = 20;
 const ROWS_SHOWN = 3;
+const QUERY_FAILED_MESSAGE = "Query failed";
+
+// Langfuse-maintained dashboards, which ship with the app.
+const COST_DASHBOARD_ID = "cmawoi7yd00aqad07f3why08w";
+const AGENT_DASHBOARD_ID = "cmtdm68000006ad07dzdb73zw";
+
+// Stands in for the range while the queries are disabled for lack of one.
+const NO_RANGE = { from: new Date(0), to: new Date(0) };
 
 const AGENT_TYPE_FILTER: TypedFilter<"observations", ViewVersion> = {
   column: "type",
@@ -41,13 +54,6 @@ const AGENT_TYPE_FILTER: TypedFilter<"observations", ViewVersion> = {
   value: ["AGENT"],
   type: "stringOptions",
 };
-
-const MISSING_COSTS_PROMPT =
-  "My traces in this time range show no model costs. Look at a few recent traces, explain why costs are missing (for example no model name, a model without a model definition, or no usage reported), and tell me how to fix it.";
-const EVALUATOR_PROMPT =
-  getInAppAgentQuickActions("evaluation").find(
-    (action) => action.id === "set-up-llm-judge-evaluator",
-  )?.prompt ?? "Help me set up an LLM-as-a-judge evaluator.";
 
 /** Preset ranges read as their short form ("30d"), custom ranges do not. */
 function presetAbbreviation(timeRange: TimeRange): string | null {
@@ -71,10 +77,10 @@ export function HomeAtAGlance({
   timeRange,
   dateRange,
   metricsVersion,
+  tableVersion,
   isLoading,
   hasTracingConfigured,
   setupTracingHref,
-  onAsk,
 }: {
   projectId: string;
   dashboard: { id: string; name: string };
@@ -82,103 +88,84 @@ export function HomeAtAGlance({
   timeRange: TimeRange;
   dateRange: { from: Date; to: Date } | undefined;
   metricsVersion: ViewVersion;
+  /** Which generation of the tracing tables the cards link to. */
+  tableVersion: TableVersion;
   isLoading: boolean;
   /** Undefined while the check is loading. */
   hasTracingConfigured: boolean | undefined;
   /** Undefined when the user may not set up tracing. */
   setupTracingHref: string | undefined;
-  /** Puts a starter question into Home's Ask box. */
-  onAsk: (starterId: string, prompt: string) => void;
 }) {
+  const fillAskBox = useFillInlineAskFromStarter();
+  const [retries, setRetries] = useState({
+    traces: 0,
+    modelCosts: 0,
+    agents: 0,
+  });
+  const retry = (card: keyof typeof retries) => () => {
+    setRetries((current) => ({ ...current, [card]: current[card] + 1 }));
+  };
+
   const isEnabled = !isLoading && dateRange !== undefined;
   const abbreviation = presetAbbreviation(timeRange);
   const emptyText = abbreviation
     ? `No data in the past ${abbreviation}`
     : "No data in this time range";
-  const fromTimestamp = dateRange?.from.toISOString() ?? "";
-  const toTimestamp = dateRange?.to.toISOString() ?? "";
-  const queryOptions = {
+  const scope = {
+    metricsVersion,
+    globalFilterState: filterState,
+    fromTimestamp: (dateRange ?? NO_RANGE).from,
+    toTimestamp: (dateRange ?? NO_RANGE).to,
+  };
+  // Zero is no refresh key, so an untried query shares the cache entry of the
+  // Home dashboard card that runs the same query.
+  const queryOptions = (queryId: string, retryCount: number) => ({
     trpc: { context: { skipBatch: true } },
     enabled: isEnabled,
-  };
+    queryId,
+    refreshKey: retryCount || undefined,
+  });
   const dashboardHref = `/project/${projectId}/dashboards/${encodeURIComponent(dashboard.id)}`;
+  const curatedDashboardHref = (dashboardId: string) =>
+    langfuseDashboardCatalog.dashboards.some(
+      (curated) => curated.id === dashboardId,
+    )
+      ? `/project/${projectId}/dashboards/${dashboardId}`
+      : dashboardHref;
 
-  const isV2 = metricsVersion === "v2";
-  const traceNameField = isV2 ? "traceName" : "name";
-  const traceCountField = isV2 ? "uniq_traceId" : "count_count";
-
+  const traceFields = homeTraceFields(metricsVersion);
   const totalTraces = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      query: traceViewQuery({
-        metricsVersion,
-        globalFilterState: filterState,
-        query: {
-          dimensions: [],
-          timeDimension: null,
-          fromTimestamp,
-          toTimestamp,
-          orderBy: null,
-        },
-      }),
+      query: homeTotalTracesQuery(scope),
       version: metricsVersion,
     },
-    { ...queryOptions, queryId: "home:at-a-glance:traces:total" },
+    queryOptions("home:at-a-glance:traces:total", retries.traces),
   );
   const tracesByName = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      query: traceViewQuery({
-        metricsVersion,
-        globalFilterState: filterState,
-        groupedByName: true,
-        query: {
-          dimensions: [],
-          timeDimension: null,
-          fromTimestamp,
-          toTimestamp,
-          orderBy: [{ field: traceCountField, direction: "desc" }],
-          chartConfig: { type: "table", row_limit: WIDGET_ROW_LIMIT },
-        },
-      }),
+      query: homeTracesByNameQuery(scope),
       version: metricsVersion,
     },
-    { ...queryOptions, queryId: "home:at-a-glance:traces:grouped" },
+    queryOptions("home:at-a-glance:traces:grouped", retries.traces),
   );
 
   const modelCosts = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      query: dashboardQuery(metricsVersion, "observations", {
-        dimensions: [{ field: "providedModelName" }],
-        metrics: [
-          { measure: "totalCost", aggregation: "sum" },
-          { measure: "totalTokens", aggregation: "sum" },
-        ],
-        filters: [
-          ...mapLegacyUiTableFilterToView("observations", filterState),
-          {
-            column: "type",
-            operator: "any of",
-            value: getGenerationLikeTypes(),
-            type: "stringOptions",
-          },
-        ],
-        timeDimension: null,
-        fromTimestamp,
-        toTimestamp,
-        orderBy: [{ field: "sum_totalCost", direction: "desc" }],
-        chartConfig: { type: "table", row_limit: WIDGET_ROW_LIMIT },
-      }),
+      query: homeModelCostQuery(scope),
       version: metricsVersion,
     },
-    { ...queryOptions, queryId: "home:at-a-glance:model-costs" },
+    queryOptions("home:at-a-glance:model-costs", retries.modelCosts),
   );
 
   const agentRunFilters = [
     ...mapLegacyUiTableFilterToView("observations", filterState),
     AGENT_TYPE_FILTER,
   ];
+  const fromTimestamp = scope.fromTimestamp.toISOString();
+  const toTimestamp = scope.toTimestamp.toISOString();
   const totalAgentRuns = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -193,7 +180,7 @@ export function HomeAtAGlance({
       }),
       version: metricsVersion,
     },
-    { ...queryOptions, queryId: "home:at-a-glance:agents:total" },
+    queryOptions("home:at-a-glance:agents:total", retries.agents),
   );
   const agentRunsByName = useScheduledDashboardExecuteQuery(
     {
@@ -206,81 +193,31 @@ export function HomeAtAGlance({
         fromTimestamp,
         toTimestamp,
         orderBy: [{ field: "count_count", direction: "desc" }],
-        chartConfig: { type: "table", row_limit: WIDGET_ROW_LIMIT },
+        chartConfig: { type: "table", row_limit: HOME_CARD_ROW_LIMIT },
       }),
       version: metricsVersion,
     },
-    { ...queryOptions, queryId: "home:at-a-glance:agents:grouped" },
+    queryOptions("home:at-a-glance:agents:grouped", retries.agents),
   );
   const totalAgentRunCount = Number(totalAgentRuns.data?.[0]?.count_count ?? 0);
-  // Without agent runs in scope the third card is Scores.
+  // Without agent runs in scope the third card is Scores. A failed count is
+  // not a count of zero: the card stays Agents and says so.
   const isThirdCardPending = !isEnabled || totalAgentRuns.isPending;
-  const showsScores = !isThirdCardPending && totalAgentRunCount === 0;
+  const showsScores =
+    !isThirdCardPending && !totalAgentRuns.isError && totalAgentRunCount === 0;
 
-  // Same list and arguments as the Home dashboard picker, so both share one
-  // cache entry. Langfuse-owned dashboards are the curated ones.
-  const dashboards = api.dashboard.allDashboards.useQuery(
-    {
-      projectId,
-      page: 1,
-      limit: 500,
-      orderBy: { column: "name", order: "ASC" },
-    },
-    { enabled: Boolean(projectId) },
-  );
-  const curatedDashboardHref = (name: RegExp) => {
-    const curated = dashboards.data?.dashboards.find(
-      (candidate) =>
-        candidate.owner === "LANGFUSE" && name.test(candidate.name),
-    );
-
-    return curated
-      ? `/project/${projectId}/dashboards/${encodeURIComponent(curated.id)}`
-      : dashboardHref;
-  };
-
-  const scoreFilters: FilterState = dateRange
-    ? [
-        ...filterState,
-        {
-          type: "datetime",
-          column: "startTime",
-          operator: ">",
-          value: dateRange.from,
-        },
-        {
-          type: "datetime",
-          column: "startTime",
-          operator: "<",
-          value: dateRange.to,
-        },
-      ]
-    : filterState;
   const scores = api.dashboard.chart.useQuery(
-    {
+    homeScoresInput({
       projectId,
-      from: "traces_scores",
-      select: [
-        { column: "scoreName" },
-        { column: "scoreId", agg: "COUNT" },
-        { column: "value", agg: "AVG" },
-        { column: "scoreSource" },
-        { column: "scoreDataType" },
-      ],
-      filter: createTracesTimeFilter(scoreFilters, "scoreTimestamp"),
-      groupBy: [
-        { type: "string", column: "scoreName" },
-        { type: "string", column: "scoreSource" },
-        { type: "string", column: "scoreDataType" },
-      ],
-      orderBy: [{ column: "scoreId", direction: "DESC", agg: "COUNT" }],
-      queryName: "score-aggregate",
-      version: metricsVersion,
-    },
-    { ...queryOptions, enabled: showsScores },
+      metricsVersion,
+      filterState: withHomeTimeFilter(filterState, dateRange ?? NO_RANGE),
+    }),
+    { trpc: { context: { skipBatch: true } }, enabled: showsScores },
   );
 
-  const totalTraceCount = Number(totalTraces.data?.[0]?.[traceCountField] ?? 0);
+  const totalTraceCount = Number(
+    totalTraces.data?.[0]?.[traceFields.count] ?? 0,
+  );
   const totalModelCost = (modelCosts.data ?? []).reduce(
     (total, row) => total + Number(row.sum_totalCost ?? 0),
     0,
@@ -288,13 +225,44 @@ export function HomeAtAGlance({
   const scoreRows = scores.data ?? [];
   const hasTracesInRange = totalTraceCount > 0;
 
+  // The tables open on the range and environments the cards count.
+  const tracesHref = buildTableFilterHref(
+    projectId,
+    "traces",
+    filterState,
+    dateRange,
+    tableVersion,
+  ).href;
+  const agentsHref = buildTableFilterHref(
+    projectId,
+    "observations",
+    [...filterState, AGENT_TYPE_FILTER],
+    dateRange,
+    tableVersion,
+  ).href;
+  const scoresHref = dateRange
+    ? buildScoreRecordsHref(
+        projectId,
+        "scores-numeric",
+        filterState,
+        dateRange,
+        {
+          allScoreTypes: true,
+        },
+      ).href
+    : `/project/${projectId}/scores`;
+
   const tracesCard: HomeGlanceCard = {
     title: "Traces",
-    href: `/project/${projectId}/traces`,
-    hoverLink: { href: `/project/${projectId}/traces`, label: "Open tracing" },
+    href: tracesHref,
+    hoverLink: { href: tracesHref, label: "Open tracing" },
     value: compactNumberFormatter(totalTraceCount),
     caption: "Total traces tracked",
     isPending: !isEnabled || totalTraces.isPending || tracesByName.isPending,
+    error:
+      totalTraces.isError || tracesByName.isError
+        ? { message: QUERY_FAILED_MESSAGE, onRetry: retry("traces") }
+        : undefined,
     emptyText,
     nextStep:
       hasTracingConfigured === false && setupTracingHref
@@ -303,8 +271,8 @@ export function HomeAtAGlance({
     rows: {
       type: "bars",
       items: (tracesByName.data ?? []).slice(0, ROWS_SHOWN).map((row) => ({
-        name: row[traceNameField] ? String(row[traceNameField]) : "Unknown",
-        count: Number(row[traceCountField]),
+        name: row[traceFields.name] ? String(row[traceFields.name]) : "Unknown",
+        count: Number(row[traceFields.count]),
       })),
       total: totalTraceCount,
     },
@@ -314,20 +282,27 @@ export function HomeAtAGlance({
     title: "Model costs",
     href: dashboardHref,
     hoverLink: {
-      href: curatedDashboardHref(/cost/i),
+      href: curatedDashboardHref(COST_DASHBOARD_ID),
       label: "Open cost dashboard",
     },
     value: costFormatter(totalModelCost),
     caption: "Total cost",
     isPending: !isEnabled || modelCosts.isPending,
+    error: modelCosts.isError
+      ? { message: QUERY_FAILED_MESSAGE, onRetry: retry("modelCosts") }
+      : undefined,
     emptyText,
     // Traces without any cost usually mean the model or its usage is not
     // recognised, also when the models themselves are listed.
     nextStep:
       hasTracesInRange && totalModelCost === 0
         ? {
-            label: "Ask why costs are missing",
-            onClick: () => onAsk("home-missing-costs", MISSING_COSTS_PROMPT),
+            label: IN_APP_AGENT_HOME_CARD_STARTERS.missingCosts.label,
+            onClick: () => {
+              fillAskBox(IN_APP_AGENT_HOME_CARD_STARTERS.missingCosts, {
+                entryPoint: "home_at_a_glance",
+              });
+            },
           }
         : undefined,
     rows: {
@@ -349,24 +324,18 @@ export function HomeAtAGlance({
 
   const agentsCard: HomeGlanceCard = {
     title: "Agents",
-    // Tracing lists observations on the events tables and traces before them.
-    href: `/project/${projectId}/${isV2 ? "traces" : "observations"}?filter=${encodeURIComponent(
-      encodeFiltersGeneric([
-        {
-          column: "type",
-          type: "stringOptions",
-          operator: "any of",
-          value: ["AGENT"],
-        },
-      ]),
-    )}`,
+    href: agentsHref,
     hoverLink: {
-      href: curatedDashboardHref(/agent/i),
+      href: curatedDashboardHref(AGENT_DASHBOARD_ID),
       label: "Open agent dashboard",
     },
     value: compactNumberFormatter(totalAgentRunCount),
     caption: "Agent runs",
     isPending: agentRunsByName.isPending,
+    error:
+      totalAgentRuns.isError || agentRunsByName.isError
+        ? { message: QUERY_FAILED_MESSAGE, onRetry: retry("agents") }
+        : undefined,
     emptyText,
     rows: {
       type: "bars",
@@ -380,8 +349,8 @@ export function HomeAtAGlance({
 
   const scoresCard: HomeGlanceCard = {
     title: "Scores",
-    href: `/project/${projectId}/scores`,
-    hoverLink: { href: `/project/${projectId}/scores`, label: "Open scores" },
+    href: scoresHref,
+    hoverLink: { href: scoresHref, label: "Open scores" },
     value: compactNumberFormatter(
       scoreRows.reduce(
         (total, row) => total + Number(row.countScoreId ?? 0),
@@ -390,13 +359,25 @@ export function HomeAtAGlance({
     ),
     caption: "Total scores tracked",
     isPending: scores.isPending,
+    error: scores.isError
+      ? {
+          message: QUERY_FAILED_MESSAGE,
+          onRetry: () => {
+            scores.refetch().catch(() => undefined);
+          },
+        }
+      : undefined,
     emptyText,
     nextStep:
       scoreRows.length === 0 &&
       (hasTracesInRange || hasTracingConfigured === false)
         ? {
-            label: "Set up an evaluator",
-            onClick: () => onAsk("home-set-up-evaluator", EVALUATOR_PROMPT),
+            label: IN_APP_AGENT_HOME_CARD_STARTERS.setUpEvaluator.label,
+            onClick: () => {
+              fillAskBox(IN_APP_AGENT_HOME_CARD_STARTERS.setUpEvaluator, {
+                entryPoint: "home_at_a_glance",
+              });
+            },
           }
         : undefined,
     rows: {

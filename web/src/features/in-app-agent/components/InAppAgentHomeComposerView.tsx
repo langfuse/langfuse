@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useCallback, useRef, useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { MessageSquare } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -9,55 +9,14 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Button as TriggerButton } from "@/src/components/ui/button";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
+import { IN_APP_AGENT_REQUEST_MAX_LENGTH } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import {
-  IN_APP_AGENT_QUICK_ACTION_CONTEXTS,
+  IN_APP_AGENT_HOME_STARTER_GROUPS,
   IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS,
   IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS,
-  getInAppAgentQuickActions,
   type InAppAgentQuickActionContext,
+  type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
-
-type HomeStarter = { id: string; label: string; prompt: string };
-
-// Home's own wording for the Observe group; the other groups use the
-// assistant's quick actions as they are.
-const HOME_OBSERVE_STARTERS: readonly HomeStarter[] = [
-  {
-    id: "home-failure-patterns",
-    label: "Failure patterns",
-    prompt:
-      "Run a structured error analysis on failed traces. Group failures by cause, show counts, and link an example trace for each group.",
-  },
-  {
-    id: "home-recent-activity",
-    label: "Recent activity",
-    prompt:
-      "Summarize what changed in this project recently: new trace names, shifts in volume, and new models or prompts in use.",
-  },
-  {
-    id: "home-unusual-patterns",
-    label: "Unusual patterns",
-    prompt:
-      "Find unusual patterns in traces, such as spikes in latency, error rate or token use, and show when each one started.",
-  },
-  {
-    id: "home-cost-changes",
-    label: "Cost changes",
-    prompt:
-      "Explain how model costs changed. Break the change down by model and trace name, and flag the biggest drivers.",
-  },
-];
-
-const HOME_STARTER_GROUPS: ReadonlyArray<{
-  context: InAppAgentQuickActionContext;
-  starters: readonly HomeStarter[];
-}> = IN_APP_AGENT_QUICK_ACTION_CONTEXTS.map((context) => ({
-  context,
-  starters:
-    context === "observability"
-      ? HOME_OBSERVE_STARTERS
-      : getInAppAgentQuickActions(context),
-}));
 
 const ASK_SHORTCUT = { keys: ["Mod", "Enter"] } as const;
 const LOADING_CHAT_TITLE_LENGTHS = [28, 40, 20];
@@ -119,7 +78,7 @@ export function InAppAgentHomeComposerView({
   onRequestChange,
   onAsk,
   askInputRef,
-  onStarterPicked,
+  onStarterPick,
   recentChats,
   isLoadingRecentChats,
   onOpenChat,
@@ -128,11 +87,11 @@ export function InAppAgentHomeComposerView({
   onRequestChange: (request: string) => void;
   onAsk: () => void;
   askInputRef?: (input: HTMLTextAreaElement | null) => void;
-  onStarterPicked: (picked: {
-    starterId: string;
-    context: InAppAgentQuickActionContext;
-    position: number;
-  }) => void;
+  /** A picked starter replaces the request; the owner of the request does that. */
+  onStarterPick: (
+    starter: InAppAgentStarter,
+    picked: { context: InAppAgentQuickActionContext; position: number },
+  ) => void;
   recentChats: HomeChat[];
   isLoadingRecentChats: boolean;
   onOpenChat: (chatId: string) => void;
@@ -140,14 +99,6 @@ export function InAppAgentHomeComposerView({
   // Prompt of the starter under the pointer or keyboard focus. It stands in
   // for the placeholder, so it only shows while the field is empty.
   const [previewedPrompt, setPreviewedPrompt] = useState<string | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const setInputRef = useCallback(
-    (input: HTMLTextAreaElement | null) => {
-      inputRef.current = input;
-      askInputRef?.(input);
-    },
-    [askInputRef],
-  );
   const promptPreview = request ? null : previewedPrompt;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -187,10 +138,10 @@ export function InAppAgentHomeComposerView({
             </p>
           ) : null}
           <textarea
-            ref={setInputRef}
+            ref={askInputRef}
             aria-label="Question for Langfuse"
             autoComplete="off"
-            maxLength={4000}
+            maxLength={IN_APP_AGENT_REQUEST_MAX_LENGTH}
             rows={2}
             placeholder={
               promptPreview
@@ -215,7 +166,7 @@ export function InAppAgentHomeComposerView({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {HOME_STARTER_GROUPS.map(({ context, starters }) => {
+        {IN_APP_AGENT_HOME_STARTER_GROUPS.map(({ context, starters }) => {
           const GroupIcon = IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS[context];
           const label = IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS[context];
 
@@ -234,13 +185,7 @@ export function InAppAgentHomeComposerView({
                 id: starter.id,
                 title: starter.label,
                 onClick: () => {
-                  onStarterPicked({ starterId: starter.id, context, position });
-                  onRequestChange(starter.prompt);
-                  // After the closing menu has handed focus back to its
-                  // trigger, so the field keeps it.
-                  window.requestAnimationFrame(() => {
-                    inputRef.current?.focus();
-                  });
+                  onStarterPick(starter, { context, position });
                 },
               }))}
             >

@@ -135,6 +135,18 @@ export const Loading = meta.story({
   },
 });
 
+// One card's query failed: it says so, the other cards keep their numbers.
+export const QueryFailed = meta.story({
+  name: "Query failed",
+  args: {
+    cards: [
+      TRACES,
+      { ...MODEL_COSTS, error: { message: "Query failed", onRetry: fn() } },
+      AGENTS,
+    ],
+  },
+});
+
 export const Empty = meta.story({
   args: {
     cards: [

@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useCallback } from "react";
 import { EventType } from "@ag-ui/core";
 import {
   InAppAgentRunErrorCode,
@@ -246,12 +247,26 @@ function ConcurrentConversationProbe({
   );
 }
 
-function HomeAskBoxProbe() {
-  const { open, openAssistant, setHomeAskInput } = useInAppAiAgent();
+function InlineAskFieldProbe() {
+  const { open, openAssistant, setInlineAskField } = useInAppAiAgent();
+  const fieldRef = useCallback(
+    (field: HTMLTextAreaElement | null) => {
+      setInlineAskField(
+        field
+          ? {
+              focus: () => {
+                field.focus();
+              },
+            }
+          : null,
+      );
+    },
+    [setInlineAskField],
+  );
 
   return (
     <>
-      <textarea aria-label="Home Ask box" ref={setHomeAskInput} />
+      <textarea aria-label="Inline ask field" ref={fieldRef} />
       <button
         type="button"
         onClick={() => {
@@ -1099,13 +1114,15 @@ describe("in-app agent execution", () => {
   it("puts the cursor in Home's Ask box instead of docking beside it", () => {
     render(
       <InAppAiAgentProvider>
-        <HomeAskBoxProbe />
+        <InlineAskFieldProbe />
       </InAppAiAgentProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
 
-    expect(screen.getByRole("textbox", { name: "Home Ask box" })).toHaveFocus();
+    expect(
+      screen.getByRole("textbox", { name: "Inline ask field" }),
+    ).toHaveFocus();
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
 });

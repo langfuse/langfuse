@@ -6,6 +6,7 @@ import {
 } from "@langfuse/icons";
 
 import { Card } from "@/src/components/design-system/Card/Card";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { numberFormatter } from "@/src/utils/numbers";
 
 type GlanceAction = { label: string } & (
@@ -34,6 +35,8 @@ export type HomeGlanceCard = {
   value: string;
   caption: string;
   isPending: boolean;
+  /** A failed query: shown in place of the number, the rows and the next step. */
+  error?: { message: string; onRetry: () => void };
   /** Shown when there are no rows and no next step. */
   emptyText: string;
   /** The step that fills an empty card. */
@@ -129,24 +132,24 @@ function GlanceTable({
     <table className="w-full text-sm">
       <thead>
         <tr className="text-muted-foreground">
-          <th className="pb-1.25 text-left font-normal">{columns[0]}</th>
-          <th className="pb-1.25 pl-5 text-right font-normal">{columns[1]}</th>
-          <th className="pb-1.25 pl-5 text-right font-normal">{columns[2]}</th>
+          <th className="pb-1 text-left font-normal">{columns[0]}</th>
+          <th className="pb-1 pl-5 text-right font-normal">{columns[1]}</th>
+          <th className="pb-1 pl-5 text-right font-normal">{columns[2]}</th>
         </tr>
       </thead>
       <tbody>
         {items.map((item) => (
           <tr key={item.id}>
             <td
-              className="w-full max-w-0 truncate py-1.25 align-baseline"
+              className="w-full max-w-0 truncate py-1 align-baseline"
               title={item.cells[0]}
             >
               {item.cells[0]}
             </td>
-            <td className="py-1.25 pl-5 text-right align-baseline font-mono text-xs whitespace-nowrap">
+            <td className="py-1 pl-5 text-right align-baseline font-mono text-xs whitespace-nowrap">
               {item.cells[1]}
             </td>
-            <td className="py-1.25 pl-5 text-right align-baseline font-mono text-xs whitespace-nowrap">
+            <td className="py-1 pl-5 text-right align-baseline font-mono text-xs whitespace-nowrap">
               {item.cells[2]}
             </td>
           </tr>
@@ -189,14 +192,16 @@ function GlanceCard({ card }: { card: HomeGlanceCard | null }) {
             </Link>
           </h3>
           {card.hoverLink ? (
-            <span className="flex min-w-0 opacity-0 transition-opacity group-focus-within/glance:opacity-100 group-hover/glance:opacity-100">
+            <span className="pointer-events-none flex min-w-0 opacity-0 transition-opacity group-focus-within/glance:pointer-events-auto group-focus-within/glance:opacity-100 group-hover/glance:pointer-events-auto group-hover/glance:opacity-100">
               <GlanceLink action={card.hoverLink} />
             </span>
           ) : null}
         </div>
-        {card.isPending ? (
-          <GlanceCardSkeleton />
-        ) : (
+        {card.error ? (
+          <VisualizationFrame content={{ type: "error", ...card.error }} />
+        ) : null}
+        {!card.error && card.isPending ? <GlanceCardSkeleton /> : null}
+        {!card.error && !card.isPending ? (
           <>
             <div className="flex flex-col gap-0.5">
               <span className="text-3xl font-bold">{card.value}</span>
@@ -226,7 +231,7 @@ function GlanceCard({ card }: { card: HomeGlanceCard | null }) {
               </div>
             ) : null}
           </>
-        )}
+        ) : null}
       </article>
     </Card>
   );

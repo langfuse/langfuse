@@ -66,6 +66,12 @@ export type InAppAgentQuickAction = {
   icon: IconComponent;
 };
 
+/** A starter outside the quick-action picker: a label and the prompt it fills in. */
+export type InAppAgentStarter = Pick<
+  InAppAgentQuickAction,
+  "id" | "label" | "prompt"
+>;
+
 export type InAppAgentSubmitOptions = {
   /** Force a fresh conversation instead of appending to the selected one. */
   newConversation?: boolean;
@@ -78,6 +84,15 @@ export type InAppAgentSubmitOptions = {
     | "evaluators-empty-state"
     | "skill-editor"
     | "home_composer";
+};
+
+const SET_UP_LLM_JUDGE_EVALUATOR_ACTION: InAppAgentQuickAction = {
+  id: "set-up-llm-judge-evaluator",
+  label: "Set up LLM-as-a-judge evaluator",
+  description: "Score outputs with a model judge",
+  icon: WandSparkles,
+  prompt:
+    "Help me set up an LLM-as-a-judge evaluator. First ask what I want to score — a quality like hallucination, helpfulness, or toxicity, or something tied to a specific use case — then help me pick a managed template or write a custom rubric, map its variables, and choose whether it runs on live observations or an experiment and which data it targets. If it helps, look at a few recent traces first to ground your understanding.",
 };
 
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage
@@ -163,14 +178,7 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
     },
   ],
   evaluation: [
-    {
-      id: "set-up-llm-judge-evaluator",
-      label: "Set up LLM-as-a-judge evaluator",
-      description: "Score outputs with a model judge",
-      icon: WandSparkles,
-      prompt:
-        "Help me set up an LLM-as-a-judge evaluator. First ask what I want to score — a quality like hallucination, helpfulness, or toxicity, or something tied to a specific use case — then help me pick a managed template or write a custom rubric, map its variables, and choose whether it runs on live observations or an experiment and which data it targets. If it helps, look at a few recent traces first to ground your understanding.",
-    },
+    SET_UP_LLM_JUDGE_EVALUATOR_ACTION,
     {
       id: "set-up-annotation-queue",
       label: "Set up an annotation queue",
@@ -192,6 +200,69 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
   InAppAgentQuickActionContext,
   readonly InAppAgentQuickAction[]
 >;
+
+// Home words its Observe starters for a whole project, not for a filtered view.
+const HOME_OBSERVE_STARTERS: readonly InAppAgentStarter[] = [
+  {
+    id: "home-failure-patterns",
+    label: "Failure patterns",
+    prompt:
+      "Run a structured error analysis on failed traces. Group failures by cause, show counts, and link an example trace for each group.",
+  },
+  {
+    id: "home-recent-activity",
+    label: "Recent activity",
+    prompt:
+      "Summarize what changed in this project recently: new trace names, shifts in volume, and new models or prompts in use.",
+  },
+  {
+    id: "home-unusual-patterns",
+    label: "Unusual patterns",
+    prompt:
+      "Find unusual patterns in traces, such as spikes in latency, error rate or token use, and show when each one started.",
+  },
+  {
+    id: "home-cost-changes",
+    label: "Cost changes",
+    prompt:
+      "Explain how model costs changed. Break the change down by model and trace name, and flag the biggest drivers.",
+  },
+];
+
+/** Starter groups under Home's Ask box, in display order. */
+export const IN_APP_AGENT_HOME_STARTER_GROUPS: ReadonlyArray<{
+  context: InAppAgentQuickActionContext;
+  starters: readonly InAppAgentStarter[];
+}> = [
+  { context: "observability", starters: HOME_OBSERVE_STARTERS },
+  {
+    context: "prompts",
+    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.prompts,
+  },
+  {
+    context: "evaluation",
+    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.evaluation,
+  },
+  {
+    context: "dashboards",
+    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.dashboards,
+  },
+];
+
+/** Next steps offered on Home's summary cards when they have nothing to show. */
+export const IN_APP_AGENT_HOME_CARD_STARTERS = {
+  missingCosts: {
+    id: "home-missing-costs",
+    label: "Ask why costs are missing",
+    prompt:
+      "My traces in this time range show no model costs. Look at a few recent traces, explain why costs are missing (for example no model name, a model without a model definition, or no usage reported), and tell me how to fix it.",
+  },
+  setUpEvaluator: {
+    id: SET_UP_LLM_JUDGE_EVALUATOR_ACTION.id,
+    label: "Set up an evaluator",
+    prompt: SET_UP_LLM_JUDGE_EVALUATOR_ACTION.prompt,
+  },
+} satisfies Record<string, InAppAgentStarter>;
 
 const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
   trace: [

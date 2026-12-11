@@ -519,6 +519,9 @@ const events = {
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
     "entry_point_click",
+    // The Home with the Ask box was shown. Props: aiFeaturesEnabled,
+    // hasTraces. The denominator for how often people ask from Home.
+    "home_viewed",
     "layout_changed",
     "new_chat_started",
     "new_chat_turn",

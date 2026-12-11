@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/router";
 import { LANGFUSE_HOME_DASHBOARD_ID, type FilterState } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
@@ -14,10 +14,11 @@ import {
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { InAppAgentHomeComposer } from "@/src/features/in-app-agent/components/InAppAgentHomeComposer";
-import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { InAppAgentInlineAskProvider } from "@/src/features/in-app-agent/components/InAppAgentInlineAskProvider";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { useDataHistoryLock } from "@/src/features/plan-locks/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -35,11 +36,31 @@ import {
 export function HaloHome({ readPath }: { readPath: ResolvedReadPath }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
+
   const capture = usePostHogClientCapture();
-  const { homeAskInput } = useInAppAiAgent();
-  const [request, setRequest] = useState("");
+  const { organization } = useQueryProjectOrOrganization();
+  const aiFeaturesEnabled = organization?.aiFeaturesEnabled;
 
   const { hasTracingConfigured } = useTracingCheck(projectId);
+
+  // PostHog is the external system: one view per project shown, once it is
+  // known whether the project has traces.
+  const viewedProjectIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      aiFeaturesEnabled === undefined ||
+      hasTracingConfigured === undefined ||
+      viewedProjectIdRef.current === projectId
+    ) {
+      return;
+    }
+
+    viewedProjectIdRef.current = projectId;
+    capture("in_app_agent:home_viewed", {
+      aiFeaturesEnabled,
+      hasTraces: hasTracingConfigured,
+    });
+  }, [aiFeaturesEnabled, capture, hasTracingConfigured, projectId]);
   const hasSetupTracingAccess = useHasProjectAccess({
     projectId,
     scope: "apiKeys:CUD",
@@ -82,15 +103,6 @@ export function HaloHome({ readPath }: { readPath: ResolvedReadPath }) {
     ].join("|"),
   });
 
-  const askFromCard = (starterId: string, prompt: string) => {
-    capture("in_app_agent:quick_action_started", {
-      quickActionKey: starterId,
-      entryPoint: "home_at_a_glance",
-    });
-    setRequest(prompt);
-    homeAskInput?.focus();
-  };
-
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
@@ -105,33 +117,35 @@ export function HaloHome({ readPath }: { readPath: ResolvedReadPath }) {
         <div className="bg-background h-full overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col px-6 pt-3 pb-6">
             {dataHistoryLock && <DataHistoryNote {...dataHistoryLock} />}
-            <div className="flex flex-1 flex-col justify-center py-18">
-              <InAppAgentHomeComposer
-                request={request}
-                onRequestChange={setRequest}
+            <InAppAgentInlineAskProvider
+              source="home_composer"
+              entryPoint="home_composer"
+            >
+              <div className="flex flex-1 flex-col justify-center py-18">
+                <InAppAgentHomeComposer />
+              </div>
+              <HomeAtAGlance
+                projectId={projectId}
+                dashboard={{
+                  id:
+                    homeDashboard.data?.homeDashboardId ??
+                    LANGFUSE_HOME_DASHBOARD_ID,
+                  name: homeDashboard.data?.dashboard?.name ?? "Langfuse Home",
+                }}
+                filterState={filterState}
+                timeRange={timeRange}
+                dateRange={absoluteTimeRange}
+                metricsVersion={metricsVersion}
+                tableVersion={readPath}
+                isLoading={!isEnvironmentOptionsReady}
+                hasTracingConfigured={hasTracingConfigured}
+                setupTracingHref={
+                  hasSetupTracingAccess
+                    ? `/project/${projectId}/traces`
+                    : undefined
+                }
               />
-            </div>
-            <HomeAtAGlance
-              projectId={projectId}
-              dashboard={{
-                id:
-                  homeDashboard.data?.homeDashboardId ??
-                  LANGFUSE_HOME_DASHBOARD_ID,
-                name: homeDashboard.data?.dashboard?.name ?? "Langfuse Home",
-              }}
-              filterState={filterState}
-              timeRange={timeRange}
-              dateRange={absoluteTimeRange}
-              metricsVersion={metricsVersion}
-              isLoading={!isEnvironmentOptionsReady}
-              hasTracingConfigured={hasTracingConfigured}
-              setupTracingHref={
-                hasSetupTracingAccess
-                  ? `/project/${projectId}/traces`
-                  : undefined
-              }
-              onAsk={askFromCard}
-            />
+            </InAppAgentInlineAskProvider>
           </div>
         </div>
       </Page>

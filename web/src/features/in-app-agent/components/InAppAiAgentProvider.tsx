@@ -109,6 +109,9 @@ export type InAppAgentEntryPoint =
   | "home_composer"
   | "home_continue";
 
+/** A page's own field for asking, as far as the assistant needs to know it. */
+type InAppAgentInlineAskField = { focus: () => void };
+
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
   bootstrapView: BackgroundExecutionView,
@@ -131,10 +134,10 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prepareAssistant: () => false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
-  homeAskInput: null,
-  setHomeAskInput: () => undefined,
+  setInlineAskField: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
@@ -193,10 +196,20 @@ type InAppAiAgentContextType = {
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
   /**
-   * Returns false and opens the disabled dialog when AI features are off;
-   * `afterEnable` then runs once they are turned on from that dialog.
+   * Returns false when the assistant did not open: AI features are off (see
+   * `prepareAssistant`), or the launcher put the cursor in the page's inline
+   * ask field instead.
    */
   openAssistant: (
+    source: InAppAgentEntryPoint,
+    options?: { afterEnable?: () => void },
+  ) => boolean;
+  /**
+   * Counts an entry from `source` without opening the assistant. Returns
+   * false while AI features are off: the dialog to turn them on opens, and
+   * `afterEnable` runs once they are turned on from it.
+   */
+  prepareAssistant: (
     source: InAppAgentEntryPoint,
     options?: { afterEnable?: () => void },
   ) => boolean;
@@ -204,11 +217,11 @@ type InAppAiAgentContextType = {
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
   /**
-   * Home's Ask box while it is mounted. Halo never docks beside it: there it
-   * is closed or full page, and the launcher puts the cursor in the box.
+   * A page with its own field for asking registers it while the field is
+   * mounted. The assistant never docks beside such a field: it is closed or
+   * full page, and the launcher puts the cursor in the field.
    */
-  homeAskInput: HTMLTextAreaElement | null;
-  setHomeAskInput: (input: HTMLTextAreaElement | null) => void;
+  setInlineAskField: (field: InAppAgentInlineAskField | null) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
@@ -340,9 +353,8 @@ function InAppAiAgentProviderInner({
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
   const afterEnableRef = useRef<(() => void) | null>(null);
-  const [homeAskInput, setHomeAskInput] = useState<HTMLTextAreaElement | null>(
-    null,
-  );
+  const [inlineAskField, setInlineAskField] =
+    useState<InAppAgentInlineAskField | null>(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -355,8 +367,8 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
-  const isOnHome = homeAskInput !== null;
-  const isOpen = open && !(isOnHome && layoutMode !== "full");
+  const hasInlineAskField = inlineAskField !== null;
+  const isOpen = open && !(hasInlineAskField && layoutMode !== "full");
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -379,8 +391,9 @@ function InAppAiAgentProviderInner({
     api.inAppAgent.listConversations.useInfiniteQuery(
       { projectId },
       {
-        // The server rejects the query while AI features are off.
-        enabled: canUseAssistant && (open || homeAskInput !== null),
+        // The server rejects the query while AI features are off. An inline
+        // ask field lists the latest conversations while the window is closed.
+        enabled: canUseAssistant && (open || hasInlineAskField),
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -1152,6 +1165,14 @@ function InAppAiAgentProviderInner({
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
         clearLoadingEvents();
+        // A started run shows its conversation, also when the message was
+        // sent from outside the window.
+        if (hasInlineAskField && layoutMode !== "full") {
+          setLayoutMode("full");
+        }
+        if (!open) {
+          setOpen(true);
+        }
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
             setError(getInAppAgentError(error));
@@ -1175,10 +1196,15 @@ function InAppAiAgentProviderInner({
       error,
       createRunContext,
       getOrCreateBackgroundSession,
+      hasInlineAskField,
       isSelectedConversationHydrating,
       isRunning,
+      layoutMode,
+      open,
       releaseSubmitLock,
       selectedConversationId,
+      setLayoutMode,
+      setOpen,
       setSelectedConversationId,
       unpersistedConversationIds,
     ],
@@ -1300,7 +1326,7 @@ function InAppAiAgentProviderInner({
         attachToConversation(selectedConversationId).catch(() => undefined);
       }
 
-      if (nextOpen && isOnHome && layoutMode !== "full") {
+      if (nextOpen && hasInlineAskField && layoutMode !== "full") {
         setLayoutMode("full");
       }
 
@@ -1308,7 +1334,7 @@ function InAppAiAgentProviderInner({
     },
     [
       attachToConversation,
-      isOnHome,
+      hasInlineAskField,
       layoutMode,
       leaveFullPage,
       open,
@@ -1319,29 +1345,53 @@ function InAppAiAgentProviderInner({
     ],
   );
 
-  const openAssistant = useCallback(
+  const isAiFeaturesOff = Boolean(
+    organization && !organization.aiFeaturesEnabled,
+  );
+
+  const prepareAssistant = useCallback(
     (source: InAppAgentEntryPoint, options?: { afterEnable?: () => void }) => {
       capture("in_app_agent:entry_point_click", { source });
 
-      if (organization && !organization.aiFeaturesEnabled) {
+      if (isAiFeaturesOff) {
         afterEnableRef.current = options?.afterEnable ?? null;
         openEnableDialogRef.current?.(source);
         return false;
       }
 
+      return true;
+    },
+    [capture, isAiFeaturesOff],
+  );
+
+  const openAssistant = useCallback(
+    (source: InAppAgentEntryPoint, options?: { afterEnable?: () => void }) => {
+      // Beside an inline ask field the launcher only moves the cursor there,
+      // which is not an entry into the assistant.
       if (
-        homeAskInput &&
+        inlineAskField &&
+        !isAiFeaturesOff &&
         layoutMode !== "full" &&
         (source === "top_nav" || source === "keyboard_shortcut")
       ) {
-        homeAskInput.focus();
+        inlineAskField.focus();
+        return false;
+      }
+
+      if (!prepareAssistant(source, options)) {
         return false;
       }
 
       setAgentOpen(true);
       return true;
     },
-    [capture, homeAskInput, layoutMode, organization, setAgentOpen],
+    [
+      inlineAskField,
+      isAiFeaturesOff,
+      layoutMode,
+      prepareAssistant,
+      setAgentOpen,
+    ],
   );
 
   const isCancellingRun = Boolean(
@@ -1533,10 +1583,10 @@ function InAppAiAgentProviderInner({
       open: isOpen,
       setOpen: setAgentOpen,
       openAssistant,
+      prepareAssistant,
       layoutMode,
       setLayoutMode,
-      homeAskInput,
-      setHomeAskInput,
+      setInlineAskField,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1580,7 +1630,6 @@ function InAppAiAgentProviderInner({
       conversations,
       effectiveError,
       hasMoreConversations,
-      homeAskInput,
       isLoadingConversations,
       isLoadingMoreConversations,
       isOpen,
@@ -1594,6 +1643,7 @@ function InAppAiAgentProviderInner({
       liveMessageVersion,
       messagesWithUiState,
       openAssistant,
+      prepareAssistant,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,
