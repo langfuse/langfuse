@@ -503,8 +503,8 @@ describe("resolves a session", () => {
     );
   });
 
-  it("resolves an org whose cloud config does not parse", async () => {
-    const ctx = await contextFor({
+  it("fails to resolve an org whose cloud config does not parse", async () => {
+    const resolved = await resolverFor(orgRow()).resolve({
       authorization: "session",
       user: {
         id: PROJECT_USER,
@@ -515,10 +515,10 @@ describe("resolves a session", () => {
         ],
       },
     });
-    expect(ctx.principal).toMatchObject({
-      kind: "user",
-      organizations: [{ orgId: ORG, rateLimitOverrides: [] }],
-    });
+    expect(resolved.success).toBe(false);
+    if (!resolved.success) {
+      expect(resolved.error).toBeInstanceOf(InternalServerError);
+    }
   });
 });
 
