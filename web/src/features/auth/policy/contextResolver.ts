@@ -118,12 +118,12 @@ export class ContextResolver {
   private async resolveSession({ user }: SessionCredential): Promise<Resolved> {
     const policies = [await getPoliciesForUser(this.prisma, user.id)];
     const organizations = user.organizationMemberships.map((membership) =>
-      readableOrganization(
+      withProjectReadAccess(
+        policies,
         toPrincipalOrganization(
           membership.organization,
           membership.supportAccess,
         ),
-        policies,
       ),
     );
     const principal: Principal = {
@@ -374,26 +374,20 @@ function toPrincipalOrganization(
   };
 }
 
-/** readableOrganization drops the org's projects the policies cannot read */
-function readableOrganization(
-  org: PrincipalOrganization,
+/** withProjectReadAccess keeps the org's projects the policies grant project:read on */
+function withProjectReadAccess(
   policies: Policy[][],
+  org: PrincipalOrganization,
 ): PrincipalOrganization {
+  const tenant = OrganizationId(org.orgId);
   return {
     ...org,
-    projectIds: org.projectIds.filter(hasProjectReadAccess(policies, org)),
+    projectIds: org.projectIds.filter(
+      (projectId) =>
+        authorize({ policies }, tenant, "project:read", ProjectId(projectId))
+          .success,
+    ),
   };
-}
-
-/** hasProjectReadAccess reports whether the policies grant project:read on a project of the org */
-function hasProjectReadAccess(
-  policies: Policy[][],
-  org: PrincipalOrganization,
-): (projectId: string) => boolean {
-  const tenant = OrganizationId(org.orgId);
-  return (projectId) =>
-    authorize({ policies }, tenant, "project:read", ProjectId(projectId))
-      .success;
 }
 
 /** getCloudConfig parses an org's raw cloud-config json, or undefined when unset. */
