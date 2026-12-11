@@ -4,7 +4,7 @@ import { Eye, EyeOff } from "@langfuse/icons";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { SyntaxHighlight } from "@/src/components/design-system/SyntaxHighlight/SyntaxHighlight";
 import { GatewaySecretKeyContext } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/contexts/gatewaySecretKeyContext";
-import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/maskSecretKey";
+import { maskSecretKey } from "@/src/features/ai-gateway/fns/maskSecretKey";
 import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
 
 type StepCodeSectionProps = {
