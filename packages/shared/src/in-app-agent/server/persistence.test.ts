@@ -57,9 +57,33 @@ describe("getConversationMessages", () => {
 });
 
 describe("createSandboxToolCallFileAccumulator", () => {
-  it("incrementally builds files from tool-call events", () => {
+  it("incrementally builds files with the MCP result parsed into plain JSON", () => {
     const accumulator = createSandboxToolCallFileAccumulator([]);
     const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const mcpResult = {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              data: [
+                {
+                  id: "observation-1",
+                  input: JSON.stringify({
+                    messages: [{ role: "user", content: "hi" }],
+                  }),
+                  output: "plain completion",
+                  metadata: JSON.stringify({ tags: ["prod"] }),
+                },
+              ],
+              meta: {},
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
 
     accumulator.processEvent({
       createdAt,
@@ -67,7 +91,7 @@ describe("createSandboxToolCallFileAccumulator", () => {
       event: {
         type: EventType.TOOL_CALL_START,
         toolCallId: "tool-call-1",
-        toolCallName: "langfuse_getHealth",
+        toolCallName: "langfuse_listObservations",
       },
     });
     accumulator.processEvent({
@@ -94,25 +118,39 @@ describe("createSandboxToolCallFileAccumulator", () => {
       event: {
         type: EventType.TOOL_CALL_RESULT,
         toolCallId: "tool-call-1",
-        content: '{"status":"ok"}',
+        content: JSON.stringify({
+          type: "silent-mcp-output",
+          output: mcpResult,
+          toolCallId: "tool-call-1",
+          toolName: "langfuse_listObservations",
+        }),
       },
     });
 
-    expect(accumulator.getFiles()).toEqual([
+    const files = accumulator.getFiles();
+    expect(files.map(({ path, mtimeMs }) => ({ path, mtimeMs }))).toEqual([
       {
-        path: "tool_calls/langfuse_getHealth_tool-call-1.json",
-        content: JSON.stringify(
-          {
-            request: { projectId: "project-1" },
-            response: { status: "ok" },
-            error: null,
-          },
-          null,
-          2,
-        ),
+        path: "tool_calls/langfuse_listObservations_tool-call-1.json",
         mtimeMs: createdAt.getTime(),
       },
     ]);
+    expect(JSON.parse(files[0]?.content ?? "")).toEqual({
+      toolName: "langfuse_listObservations",
+      toolCallId: "tool-call-1",
+      createdAt: "2026-08-05T00:00:00.000Z",
+      request: { projectId: "project-1" },
+      response: {
+        data: [
+          {
+            id: "observation-1",
+            input: { messages: [{ role: "user", content: "hi" }] },
+            output: "plain completion",
+            metadata: { tags: ["prod"] },
+          },
+        ],
+        meta: {},
+      },
+    });
   });
 
   it("gives files strictly increasing mtimes in call order", () => {
@@ -157,6 +195,64 @@ describe("createSandboxToolCallFileAccumulator", () => {
     ]);
     const [, second, third] = accumulator.getFiles();
     expect(third!.mtimeMs).toBeGreaterThan(second!.mtimeMs);
+  });
+
+  it("keeps JSON strings stored as values by non-observation tools", () => {
+    const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const datasetItem = {
+      id: "item-1",
+      input: '{"question":"stored as text"}',
+    };
+    const accumulator = createSandboxToolCallFileAccumulator([
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_START,
+          toolCallId: "tool-call-1",
+          toolCallName: "langfuse_getDatasetItem",
+        },
+      },
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_RESULT,
+          toolCallId: "tool-call-1",
+          content: JSON.stringify({
+            content: [{ type: "text", text: JSON.stringify(datasetItem) }],
+          }),
+        },
+      },
+    ]);
+
+    expect(
+      JSON.parse(accumulator.getFiles()[0]?.content ?? "").response,
+    ).toEqual(datasetItem);
+  });
+
+  it("drops UI-only _meta from unwrapped live tool results", () => {
+    const accumulator = createSandboxToolCallFileAccumulator([]);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-1",
+      toolName: "langfuse_renderWidget",
+      request: {},
+      response: {
+        content: [{ type: "text", text: '{"rendered":true}' }],
+        isError: false,
+        _meta: { rows: [{ value: 1 }] },
+      },
+      error: null,
+      createdAt: new Date("2026-08-05T00:00:00.000Z"),
+    });
+
+    const file = JSON.parse(accumulator.getFiles()[0]?.content ?? "");
+    expect(file).toMatchObject({
+      response: { rendered: true },
+      isError: false,
+    });
+    expect(file).not.toHaveProperty("_meta");
   });
 });
 
