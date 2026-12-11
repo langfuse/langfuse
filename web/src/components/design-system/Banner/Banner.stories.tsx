@@ -118,14 +118,6 @@ export const Dismissible = meta.story({
   },
 });
 
-/** `role="status"` announces an update without interrupting the reader. */
-export const StatusRole = meta.story({
-  args: {
-    role: "status",
-    children: "The export is running. You can keep working.",
-  },
-});
-
 export const VariantMatrix = meta.story({
   parameters: {
     controls: {
