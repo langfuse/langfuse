@@ -47,9 +47,19 @@ export interface SplashScreenProps {
   children?: React.ReactNode;
 }
 
-function VideoPlayer({ videoSrc }: { videoSrc: string }) {
+function VideoPlayer({
+  videoSrc,
+  onFrameVisibilityChange,
+}: {
+  videoSrc: string;
+  onFrameVisibilityChange?: (visible: boolean) => void;
+}) {
   const [hasError, setHasError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  const setFrameVisible = (visible: boolean) => {
+    onFrameVisibilityChange?.(visible);
+  };
 
   return (
     <div
@@ -66,22 +76,34 @@ function VideoPlayer({ videoSrc }: { videoSrc: string }) {
         playsInline
         controlsList="nodownload"
         className="w-full"
-        onError={() => setHasError(true)}
+        onError={() => {
+          setHasError(true);
+          setFrameVisible(false);
+        }}
         onLoadedData={(event) => {
           setIsLoaded(true);
           // Firefox rejects play() with NotSupportedError when the codec is
           // unavailable; hide the player. NotAllowedError is autoplay policy.
           // Other rejections rethrow so they stay visible to error reporting.
-          return event.currentTarget.play().catch((error: unknown) => {
-            if (error instanceof DOMException) {
-              if (error.name === "NotSupportedError") {
-                setHasError(true);
-                return;
+          return event.currentTarget
+            .play()
+            .then(() => {
+              setFrameVisible(true);
+            })
+            .catch((error: unknown) => {
+              if (error instanceof DOMException) {
+                if (error.name === "NotSupportedError") {
+                  setHasError(true);
+                  setFrameVisible(false);
+                  return;
+                }
+                if (error.name === "NotAllowedError") {
+                  setFrameVisible(true);
+                  return;
+                }
               }
-              if (error.name === "NotAllowedError") return;
-            }
-            throw error;
-          });
+              throw error;
+            });
         }}
       />
     </div>
@@ -99,6 +121,8 @@ export function SplashScreen({
   secondaryAction,
   children,
 }: SplashScreenProps) {
+  const [videoFrameVisible, setVideoFrameVisible] = useState(false);
+
   return (
     <div className="flex w-full justify-center">
       <div className="flex w-full max-w-4xl flex-col items-center p-8">
@@ -141,8 +165,13 @@ export function SplashScreen({
         </div>
 
         {videoSrc && (
-          <div className="my-6 w-full max-w-3xl">
-            <VideoPlayer videoSrc={videoSrc} />
+          <div
+            className={videoFrameVisible ? "my-6 w-full max-w-3xl" : "contents"}
+          >
+            <VideoPlayer
+              videoSrc={videoSrc}
+              onFrameVisibilityChange={setVideoFrameVisible}
+            />
           </div>
         )}
 

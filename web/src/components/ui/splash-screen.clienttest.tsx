@@ -33,6 +33,8 @@ describe("SplashScreen video autoplay", () => {
     await waitFor(() => {
       expect(video!.parentElement).toHaveClass("hidden");
     });
+    expect(video!.parentElement?.parentElement).toHaveClass("contents");
+    expect(video!.parentElement?.parentElement).not.toHaveClass("my-6");
   });
 
   it("keeps the player visible when play() is rejected as NotAllowedError", async () => {
@@ -61,5 +63,6 @@ describe("SplashScreen video autoplay", () => {
       expect(play).toHaveBeenCalled();
     });
     expect(video!.parentElement).not.toHaveClass("hidden");
+    expect(video!.parentElement?.parentElement).toHaveClass("my-6");
   });
 });
