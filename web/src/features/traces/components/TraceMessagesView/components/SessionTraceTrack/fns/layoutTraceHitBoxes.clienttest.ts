@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { layoutTraceHitBoxes } from "./layoutTraceHitBoxes";
-import { tracesFitHitTarget } from "./tracesFitHitTarget";
 
-describe("tracesFitHitTarget", () => {
-  it("counts padding and the pill inset, not a separator between every piece", () => {
-    const widths = Array.from({ length: 36 }, () => 1);
-    expect(tracesFitHitTarget(widths, widths, 364)).toBe(true);
-    expect(tracesFitHitTarget(widths, widths, 360)).toBe(false);
+describe("layoutTraceHitBoxes", () => {
+  it("counts track padding when a packed row is exactly 8px per pill", () => {
+    const pieces = Array.from({ length: 36 }, (_, index) => ({
+      width: 1,
+      traceIndex: index,
+    }));
+    expect(
+      layoutTraceHitBoxes(pieces, 292).every((box) => box.meetsTarget),
+    ).toBe(true);
+    expect(
+      layoutTraceHitBoxes(pieces, 288).every((box) => box.meetsTarget),
+    ).toBe(false);
   });
 
   it("lets a wide trace meet the hit target when another trace does not", () => {
