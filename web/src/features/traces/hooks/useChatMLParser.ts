@@ -1,8 +1,5 @@
-import { useMemo } from "react";
 import type { z } from "zod";
 import {
-  type Prisma,
-  deepParseJson,
   normalizeInput,
   normalizeOutput,
   combineInputOutputMessages,
@@ -231,72 +228,3 @@ export function parseChatML(
     return emptyChatMLParserResult();
   }
 }
-
-/**
- * Hook to parse input/output into ChatML format and extract tool information.
- *
- * Handles:
- * - ChatML message normalization from various input formats
- * - Tool definition extraction from messages
- * - Tool call counting and numbering (output messages only)
- * - Additional non-message input extraction
- *
- * Performance optimization:
- * - Accepts optional pre-parsed data to avoid duplicate parsing
- * - When pre-parsed data is provided (from Web Worker), skips synchronous deepParseJson
- */
-export function useChatMLParser(
-  input: Prisma.JsonValue | undefined,
-  output: Prisma.JsonValue | undefined,
-  metadata: Prisma.JsonValue | undefined,
-  observationName: string | undefined,
-  preParsedInput?: unknown,
-  preParsedOutput?: unknown,
-  preParsedMetadata?: unknown,
-  preParsedResult?: ChatMLParserResult,
-): ChatMLParserResult {
-  // Use pre-parsed data if available (from Web Worker), otherwise parse synchronously
-  // This eliminates ~100ms of duplicate parsing when data comes from useParsedObservation
-  const parsedInput = (() => {
-    if (preParsedResult) {
-      return undefined;
-    }
-    if (preParsedInput !== undefined) {
-      return preParsedInput;
-    }
-    return deepParseJson(input, { maxSize: 300_000, maxDepth: 25 });
-  })();
-  const parsedOutput = (() => {
-    if (preParsedResult) {
-      return undefined;
-    }
-    if (preParsedOutput !== undefined) {
-      return preParsedOutput;
-    }
-    return deepParseJson(output, { maxSize: 300_000, maxDepth: 25 });
-  })();
-  const parsedMetadata = (() => {
-    if (preParsedResult) {
-      return undefined;
-    }
-    if (preParsedMetadata !== undefined) {
-      return preParsedMetadata;
-    }
-    return deepParseJson(metadata, { maxSize: 100_000, maxDepth: 25 });
-  })();
-
-  return useMemo(
-    () =>
-      preParsedResult ??
-      parseChatML(parsedInput, parsedOutput, parsedMetadata, observationName),
-    [
-      preParsedResult,
-      parsedInput,
-      parsedOutput,
-      parsedMetadata,
-      observationName,
-    ],
-  );
-}
-
-// Re-export for use in ChatMessage
