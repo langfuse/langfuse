@@ -19,17 +19,17 @@ struct WeightedRouter;
 
 impl StepRouter for WeightedRouter {
     fn pick_target(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Option<usize> {
-        match weights.len() {
-            0 => None,
-            1 => Some(0),
-            _ => {
-                let seed = format!(
-                    "{}:{}:{}",
-                    ctx.virtual_model_id, ctx.step_index, ctx.routing_key
-                );
-                Some(pick_weighted_start(weights, normalized_hash(&seed)))
-            }
+        if weights.iter().all(|&weight| weight == 0) {
+            return None;
         }
+        if weights.len() == 1 {
+            return Some(0);
+        }
+        let seed = format!(
+            "{}:{}:{}",
+            ctx.virtual_model_id, ctx.step_index, ctx.routing_key
+        );
+        Some(pick_weighted_start(weights, normalized_hash(&seed)))
     }
 }
 
@@ -50,21 +50,31 @@ pub(crate) fn routing_key(
         .unwrap_or_else(|| fallback_seed.to_owned())
 }
 
-/// Picks the single target index to try for a routing step using that step's
-/// configured [`StepRouter`]. If that target fails, execution advances directly
-/// to the next fallback step rather than retrying sibling targets in the same step.
+/// Picks the single target index to try for a routing step using the provided
+/// effective `weights` (zero-weight entries are excluded).
+pub(crate) fn pick_step_target_from_weights(
+    plan: &RoutingPlan,
+    step_index: usize,
+    routing_key: &str,
+    strategy: RoutingStrategy,
+    weights: &[u32],
+) -> Option<usize> {
+    let ctx = StepRoutingContext {
+        virtual_model_id: &plan.virtual_model.id,
+        step_index,
+        routing_key,
+    };
+    router_for(strategy).pick_target(&ctx, weights)
+}
+
+#[cfg(test)]
 pub(crate) fn pick_step_target(
     plan: &RoutingPlan,
     step_index: usize,
     routing_key: &str,
 ) -> Option<usize> {
     let (strategy, weights) = plan.step_strategy_and_weights(step_index)?;
-    let ctx = StepRoutingContext {
-        virtual_model_id: &plan.virtual_model.id,
-        step_index,
-        routing_key,
-    };
-    router_for(strategy).pick_target(&ctx, &weights)
+    pick_step_target_from_weights(plan, step_index, routing_key, strategy, &weights)
 }
 
 /// Whether an upstream HTTP response status should trigger fallback to the next

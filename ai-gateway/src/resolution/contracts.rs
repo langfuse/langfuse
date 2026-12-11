@@ -662,15 +662,6 @@ impl RoutingPlan {
                 .any(|step| step.targets.len() > 1)
     }
 
-    pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
-        if step_index == 0 {
-            return true;
-        }
-        self.fallback_steps
-            .get(step_index - 1..)
-            .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()))
-    }
-
     pub(crate) fn step_strategy_and_weights(
         &self,
         step_index: usize,

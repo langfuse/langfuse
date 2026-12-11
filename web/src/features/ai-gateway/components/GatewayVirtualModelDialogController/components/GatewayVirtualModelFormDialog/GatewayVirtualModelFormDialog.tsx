@@ -473,6 +473,9 @@ function getSubmitDisabledReason(params: {
       return `Remove duplicate models in ${stepLabel}`;
     }
     if (step.targets.length > 1) {
+      if (step.targets.some((target) => target.weight < 1)) {
+        return `Each model weight in ${stepLabel} must be at least 1%`;
+      }
       const totalWeight = step.targets.reduce(
         (sum, target) =>
           sum + (Number.isFinite(target.weight) ? target.weight : 0),

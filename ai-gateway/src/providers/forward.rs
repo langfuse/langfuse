@@ -208,56 +208,13 @@ async fn dispatch_attempts(
     }
 }
 
-/// Lazy per-step candidate cursor: picks one target per step when execution
-/// enters that step, and on failure advances directly to the next fallback step.
-enum CandidateCursor {
-    Direct {
-        done: bool,
-    },
-    Routed {
-        routing_key: String,
-        next_step_index: usize,
-    },
-}
-
-impl CandidateCursor {
-    fn next_candidate(
-        &mut self,
-        context: &ResolvedRequestContext,
-    ) -> Option<(CandidateTarget, bool)> {
-        match self {
-            Self::Direct { done } => {
-                if *done {
-                    return None;
-                }
-                *done = true;
-                Some((CandidateTarget::Direct, true))
-            }
-            Self::Routed {
-                routing_key,
-                next_step_index,
-            } => {
-                let plan = context.routing_plan()?;
-                while *next_step_index < plan.step_count() {
-                    let step_index = *next_step_index;
-                    *next_step_index += 1;
-                    if let Some(target_index) =
-                        routing_policy::pick_step_target(plan, step_index, routing_key)
-                    {
-                        let has_more = plan.has_non_empty_step_from(*next_step_index);
-                        return Some((
-                            CandidateTarget::Routed {
-                                step_index,
-                                target_index,
-                            },
-                            !has_more,
-                        ));
-                    }
-                }
-                None
-            }
-        }
-    }
+/// Pre-filtered ordered candidates for a request (1 for direct, up to 5 steps
+/// for virtual models). Policy-violating targets are excluded before weighted
+/// selection so compliant siblings serve restricted keys and `is_last_candidate`
+/// is exact even when a later fallback step is filtered out.
+struct CandidatePlan {
+    targets: Vec<CandidateTarget>,
+    last_policy_error: Option<crate::resolution::ResolutionError>,
 }
 
 async fn prepare_candidates(
@@ -268,9 +225,12 @@ async fn prepare_candidates(
     body: &Bytes,
     capture: &capture::ExecutionCapture,
     correlation_id: &str,
-) -> Result<CandidateCursor, ProviderError> {
+) -> Result<CandidatePlan, ProviderError> {
     let Some(plan) = context.routing_plan() else {
-        return Ok(CandidateCursor::Direct { done: false });
+        return Ok(CandidatePlan {
+            targets: vec![CandidateTarget::Direct],
+            last_policy_error: None,
+        });
     };
     let needs_weighted_key = plan.has_weighted_step();
     let routing_key = if needs_weighted_key {
@@ -303,9 +263,47 @@ async fn prepare_candidates(
     } else {
         String::new()
     };
-    Ok(CandidateCursor::Routed {
-        routing_key,
-        next_step_index: 0,
+
+    let limits = context.request_limits();
+    let mut targets = Vec::with_capacity(plan.step_count());
+    let mut last_policy_error = None;
+    for step_index in 0..plan.step_count() {
+        let Some((strategy, raw_weights)) = plan.step_strategy_and_weights(step_index) else {
+            continue;
+        };
+        let filtered_weights: Vec<u32> = raw_weights
+            .into_iter()
+            .enumerate()
+            .map(|(target_index, weight)| {
+                let request_config = plan
+                    .target(step_index, target_index)
+                    .and_then(|target| target.request_config.as_ref());
+                match check_target_policy_limits(route, limits, request_config) {
+                    Ok(()) => weight,
+                    Err(error) => {
+                        last_policy_error = Some(error);
+                        0
+                    }
+                }
+            })
+            .collect();
+        if let Some(target_index) = routing_policy::pick_step_target_from_weights(
+            plan,
+            step_index,
+            &routing_key,
+            strategy,
+            &filtered_weights,
+        ) {
+            targets.push(CandidateTarget::Routed {
+                step_index,
+                target_index,
+            });
+        }
+    }
+
+    Ok(CandidatePlan {
+        targets,
+        last_policy_error,
     })
 }
 
@@ -381,7 +379,7 @@ struct ForwardAttempts {
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
-    candidates: CandidateCursor,
+    candidates: CandidatePlan,
     pre_resolved_direct: Option<PreparedDestination>,
 }
 
@@ -396,6 +394,12 @@ impl ForwardAttempts {
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
     ) -> Result<Option<request_params::EditedBody>, ProviderError> {
+        // Non-generation endpoints (`count_tokens`, `responses/compact`) accept
+        // narrower body schemas than generation routes, so keep them on the
+        // plain `[prefix, model, suffix]` path.
+        if !self.route.captures_generation() {
+            return Ok(None);
+        }
         let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
             return Ok(None);
         };
@@ -516,8 +520,9 @@ fn apply_target_header_overrides(
     for (name, value) in &config.set {
         let parsed_name =
             HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
-        let parsed_value = HeaderValue::from_str(value.expose_secret())
+        let mut parsed_value = HeaderValue::from_str(value.expose_secret())
             .map_err(|_| ProviderError::Configuration)?;
+        parsed_value.set_sensitive(true);
         headers.insert(parsed_name, parsed_value);
     }
     Ok(())
@@ -538,25 +543,19 @@ async fn send_attempts(
     disconnected: Option<Arc<AtomicBool>>,
 ) -> SendResult {
     let mut last_prepare_error: Option<ProviderError> = None;
-    let mut last_policy_error: Option<crate::resolution::ResolutionError> = None;
     let mut last_upstream: Option<UpstreamTarget> = None;
     let mut attempt_index = 0usize;
-    while let Some((candidate, is_last_candidate)) =
-        attempts.candidates.next_candidate(&execution.context)
-    {
+    let candidate_targets = std::mem::take(&mut attempts.candidates.targets);
+    let last_policy_error = attempts.candidates.last_policy_error.take();
+    let candidate_count = candidate_targets.len();
+
+    for (candidate_index, candidate) in candidate_targets.into_iter().enumerate() {
+        let is_last_candidate = candidate_index + 1 == candidate_count;
         let Some((connection, _, request_config)) =
             resolve_candidate(&execution.context, candidate)
         else {
             continue;
         };
-        if let Err(error) = check_target_policy_limits(
-            attempts.route,
-            execution.context.request_limits(),
-            request_config,
-        ) {
-            last_policy_error = Some(error);
-            continue;
-        }
         let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
         let edited_body = match attempts
             .prepare_edited_body(&execution.context, connection, request_config)

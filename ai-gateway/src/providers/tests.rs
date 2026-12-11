@@ -2462,3 +2462,135 @@ async fn virtual_model_config_non_streaming_generation_timeout_skips_same_target
     // Step 1 times out once and advances directly to Step 2 without retrying gpt-5.
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn virtual_model_config_keeps_upstream_429_when_last_fallback_is_policy_filtered_and_prefers_compliant_sibling()
+ {
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let upstream = FakeServer::start(|request| async move {
+        let body = to_bytes(request.into_body(), 4096).await.unwrap();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        if parsed["model"] == "gpt-4.1" {
+            return Response::builder()
+                .status(StatusCode::TOO_MANY_REQUESTS)
+                .body(Body::from(r#"{"error":"rate_limited"}"#))
+                .unwrap();
+        }
+        Response::builder()
+            .status(StatusCode::OK)
+            .body(Body::from(r#"{"id":"ok"}"#))
+            .unwrap()
+    })
+    .await;
+
+    // Step 1 is compliant (returns 429); Step 2 violates allow_fast_mode.
+    // Because Step 2 is filtered out before execution, Step 1 is final and its 429 is returned.
+    let context = resolved_policy_limited_context(json!([
+        openai_configured_step("conn-1", "gpt-4.1", None),
+        openai_configured_step(
+            "conn-2",
+            "gpt-5",
+            Some(json!({ "override_params": { "service_tier": "priority" } })),
+        ),
+    ]))
+    .await;
+    let relay = provider(&upstream);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Weighted step with one policy-violating target and one compliant sibling picks the sibling.
+    let weighted_context = resolved_policy_limited_context(json!([{
+        "strategy": "weighted",
+        "targets": [
+            {
+                "connection": {
+                    "id": "conn-1",
+                    "name": "OpenAI",
+                    "provider": "openai",
+                    "provider_model": "gpt-5",
+                    "api_format": "openai.responses",
+                    "base_url": "https://api.openai.com/v1",
+                    "extra_headers": {},
+                    "auth": { "type": "Bearer", "token": "sk-test" }
+                },
+                "pricing": null,
+                "weight": 50,
+                "request_config": { "override_params": { "service_tier": "priority" } }
+            },
+            {
+                "connection": {
+                    "id": "conn-2",
+                    "name": "OpenAI",
+                    "provider": "openai",
+                    "provider_model": "gpt-4o",
+                    "api_format": "openai.responses",
+                    "base_url": "https://api.openai.com/v1",
+                    "extra_headers": {},
+                    "auth": { "type": "Bearer", "token": "sk-test" }
+                },
+                "pricing": null,
+                "weight": 50
+            }
+        ]
+    }]))
+    .await;
+    let sibling_response = forward_test_request(
+        &relay,
+        weighted_context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(sibling_response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn virtual_model_config_skips_body_overrides_on_non_generation_routes() {
+    const REQUEST: &[u8] =
+        br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
+
+    let upstream = FakeServer::start(|request| async move {
+        let body = to_bytes(request.into_body(), 4096).await.unwrap();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["model"], "claude-sonnet-4-6");
+        assert!(parsed.get("max_tokens").is_none());
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"input_tokens":5}"#))
+            .unwrap()
+    })
+    .await;
+
+    let context = resolved_virtual_model_config_context(
+        ApiFormat::AnthropicMessages,
+        json!([anthropic_configured_step(
+            "conn-1",
+            "claude-sonnet-4-6",
+            Some(json!({ "override_params": { "max_tokens": 4096 } })),
+        )]),
+    )
+    .await;
+    let relay = provider(&upstream);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::AnthropicCountTokens,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
