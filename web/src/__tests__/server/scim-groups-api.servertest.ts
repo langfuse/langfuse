@@ -74,6 +74,16 @@ describe("SCIM Groups API", () => {
       auth(),
     );
 
+  const getGroup = async (id: string) =>
+    (
+      await makeAPICall<ScimGroup>(
+        "GET",
+        `/api/public/scim/Groups/${id}`,
+        undefined,
+        auth(),
+      )
+    ).body;
+
   const memberIds = (group: ScimGroup) =>
     (group.members ?? []).map((m) => m.value).sort();
 
@@ -630,6 +640,31 @@ describe("SCIM Groups API", () => {
       expect(res.status).toBe(400);
     });
 
+    it("returns 404 for a group of another organization and leaves it unchanged", async () => {
+      const displayName = uniqueName("cross");
+      const created = await createGroup({
+        displayName,
+        members: [{ value: alice }],
+      });
+      const res = await makeAPICall(
+        "PATCH",
+        `/api/public/scim/Groups/${created.body.id}`,
+        {
+          schemas: [PATCH_SCHEMA],
+          Operations: [
+            { op: "replace", path: "displayName", value: "hijacked" },
+            { op: "add", path: "members", value: [{ value: outsider }] },
+          ],
+        },
+        otherAuth(),
+      );
+      expect(res.status).toBe(404);
+
+      const after = await getGroup(created.body.id);
+      expect(after.displayName).toBe(displayName);
+      expect(memberIds(after)).toEqual([alice]);
+    });
+
     it("follows Okta: add members, then remove one by filter", async () => {
       const created = await createGroup({ displayName: uniqueName("okta") });
       expect(created.status).toBe(201);
@@ -704,6 +739,29 @@ describe("SCIM Groups API", () => {
       expect(res.body.externalId).toBeUndefined();
       expect(memberIds(res.body)).toEqual([bob, carol].sort());
     });
+
+    it("returns 404 for a group of another organization and leaves it unchanged", async () => {
+      const displayName = uniqueName("cross");
+      const created = await createGroup({
+        displayName,
+        members: [{ value: alice }],
+      });
+      const res = await makeAPICall(
+        "PUT",
+        `/api/public/scim/Groups/${created.body.id}`,
+        {
+          schemas: [GROUP_SCHEMA],
+          displayName: "hijacked",
+          members: [{ value: outsider }],
+        },
+        otherAuth(),
+      );
+      expect(res.status).toBe(404);
+
+      const after = await getGroup(created.body.id);
+      expect(after.displayName).toBe(displayName);
+      expect(memberIds(after)).toEqual([alice]);
+    });
   });
 
   describe("DELETE /Groups/{id}", () => {
@@ -739,6 +797,52 @@ describe("SCIM Groups API", () => {
       expect(res.status).toBe(404);
       expect(await prisma.group.count({ where: { id: created.body.id } })).toBe(
         1,
+      );
+    });
+  });
+
+  describe("plan without the admin-api entitlement", () => {
+    const hobbyOrgId = `scim-groups-hobby-org-${randomUUID().substring(0, 8)}`;
+    const hobbyApiKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
+    const hobbySecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
+
+    beforeAll(async () => {
+      const keyCreator = await prisma.user.create({
+        data: { email: `apikey-creator-${randomUUID()}@example.com` },
+      });
+      await prisma.organization.create({
+        data: {
+          id: hobbyOrgId,
+          name: "SCIM groups hobby org",
+          cloudConfig: { plan: "Hobby" },
+        },
+      });
+      await createApiKey(prisma, {
+        tenant: OrganizationId(hobbyOrgId),
+        scope: OrganizationId(hobbyOrgId),
+        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+        createdBy: UserId(keyCreator.id),
+        predefinedKeys: { publicKey: hobbyApiKey, secretKey: hobbySecretKey },
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.organization.delete({ where: { id: hobbyOrgId } });
+    });
+
+    it("rejects SCIM group provisioning and creates nothing", async () => {
+      const res = await makeAPICall<{ detail: string }>(
+        "POST",
+        "/api/public/scim/Groups",
+        { schemas: [GROUP_SCHEMA], displayName: uniqueName("hobby") },
+        createBasicAuthHeader(hobbyApiKey, hobbySecretKey),
+      );
+      expect(res.status).toBe(403);
+      expect(res.body.detail).toBe(
+        "This feature is not available on your current plan.",
+      );
+      expect(await prisma.group.count({ where: { orgId: hobbyOrgId } })).toBe(
+        0,
       );
     });
   });
