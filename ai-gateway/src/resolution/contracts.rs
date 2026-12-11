@@ -1085,15 +1085,21 @@ impl McpServerTarget {
     }
 }
 
-#[expect(
-    clippy::struct_field_names,
-    reason = "matches control plane /mcp/resolve JSON wire schema"
-)]
 #[derive(Deserialize)]
 pub(crate) struct McpAttribution {
     organization_id: OrganizationId,
     project_id: Option<ProjectId>,
     api_key_id: String,
+    #[serde(default)]
+    key_name: Option<String>,
+    #[serde(default)]
+    user_id: Option<String>,
+    #[serde(default)]
+    user_name: Option<String>,
+    #[serde(default)]
+    user_email: Option<String>,
+    #[serde(default)]
+    key_metadata: BTreeMap<String, MetadataValue>,
 }
 
 impl McpAttribution {
@@ -1107,6 +1113,26 @@ impl McpAttribution {
 
     pub(crate) fn api_key_id(&self) -> &str {
         &self.api_key_id
+    }
+
+    pub(crate) fn key_name(&self) -> Option<&str> {
+        non_blank(self.key_name.as_deref())
+    }
+
+    pub(crate) fn user_id(&self) -> Option<&str> {
+        non_blank(self.user_id.as_deref())
+    }
+
+    pub(crate) fn user_name(&self) -> Option<&str> {
+        non_blank(self.user_name.as_deref())
+    }
+
+    pub(crate) fn user_email(&self) -> Option<&str> {
+        non_blank(self.user_email.as_deref())
+    }
+
+    pub(crate) fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
+        &self.key_metadata
     }
 }
 
@@ -1174,6 +1200,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         ]
         .into_iter()
         .chain(wire.attribution.project_id.as_ref().map(ProjectId::as_str))
+        .chain(wire.attribution.user_id.as_deref())
         .any(|value| value.trim().is_empty())
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),

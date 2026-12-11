@@ -42,12 +42,14 @@ pub(super) fn relay_sse_response(
     let deadline = telemetry_session.started() + max_execution_time;
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(SSE_CHANNEL_CAPACITY);
 
+    let include_content = telemetry_session.is_full_ingestion();
     tokio::spawn(async move {
         let (final_outcome, stream_error) = if needs_response_filtering(&method, &server) {
             pump_filtered_sse(
                 upstream,
                 &server,
                 &method,
+                include_content,
                 &tx,
                 &mut reservation,
                 deadline,
@@ -55,7 +57,7 @@ pub(super) fn relay_sse_response(
             )
             .await
         } else {
-            pump_passthrough_sse(upstream, &tx, deadline, stall_timeout).await
+            pump_passthrough_sse(upstream, include_content, &tx, deadline, stall_timeout).await
         };
         drop(reservation);
 
@@ -90,6 +92,7 @@ pub(super) fn relay_sse_response(
 
 async fn pump_passthrough_sse(
     upstream: reqwest::Response,
+    include_content: bool,
     tx: &mpsc::Sender<Result<Bytes, std::io::Error>>,
     deadline: Instant,
     stall_timeout: Duration,
@@ -112,7 +115,7 @@ async fn pump_passthrough_sse(
                     if let Ok(value) = serde_json::from_slice::<Value>(payload)
                         && (value.get("result").is_some() || value.get("error").is_some())
                     {
-                        final_outcome = Some(extract_response_outcome(&value));
+                        final_outcome = Some(extract_response_outcome(&value, include_content));
                     }
                 });
                 if tx.send(Ok(chunk)).await.is_err() {
@@ -134,10 +137,15 @@ async fn pump_passthrough_sse(
     (final_outcome, stream_error)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pumps filtered SSE stream with reservation, deadline, and telemetry mode"
+)]
 async fn pump_filtered_sse(
     upstream: reqwest::Response,
     server: &McpServerTarget,
     method: &str,
+    include_content: bool,
     tx: &mpsc::Sender<Result<Bytes, std::io::Error>>,
     reservation: &mut MemoryReservation,
     deadline: Instant,
@@ -182,8 +190,13 @@ async fn pump_filtered_sse(
                 }
                 buffer.extend_from_slice(&chunk);
                 while let Some(frame) = take_next_sse_frame(&mut buffer, &mut scanned) {
-                    let transformed =
-                        transform_sse_frame(&frame, method, server, &mut final_outcome);
+                    let transformed = transform_sse_frame(
+                        &frame,
+                        method,
+                        server,
+                        include_content,
+                        &mut final_outcome,
+                    );
                     if tx.send(Ok(Bytes::from(transformed))).await.is_err() {
                         break 'relay;
                     }
@@ -195,8 +208,13 @@ async fn pump_filtered_sse(
             }
             Ok(None) => {
                 if !buffer.is_empty() {
-                    let transformed =
-                        transform_sse_frame(&buffer, method, server, &mut final_outcome);
+                    let transformed = transform_sse_frame(
+                        &buffer,
+                        method,
+                        server,
+                        include_content,
+                        &mut final_outcome,
+                    );
                     let _ = tx.send(Ok(Bytes::from(transformed))).await;
                 }
                 break;
@@ -248,6 +266,7 @@ fn transform_sse_frame(
     frame: &[u8],
     method: &str,
     server: &McpServerTarget,
+    include_content: bool,
     final_outcome: &mut Option<SseOutcome>,
 ) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(frame) else {
@@ -274,9 +293,14 @@ fn transform_sse_frame(
         return frame.to_vec();
     };
 
-    let filtered = filter_upstream_json_response(json_value, method, server);
+    let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server) else {
+        if json_value.get("result").is_some() || json_value.get("error").is_some() {
+            *final_outcome = Some(extract_response_outcome(&json_value, include_content));
+        }
+        return frame.to_vec();
+    };
     if filtered.get("result").is_some() || filtered.get("error").is_some() {
-        *final_outcome = Some(extract_response_outcome(&filtered));
+        *final_outcome = Some(extract_response_outcome(&filtered, include_content));
     }
 
     let mut rendered = String::new();

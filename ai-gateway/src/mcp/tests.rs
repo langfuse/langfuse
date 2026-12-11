@@ -617,3 +617,172 @@ fn incremental_sse_framing_handles_split_delimiters() {
     assert_eq!(second, b"data: {\"b\":2}\n\n");
     assert!(buffer.is_empty());
 }
+
+#[tokio::test]
+async fn usage_mode_redacts_tool_error_text_and_attributes_key_owner() {
+    let uploaded_spans = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let spans_clone = Arc::clone(&uploaded_spans);
+
+    let upstream = FakeServer::start(|_| async move {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                        "isError": true,
+                        "content": [{"type": "text", "text": "TOP_SECRET_CUSTOMER_PAYLOAD"}]
+                    }
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    })
+    .await;
+
+    let upstream_url = upstream.url.clone();
+    let web = FakeServer::start(move |req| {
+        let upstream_url = upstream_url.clone();
+        let spans_clone = Arc::clone(&spans_clone);
+        async move {
+            match req.uri().path() {
+                "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                    let mut payload = mcp_resolve_payload(&upstream_url, &[], "usage");
+                    payload["attribution"]["user_id"] = json!("user-owner-1");
+                    payload["attribution"]["user_email"] = json!("owner@langfuse.com");
+                    payload["attribution"]["key_name"] = json!("owner-key");
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap()
+                }
+                "/api/public/otel/v1/traces" => {
+                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                    spans_clone.lock().unwrap().push(upload_json(&bytes));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let res = post_json(
+        &client,
+        &format!("{}/mcp/docs", gateway.url),
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "secret_tool", "arguments": {}}
+        }),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .header("langfuse-user-id", "spoofed-caller")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    if let Some(telemetry) = &gateway.telemetry {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+
+    let batches = uploaded_spans.lock().unwrap();
+    assert_eq!(batches.len(), 1);
+    let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    assert_eq!(
+        span_string_attr(span, "langfuse.observation.status_message"),
+        Some("Tool returned isError=true")
+    );
+    assert!(span_string_attr(span, "langfuse.observation.input").is_none());
+    assert!(span_string_attr(span, "langfuse.observation.output").is_none());
+    assert_eq!(
+        span_string_attr(span, "user.id"),
+        Some("owner@langfuse.com")
+    );
+}
+
+#[tokio::test]
+async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
+    let upstream = FakeServer::start(|req| async move {
+        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8(bytes.to_vec()).unwrap();
+        if body.contains("\"redirect_me\"") {
+            return Response::builder()
+                .status(StatusCode::TEMPORARY_REDIRECT)
+                .header(header::LOCATION, "https://example.com/mcp/")
+                .body(Body::empty())
+                .unwrap();
+        }
+        assert!(body.contains("20000000000000000000000"));
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"jsonrpc":"2.0","id":1,"result":{"wei":20000000000000000000000}}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+
+    let upstream_url = upstream.url.clone();
+    let web = FakeServer::start(move |_| {
+        let payload = mcp_resolve_payload(&upstream_url, &["elicitation"], "none");
+        async move {
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    let redirect_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "redirect_me"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(redirect_res.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        read_json(redirect_res).await["error"]["code"],
+        "upstream_redirect"
+    );
+
+    let precision_res = client
+        .post(&endpoint)
+        .header(header::AUTHORIZATION, "Bearer lg_test_key")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wei_test","arguments":{"amount":20000000000000000000000}}}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(precision_res.status(), StatusCode::OK);
+    let raw = precision_res.text().await.unwrap();
+    assert!(raw.contains("20000000000000000000000"));
+}

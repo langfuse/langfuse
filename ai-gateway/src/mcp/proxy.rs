@@ -230,6 +230,22 @@ async fn forward_mcp_request(
         }
     };
 
+    if upstream_response.status().is_redirection() {
+        let message = "Configured MCP server URL returned a redirect; configure the final URL";
+        telemetry_session.finish(
+            Some(upstream_response.status().as_u16()),
+            true,
+            Some(message.to_owned()),
+            None,
+        );
+        return mcp_http_error(
+            StatusCode::BAD_GATEWAY,
+            "upstream_redirect",
+            message,
+            correlation,
+        );
+    }
+
     if parsed.is_notification() && upstream_response.status() == StatusCode::ACCEPTED {
         return accepted_response();
     }
@@ -331,6 +347,7 @@ async fn handle_buffered_upstream_response(
         };
 
     let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
+    let include_content = telemetry_session.is_full_ingestion();
     let body_len = body_bytes.len();
     let method_owned = method.to_owned();
     let server_owned = server.clone();
@@ -340,7 +357,12 @@ async fn handle_buffered_upstream_response(
             CpuClass::Standard,
             body_len,
             move || {
-                let processed = process_buffered_response(body_bytes, &method_owned, &server_owned);
+                let processed = process_buffered_response(
+                    body_bytes,
+                    &method_owned,
+                    &server_owned,
+                    include_content,
+                );
                 (processed, reservation)
             },
         )
@@ -384,6 +406,7 @@ fn process_buffered_response(
     body_bytes: Bytes,
     method: &str,
     server: &McpServerTarget,
+    include_content: bool,
 ) -> ProcessedUpstreamBody {
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
@@ -391,22 +414,25 @@ fn process_buffered_response(
     let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
         return ProcessedUpstreamBody::Raw(body_bytes);
     };
-    if !needs_response_filtering(method, server) {
-        let (rpc_is_error, rpc_error_message, output) = extract_response_outcome(&json_value);
+    if needs_response_filtering(method, server)
+        && let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server)
+    {
+        let (rpc_is_error, rpc_error_message, output) =
+            extract_response_outcome(&filtered, include_content);
+        let Ok(bytes) = serde_json::to_vec(&filtered) else {
+            return ProcessedUpstreamBody::Raw(body_bytes);
+        };
         return ProcessedUpstreamBody::Json {
-            bytes: body_bytes.to_vec(),
+            bytes,
             rpc_is_error,
             rpc_error_message,
             output,
         };
     }
-    let filtered = filter_upstream_json_response(json_value, method, server);
-    let (rpc_is_error, rpc_error_message, output) = extract_response_outcome(&filtered);
-    let Ok(bytes) = serde_json::to_vec(&filtered) else {
-        return ProcessedUpstreamBody::Raw(body_bytes);
-    };
+    let (rpc_is_error, rpc_error_message, output) =
+        extract_response_outcome(&json_value, include_content);
     ProcessedUpstreamBody::Json {
-        bytes,
+        bytes: body_bytes.to_vec(),
         rpc_is_error,
         rpc_error_message,
         output,

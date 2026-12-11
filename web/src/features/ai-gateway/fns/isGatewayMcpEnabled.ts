@@ -9,6 +9,8 @@ import {
  */
 export function isGatewayMcpEnabled(environment: GatewayDeploymentEnvironment) {
   return (
-    isDevelopmentOrPreview(environment) || environment.cloudRegion === "STAGING"
+    isDevelopmentOrPreview(environment) ||
+    environment.cloudRegion === "DEV" ||
+    environment.cloudRegion === "STAGING"
   );
 }

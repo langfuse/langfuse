@@ -416,11 +416,15 @@ pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -
     method == "server/discover" || server.is_disabled(McpCapability::Elicitation)
 }
 
+/// Applies capability/elicitation filtering to an upstream JSON-RPC response.
+/// Returns `Some(filtered)` only when the response was actually modified, so callers
+/// can forward the original raw bytes verbatim (preserving arbitrary-precision numbers)
+/// whenever no rule edited the payload.
 pub(crate) fn filter_upstream_json_response(
     mut value: Value,
     method: &str,
     server: &McpServerTarget,
-) -> Value {
+) -> Option<Value> {
     if server.is_disabled(McpCapability::Elicitation)
         && value
             .get("result")
@@ -430,12 +434,12 @@ pub(crate) fn filter_upstream_json_response(
             == Some("input_required")
     {
         let id = value.get("id").unwrap_or(&Value::Null);
-        return jsonrpc_error(
+        return Some(jsonrpc_error(
             id,
             JSONRPC_CAPABILITY_DISABLED,
             "Elicitation capability is disabled for this MCP server",
             None,
-        );
+        ));
     }
 
     if method == "server/discover"
@@ -445,28 +449,38 @@ pub(crate) fn filter_upstream_json_response(
             .and_then(|result| result.get_mut("capabilities"))
             .and_then(Value::as_object_mut)
     {
-        if server.is_disabled(McpCapability::Tools) {
-            capabilities.remove("tools");
+        let mut modified = false;
+        if server.is_disabled(McpCapability::Tools) && capabilities.remove("tools").is_some() {
+            modified = true;
         }
-        if server.is_disabled(McpCapability::Prompts) {
-            capabilities.remove("prompts");
+        if server.is_disabled(McpCapability::Prompts) && capabilities.remove("prompts").is_some() {
+            modified = true;
         }
-        if server.is_disabled(McpCapability::Resources) {
-            capabilities.remove("resources");
+        if server.is_disabled(McpCapability::Resources)
+            && capabilities.remove("resources").is_some()
+        {
+            modified = true;
+        }
+        if modified {
+            return Some(value);
         }
     }
 
-    value
+    None
 }
 
-pub(crate) fn extract_response_outcome(value: &Value) -> (bool, Option<String>, Option<Value>) {
+pub(crate) fn extract_response_outcome(
+    value: &Value,
+    include_content: bool,
+) -> (bool, Option<String>, Option<Value>) {
     if let Some(error) = value.get("error") {
         let message = error
             .get("message")
             .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| Some("JSON-RPC error".to_owned()));
-        return (true, message, Some(error.clone()));
+        let output = include_content.then(|| error.clone());
+        return (true, message, output);
     }
 
     if let Some(result) = value.get("result") {
@@ -475,12 +489,17 @@ pub(crate) fn extract_response_outcome(value: &Value) -> (bool, Option<String>, 
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let error_message = if is_tool_error {
-            extract_tool_error_text(result)
-                .or_else(|| Some("Tool returned isError=true".to_owned()))
+            if include_content {
+                extract_tool_error_text(result)
+                    .or_else(|| Some("Tool returned isError=true".to_owned()))
+            } else {
+                Some("Tool returned isError=true".to_owned())
+            }
         } else {
             None
         };
-        return (is_tool_error, error_message, Some(result.clone()));
+        let output = include_content.then(|| result.clone());
+        return (is_tool_error, error_message, output);
     }
 
     (false, None, None)

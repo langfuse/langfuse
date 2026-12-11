@@ -35,6 +35,14 @@ export const GatewayMcpResolveResponseSchema = z.object({
     organization_id: z.string(),
     project_id: z.string().nullable(),
     api_key_id: z.string(),
+    key_name: z.string().nullable(),
+    user_id: z.string().nullable(),
+    user_name: z.string().nullable(),
+    user_email: z.string().nullable(),
+    key_metadata: z.record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean()]),
+    ),
   }),
   ingestion_mode: z.enum(["none", "usage", "full"]),
   ingestion: z
@@ -126,6 +134,11 @@ export class GatewayMcpResolveService {
         organization_id: context.organizationId,
         project_id: context.ingestionProjectId,
         api_key_id: context.apiKeyId,
+        key_name: context.apiKeyName,
+        user_id: context.userId,
+        user_name: context.userName,
+        user_email: context.userEmail,
+        key_metadata: context.keyMetadata,
       },
       ingestion_mode:
         ingestionMode.toLowerCase() as GatewayMcpResolveResponse["ingestion_mode"],

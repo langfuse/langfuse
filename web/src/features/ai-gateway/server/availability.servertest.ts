@@ -239,6 +239,11 @@ describe("MCP gateway environment gating", () => {
       expected: true,
     },
     {
+      label: "Cloud dev",
+      environment: { nodeEnv: "production", cloudRegion: "DEV" },
+      expected: true,
+    },
+    {
       label: "Cloud staging",
       environment: { nodeEnv: "production", cloudRegion: "STAGING" },
       expected: true,
