@@ -43,6 +43,7 @@ enum ProcessedUpstreamBody {
         rpc_error_message: Option<String>,
         output: Option<Value>,
     },
+    UnparseableFiltered,
     Raw(Bytes),
 }
 
@@ -219,7 +220,7 @@ async fn forward_mcp_request(
         incoming_headers,
         &parsed,
         forward_body,
-        execution_limits.stall_timeout,
+        execution_limits.max_execution_time,
     )
     .await
     {
@@ -390,6 +391,21 @@ async fn handle_buffered_upstream_response(
             );
             json_bytes_mcp_response(upstream_status, bytes)
         }
+        ProcessedUpstreamBody::UnparseableFiltered => {
+            let message = "Upstream MCP response could not be parsed for capability filtering";
+            telemetry_session.finish(
+                Some(StatusCode::BAD_GATEWAY.as_u16()),
+                true,
+                Some(message.to_owned()),
+                None,
+            );
+            mcp_http_error(
+                StatusCode::BAD_GATEWAY,
+                "invalid_upstream_response",
+                message,
+                correlation,
+            )
+        }
         ProcessedUpstreamBody::Raw(raw_bytes) => {
             telemetry_session.finish(
                 Some(upstream_status.as_u16()),
@@ -411,16 +427,21 @@ fn process_buffered_response(
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
+    let filter_required = needs_response_filtering(method, server);
     let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
-        return ProcessedUpstreamBody::Raw(body_bytes);
+        return if filter_required {
+            ProcessedUpstreamBody::UnparseableFiltered
+        } else {
+            ProcessedUpstreamBody::Raw(body_bytes)
+        };
     };
-    if needs_response_filtering(method, server)
+    if filter_required
         && let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server)
     {
         let (rpc_is_error, rpc_error_message, output) =
             extract_response_outcome(&filtered, include_content);
         let Ok(bytes) = serde_json::to_vec(&filtered) else {
-            return ProcessedUpstreamBody::Raw(body_bytes);
+            return ProcessedUpstreamBody::UnparseableFiltered;
         };
         return ProcessedUpstreamBody::Json {
             bytes,

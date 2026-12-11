@@ -18,7 +18,7 @@ use crate::{capture::sse::SseDecoder, inference::MemoryReservation, resolution::
 use super::{
     protocol::{
         MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, extract_response_outcome,
-        filter_upstream_json_response, needs_response_filtering,
+        filter_upstream_json_response, jsonrpc_error, needs_response_filtering,
     },
     proxy::reserve_buffer_capacity,
     telemetry::McpTelemetrySession,
@@ -262,6 +262,13 @@ pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> 
     Some(buffer.drain(..end).collect())
 }
 
+fn unparseable_sse_error_frame(final_outcome: &mut Option<SseOutcome>) -> Vec<u8> {
+    let message = "Upstream MCP SSE event could not be parsed for capability filtering";
+    *final_outcome = Some((true, Some(message.to_owned()), None));
+    let payload = jsonrpc_error(&Value::Null, -32603, message, None);
+    format!("event: message\ndata: {payload}\n\n").into_bytes()
+}
+
 fn transform_sse_frame(
     frame: &[u8],
     method: &str,
@@ -270,7 +277,7 @@ fn transform_sse_frame(
     final_outcome: &mut Option<SseOutcome>,
 ) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(frame) else {
-        return frame.to_vec();
+        return unparseable_sse_error_frame(final_outcome);
     };
     let mut non_data_lines = Vec::new();
     let mut data_lines = Vec::new();
@@ -290,7 +297,7 @@ fn transform_sse_frame(
     }
     let payload = data_lines.join("\n");
     let Ok(json_value) = serde_json::from_str::<Value>(&payload) else {
-        return frame.to_vec();
+        return unparseable_sse_error_frame(final_outcome);
     };
 
     let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server) else {
