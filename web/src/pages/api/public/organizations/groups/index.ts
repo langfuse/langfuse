@@ -47,7 +47,7 @@ export default async function handler(
   }
 
   try {
-    return await handleGetGroups(req, res, authCheck.scope.orgId);
+    return await handleGetGroups(res, authCheck.scope.orgId);
   } catch (error) {
     logger.error("Error listing organization groups", error);
     return res.status(500).json({ error: "Internal server error" });

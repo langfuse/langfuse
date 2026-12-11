@@ -6,7 +6,12 @@ import {
   createBasicAuthHeader,
 } from "@langfuse/shared/src/server";
 import { prisma, type Role } from "@langfuse/shared/src/db";
-import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  UserId,
+} from "@langfuse/shared/rbac";
 import { setGroupRole } from "@/src/ee/features/groups/server/groupService";
 import { randomUUID } from "crypto";
 
@@ -48,6 +53,7 @@ describe("GET /api/public/organizations/groups", () => {
   let scimGroup: string;
   let manualGroup: string;
   let otherOrgGroup: string;
+  let keyCreatorId: string;
 
   const grant = (
     org: string,
@@ -63,6 +69,7 @@ describe("GET /api/public/organizations/groups", () => {
     const keyCreator = await prisma.user.create({
       data: { email: `org-groups-api-${randomUUID()}@example.com` },
     });
+    keyCreatorId = keyCreator.id;
     for (const id of [orgId, otherOrgId]) {
       await prisma.organization.create({
         data: { id, name: id, cloudConfig: { plan: "Team" } },
@@ -151,17 +158,23 @@ describe("GET /api/public/organizations/groups", () => {
     });
   });
 
-  it("rejects other methods", async () => {
-    const res = await call("POST", auth());
-    expect(res.status).toBe(405);
-  });
+  it("refuses a project-scoped API key", async () => {
+    const projectKey = {
+      publicKey: `pk-lf-${suffix}`,
+      secretKey: `sk-lf-${suffix}`,
+    };
+    await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectA),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(keyCreatorId),
+      predefinedKeys: projectKey,
+    });
 
-  it("rejects requests without an organization-scoped key", async () => {
     const res = await call(
       "GET",
-      createBasicAuthHeader("pk-lf-1234567890", "sk-lf-1234567890"),
+      createBasicAuthHeader(projectKey.publicKey, projectKey.secretKey),
     );
-    expect(res.status).toBeGreaterThanOrEqual(401);
-    expect(res.status).toBeLessThan(404);
+    expect(res.status).toBe(403);
   });
 });

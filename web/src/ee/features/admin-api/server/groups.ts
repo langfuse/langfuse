@@ -1,14 +1,10 @@
-import { type NextApiRequest, type NextApiResponse } from "next";
+import { type NextApiResponse } from "next";
 
 import { toGroupRoles } from "@/src/ee/features/groups/server/groupService";
 import { prisma } from "@langfuse/shared/src/db";
 
 /** handleGetGroups lists the org's groups with the org and project roles each one grants. */
-export async function handleGetGroups(
-  req: NextApiRequest,
-  res: NextApiResponse,
-  orgId: string,
-) {
+export async function handleGetGroups(res: NextApiResponse, orgId: string) {
   const groups = await prisma.group.findMany({
     where: { orgId },
     orderBy: [{ displayName: "asc" }, { id: "asc" }],
