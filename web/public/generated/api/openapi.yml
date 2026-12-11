@@ -4815,6 +4815,50 @@ paths:
             application/json:
               schema: {}
       security: *ref_0
+  /api/public/organizations/groups:
+    get:
+      description: >-
+        Get all groups of the organization associated with the API key, with the
+        organization and project roles each group grants to its members
+        (requires organization-scoped API key). Use the SCIM Groups endpoint to
+        read group members.
+      operationId: organizations_getOrganizationGroups
+      tags:
+        - Organizations
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupsResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
   /api/public/projects:
     get:
       description: >-
@@ -15398,6 +15442,89 @@ components:
             $ref: '#/components/schemas/OrganizationApiKey'
       required:
         - apiKeys
+    GroupSource:
+      title: GroupSource
+      type: string
+      enum:
+        - SCIM
+        - MANUAL
+    GroupRole:
+      title: GroupRole
+      type: string
+      enum:
+        - ADMIN
+        - MEMBER
+        - VIEWER
+        - AI_GATEWAY
+    GroupProjectRole:
+      title: GroupProjectRole
+      type: object
+      properties:
+        projectId:
+          type: string
+        role:
+          $ref: '#/components/schemas/GroupRole'
+          description: >-
+            Role the group's members get in this project. Never AI_GATEWAY,
+            which is organization-wide only.
+      required:
+        - projectId
+        - role
+    OrganizationGroup:
+      title: OrganizationGroup
+      type: object
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        externalId:
+          type: string
+          nullable: true
+          description: >-
+            The identity provider's id for the group. Null for groups created in
+            Langfuse.
+        source:
+          $ref: '#/components/schemas/GroupSource'
+          description: >-
+            SCIM if provisioned by the identity provider, MANUAL if created in
+            Langfuse.
+        orgRole:
+          $ref: '#/components/schemas/GroupRole'
+          nullable: true
+          description: >-
+            Organization role the group's members get. Null if the group grants
+            no organization role.
+        projectRoles:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupProjectRole'
+          description: Project roles the group's members get, one entry per project.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - displayName
+        - externalId
+        - source
+        - orgRole
+        - projectRoles
+        - createdAt
+        - updatedAt
+    OrganizationGroupsResponse:
+      title: OrganizationGroupsResponse
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationGroup'
+      required:
+        - groups
     Projects:
       title: Projects
       type: object

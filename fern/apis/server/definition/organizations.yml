@@ -65,6 +65,12 @@ service:
       path: /organizations/apiKeys
       response: OrganizationApiKeysResponse
 
+    getOrganizationGroups:
+      docs: Get all groups of the organization associated with the API key, with the organization and project roles each group grants to its members (requires organization-scoped API key). Use the SCIM Groups endpoint to read group members.
+      method: GET
+      path: /organizations/groups
+      response: OrganizationGroupsResponse
+
 types:
   MembershipRole:
     enum:
@@ -133,3 +139,45 @@ types:
   OrganizationApiKeysResponse:
     properties:
       apiKeys: list<OrganizationApiKey>
+
+  GroupSource:
+    enum:
+      - SCIM
+      - MANUAL
+
+  GroupRole:
+    enum:
+      - ADMIN
+      - MEMBER
+      - VIEWER
+      - AI_GATEWAY
+
+  GroupProjectRole:
+    properties:
+      projectId: string
+      role:
+        type: GroupRole
+        docs: Role the group's members get in this project. Never AI_GATEWAY, which is organization-wide only.
+
+  OrganizationGroup:
+    properties:
+      id: string
+      displayName: string
+      externalId:
+        type: nullable<string>
+        docs: The identity provider's id for the group. Null for groups created in Langfuse.
+      source:
+        type: GroupSource
+        docs: SCIM if provisioned by the identity provider, MANUAL if created in Langfuse.
+      orgRole:
+        type: nullable<GroupRole>
+        docs: Organization role the group's members get. Null if the group grants no organization role.
+      projectRoles:
+        type: list<GroupProjectRole>
+        docs: Project roles the group's members get, one entry per project.
+      createdAt: datetime
+      updatedAt: datetime
+
+  OrganizationGroupsResponse:
+    properties:
+      groups: list<OrganizationGroup>
