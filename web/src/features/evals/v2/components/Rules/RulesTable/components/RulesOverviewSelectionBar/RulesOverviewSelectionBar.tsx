@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { useStore } from "zustand";
 import { RulesOverviewSelectionBarView } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBarView";
 import type { RulesTableStore } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import type { FilterState } from "@langfuse/shared";
@@ -22,11 +21,10 @@ export function RulesOverviewSelectionBar({
   selectionStore: RulesTableStore;
   filterState: FilterState;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const rowSelection = useStore(selectionStore, (state) => state.rowSelection);
   const selectAll = useStore(selectionStore, (state) => state.selectAll);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const selectedIds = Object.keys(rowSelection).filter(
     (id) => rowSelection[id],
   );
@@ -35,7 +33,7 @@ export function RulesOverviewSelectionBar({
     : selectedIds.length;
   const selectionActions = selectionStore.getState().actions;
   const setEnabled = api.evalsV2.rules.setManyEnabled.useMutation({
-    onError: trpcErrorToast,
+    onError: (error) => trpcErrorToast(error, "evaluator_rule.status_update"),
     onSuccess: async (result, variables) => {
       capture("evaluation_rules:status_change", {
         isEnabled: variables.enabled,
@@ -46,12 +44,11 @@ export function RulesOverviewSelectionBar({
     },
   });
   const deleteMany = api.evalsV2.rules.deleteMany.useMutation({
-    onError: trpcErrorToast,
+    onError: (error) => trpcErrorToast(error, "evaluator_rule.delete"),
     onSuccess: async (result) => {
       capture("evaluation_rules:delete", {
         ruleCount: result.ruleIds.length,
       });
-      setDeleteDialogOpen(false);
       selectionActions.clearSelection();
       await Promise.all([
         utils.evalsV2.rules.list.invalidate({ projectId }),
@@ -74,13 +71,10 @@ export function RulesOverviewSelectionBar({
       hasWriteAccess={hasWriteAccess}
       statusChangePending={setEnabled.isPending}
       deletePending={deleteMany.isPending}
-      deleteDialogOpen={deleteDialogOpen}
       onClear={selectionActions.clearSelection}
       onEnable={() => setEnabled.mutate({ ...selection, enabled: true })}
       onDisable={() => setEnabled.mutate({ ...selection, enabled: false })}
-      onDelete={() => setDeleteDialogOpen(true)}
-      onDeleteDialogOpenChange={setDeleteDialogOpen}
-      onConfirmDelete={() => deleteMany.mutate(selection)}
+      onConfirmDelete={() => deleteMany.mutateAsync(selection)}
     />
   );
 }

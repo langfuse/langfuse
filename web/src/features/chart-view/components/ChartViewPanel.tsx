@@ -1,9 +1,14 @@
 /* eslint-disable no-nested-ternary */
 /* eslint-disable @repo/no-style-props */
 import React, { useCallback, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+} from "@langfuse/icons";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import type { DataPoint } from "@/src/features/widgets";
+import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -26,8 +31,6 @@ import {
  * chart canvas with the visualization config docked in a collapsible right-hand
  * panel. View-only — `data` and the loading/error state are supplied by the
  * caller (the server query in production, the mock aggregator in Storybook).
- * Optional `granularitySlot` lets a caller add a granularity control without
- * forking the layout.
  */
 export const ChartViewPanel = React.memo(function ChartViewPanel({
   config,
@@ -35,8 +38,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   data,
   isLoading = false,
   error = null,
-  emptyMessage,
-  granularitySlot,
   chartActions,
   className,
 }: {
@@ -45,8 +46,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   data: DataPoint[];
   isLoading?: boolean;
   error?: string | null;
-  emptyMessage?: string;
-  granularitySlot?: React.ReactNode;
   /** Right-aligned actions next to the chart subtitle (e.g. "Add to dashboard"). */
   chartActions?: React.ReactNode;
   /** Root class passthrough. The panel fills a bounded-height flex ancestor via
@@ -92,12 +91,12 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
         <div className="min-h-0 flex-1">
           {error ? (
             <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-              <AlertCircle className="h-10 w-10 opacity-40" />
+              <AlertCircle __rawClassName="h-10 w-10 opacity-40" />
               <p className="max-w-md text-sm">{error}</p>
             </div>
           ) : isLoading ? (
             <div className="text-muted-foreground flex h-full items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin" />
+              <Loader2 size="lg" __rawClassName="animate-spin" />
             </div>
           ) : (
             <ChartCanvas
@@ -107,9 +106,7 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
               aggregation={config.aggregation}
               metricLabel={metric.label}
               metricUnit={metric.unit}
-              emptyMessage={
-                emptyMessage ?? "No events match the current filters."
-              }
+              emptyMessage="No events match the current filters."
             />
           )}
         </div>
@@ -126,14 +123,14 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
               aria-label="Collapse panel"
               onClick={() => setOpen(false)}
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight size="sm" color="default" />
             </Button>
           </div>
           <PanelField label="Chart type">
             <ChartTypePicker
               value={config.chartType}
               onChange={onChartType}
-              showLabels
+              layout="full"
             />
           </PanelField>
           <PanelField label="Metric">
@@ -149,9 +146,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
           <PanelField label="Breakdown">
             <BreakdownSelect value={config.breakdown} onChange={onBreakdown} />
           </PanelField>
-          {granularitySlot ? (
-            <PanelField label="Granularity">{granularitySlot}</PanelField>
-          ) : null}
         </div>
       ) : (
         <div className="flex flex-col items-center border-t p-1.5 md:shrink-0 md:border-t-0 md:border-l">
@@ -161,7 +155,7 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
             aria-label="Expand panel"
             onClick={() => setOpen(true)}
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft size="sm" color="default" />
           </Button>
         </div>
       )}

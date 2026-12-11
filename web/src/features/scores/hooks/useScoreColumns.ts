@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { createElement, useMemo } from "react";
 import { api } from "@/src/utils/api";
 import {
   type ScoreDataTypeType,
@@ -6,7 +6,7 @@ import {
   type ScoreAggregate,
 } from "@langfuse/shared";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { ScoresTableCell } from "@/src/components/scores-table-cell";
+import { ScoresTableCell } from "@/src/components/ScoresTableCell";
 import { toOrderedScoresList } from "@/src/features/scores/lib/helpers";
 import {
   getScoreDataTypeIcon,
@@ -23,6 +23,7 @@ export function createScoreColumns<T extends Record<string, any>>({
   defaultHidden,
   rawKey,
   valueTitle,
+  compactRows = false,
 }: {
   scoreColumns: Array<{
     key: string;
@@ -40,6 +41,8 @@ export function createScoreColumns<T extends Record<string, any>>({
   rawKey?: boolean;
   /** See `ScoresTableCell`'s `valueTitle`: what this row's value belongs to. */
   valueTitle?: (original: T) => string | undefined;
+  /** Renders categorical/boolean score aggregates on a single truncated line. */
+  compactRows?: boolean;
 }): LangfuseColumnDef<T>[] {
   return scoreColumns.map(({ key, name, source, dataType }) => {
     const accessorKey = prefix ? `${prefix}-${key}` : key;
@@ -66,9 +69,10 @@ export function createScoreColumns<T extends Record<string, any>>({
 
         if (!value) return null;
 
-        return ScoresTableCell({
+        return createElement(ScoresTableCell, {
           aggregate: value,
           displayFormat,
+          wrap: !compactRows,
           hasMetadata: value.hasMetadata ?? false,
           valueTitle: valueTitle?.(row.original),
         });
@@ -97,6 +101,7 @@ export function useScoreColumns<T extends Record<string, any>>({
   defaultHidden,
   rawKey = false,
   presentKeys,
+  compactRows = false,
 }: {
   projectId: string;
   scoreColumnKey: keyof T & string;
@@ -116,6 +121,8 @@ export function useScoreColumns<T extends Record<string, any>>({
    * score, and while that data is still loading.
    */
   presentKeys?: ReadonlySet<string>;
+  /** Renders categorical/boolean score aggregates on a single truncated line. */
+  compactRows?: boolean;
 }) {
   const scoreColumnsQuery = api.scores.getScoreColumns.useQuery(
     {
@@ -129,34 +136,41 @@ export function useScoreColumns<T extends Record<string, any>>({
     },
   );
 
-  const scoreColumns = useMemo(() => {
-    if (!scoreColumnsQuery.data?.scoreColumns) return [];
-
-    return createScoreColumns<T>({
-      scoreColumns: withPresentScoreKeys(
-        toOrderedScoresList(scoreColumnsQuery.data.scoreColumns),
+  const scoreDefinitions = useMemo(
+    () =>
+      withPresentScoreKeys(
+        toOrderedScoresList(scoreColumnsQuery.data?.scoreColumns ?? []),
         presentKeys,
       ),
+    [scoreColumnsQuery.data?.scoreColumns, presentKeys],
+  );
+
+  const scoreColumns = useMemo(() => {
+    return createScoreColumns<T>({
+      scoreColumns: scoreDefinitions,
       scoreColumnKey,
       displayFormat,
       prefix,
       headerPrefix,
       defaultHidden,
       rawKey,
+      compactRows,
     });
   }, [
-    scoreColumnsQuery.data?.scoreColumns,
+    scoreDefinitions,
     scoreColumnKey,
     prefix,
     headerPrefix,
     displayFormat,
     defaultHidden,
     rawKey,
-    presentKeys,
+    compactRows,
   ]);
 
   return {
     scoreColumns,
+    scoreDefinitions,
+    refetch: scoreColumnsQuery.refetch,
     isLoading: scoreColumnsQuery.isPending,
     error: scoreColumnsQuery.error,
   };

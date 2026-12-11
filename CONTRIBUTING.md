@@ -37,6 +37,8 @@ _Before making any significant changes, please [open an issue](https://github.co
 
 Once we've discussed your changes and you've got your code ready, make sure that tests are passing and open your pull request.
 
+All changes to the default branch require a PR and approval. A clean Bugbot review of the latest commit can trigger approver-bot approval; sensitive paths such as CI workflows and `CODEOWNERS` require a person. Public fork PRs need a maintainer's approval first, followed by the bot's second approval. See the [approval policy](.agents/skills/git-workflow/references/protected-branches.md) for the full process. Never push directly, force-push, or delete the default branch.
+
 Four checks gate every pull request and are cheaper to run before you open it than to discover in CI:
 
 ```bash
@@ -46,7 +48,9 @@ pnpm exec knip       # unused files, exports and dependencies
 pnpm run test        # see "Running Unit Tests" below for the setup this needs
 ```
 
-`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — every pull request gets a full preview deployment at `pr-<N>.preview.langfuse.com`.
+`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — maintainers can add the `preview` label to a same-repo pull request to get a full preview deployment at `pr-<N>.preview.langfuse.com`.
+
+Repository formatting uses [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html). Run `pnpm run format` to format JavaScript, TypeScript, and CSS, or `pnpm run format:check` to check them. The configuration keeps 80-column lines and uses Oxfmt's default Tailwind class sorting in `web`; extra helper-call sorting (`cn`/`clsx`) is not enabled. VS Code and Cursor use the recommended Oxc extension. The web app still uses Prettier standalone in the browser for code evaluator editing.
 
 If a change is too large to review in one pull request, split it into a chained stack of small PRs rather than widening one.
 
@@ -61,7 +65,7 @@ We recommend checking out DeepWiki to familiarize yourself with the project:
 ### Technologies we use
 
 - Application (this repository)
-  - NextJS 14, pages router
+  - Next.js 16, Pages Router
   - NextAuth.js / Auth.js
   - tRPC: Frontend APIs
   - Prisma ORM
@@ -130,7 +134,8 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 
 Requirements
 
-- Node.js 24 as specified in the [.nvmrc](.nvmrc)
+- Node.js 26 as specified in the [.nvmrc](.nvmrc)
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`.
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -149,7 +154,7 @@ bootstrap is versioned in:
 Recommended Codex UI configuration:
 
 1. Create a new cloud environment for this repository in the Codex UI.
-2. Choose a base environment with Node.js 24 support.
+2. Choose a base environment with Node.js 26 support.
 3. Set the setup script to:
 
    ```bash
@@ -197,9 +202,10 @@ inside Cloud should also set secret `LINEAR_API_KEY` (personal Linear API key)
 in the Cloud Agents dashboard; Linear MCP OAuth does not complete in Cloud.
 
 After local verification, a Cursor agent should open a same-repo reviewable
-PR (not a draft), apply the GitHub `cursor` label, and test its
+PR (not a draft) and apply the GitHub `cursor` label. When a live deployment
+helps verify the change, it also adds the `preview` label and tests the
 `pr-<N>.preview.langfuse.com` deployment.
-Use Linear's git branch name (`lfe-XXXX-short-title`), not a `cursor/` prefix.
+Follow the [Git workflow branch guidance](.agents/skills/git-workflow/SKILL.md#branch-names), including its tracker-free fallback. Do not require a tracker lookup just to name a branch, and never use a `cursor/` prefix.
 When handing work to a human, give a one-sentence TL;DR, a preview URL with
 exact test steps (including how to seed or hit the same path on
 `http://localhost:3000`), and proof of the fix for user-visible changes
@@ -217,6 +223,11 @@ Europe/Berlin and are not woken with Cursor credentials.
 This repository keeps the shared agent setup in source control so developers
 using different tools can work against the same instructions, bootstrap, and
 MCP server catalog.
+
+The catalog includes Next DevTools for routes, compilation errors, and logs from
+a running `pnpm run dev:web` server. Run `pnpm run agents:sync`, reload your
+agent's MCP configuration, and select this checkout's server with `nextjs_index`.
+Use Playwright for browser interaction; see the [diagnostics guide](.agents/README.md#nextjs-runtime-diagnostics).
 
 - Canonical shared docs:
   - `.agents/AGENTS.md`
@@ -320,7 +331,6 @@ pnpm run db:seed:examples
   pnpm run dev
   pnpm --filter=web run dev # execute command only in one package
   pnpm tc                   # fast typecheck all packages
-  pnpm build:check          # Full Next.js build to alternate dir (can run parallel with dev server)
   ```
 
   In the root `package.json`, you can find scripts which are executed with turbo e.g. `turbo run dev`. These scripts are executed with the help of Turbo. Turbo executes the commands in all packages taking care of the correct order of execution. Task definitions can be found in the `turbo.config.js` file.
@@ -338,6 +348,51 @@ pnpm run db:seed:examples
 
 > [!NOTE]
 > If you find yourself stuck and want to clean the repo, execute `pnpm run nuke`. It will remove all node_modules and build files.
+
+### Toolchain diagnostics and dependency maintenance
+
+- Writable installs automatically deduplicate compatible dependency versions; review
+  the lockfile diff as usual. Frozen installs preserve the lockfile.
+- Use `pnpm add <package> --save-types` to add available companion types. For older
+  runtime majors, explicitly select matching `@types` versions: automatic selection
+  uses the catalog or latest eligible typings, not the runtime's major.
+- `pnpm change check` checks that the root, web, and worker package versions
+  agree. CI runs it too; release-it still owns releases and source version constants.
+- Rust build, lint, typecheck, and test scripts share one machine-wide slot across
+  worktrees using the same pnpm state directory. `pnpm tasks status` shows holders
+  and waiters. Persistent dev servers stay outside this group; direct Cargo commands
+  bypass it. This limits concurrent jobs, not compiler threads.
+- Turbo watch respects task inputs: Prisma regenerates on schema changes, not
+  ordinary shared TypeScript edits. Production caches exclude Next development output.
+- Turbo keeps successful task/cache hashes visible with `errors-only` logs. Its
+  shared worktree cache has a 7.5 GB cleanup target; eviction runs in the background.
+- `pnpm --filter web run analyze` opens Next's Turbopack bundle analyzer;
+  `pnpm --filter web run build-trace` opens a Turbopack trace when one is available.
+
+### Bundle analysis
+
+Run `pnpm --filter web run analyze` to inspect the production module graph at
+`http://localhost:4000`. Start with the route summary, select the client environment,
+and exclude async dependencies when investigating initial-load code. Follow import
+chains to identify why a large dependency is included. Graph sizes are not measured
+browser transfer sizes; confirm loading behavior in the browser.
+
+Save named snapshots before and after a change to compare them in the analyzer:
+
+```bash
+pnpm --filter web run analyze --output --snapshot before
+# Make the change, then capture its graph.
+pnpm --filter web run analyze --snapshot after
+```
+
+For scripts or agent analysis, export a saved graph as JSON Lines without rebuilding:
+
+```bash
+pnpm --filter web exec next analyze export --snapshot before > /tmp/langfuse-bundle-before.jsonl
+```
+
+Analysis files live under `web/.next/diagnostics/analyze`; keep them out of Git.
+The analyzer does not produce a deployable application build.
 
 ## System behavior
 
@@ -450,13 +505,15 @@ You can use the staging environment end-to-end with the Langfuse integrations or
 
 ## Production environment
 
+The default-branch PR and approval policy also covers release version commits. `pnpm run release` runs local preflight checks and dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) instead of pushing directly from a local machine. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
+
 We run two separate release/deployment processes:
 
 1. **Langfuse Cloud deployment (frequent):**
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - The open-source Docker release process is handled via [`release.yml`](.github/workflows/release.yml) for self-hosted production users.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**), which dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) to bump versions, push the `vX.Y.Z` tag, and create the GitHub Release; that tag triggers Docker image builds in [`pipeline.yml`](.github/workflows/pipeline.yml) and Cloud promotion in [`release.yml`](.github/workflows/release.yml) for `main` releases.
 
 You can trigger the Langfuse Cloud promotion in either way:
 
@@ -524,14 +581,21 @@ The background color of the following component will be `hsl(var(--primary))` an
 | --light-yellow                   | Light yellow for warning background                                | LevelColor                       |
 | --dark-yellow                    | Dark yellow for warning text                                       | LevelColor                       |
 | --light-green                    | Light green for success status badge background                    | StatusBadge                      |
-| --dark-green                     | Dark green for success status badge text and dot                   | StatusBadge                      |
-| --light-blue                     | Light blue for background of Staging label                         | LangfuseLogo                     |
-| --dark-blue                      | Dark blue for text and border of Staging label                     | LangfuseLogo                     |
+| --dark-green                     | Dark green for success text, badge text and dots (emerald-800)     | StatusBadge, Badge, Switch       |
+| --light-blue                     | Light blue for background of Staging label                         | StatusBadge                      |
+| --dark-blue                      | Dark blue for info text, links and badge text (blue-800)           | StatusBadge, Badge, Banner       |
 | --accent-light-blue              | Light blue accent for table link hover effect                      | TableLink                        |
 | --accent-dark-blue               | Dark blue accent for table link text                               | TableLink                        |
 | --find-match-selected-background | Background color for selected search matches                       | CodeMirrorEditor                 |
 | --find-match-selected-foreground | Foreground color for selected search matches                       | CodeMirrorEditor                 |
 | --find-match-background          | Background color for search matches                                | CodeMirrorEditor                 |
+| --surface-sunken                 | Off-white panel behind detail content (99%, lighter than zinc-50)  | Trace detail panel, nav sidebar  |
+| --surface-section                | Grey box behind every I/O section body in the trace preview        | IOSection, IOPreview, CodeView   |
+| --line-dotted                    | Dotted connector lines; dimmed in dark                             | dotted-line-y, prompt timeline   |
+| --surface                        | Sticky table chrome fill; follows --surface-context                | Table headers, footers           |
+| --observation-<type>-line        | Observation type colour for stroked icons and borders              | ItemTypeIcon, graph nodes        |
+| --observation-<type>-fill        | Observation type colour for fills under white icons                | ItemTypeTile, timeline bars      |
+| --primary-accent-fill            | Accent fill under white icons; darker than --primary-accent in dark | ItemTypeTile                     |
 
 ### Adding New Colors
 
@@ -583,14 +647,14 @@ This command also syncs standard OpenAPI `deprecated` flags and `**Deprecated:**
 To generate the server SDKs, run:
 
 ```sh
-npx fern-api generate --api server
+pnpm dlx fern-api@3.88.0 generate --api server
 ```
 
 **Note:** You need a signed in fern account to generate SDKs.
 
 ## License
 
-Langfuse is MIT licensed, except for `ee/` folder. See [LICENSE](LICENSE) and [docs](https://langfuse.com/docs/open-source) for more details.
+Langfuse is MIT licensed, except for the `ee` folders. See [LICENSE](LICENSE) and [docs](https://langfuse.com/docs/open-source) for more details.
 
 When contributing to the Langfuse codebase, you need to agree to the [Contributor License Agreement](https://cla-assistant.io/langfuse/langfuse). You only need to do this once and the CLA bot will remind you if you haven't signed it yet.
 
@@ -600,8 +664,11 @@ If the CLA check still isn't passing after signing, it may be due to this [known
 
 If it still isn't passing, the author header in your commits is likely missing your GitHub email address ([example patch](https://github.com/langfuse/langfuse/commit/f301bb528f5ca6944bd04afae3c1a87390f9b92e.patch)). To fix this, set your email address in your git config and rebase.
 
+Run this only on your unprotected PR branch, substituting its name and the remote that hosts it below. For a fork PR, use your fork remote as `YOUR_PR_REMOTE`. Never rewrite or force-push the default branch or another protected branch.
+
 ```bash
+git switch YOUR_PR_BRANCH
 git config user.email "YOUR_GITHUB_EMAIL"
 git rebase --exec "git commit --amend --no-edit --reset-author" origin/main
-git push --force-with-lease
+git push --force-with-lease YOUR_PR_REMOTE HEAD:refs/heads/YOUR_PR_BRANCH
 ```

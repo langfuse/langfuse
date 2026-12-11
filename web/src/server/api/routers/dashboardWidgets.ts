@@ -7,12 +7,14 @@ import {
   orderBy,
   singleFilterList,
   optionalPaginationZod,
-  LangfuseConflictError,
 } from "@langfuse/shared";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   DashboardService,
+  SaveWidgetDefinitionInput,
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
   DimensionSchema,
   MetricSchema,
   ChartConfigSchema,
@@ -62,6 +64,30 @@ const GetDashboardWidgetInput = z.object({
 });
 
 export const dashboardWidgetRouter = createTRPCRouter({
+  convertToCharts: protectedProjectProcedure
+    .input(ConvertWidgetToChartsInput.and(z.object({ projectId: z.string() })))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      return convertWidgetToCharts(input.projectId, input, ctx.session.user.id);
+    }),
+  saveDefinition: protectedProjectProcedure
+    .input(SaveWidgetDefinitionInput.and(z.object({ projectId: z.string() })))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      return DashboardService.saveWidgetDefinition(
+        input.projectId,
+        input,
+        ctx.session.user.id,
+      );
+    }),
   create: protectedProjectProcedure
     .input(CreateDashboardWidgetInput)
     .mutation(async ({ input, ctx }) => {
@@ -127,12 +153,8 @@ export const dashboardWidgetRouter = createTRPCRouter({
         });
       }
 
-      return {
-        ...widget,
-        view: dashboardWidgetViewToQueryView[widget.view],
-        metrics: widget.metrics,
-        owner: widget.owner,
-      };
+      if (widget.invalid) return widget;
+      return { ...widget, view: dashboardWidgetViewToQueryView[widget.view] };
     }),
 
   update: protectedProjectProcedure
@@ -209,25 +231,10 @@ export const dashboardWidgetRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
-      try {
-        // Delete the widget using the DashboardService
-        await DashboardService.deleteWidget(input.widgetId, input.projectId);
+      await DashboardService.deleteWidget(input.widgetId, input.projectId);
 
-        return {
-          success: true,
-        };
-      } catch (error) {
-        // If the widget is still referenced in dashboards, throw a CONFLICT error
-        if (error instanceof LangfuseConflictError) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: error.message,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: (error as Error)?.message,
-        });
-      }
+      return {
+        success: true,
+      };
     }),
 });

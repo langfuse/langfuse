@@ -3,11 +3,14 @@ import {
   type PrismaClient,
   prisma as defaultPrisma,
 } from "@langfuse/shared/src/db";
-import { type InternalServerError } from "@langfuse/shared";
+import {
+  type InternalServerError,
+  type ServiceUnavailableError,
+} from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import {
-  internalServerError,
   type ErrorResult,
   type Success,
 } from "@/src/features/auth/policy/types";
@@ -24,23 +27,20 @@ export class ApiKeyRepository {
       });
       return { success: true, apiKey };
     } catch (error) {
-      return internalServerError(
-        `api key lookup by fast hash failed: ${String(error)}`,
-      );
+      return infrastructureError("api key lookup by fast hash failed", error);
     }
   }
 
   /** findByPublicKey looks a key up by its public-key unique index. */
   async findByPublicKey(publicKey: string): Promise<FindApiKeyResult> {
+    if (containsNulByte(publicKey)) return { success: true, apiKey: null };
     try {
       const apiKey = await this.prisma.apiKey.findUnique({
         where: { publicKey },
       });
       return { success: true, apiKey };
     } catch (error) {
-      return internalServerError(
-        `api key lookup by public key failed: ${String(error)}`,
-      );
+      return infrastructureError("api key lookup by public key failed", error);
     }
   }
 
@@ -57,7 +57,12 @@ export class ApiKeyRepository {
   }
 }
 
+/** containsNulByte reports a key no row can match: Postgres text cannot store NUL and rejects it in a query. */
+function containsNulByte(value: string): boolean {
+  return value.includes("\u0000");
+}
+
 /** FindApiKeyResult is a hit, a miss (null), or an infra failure; a miss is normal control flow, not an error. */
 export type FindApiKeyResult =
   | (Success & { apiKey: ApiKey | null })
-  | ErrorResult<InternalServerError>;
+  | ErrorResult<ServiceUnavailableError | InternalServerError>;

@@ -54,10 +54,11 @@ export const ensureRedisReady = async (
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- preserve last connection error for test diagnostics
   throw lastError ?? new Error("Redis client not ready");
 };
 
-export const getRedisKeysByPattern = async (
+const getRedisKeysByPattern = async (
   redisClient: RedisTestClient,
   pattern: string,
 ): Promise<string[]> => {
@@ -103,12 +104,4 @@ export const setRedisValue = async (
 ) => {
   await ensureRedisReady(redisClient);
   return await redisClient.set(key, value, "EX", ttlSeconds);
-};
-
-export const getRedisTtl = async (
-  redisClient: RedisTestClient,
-  key: string,
-) => {
-  await ensureRedisReady(redisClient);
-  return await redisClient.ttl(key);
 };

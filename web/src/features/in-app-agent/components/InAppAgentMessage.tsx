@@ -1,31 +1,35 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 "use client";
 import {
   ArrowRight,
   Ban,
   Check,
-  ChevronDown,
+  ChevronRight,
   CircleX,
   Copy,
   BookOpenText,
   Loader2,
   ThumbsDown,
   ThumbsUp,
-} from "lucide-react";
+} from "@langfuse/icons";
 import Link from "next/link";
-import { useRouter } from "next/router";
+import type { ExtraProps } from "react-markdown";
 import { Streamdown } from "streamdown";
 import { Button } from "@/src/components/ui/button";
-import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
 import { getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { stripBasePath } from "@/src/utils/redirect";
 import { cn } from "@/src/utils/tailwind";
 import {
+  Children,
+  createContext,
   forwardRef,
+  isValidElement,
+  useContext,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import type {
@@ -47,6 +51,11 @@ import {
   getMarkdownSourceRangeFromRenderedOffsets,
   projectMarkdownToRenderedText,
 } from "./utils/markdown";
+import {
+  readRenderedTable,
+  tableToCsv,
+  tableToMarkdown,
+} from "./utils/tableCopy";
 import styles from "./InAppAgentMessage.module.css";
 import { InAppAgentToolCallDetails } from "./InAppAgentToolCallDetails";
 import {
@@ -56,12 +65,6 @@ import {
 
 export type InAppAgentMessageRole = "assistant" | "user";
 
-type InAppAgentRedirectActionContent = {
-  type: "redirectAction";
-  label: string;
-  href: string;
-};
-
 export type InAppAgentMessageContent =
   | { type: "loading"; label?: string }
   | { type: "reasoning"; text: string; isStreaming: boolean }
@@ -70,10 +73,8 @@ export type InAppAgentMessageContent =
       text: string;
       feedback?: InAppAgentMessageFeedback;
       isStreaming?: boolean;
-      redirectAction?: InAppAgentRedirectActionContent;
       sources?: InAppAgentMessageSource[];
     }
-  | InAppAgentRedirectActionContent
   | {
       type: "toolGroup";
       tools: InAppAgentToolCallContent[];
@@ -87,22 +88,14 @@ const parseAbsoluteUrl = (href: string): URL | null => {
   }
 };
 
-// Uses client-side navigation for links within the current project
-// and opens all other links in a new tab.
-function SmartLink({
-  children,
-  className,
-  href,
-}: {
-  children: ReactNode;
-  className?: string;
-  href?: string;
-}) {
+// The in-app path of a link into the current project, otherwise null.
+function getCurrentProjectPath(
+  href: string | undefined,
+  currentProjectId: string | null | undefined,
+): string | null {
   const safeHref = getSafeLinkUrl(href);
-  const currentProjectId = useProjectIdFromURL();
-
-  if (!safeHref) {
-    return <span className="text-muted-foreground underline">{children}</span>;
+  if (!safeHref || !currentProjectId) {
+    return null;
   }
 
   try {
@@ -114,7 +107,6 @@ function SmartLink({
     const [, projectSegment, linkProjectId] = pathname.split("/");
 
     if (
-      currentProjectId &&
       projectSegment === "project" &&
       decodeURIComponent(linkProjectId ?? "") === currentProjectId &&
       (!absoluteUrl ||
@@ -122,29 +114,134 @@ function SmartLink({
           currentOrigin &&
           parsedUrl.origin === currentOrigin))
     ) {
-      return (
-        <Link
-          href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
+      return `${pathname}${parsedUrl.search}${parsedUrl.hash}`;
     }
   } catch {
-    // Fall through to opening sanitized but non-routable URLs in a new tab.
+    // Non-routable URLs are not in-app paths.
+  }
+
+  return null;
+}
+
+// Uses client-side navigation for links within the current project
+// and opens all other links in a new tab.
+function SmartLink({
+  children,
+  href,
+}: {
+  children?: ReactNode;
+  href?: string;
+} & ExtraProps) {
+  const safeHref = getSafeLinkUrl(href);
+  const currentProjectPath = getCurrentProjectPath(href, useProjectIdFromURL());
+
+  if (!safeHref) {
+    return <span className="text-muted-foreground underline">{children}</span>;
+  }
+
+  if (currentProjectPath) {
+    return <Link href={currentProjectPath}>{children}</Link>;
   }
 
   return (
-    <a
-      href={safeHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={className}
-    >
+    <a href={safeHref} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
+}
+
+// A line that starts a link but has not closed it yet, e.g. `[Open da` or `[Open](/proj`.
+const PENDING_LINK_LINE = /(^|\n)[ \t]*\[[^\]\n]*(\](\([^)\n]*)?)?$/;
+
+// List items and blockquotes wrap loose text in <p>; their links stay inline.
+const NestedBlockContext = createContext(false);
+
+// Each line of a top-level paragraph that holds only a link into the current
+// project is a call to action. Markdown keeps "text\n[link](url)" in one paragraph.
+function MarkdownParagraph({
+  children,
+}: {
+  children?: ReactNode;
+} & ExtraProps) {
+  const isNested = useContext(NestedBlockContext);
+  const currentProjectId = useProjectIdFromURL();
+  if (isNested) {
+    return <p>{children}</p>;
+  }
+
+  const lines: ReactNode[][] = [[]];
+  for (const part of Children.toArray(children)) {
+    if (typeof part !== "string") {
+      lines.at(-1)?.push(part);
+      continue;
+    }
+    part.split("\n").forEach((segment, index) => {
+      if (index > 0) {
+        lines.push([]);
+      }
+      lines.at(-1)?.push(segment);
+    });
+  }
+
+  const blocks = lines.map((line) => {
+    const parts = line.filter(
+      (part) => typeof part !== "string" || part.trim() !== "",
+    );
+    const [link] = parts;
+    if (
+      parts.length === 1 &&
+      isValidElement<ComponentProps<typeof SmartLink>>(link) &&
+      link.type === SmartLink
+    ) {
+      const path = getCurrentProjectPath(link.props.href, currentProjectId);
+      if (path) {
+        return { type: "cta" as const, path, label: link.props.children };
+      }
+    }
+    return { type: "text" as const, line };
+  });
+
+  if (blocks.every((block) => block.type === "text")) {
+    return <p>{children}</p>;
+  }
+
+  const rendered: ReactNode[] = [];
+  let textLines: ReactNode[][] = [];
+  const flushText = () => {
+    const hasText = textLines.some((line) =>
+      line.some((part) => typeof part !== "string" || part.trim() !== ""),
+    );
+    if (hasText) {
+      rendered.push(
+        <p key={rendered.length}>
+          {textLines.flatMap((line, index) =>
+            index === 0 ? line : ["\n", ...line],
+          )}
+        </p>,
+      );
+    }
+    textLines = [];
+  };
+  for (const block of blocks) {
+    if (block.type === "text") {
+      textLines.push(block.line);
+      continue;
+    }
+    flushText();
+    rendered.push(
+      <p key={rendered.length}>
+        <Button asChild size="sm" variant="outline">
+          <Link href={block.path} data-in-app-agent-cta>
+            {block.label}
+            <ArrowRight size="base" color="default" __rawClassName="ml-1" />
+          </Link>
+        </Button>
+      </p>,
+    );
+  }
+  flushText();
+
+  return rendered;
 }
 
 export type InAppAgentMessageProps = {
@@ -171,10 +268,6 @@ export function InAppAgentMessage({
   timestamp,
   onSubmitFeedback,
 }: InAppAgentMessageProps) {
-  if (content.type === "redirectAction") {
-    return <RedirectActionButton content={content} isCompact={isCompact} />;
-  }
-
   if (content.type === "toolGroup") {
     return <ToolCallGroup tools={content.tools} isCompact={isCompact} />;
   }
@@ -211,7 +304,7 @@ const MessageCard = forwardRef<
     role: InAppAgentMessageRole;
     content: Exclude<
       InAppAgentMessageContent,
-      { type: "toolGroup" | "redirectAction" | "reasoning" }
+      { type: "toolGroup" | "reasoning" }
     >;
     isCompact: boolean;
   }
@@ -222,30 +315,25 @@ const MessageCard = forwardRef<
     <div
       ref={ref}
       className={cn(
-        "max-w-full overflow-hidden wrap-break-word",
-        isCompact ? "text-[0.775rem]" : "text-sm",
+        "max-w-full overflow-hidden text-base wrap-break-word",
         isUser
-          ? cn(
-              "bg-muted text-foreground rounded-2xl",
-              isCompact ? "px-2.5 py-1" : "px-3 py-1.5",
-            )
+          ? "bg-muted text-foreground rounded-2xl rounded-br-sm px-3.5 py-2.5"
           : "text-foreground",
       )}
     >
       {content.type === "loading" ? (
         <ThinkingIndicator label={content.label} isCompact={isCompact} />
       ) : (
-        <>
-          <MessageText role={role} text={content.text} isCompact={isCompact} />
-          {content.redirectAction ? (
-            <div className={cn(isCompact ? "mt-3 mb-1" : "mt-2.5 mb-0.5")}>
-              <RedirectActionButton
-                content={content.redirectAction}
-                isCompact={isCompact}
-              />
-            </div>
-          ) : null}
-        </>
+        <MessageText
+          role={role}
+          // Hold back a half-streamed link line so its button appears once, complete.
+          text={
+            content.isStreaming
+              ? content.text.replace(PENDING_LINK_LINE, "")
+              : content.text
+          }
+          isCompact={isCompact}
+        />
       )}
     </div>
   );
@@ -290,7 +378,7 @@ function TextMessageWithActions({
       | HTMLElement
       | undefined;
     htmlContainer
-      ?.querySelectorAll("[data-in-app-agent-code-copy-button]")
+      ?.querySelectorAll("[data-in-app-agent-block-copy-button]")
       .forEach((node) => {
         node.remove();
       });
@@ -311,9 +399,9 @@ function TextMessageWithActions({
         onClick={handleCopy}
       >
         {isCopied ? (
-          <Check className={cn(isCompact ? "size-3" : "size-3.5")} />
+          <Check size={isCompact ? "sm" : "base"} />
         ) : (
-          <Copy className={cn(isCompact ? "size-3" : "size-3.5")} />
+          <Copy size={isCompact ? "sm" : "base"} />
         )}
       </button>
       {canSubmitFeedback ? (
@@ -335,21 +423,13 @@ function TextMessageWithActions({
       <MessageCard
         ref={messageCardRef}
         role="assistant"
-        content={
-          // The turn's redirect belongs to the answer. Leaving it on the block
-          // that happened to carry it would offer the same action twice once
-          // the activity drawer is open.
-          isFinalAnswer ? content : { ...content, redirectAction: undefined }
-        }
+        content={content}
         isCompact={isCompact}
       />
       {hasActions ? (
         <div
           data-testid="in-app-agent-message-actions"
-          className={cn(
-            "flex min-h-6 max-w-full items-center gap-0.5",
-            isCompact ? "mt-0.5" : "mt-1",
-          )}
+          className="mt-2 flex min-h-6 max-w-full items-center gap-0.5"
         >
           <div className="flex items-center gap-0.5">{actions}</div>
           {formattedTimestamp ? (
@@ -413,38 +493,30 @@ function InAppAgentReasoningBlock({
           setUserToggled(event.currentTarget.open);
         }
       }}
-      className={cn(
-        "text-muted-foreground max-w-full",
-        isCompact ? "text-[0.775rem]" : "text-sm",
-      )}
+      className="max-w-full text-sm"
     >
-      <summary className="hover:text-foreground focus-visible:ring-ring flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-0.5 text-xs leading-none font-bold outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
-        <span
-          className={cn(
-            "min-w-0 flex-1",
-            content.isStreaming && textShimmerStyles.textShimmer,
-          )}
-        >
+      <summary
+        className={cn(
+          "hover:text-foreground focus-visible:ring-ring flex w-fit cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
+          content.isStreaming ? "text-foreground" : "text-foreground-secondary",
+        )}
+      >
+        <StepIcon status={content.isStreaming ? "running" : "succeeded"} />
+        <span className="min-w-0 flex-1">
           {content.isStreaming ? "Thinking" : "Thought"}
         </span>
-        <ChevronDown
-          className={cn(
-            "text-foreground-tertiary size-3.5 shrink-0 translate-y-px transition-transform",
-            !isOpen && "-rotate-90",
-          )}
-        />
       </summary>
       {isOpen ? (
         // The block grows with its content instead of scrolling internally;
         // the drawer's auto-follow keeps the newest text visible while
         // streaming, and the block collapses when streaming ends.
         <div
-          aria-label="Assistant reasoning"
+          aria-label="Halo reasoning"
           data-testid="in-app-agent-reasoning-content"
           className={cn(
             // Vertical spacing is margin, not padding, so the left border
             // hugs the text instead of extending past it.
-            "border-border/70 mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
+            "border-border/70 text-muted-foreground mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
             isCompact && "px-2.5 leading-4",
           )}
         >
@@ -571,10 +643,8 @@ function MessageFeedbackControls({
           }}
         >
           <ThumbsUp
-            className={cn(
-              isCompact ? "size-3" : "size-3.5",
-              selectedValue === "thumbs_up" && "text-foreground",
-            )}
+            color={selectedValue === "thumbs_up" ? "foreground" : "inherit"}
+            size={isCompact ? "sm" : "base"}
           />
         </FeedbackButton>
       </PopoverAnchor>
@@ -587,10 +657,8 @@ function MessageFeedbackControls({
         }}
       >
         <ThumbsDown
-          className={cn(
-            isCompact ? "size-3" : "size-3.5",
-            selectedValue === "thumbs_down" && "text-foreground",
-          )}
+          color={selectedValue === "thumbs_down" ? "foreground" : "inherit"}
+          size={isCompact ? "sm" : "base"}
         />
       </FeedbackButton>
       {committedComment ? (
@@ -623,7 +691,7 @@ function MessageFeedbackControls({
               rows={3}
               maxLength={500}
               className={cn(
-                "border-input bg-background text-foreground placeholder:text-foreground-tertiary w-full resize-none rounded-md border px-2 py-1",
+                "border-input bg-background text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md border px-2 py-1",
                 isCompact ? "text-xs" : "text-sm",
               )}
             />
@@ -660,7 +728,7 @@ function SourcesPopover({
             isCompact && "py-0.5",
           )}
         >
-          <BookOpenText className={cn(isCompact ? "size-3" : "size-3.5")} />
+          <BookOpenText size={isCompact ? "sm" : "base"} />
           Sources
         </button>
       </PopoverTrigger>
@@ -739,31 +807,6 @@ function FeedbackButton({
   );
 }
 
-function RedirectActionButton({
-  content,
-  isCompact,
-}: {
-  content: InAppAgentRedirectActionContent;
-  isCompact: boolean;
-}) {
-  const router = useRouter();
-
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className={cn("shrink-0", isCompact ? "h-6 px-2 text-xs" : "h-7")}
-      onClick={() => {
-        router.push(content.href).catch(() => undefined);
-      }}
-    >
-      {content.label}
-      <ArrowRight className="ml-1 size-3" />
-    </Button>
-  );
-}
-
 function ToolCallGroup({
   tools,
   isCompact = false,
@@ -772,12 +815,7 @@ function ToolCallGroup({
   isCompact?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        "text-muted-foreground flex max-w-full flex-col gap-0",
-        isCompact ? "text-[0.775rem]" : "text-sm",
-      )}
-    >
+    <div className="flex max-w-full flex-col gap-2.5 text-sm">
       {tools.map((tool, index) => (
         <ToolCallDisclosure
           key={`${tool.name}-${index}`}
@@ -804,14 +842,16 @@ function ToolCallDisclosure({
       <summary
         aria-label={`${toolName}: ${status}`}
         className={cn(
-          "hover:text-foreground focus-visible:ring-ring flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
-          isCompact && "px-0.5",
+          "hover:text-foreground focus-visible:ring-ring flex cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
+          status === "running"
+            ? "text-foreground"
+            : "text-foreground-secondary",
         )}
       >
-        <ToolCallStatusIcon status={status} />
+        <StepIcon status={status} />
         <span
           className={cn(
-            "min-w-0 flex-1 truncate py-0.5",
+            "min-w-0 flex-1 truncate",
             status === "failed" && "text-destructive",
             status === "denied" && "text-dark-yellow",
           )}
@@ -820,31 +860,33 @@ function ToolCallDisclosure({
           {toolName}
         </span>
       </summary>
-      <div className={cn("mt-1.5 mb-1 ml-3 px-3", isCompact && "px-2.5")}>
+      <div
+        className={cn(
+          "text-muted-foreground mt-1.5 mb-1 ml-1.5 px-3",
+          isCompact && "px-2.5",
+        )}
+      >
         <InAppAgentToolCallDetails tool={tool} />
       </div>
     </details>
   );
 }
 
-function ToolCallStatusIcon({
-  status,
-}: {
-  status: InAppAgentToolCallContent["status"];
-}) {
+/** Leading mark of a step row: a check once done, a chevron while it runs. */
+function StepIcon({ status }: { status: InAppAgentToolCallContent["status"] }) {
   if (status === "running") {
-    return <Loader2 className="size-3.5 shrink-0 animate-spin" />;
+    return <ChevronRight size="sm" color="default" aria-hidden />;
   }
 
   if (status === "succeeded") {
-    return <Check className="text-dark-green size-3.5 shrink-0" />;
+    return <Check size="sm" color="muted" aria-hidden />;
   }
 
   if (status === "failed") {
-    return <CircleX className="text-destructive size-3.5 shrink-0" />;
+    return <CircleX size="sm" color="destructive" aria-hidden />;
   }
 
-  return <Ban className="text-dark-yellow size-3.5 shrink-0" />;
+  return <Ban size="sm" __rawClassName="text-dark-yellow" aria-hidden />;
 }
 
 function MessageText({
@@ -860,10 +902,7 @@ function MessageText({
     return (
       <p
         data-in-app-agent-message-content
-        className={cn(
-          "whitespace-pre-wrap",
-          isCompact ? "leading-4" : "leading-4.5",
-        )}
+        className="leading-normal whitespace-pre-wrap"
       >
         {text}
       </p>
@@ -892,11 +931,37 @@ function MessageText({
         event.clipboardData.setData("text/plain", result.markdown);
         event.clipboardData.setData("text/html", result.html);
       }}
-      className={cn(styles.Streamdown, isCompact && styles.compact)}
+      className={styles.Streamdown}
     >
       <Streamdown
+        disallowedElements={[
+          "source",
+          "iframe",
+          "video",
+          "audio",
+          "object",
+          "embed",
+          "svg",
+        ]}
         // Remove all default classNames so that tailwind's prose styling can be applied without conflicts
         components={{
+          img: ({ src, alt, title }) => {
+            // Never forward srcSet or other model-controlled fetching attributes.
+            if (typeof src !== "string") {
+              return alt ?? null;
+            }
+            const isRasterDataUrl =
+              /^data:image\/(?:png|jpeg|gif|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/i.test(
+                src,
+              );
+            const isBlobUrl =
+              /^blob:(?:https?:\/\/[^/]+|null)\/[0-9a-f-]{36}$/i.test(src) &&
+              URL.canParse(src);
+            if (!isRasterDataUrl && !isBlobUrl) {
+              return alt ?? null;
+            }
+            return <img src={src} alt={alt ?? ""} title={title} />;
+          },
           h1: ({ children }) => <h1>{children}</h1>,
           h2: ({ children }) => <h2>{children}</h2>,
           h3: ({ children }) => <h3>{children}</h3>,
@@ -904,14 +969,21 @@ function MessageText({
           h5: ({ children }) => <h5>{children}</h5>,
           h6: ({ children }) => <h6>{children}</h6>,
 
-          p: ({ children }) => <p>{children}</p>,
-          a: ({ children, href }) => (
-            <SmartLink href={href}>{children}</SmartLink>
-          ),
+          p: MarkdownParagraph,
+          a: SmartLink,
           hr: ({ children }) => <hr>{children}</hr>,
           ul: ({ children }) => <ul>{children}</ul>,
           ol: ({ children }) => <ol>{children}</ol>,
-          li: ({ children }) => <li>{children}</li>,
+          li: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <li>{children}</li>
+            </NestedBlockContext.Provider>
+          ),
+          blockquote: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <blockquote>{children}</blockquote>
+            </NestedBlockContext.Provider>
+          ),
           b: ({ children }) => <b>{children}</b>,
           strong: ({ children }) => <strong>{children}</strong>,
           i: ({ children }) => <i>{children}</i>,
@@ -923,11 +995,7 @@ function MessageText({
           tr: ({ children }) => <tr>{children}</tr>,
           th: ({ children }) => <th>{children}</th>,
           td: ({ children }) => <td>{children}</td>,
-          table: ({ children }) => (
-            <div className="overflow-x-auto rounded">
-              <table>{children}</table>
-            </div>
-          ),
+          table: ({ children }) => <TableBlock>{children}</TableBlock>,
         }}
       >
         {text}
@@ -960,19 +1028,16 @@ function getSelectedMarkdownFromSource(
 
   const projection = projectMarkdownToRenderedText(markdown);
 
-  const renderedStart = (() => {
-    const prefixRange = root.ownerDocument.createRange();
-    prefixRange.selectNodeContents(root);
-    prefixRange.setEnd(range.startContainer, range.startOffset);
-    return prefixRange.toString().length;
-  })();
-
-  const renderedEnd = (() => {
-    const prefixRange = root.ownerDocument.createRange();
-    prefixRange.selectNodeContents(root);
-    prefixRange.setEnd(range.endContainer, range.endOffset);
-    return prefixRange.toString().length;
-  })();
+  const renderedStart = renderedTextOffset(
+    root,
+    range.startContainer,
+    range.startOffset,
+  );
+  const renderedEnd = renderedTextOffset(
+    root,
+    range.endContainer,
+    range.endOffset,
+  );
 
   const fallbackStart = projection.plain.indexOf(selectedText, renderedStart);
   const exactTextSelection =
@@ -1005,7 +1070,7 @@ function getSelectedMarkdownFromSource(
   const htmlContainer = root.ownerDocument.createElement("div");
   htmlContainer.append(range.cloneContents());
   htmlContainer
-    .querySelectorAll("[data-in-app-agent-code-copy-button]")
+    .querySelectorAll("[data-in-app-agent-block-copy-button]")
     .forEach((node) => {
       node.remove();
     });
@@ -1014,6 +1079,39 @@ function getSelectedMarkdownFromSource(
     markdown: selectedMarkdown,
     html: htmlContainer.innerHTML,
   };
+}
+
+function renderedTextOffset(
+  root: HTMLElement,
+  container: Node,
+  offset: number,
+) {
+  const prefixRange = root.ownerDocument.createRange();
+  prefixRange.selectNodeContents(root);
+  prefixRange.setEnd(container, offset);
+
+  let length = prefixRange.toString().length;
+  root
+    .querySelectorAll("[data-in-app-agent-block-copy-button]")
+    .forEach((button) => {
+      if (!prefixRange.intersectsNode(button)) {
+        return;
+      }
+
+      const buttonRange = root.ownerDocument.createRange();
+      buttonRange.selectNodeContents(button);
+      const buttonText = buttonRange.toString();
+      const containsButton =
+        buttonText.length > 0 &&
+        prefixRange.compareBoundaryPoints(Range.START_TO_START, buttonRange) <=
+          0 &&
+        prefixRange.compareBoundaryPoints(Range.END_TO_END, buttonRange) >= 0;
+      if (containsButton) {
+        length -= buttonText.length;
+      }
+    });
+
+  return Math.max(0, length);
 }
 
 function trimTrailingFenceNewline(
@@ -1043,6 +1141,18 @@ function trimTrailingFenceNewline(
   return selectedMarkdown.slice(0, -1);
 }
 
+const codeCopyVisibilityClass =
+  "pointer-events-none opacity-0 transition-opacity group-hover/code-block:pointer-events-auto group-hover/code-block:opacity-100 group-focus-within/code-block:pointer-events-auto group-focus-within/code-block:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=copied]:pointer-events-auto data-[state=copied]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+
+const tableCopyRowClass =
+  "pointer-events-none absolute right-0 bottom-full z-10 flex h-8 justify-end group-hover/table:pointer-events-auto group-focus-within/table:pointer-events-auto data-[state=copied]:pointer-events-auto [@media(hover:none)]:pointer-events-auto";
+
+const tableCopyVisibilityClass =
+  "pointer-events-none mb-1 opacity-0 transition-opacity group-hover/table:pointer-events-auto group-hover/table:opacity-100 group-focus-within/table:pointer-events-auto group-focus-within/table:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=copied]:pointer-events-auto data-[state=copied]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+
+const tableCopyHitTargetClass =
+  "pointer-events-none group-hover/table:pointer-events-auto group-focus-within/table:pointer-events-auto focus-visible:pointer-events-auto [@media(hover:none)]:pointer-events-auto";
+
 function CodeBlock({ children }: { children: ReactNode }) {
   const { copy, isCopied } = useCopyToClipboard({ successDuration: 1_500 });
 
@@ -1062,10 +1172,11 @@ function CodeBlock({ children }: { children: ReactNode }) {
   );
 
   return (
-    <pre className="group/code-block relative pr-10">
+    <pre className="group/code-block relative">
       <button
         type="button"
-        data-in-app-agent-code-copy-button="true"
+        data-in-app-agent-block-copy-button="true"
+        data-state={isCopied ? "copied" : undefined}
         aria-label={isCopied ? "Copied code" : "Copy code"}
         title={isCopied ? "Copied" : "Copy code"}
         contentEditable={false}
@@ -1073,25 +1184,125 @@ function CodeBlock({ children }: { children: ReactNode }) {
         onClick={() => {
           copy(code).catch(() => undefined);
         }}
-        className="bg-background/90 text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute top-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md border opacity-80 shadow-sm transition select-none hover:opacity-100 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {isCopied ? (
-          <Check className="size-3.5" />
-        ) : (
-          <Copy className="size-3.5" />
+        className={cn(
+          "bg-background/90 text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute top-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md border shadow-sm select-none focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40",
+          codeCopyVisibilityClass,
         )}
+      >
+        {isCopied ? <Check size="base" /> : <Copy size="base" />}
       </button>
       {children}
     </pre>
   );
 }
 
+function TableBlock({ children }: { children: ReactNode }) {
+  const tableRef = useRef<HTMLTableElement>(null);
+  const csvCopy = useCopyToClipboard({ successDuration: 1_500 });
+  const markdownCopy = useCopyToClipboard({ successDuration: 1_500 });
+  const isCopied = csvCopy.isCopied || markdownCopy.isCopied;
+
+  const copyTable = (format: "csv" | "md") => {
+    const table = tableRef.current;
+    if (!table) {
+      return;
+    }
+
+    const rendered = readRenderedTable(
+      table,
+      format === "csv" ? "text" : "markdown",
+    );
+    const text =
+      format === "csv" ? tableToCsv(rendered) : tableToMarkdown(rendered);
+    const copy = format === "csv" ? csvCopy.copy : markdownCopy.copy;
+    copy(text).catch(() => undefined);
+  };
+
+  const handleCopyTableCsv = () => {
+    copyTable("csv");
+  };
+
+  const handleCopyTableMarkdown = () => {
+    copyTable("md");
+  };
+
+  return (
+    <div className="group/table relative max-w-full">
+      <div
+        data-state={isCopied ? "copied" : undefined}
+        className={tableCopyRowClass}
+      >
+        <div
+          data-state={isCopied ? "copied" : undefined}
+          className={cn(
+            "bg-background/90 flex items-center divide-x overflow-hidden rounded-md border shadow-sm select-none",
+            tableCopyVisibilityClass,
+          )}
+        >
+          <TableCopyButton
+            label="Copy table as CSV"
+            copiedLabel="Copied table as CSV"
+            isCopied={csvCopy.isCopied}
+            isInteractive={isCopied}
+            caption=".csv"
+            onClick={handleCopyTableCsv}
+          />
+          <TableCopyButton
+            label="Copy table as Markdown"
+            copiedLabel="Copied table as Markdown"
+            isCopied={markdownCopy.isCopied}
+            isInteractive={isCopied}
+            caption=".md"
+            onClick={handleCopyTableMarkdown}
+          />
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-lg">
+        <table ref={tableRef}>{children}</table>
+      </div>
+    </div>
+  );
+}
+
+function TableCopyButton({
+  caption,
+  copiedLabel,
+  isCopied,
+  isInteractive,
+  label,
+  onClick,
+}: {
+  caption: string;
+  copiedLabel: string;
+  isCopied: boolean;
+  isInteractive: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-in-app-agent-block-copy-button="true"
+      aria-label={isCopied ? copiedLabel : label}
+      title={isCopied ? "Copied" : label}
+      contentEditable={false}
+      onClick={onClick}
+      className={cn(
+        "text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex h-6 items-center gap-1 px-1.5 text-xs focus-visible:ring-2 focus-visible:outline-none",
+        tableCopyHitTargetClass,
+        isInteractive && "pointer-events-auto",
+      )}
+    >
+      {isCopied ? <Check size="base" /> : <Copy size="base" />}
+      <span>{caption}</span>
+    </button>
+  );
+}
+
 function ThinkingIndicator({
-  className,
   label = "Thinking...",
   isCompact = false,
 }: {
-  className?: string;
   label?: string;
   isCompact?: boolean;
 }) {
@@ -1100,12 +1311,9 @@ function ThinkingIndicator({
       className={cn(
         "flex items-center",
         isCompact ? "gap-1.5 text-[0.775rem]" : "gap-2 text-sm",
-        className,
       )}
     >
-      <Loader2
-        className={cn("animate-spin", isCompact ? "h-3 w-3" : "h-3.5 w-3.5")}
-      />
+      <Loader2 size={isCompact ? "sm" : "base"} __rawClassName="animate-spin" />
       <span>{label}</span>
     </div>
   );

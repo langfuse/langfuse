@@ -16,6 +16,7 @@ export const EvalTemplateTypeEnum = {
   LLM_AS_JUDGE: "LLM_AS_JUDGE",
   CODE: "CODE",
   DECISION_MODEL: "DECISION_MODEL",
+  FACET: "FACET",
 } as const satisfies Record<EvalTemplateType, EvalTemplateType>;
 
 export const EvalTemplateSourceCodeLanguageEnum = {
@@ -117,12 +118,35 @@ export const EvalTargetObject = {
   DATASET: "dataset",
   EVENT: "event",
   EXPERIMENT: "experiment",
+  TRACE_TRANSCRIPT: "trace_transcript",
 } as const;
+
+/** The only column trace transcript evaluators can map variables to. */
+export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
 
-export const EvalTargetObjectSchema = z.enum(Object.values(EvalTargetObject));
+/** Targets of the deprecated trace- and dataset-run-level evaluators. */
+export const LegacyEvalTargetObjectSchema = z.enum([
+  EvalTargetObject.TRACE,
+  EvalTargetObject.DATASET,
+]);
+export type LegacyEvalTargetObject = z.infer<
+  typeof LegacyEvalTargetObjectSchema
+>;
+
+/**
+ * Targets of observation-level evaluators. An experiment target evaluates the
+ * root observation of each experiment item.
+ */
+export const ObservationEvalTargetObjectSchema = z.enum([
+  EvalTargetObject.EVENT,
+  EvalTargetObject.EXPERIMENT,
+]);
+export type ObservationEvalTargetObject = z.infer<
+  typeof ObservationEvalTargetObjectSchema
+>;
 
 // Batch action source tables that support evaluation
 export const BatchEvalSourceTable = {

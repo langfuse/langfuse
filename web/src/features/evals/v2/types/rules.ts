@@ -1,4 +1,5 @@
 import type {
+  EvalTargetObject,
   EvalTemplateType,
   FilterState,
   ObservationVariableMapping,
@@ -59,11 +60,13 @@ type RuleSetupStoreActions = {
     variableMapping: ObservationVariableMapping[],
   ) => void;
   setSelectedObservation: (observation: SampleObservation | null) => void;
+  setTargetObject: (targetObject: EvalTargetObject) => void;
 };
 
-type RuleSetupStoreState = RuleDraft & {
+export type RuleSetupStoreState = RuleDraft & {
   initialDraft: RuleDraft;
   selectedObservation: SampleObservation | null;
+  targetObject: EvalTargetObject;
   actions: RuleSetupStoreActions;
 };
 

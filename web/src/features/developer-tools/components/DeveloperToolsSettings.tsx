@@ -3,7 +3,7 @@ import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
 import { Codeblock as CodeBlock } from "@/src/components/design-system/Codeblock/Codeblock";
 import Link from "next/link";
-import { Bot, SquareTerminal, Sparkles } from "lucide-react";
+import { Bot, SquareTerminal, Sparkles } from "@langfuse/icons";
 
 const DocsButton = ({ href }: { href: string }) => (
   <Button asChild variant="ghost">
@@ -33,7 +33,7 @@ export function DeveloperToolsSettings({ projectId }: { projectId: string }) {
       <div className="space-y-6">
         <Card className="p-4">
           <div className="mb-3 flex items-center gap-2">
-            <Sparkles className="text-foreground h-5 w-5" />
+            <Sparkles size="lg" color="foreground" />
             <span className="font-bold">Agent Skill</span>
           </div>
           <p className="text-primary mb-4 text-sm">
@@ -45,6 +45,7 @@ export function DeveloperToolsSettings({ projectId }: { projectId: string }) {
           </p>
           <CodeBlock
             language="shell"
+            // eslint-disable-next-line react/jsx-curly-brace-presence
             value={`npx skills add langfuse/skills --skill "langfuse"`}
           />
           <div className="mt-4 flex items-center gap-2">
@@ -54,21 +55,21 @@ export function DeveloperToolsSettings({ projectId }: { projectId: string }) {
 
         <Card className="p-4">
           <div className="mb-3 flex items-center gap-2">
-            <Bot className="text-foreground h-5 w-5" />
+            <Bot size="lg" color="foreground" />
             <span className="font-bold">MCP Server</span>
           </div>
           <p className="text-primary mb-4 text-sm">
             The Langfuse MCP server lets AI assistants and agents interact with
             your Langfuse data programmatically via the Model Context Protocol.
             It supports both read and write operations, and you can restrict it
-            to read-only access with an allowlist. Authenticate with a
-            project-scoped API key pair.
+            to read-only access with an allowlist. Authenticate with a secret
+            key as a bearer token.
           </p>
           <CodeBlock
             language="shell"
             value={`claude mcp add --transport http langfuse \\
   https://cloud.langfuse.com/api/public/mcp \\
-  --header "Authorization: Basic {your-base64-token}"`}
+  --header "Authorization: Bearer sk-lf-..."`}
           />
           <div className="mt-4 flex items-center gap-2">
             <ManageApiKeysButton projectId={projectId} />
@@ -78,18 +79,18 @@ export function DeveloperToolsSettings({ projectId }: { projectId: string }) {
 
         <Card className="p-4">
           <div className="mb-3 flex items-center gap-2">
-            <SquareTerminal className="text-foreground h-5 w-5" />
+            <SquareTerminal size="lg" color="foreground" />
             <span className="font-bold">CLI</span>
           </div>
           <p className="text-primary mb-4 text-sm">
             The Langfuse CLI provides terminal access to the full Langfuse API.
             It wraps every API endpoint, so you can manage traces, prompts,
             datasets, scores, and sessions directly from your shell or scripts.
-            It uses the same API key pair as the Langfuse SDKs.
+            It uses the same project ID and secret key as the Langfuse SDKs.
           </p>
           <CodeBlock
             language="shell"
-            value={`export LANGFUSE_PUBLIC_KEY="pk-lf-..."
+            value={`export LANGFUSE_PUBLIC_KEY="${projectId}"
 export LANGFUSE_SECRET_KEY="sk-lf-..."
 
 npx langfuse-cli api <resource> <action>`}

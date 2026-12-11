@@ -63,6 +63,7 @@ const baseMonitor: Monitor = {
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
   renotify: { mode: "OFF" },
+  notifyOnRecovery: true,
   name: "Test",
   tags: [],
   triggerIds: [],
@@ -180,6 +181,24 @@ const cases: StateMachineCase[] = [
       prevAlertedAt: tMinus10m,
       now: t0,
       noData: noDataNotify5,
+      renotify: renotifyOff,
+    },
+    expected: {
+      emit: true,
+      nextSeverity: MonitorSeveritySchema.enum.OK,
+      nextSeverityChangedAt: t0,
+      nextAlertedAt: t0,
+    },
+  },
+  {
+    name: "NO_DATA -> OK with noData SUBSTITUTE_OK: emit",
+    input: {
+      prevSeverity: MonitorSeveritySchema.enum.NO_DATA,
+      computedSeverity: MonitorSeveritySchema.enum.OK,
+      prevSeverityChangedAt: tMinus10m,
+      prevAlertedAt: tMinus10m,
+      now: t0,
+      noData: { mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_OK },
       renotify: renotifyOff,
     },
     expected: {
@@ -793,4 +812,40 @@ describe("applyStateMachine", () => {
     });
     expect(selfLoop.emit).toBe(false);
   });
+
+  it.each([
+    MonitorSeveritySchema.enum.ALERT,
+    MonitorSeveritySchema.enum.WARNING,
+    MonitorSeveritySchema.enum.NO_DATA,
+  ])(
+    "%s -> OK with notifyOnRecovery off stays silent and the next breach still notifies",
+    (prevSeverity) => {
+      const monitor: Monitor = {
+        ...baseMonitor,
+        noData: noDataNotify5,
+        notifyOnRecovery: false,
+        severity: prevSeverity,
+        severityChangedAt: tMinus12m,
+        alertedAt: tMinus12m,
+      };
+
+      const recovery = applyStateMachine({
+        prev: monitor,
+        next: { severity: MonitorSeveritySchema.enum.OK },
+        now: tMinus10m,
+        publishedAt: tMinus10m,
+      });
+      expect(recovery.emit).toBe(false);
+      expect(recovery.completion.severity).toBe(MonitorSeveritySchema.enum.OK);
+      expect(recovery.completion.alertedAt).toEqual(tMinus12m);
+
+      const breach = applyStateMachine({
+        prev: { ...monitor, ...recovery.completion },
+        next: { severity: MonitorSeveritySchema.enum.ALERT },
+        now: t0,
+        publishedAt: t0,
+      });
+      expect(breach.emit).toBe(true);
+    },
+  );
 });

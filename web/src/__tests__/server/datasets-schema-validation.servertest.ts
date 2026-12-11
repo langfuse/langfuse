@@ -656,6 +656,50 @@ describe("Public API - Dataset Schema Enforcement", () => {
   });
 
   describe("POST /api/public/dataset-items - Schema Validation", () => {
+    it("rejects NUL in JSON keys and identifiers while sanitizing string values", async () => {
+      const datasetName = uniqueDatasetName("nul-validation");
+      await makeZodVerifiedAPICall(
+        PostDatasetsV2Response,
+        "POST",
+        "/api/public/v2/datasets",
+        { name: datasetName },
+        auth,
+      );
+
+      const nestedNulKey = { items: [{ "bad\u0000key": true }] };
+      const invalidFields = {
+        input: nestedNulKey,
+        expectedOutput: JSON.stringify(nestedNulKey),
+        metadata: nestedNulKey,
+        id: "bad\u0000id",
+        datasetName: "bad\u0000name",
+        sourceTraceId: "bad\u0000trace",
+        sourceObservationId: "bad\u0000observation",
+      };
+
+      for (const [field, value] of Object.entries(invalidFields)) {
+        const response = await makeAPICall<{ message: string }>(
+          "POST",
+          "/api/public/dataset-items",
+          { datasetName, input: { text: "hello" }, [field]: value },
+          auth,
+        );
+
+        expect(response.status, field).toBe(400);
+        expect(response.body.message).toContain(field);
+      }
+
+      const response = await makeZodVerifiedAPICall(
+        PostDatasetItemsV1Response,
+        "POST",
+        "/api/public/dataset-items",
+        { datasetName, input: { text: "hello\u0000world" } },
+        auth,
+      );
+
+      expect(response.body.input).toEqual({ text: "helloworld" });
+    });
+
     it("should create item with valid input (schema enforced)", async () => {
       const validInputTestDatasetName = uniqueDatasetName("valid-input-test");
       await makeAPICall(

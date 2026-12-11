@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { isMap, isScalar, parse, parseDocument, Scalar } from "yaml";
 
-import { type DeprecatedOperation } from "./fern-deprecations";
+import {
+  type DeprecatedOperation,
+  type FernTypeConstraint,
+} from "./fern-deprecations";
 
 /** Fold width used by `fern export`. */
 const LINE_WIDTH = 80;
@@ -14,20 +17,36 @@ const LINE_WIDTH = 80;
  */
 const RESOLVE_OPTIONS = { maxAliasCount: -1 };
 
+/** Carry explicit Fern type constraints through exports that omit them. */
+export function stampTypeConstraints(
+  source: string,
+  constraints: FernTypeConstraint[],
+) {
+  const document = parseDocument(source);
+  if (document.errors.length > 0) {
+    throw new Error(document.errors.map((error) => error.message).join("\n"));
+  }
+  for (const { path, key, value } of constraints) {
+    const object = document.getIn(path, true);
+    if (!isMap(object)) {
+      throw new Error(`OpenAPI schema does not contain type ${path.join("/")}`);
+    }
+    object.set(key, value);
+  }
+  return document.toString({ lineWidth: LINE_WIDTH });
+}
+
 const NOTICE_LABEL = "**Deprecated:**";
 /** Matches a notice this script wrote, so re-runs replace instead of stacking. */
 const NOTICE_PATTERN = /^\*\*Deprecated:\*\*[^\n]*(?:\n\n|$)/;
 
 /**
- * Every deprecation in the definitions retires a Langfuse v3 endpoint, so the
- * notice can point at the upgrade guide without each message repeating the link.
+ * The notice put in front of a deprecated operation's description. The
+ * message carries the replacement and any guide link, since deprecations
+ * retire endpoints for different reasons.
  */
-const UPGRADE_GUIDE_URL =
-  "https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4";
-
-/** The notice put in front of a deprecated operation's description. */
 export function deprecationNotice(message: string): string {
-  return `${NOTICE_LABEL} ${message} See the [Langfuse v3 to v4 upgrade guide](${UPGRADE_GUIDE_URL}).`;
+  return `${NOTICE_LABEL} ${message}`;
 }
 
 type OpenApiOperation = { deprecated?: boolean; description?: string };
@@ -53,17 +72,11 @@ function descriptionScalar(
   return scalar;
 }
 
-/**
- * Writes the standard OpenAPI `deprecated` flag and a `**Deprecated:** …`
- * notice onto every operation Fern marks deprecated.
- *
- * Printing the parsed document reflows a handful of long descriptions the
- * exporter had folded differently, which is why the result is checked against
- * the expected document: formatting may move, meaning may not.
- */
+/** stampDeprecations marks deprecated operations and properties, adding notices to operations. */
 export function stampDeprecations(
   source: string,
   operations: DeprecatedOperation[],
+  properties: string[][] = [],
 ): string {
   const document = parseDocument(source);
   if (document.errors.length > 0) {
@@ -112,8 +125,23 @@ export function stampDeprecations(
     target.description = description;
   }
 
+  for (const propertyPath of properties) {
+    const property = document.getIn(propertyPath, true);
+    if (!isMap(property)) {
+      throw new Error(
+        `OpenAPI schema does not contain property ${propertyPath.join("/")}`,
+      );
+    }
+    property.set("deprecated", true);
+    const expectedProperty = propertyPath.reduce<Record<string, unknown>>(
+      (node, key) => node[key] as Record<string, unknown>,
+      expected as unknown as Record<string, unknown>,
+    );
+    expectedProperty.deprecated = true;
+  }
+
   const text = document.toString({ lineWidth: LINE_WIDTH });
-  // Nothing may change beyond the two fields on the operations we touched.
+  // Only targeted deprecation metadata may change.
   assert.deepStrictEqual(parse(text, RESOLVE_OPTIONS), expected);
 
   return text;

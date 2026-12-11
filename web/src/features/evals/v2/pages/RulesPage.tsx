@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus } from "@langfuse/icons";
 import { useRouter } from "next/router";
-import Page from "@/src/components/layouts/page";
+import Page from "@/src/components/layouts/Page";
 import { Button } from "@/src/components/ui/button";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { RulesTable } from "@/src/features/evals/v2/components/Rules/RulesTable/RulesTable";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { EVALS_V2_TABS, getEvalsV2Tabs } from "@/src/features/navigation";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  EVALS_V2_TABS,
+  getEvalsV2Tabs,
+} from "@/src/features/navigation/utils/evals-v2-tabs";
 import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
 
 export function RulesPage() {
@@ -23,7 +26,7 @@ export function RulesPage() {
     scope: "evaluationRule:CUD",
   });
 
-  if (!hasReadAccess) return <SupportOrUpgradePage />;
+  if (!hasReadAccess) return <RoleLockedPage />;
 
   return (
     <Page
@@ -32,14 +35,14 @@ export function RulesPage() {
         titleBadges: <V4MigrationUpdateRequiredBadge />,
         help: {
           description:
-            "Rules define which incoming observations reusable evaluators run on.",
+            "Rules define which incoming tracing data reusable evaluators run on.",
         },
         actionButtonsRight: (
           <Button
             disabled={!hasWriteAccess}
             onClick={() => setCreateOpen(true)}
           >
-            <Plus className="mr-2 h-4 w-4" /> New rule
+            <Plus size="base" color="default" __rawClassName="mr-2" /> New rule
           </Button>
         ),
         tabsProps: {

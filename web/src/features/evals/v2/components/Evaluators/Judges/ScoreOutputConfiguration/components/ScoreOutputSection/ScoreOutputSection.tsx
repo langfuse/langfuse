@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
-import { Plus, TriangleAlert } from "lucide-react";
+import { useId, useState } from "react";
+import { Plus, TriangleAlert } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { Button } from "@/src/components/ui/button";
@@ -12,9 +12,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  selectTriggerClassName,
+  selectTriggerButtonClassName,
 } from "@/src/components/ui/select";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
 import {
   Popover,
   PopoverContent,
@@ -22,11 +21,7 @@ import {
 } from "@/src/components/ui/popover";
 import { ScoreDataTypeEnum } from "@langfuse/shared";
 import { CategoryEditorPopover } from "./components/CategoryEditorPopover/CategoryEditorPopover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { getScoreOutputValidation } from "@/src/features/evals/v2/fns/scoreOutput/getScoreOutputValidation";
 
 import {
@@ -36,8 +31,8 @@ import {
 } from "@/src/features/evals/v2/scoreOutputTypes";
 
 const DATA_TYPE_OPTIONS: { value: ScoreOutputDataType; label: string }[] = [
-  { value: ScoreDataTypeEnum.NUMERIC, label: "number" },
-  { value: ScoreDataTypeEnum.CATEGORICAL, label: "category" },
+  { value: ScoreDataTypeEnum.NUMERIC, label: "numeric" },
+  { value: ScoreDataTypeEnum.CATEGORICAL, label: "categorical" },
   { value: ScoreDataTypeEnum.BOOLEAN, label: "boolean" },
 ];
 
@@ -46,52 +41,16 @@ const DEFAULT_CHOICES: ScoreOutputChoice[] = [{ label: "" }, { label: "" }];
 const DEFAULT_MIN_VALUE = "0";
 const DEFAULT_MAX_VALUE = "1";
 
-/** A section label with its helper copy tucked into a hover tooltip instead
-    of a permanent paragraph — keeps the label row compact. */
-function LabelWithTooltip({
-  htmlFor,
-  label,
-  tooltip,
-  children,
-}: {
-  htmlFor?: string;
-  label: string;
-  tooltip: ReactNode | null;
-  children: ReactNode;
-}) {
-  return (
-    <Label htmlFor={htmlFor} className="flex items-center gap-1.5">
-      {children}
-      {tooltip ? (
-        <InfoTooltip label={`About ${label}`}>{tooltip}</InfoTooltip>
-      ) : null}
-    </Label>
-  );
-}
-
-export type ScoreOutputConstraints = {
-  dataTypes?: ScoreOutputDataType[];
-  allowMultipleMatches?: boolean;
-};
-
 export function ScoreOutputSection({
   state,
   onChange,
   readOnly = false,
-  constraints,
 }: {
   state: ScoreOutputSelectorState;
   onChange: (next: ScoreOutputSelectorState) => void;
   readOnly?: boolean;
-  constraints?: ScoreOutputConstraints;
 }) {
   const boundsId = useId();
-  const dataTypeOptions = constraints?.dataTypes
-    ? DATA_TYPE_OPTIONS.filter((option) =>
-        constraints.dataTypes?.includes(option.value),
-      )
-    : DATA_TYPE_OPTIONS;
-  const allowMultipleMatches = constraints?.allowMultipleMatches ?? true;
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [editingChoiceIndex, setEditingChoiceIndex] = useState<number | null>(
     null,
@@ -157,20 +116,11 @@ export function ScoreOutputSection({
 
   return (
     <div className="flex flex-col gap-2">
-      <LabelWithTooltip
-        label="score output"
-        tooltip={
-          readOnly
-            ? null
-            : "Use a number for continuous judgments like helpfulness. Use a category for explicit labels like correct or incorrect. Use a boolean for binary decisions like true or false."
-        }
-      >
-        Score output
-      </LabelWithTooltip>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>Return</span>
-        {state.dataType === ScoreDataTypeEnum.CATEGORICAL &&
-        allowMultipleMatches ? (
+        <span className="text-muted-foreground w-16 shrink-0 font-bold">
+          Return
+        </span>
+        {state.dataType === ScoreDataTypeEnum.CATEGORICAL && (
           <Select
             value={state.shouldAllowMultipleMatches ? "multiple" : "one"}
             disabled={readOnly}
@@ -192,12 +142,10 @@ export function ScoreOutputSection({
               <SelectItem value="multiple">multiple</SelectItem>
             </SelectContent>
           </Select>
-        ) : (
-          <span>{allowMultipleMatches ? "a" : "one"}</span>
         )}
         <Select
           value={state.dataType}
-          disabled={readOnly || dataTypeOptions.length < 2}
+          disabled={readOnly}
           onValueChange={(value) =>
             handleDataTypeChange(value as ScoreOutputDataType)
           }
@@ -206,31 +154,36 @@ export function ScoreOutputSection({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {dataTypeOptions.map((option) => (
+            {DATA_TYPE_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>
-                {option.value === ScoreDataTypeEnum.CATEGORICAL &&
-                state.shouldAllowMultipleMatches
-                  ? "categories"
-                  : option.label}
+                {option.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        <span className="text-muted-foreground">
+          {state.dataType === ScoreDataTypeEnum.CATEGORICAL &&
+          state.shouldAllowMultipleMatches
+            ? "scores"
+            : "score"}
+        </span>
 
         {state.dataType === ScoreDataTypeEnum.NUMERIC && (
           <>
-            {minimum || maximum ? <span>with values</span> : null}
+            {minimum || maximum ? (
+              // Follows "score": a word space, not the row gap.
+              <span className="text-muted-foreground -ml-1">with values</span>
+            ) : null}
             <Popover>
               <PopoverTrigger asChild>
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  className={cn(selectTriggerClassName, "w-auto")}
+                  className={cn(selectTriggerButtonClassName, "w-auto")}
                   disabled={readOnly}
                 >
                   {numericBoundsLabel}
                   <DropdownIndicator />
-                </Button>
+                </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-72">
                 <div className="flex flex-col gap-4">
@@ -278,7 +231,7 @@ export function ScoreOutputSection({
 
         {state.dataType === ScoreDataTypeEnum.CATEGORICAL && (
           <>
-            <span>from</span>
+            <span className="text-muted-foreground">from</span>
             {state.choices.map((choice, index) => (
               <CategoryEditorPopover
                 key={index}
@@ -300,35 +253,33 @@ export function ScoreOutputSection({
                 onDone={() => setEditingChoiceIndex(null)}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    className={cn(selectTriggerClassName, "w-auto")}
+                    className={cn(selectTriggerButtonClassName, "w-auto")}
                     disabled={readOnly}
                   >
                     <span>
                       {choice.label.trim() || `Category ${index + 1}`}
                     </span>
                     {categoryWarnings[index] ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
+                      <Tooltip label={categoryWarnings[index]}>
+                        {({ getTriggerProps }) => (
                           <span
-                            className="text-dark-yellow h-4 w-4 shrink-0"
+                            {...getTriggerProps()}
+                            className="text-dark-yellow inline-flex shrink-0"
                             aria-label={`Warning: ${categoryWarnings[index]}`}
                           >
                             <TriangleAlert
-                              className="h-4 w-4"
+                              size="base"
+                              color="default"
                               aria-hidden="true"
                             />
                           </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {categoryWarnings[index]}
-                        </TooltipContent>
+                        )}
                       </Tooltip>
                     ) : null}
                     {!readOnly ? <DropdownIndicator /> : null}
-                  </Button>
+                  </button>
                 </PopoverTrigger>
               </CategoryEditorPopover>
             ))}
@@ -356,7 +307,7 @@ export function ScoreOutputSection({
                     aria-label="Add category"
                     title="Add category"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus size="base" color="default" />
                   </Button>
                 </PopoverTrigger>
               </CategoryEditorPopover>
@@ -366,11 +317,11 @@ export function ScoreOutputSection({
 
         {state.dataType === ScoreDataTypeEnum.BOOLEAN && (
           <>
-            <span>as</span>
+            <span className="text-muted-foreground">as</span>
             <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
               true
             </span>
-            <span>or</span>
+            <span className="text-muted-foreground">or</span>
             <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
               false
             </span>

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { EvaluatorAlertButton } from "./EvaluatorAlertButton";
@@ -8,7 +9,7 @@ vi.mock("next/router", () => ({
   useRouter: () => ({ push: routerPush }),
 }));
 
-vi.mock("@/src/features/posthog-analytics", () => ({
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
 

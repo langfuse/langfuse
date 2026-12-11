@@ -1,8 +1,8 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
-import { InfoIcon } from "lucide-react";
+import { InfoIcon } from "@langfuse/icons";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
+// eslint-disable-next-line boundaries/dependencies -- Existing token usage breakdown.
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { formatTokenCounts } from "@/src/utils/numbers";
 import {
@@ -10,7 +10,7 @@ import {
   type TableColumnOptions,
 } from "./utils/createTableColumn";
 
-const tokenUsageLoadingCell = <Skeleton className="h-4 w-1/2" />;
+const tokenUsageLoadingCell = <SkeletonText length={10} />;
 
 type TokenUsageDetails = Record<string, number | undefined>;
 
@@ -69,7 +69,7 @@ export function createTokenUsageTableColumn<
         >
           <div className="flex items-center gap-1">
             {content}
-            <InfoIcon className="h-3 w-3" />
+            <InfoIcon size="sm" />
           </div>
         </BreakdownTooltip>
       );

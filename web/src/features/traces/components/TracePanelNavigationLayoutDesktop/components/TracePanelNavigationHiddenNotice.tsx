@@ -12,8 +12,9 @@
  */
 
 import { ObservationLevel } from "@langfuse/shared";
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
-import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesContext";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 
 export function TracePanelNavigationHiddenNotice() {
   const { hiddenObservationsCount } = useTraceData();
@@ -35,19 +36,7 @@ export function TracePanelNavigationHiddenNotice() {
           {hiddenObservationsCount} hidden observations below{" "}
           {minObservationLevel} level.
         </p>
-        <p
-          className="cursor-pointer underline"
-          onClick={handleShowAll}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              handleShowAll();
-            }
-          }}
-        >
-          Show all
-        </p>
+        <InlineButton text="Show all" onClick={handleShowAll} />
       </span>
     </div>
   );

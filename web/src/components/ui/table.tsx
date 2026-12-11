@@ -1,9 +1,7 @@
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements, @repo/component-file-structure */
 import * as React from "react";
 
 import { cn } from "@/src/utils/tailwind";
-
-type TableDensity = "compact" | "comfortable";
 
 const Table = React.forwardRef<
   HTMLTableElement,
@@ -77,7 +75,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "bg-background text-muted-foreground relative h-10 border-b px-2 text-left align-middle font-bold [&:has([role=checkbox])]:pr-0",
+      "bg-surface text-muted-foreground relative h-10 border-b px-2 text-left align-middle font-bold [&:has([role=checkbox])]:pr-0",
       className,
     )}
     {...props}
@@ -87,13 +85,13 @@ TableHead.displayName = "TableHead";
 
 const TableCell = React.forwardRef<
   HTMLTableCellElement,
-  React.TdHTMLAttributes<HTMLTableCellElement> & { density?: TableDensity }
->(({ className, density = "compact", ...props }, ref) => (
+  React.TdHTMLAttributes<HTMLTableCellElement>
+>(({ className, ...props }, ref) => (
   <td
     ref={ref}
     className={cn(
       "h-full align-middle [&:has([role=checkbox])]:pr-0",
-      density === "comfortable" ? "p-2" : "px-2 py-0",
+      "px-2 py-0",
       "border-b [:last-child_>_&]:border-b-0",
       className,
     )}

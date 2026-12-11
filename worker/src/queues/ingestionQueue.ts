@@ -1,5 +1,7 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   getClickhouseEntityType,
   getCurrentSpan,
@@ -18,7 +20,6 @@ import {
   redis,
   SecondaryIngestionQueue,
   TQueueJobTypes,
-  traceException,
   type IngestionAttribution,
   UNKNOWN_INGESTION_SDK_VALUE,
   toClickhouseDateTime,
@@ -30,6 +31,16 @@ import { IngestionService } from "../services/IngestionService";
 import { ClickhouseWriter, TableName } from "../services/ClickhouseWriter";
 import { chunk } from "lodash";
 import { randomUUID } from "crypto";
+import {
+  exceedsNonSlowDownAttemptBudget,
+  logRetryableJobFailure,
+} from "./jobFailureLog";
+
+/**
+ * Attempts for secondary-queue failures other than S3 SlowDown. The queue's
+ * larger default budget only exists to outlast throttling.
+ */
+const SECONDARY_QUEUE_NON_SLOWDOWN_ATTEMPTS = 5;
 
 export const ingestionQueueProcessorBuilder = (
   enableRedirectToSecondaryQueue: boolean,
@@ -351,11 +362,32 @@ export const ingestionQueueProcessorBuilder = (
         });
       }
 
-      logger.error(
-        `Failed job ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,
-        e,
-      );
-      traceException(e);
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt ingestion event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message },
+        );
+        throw new UnrecoverableError(e.message);
+      }
+
+      logRetryableJobFailure({
+        message: `Failed job ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,
+        error: e,
+        job,
+      });
+      if (
+        !enableRedirectToSecondaryQueue &&
+        exceedsNonSlowDownAttemptBudget(
+          job,
+          e,
+          SECONDARY_QUEUE_NON_SLOWDOWN_ATTEMPTS,
+        )
+      ) {
+        throw new UnrecoverableError(
+          e instanceof Error ? e.message : String(e),
+        );
+      }
       throw e;
     }
   };

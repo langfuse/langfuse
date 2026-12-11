@@ -72,17 +72,17 @@ SELECT
 FROM events_full
 SETTINGS enable_full_text_index = 1;
 
-ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_execution_is_test SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_execution_is_test SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
 
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluator_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluation_rule_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_execution_is_test SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluator_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluation_rule_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_execution_is_test SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id SETTINGS enable_full_text_index = 1, alter_sync = 2;
 
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluator_id{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluation_rule_id{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
+ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluator_id SETTINGS alter_sync = 2;
+ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_evaluation_rule_id SETTINGS alter_sync = 2;
+ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluator_id SETTINGS alter_sync = 2;
+ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS evaluation_rule_id SETTINGS alter_sync = 2;

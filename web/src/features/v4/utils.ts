@@ -6,7 +6,8 @@ const NON_ACTIONABLE_API_CALLER_USER_AGENT = /(claude|codex|curl)/i;
 export const isActionableLegacyApiUsage = (row: {
   callers?: { userAgent?: string; isOther?: true }[];
 }) =>
-  !row.callers?.length ||
+  row.callers === undefined ||
+  row.callers.length === 0 ||
   row.callers.some(
     (caller) =>
       caller.isOther ||
@@ -14,6 +15,7 @@ export const isActionableLegacyApiUsage = (row: {
       !NON_ACTIONABLE_API_CALLER_USER_AGENT.test(caller.userAgent),
   );
 
+/** @internal */
 export const countLegacyApiEntrypoints = (
   rows: Array<{ entrypoint: string }> | undefined,
 ): number => {

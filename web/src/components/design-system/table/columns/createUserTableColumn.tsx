@@ -1,5 +1,6 @@
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
+import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import {
   UserTableCell,
   type UserTableColumnValue,
@@ -9,11 +10,23 @@ import {
   type TableColumnOptions,
 } from "./utils/createTableColumn";
 
+const UNKNOWN_USER_VALUE = "Unknown user";
+
 type UserTableColumnPresentation = { variant: "avatar" } | { variant: "text" };
 type UserTableColumnCell =
   | { type: "loading" }
   | { type: "user"; user: UserTableColumnValue }
   | undefined;
+
+function renderAbsentUser(placeholder: string | undefined) {
+  if (placeholder === undefined) return <EmptyValue />;
+  if (!placeholder) return null;
+  return (
+    <span className="block w-full truncate" title={placeholder}>
+      {placeholder}
+    </span>
+  );
+}
 
 export function createUserTableColumn<
   TData extends RowData,
@@ -28,9 +41,13 @@ export function createUserTableColumn<
   UserTableColumnPresentation & {
     /**
      * A word for a user whose identity is unknown, e.g. "Unknown". Defaults to
-     * the shared empty placeholder.
+     * "Unknown user".
      */
     emptyValue?: string;
+    /**
+     * What a row without a user shows. Falls back to `emptyValue`, then to the
+     * shared empty placeholder.
+     */
     nullValue?: string;
     /**
      * Return undefined when the row has no associated user. Return a user with
@@ -49,16 +66,6 @@ export function createUserTableColumn<
     ...options,
     loadingCell,
     renderCell: (value, context) => {
-      if (!getUser && (value === null || value === undefined)) {
-        const placeholder = nullValue ?? emptyValue;
-        if (!placeholder) return null;
-        return (
-          <span className="block w-full truncate" title={placeholder}>
-            {placeholder}
-          </span>
-        );
-      }
-
       let cell: UserTableColumnCell;
       if (getUser) {
         cell = getUser(value, context);
@@ -66,22 +73,14 @@ export function createUserTableColumn<
         cell = { type: "user", user: value };
       }
 
-      if (!cell) {
-        const placeholder = nullValue ?? emptyValue;
-        if (!placeholder) return null;
-        return (
-          <span className="block w-full truncate" title={placeholder}>
-            {placeholder}
-          </span>
-        );
-      }
+      if (!cell) return renderAbsentUser(nullValue ?? emptyValue);
       if (cell.type === "loading") return loadingCell;
 
       return (
         <UserTableCell
           user={cell.user}
           variant={variant}
-          emptyValue={emptyValue}
+          emptyValue={emptyValue ?? UNKNOWN_USER_VALUE}
         />
       );
     },

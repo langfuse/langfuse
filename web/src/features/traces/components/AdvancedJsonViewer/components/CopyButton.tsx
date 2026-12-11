@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * CopyButton - Copy value to clipboard
  *
@@ -7,18 +6,16 @@
  */
 
 import { useState } from "react";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check } from "@langfuse/icons";
 import { type JSONTheme } from "../types";
 import { safeStringify } from "../utils/jsonTypes";
-import { cn } from "@/src/utils/tailwind";
 
 interface CopyButtonProps {
   value: unknown;
   theme: JSONTheme;
-  className?: string;
 }
 
-export function CopyButton({ value, theme, className }: CopyButtonProps) {
+export function CopyButton({ value, theme }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async (e: React.MouseEvent) => {
@@ -41,10 +38,7 @@ export function CopyButton({ value, theme, className }: CopyButtonProps) {
     <button
       type="button"
       onClick={handleCopy}
-      className={cn(
-        "inline-flex items-center justify-center transition-opacity hover:opacity-100",
-        className,
-      )}
+      className="mt-0.5 ml-1 inline-flex items-center justify-center transition-opacity hover:opacity-100"
       style={{
         width: "12px",
         height: "12px",
@@ -53,13 +47,12 @@ export function CopyButton({ value, theme, className }: CopyButtonProps) {
         border: "none",
         cursor: "pointer",
         padding: 0,
-        marginLeft: "4px",
         opacity: 0.3,
       }}
       aria-label={copied ? "Copied!" : "Copy value"}
       title={copied ? "Copied!" : "Copy value"}
     >
-      <Icon size={9} />
+      <Icon size="sm" />
     </button>
   );
 }

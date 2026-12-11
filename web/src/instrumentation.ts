@@ -9,6 +9,19 @@ export async function register() {
 
   const isNodeRuntime = process.env.NEXT_RUNTIME === "nodejs";
 
+  // Enforce LANGFUSE_REQUIRE_FIPS before any init script connects, also on
+  // secondary replicas that skip init and when entrypoint.sh is overridden.
+  if (isNodeRuntime) {
+    const { assertFipsMode } =
+      await import("@langfuse/shared/src/server/ee/fips");
+    try {
+      assertFipsMode();
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+  }
+
   if (isNodeRuntime && isInitLoadingEnabled) {
     console.log("Running init scripts...");
     await import("./observability.config");
@@ -21,7 +34,10 @@ export async function register() {
   // abruptly and 5xx-ing them; the drain is imported lazily so its heavy
   // dependencies load only when a fatal actually fires.
   if (isNodeRuntime) {
-    const { installProcessErrorHandlers } =
+    // Shared requires dd-trace on the first metric; load it here so replicas
+    // that skip init do not pay that synchronous load while serving traffic.
+    await import("dd-trace");
+    const { installProcessErrorHandlers, initializeClickhouseAuth } =
       await import("@langfuse/shared/src/server");
     installProcessErrorHandlers({
       onFatal: async () => {
@@ -31,6 +47,20 @@ export async function register() {
     });
     const { startEventLoopMetrics } = await import("./utils/eventLoopMetrics");
     startEventLoopMetrics();
+
+    // Every replica obtains its ClickHouse credentials before it serves a
+    // request, also those that skip init. A wrong token configuration stops
+    // startup instead of failing every query, and event-bucket encryption
+    // without its key or license stops it instead of writing plaintext.
+    const { assertEncryptionConfig } =
+      await import("@langfuse/shared/src/server/ee/encryption/policy");
+    try {
+      assertEncryptionConfig();
+      await initializeClickhouseAuth();
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
   }
 
   if (isNodeRuntime && isInitLoadingEnabled) {

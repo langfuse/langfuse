@@ -1,3 +1,5 @@
+/* eslint-disable @repo/export-rules */
+/* eslint-disable array-callback-return */
 import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
@@ -7,6 +9,7 @@ import {
   type DecisionModelQuestions,
 } from "@langfuse/shared";
 
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,
@@ -172,4 +175,71 @@ export function draftsToQuestions(
   });
   const parsed = DecisionModelQuestionsSchema.safeParse(questions);
   return parsed.success ? parsed.data : null;
+}
+
+export type OpenAIDecisionQuestionPreview =
+  | {
+      type: "choice";
+      name: string;
+      instructions: string;
+      choices: Array<{ value: string; description?: string }>;
+    }
+  | {
+      type: "score";
+      name: string;
+      instructions: string;
+      levels: Array<{ label?: string; description?: string }>;
+    }
+  | { type: "predicate"; name: string; instructions: string };
+
+/** Questions as the Decisions API receives them, including unfinished drafts. */
+export function previewOpenAIDecisionQuestions(
+  drafts: DecisionModelQuestionDraft[],
+): OpenAIDecisionQuestionPreview[] {
+  return drafts.map((draft) => {
+    const name = draft.id;
+    const instructions = openAIInstructions(draft);
+    switch (draft.type) {
+      case DecisionModelQuestionType.CHOICE:
+        return {
+          type: "choice",
+          name,
+          instructions,
+          choices: draft.options.flatMap((option) => {
+            const value = option.value.trim();
+            if (!value) return [];
+            const description = option.description.trim();
+            return [
+              {
+                value,
+                ...(description ? { description } : {}),
+              },
+            ];
+          }),
+        };
+      case DecisionModelQuestionType.SCORE:
+        return {
+          type: "score",
+          name,
+          instructions,
+          levels: draft.levels.flatMap((level, index) => {
+            const description = level.description.trim();
+            if (!description) return [];
+            return [{ label: String(index), description }];
+          }),
+        };
+      case DecisionModelQuestionType.NOUL:
+        return { type: "predicate", name, instructions };
+    }
+  });
+}
+
+function openAIInstructions(draft: DecisionModelQuestionDraft) {
+  if (draft.type !== DecisionModelQuestionType.NOUL) {
+    return draft.instructions.trim();
+  }
+  return formatDecisionModelPredicateInstructions(
+    draft.instructions,
+    draft.criteria,
+  );
 }

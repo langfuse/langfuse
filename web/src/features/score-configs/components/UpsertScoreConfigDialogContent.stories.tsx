@@ -1,8 +1,8 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
-import { Dialog, DialogContent } from "@/src/components/ui/dialog";
 
 import { UpsertScoreConfigDialogContent } from "./UpsertScoreConfigDialogContent";
 
@@ -24,15 +24,7 @@ const meta = preview.meta({
   parameters: {
     layout: "fullscreen",
   },
-  decorators: [
-    (Story) => (
-      <Dialog open onOpenChange={fn()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
-          <Story />
-        </DialogContent>
-      </Dialog>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Create = meta.story({

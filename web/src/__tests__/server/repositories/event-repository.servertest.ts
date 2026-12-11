@@ -1,16 +1,20 @@
 import {
   createEvent,
+  createOrgProjectAndApiKey,
   createEventsCh,
-  getTraceBatchEventStream,
+  getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
+  getAgentGraphDataFromEventsTable,
   getObservationsFromEventsTableForPublicApi,
   getObservationsCountFromEventsTableForPublicApi,
   updateEvents,
   getTraceByIdFromEventsTable,
+  getTracesFromEventsTableForPublicApi,
   getObservationsBatchIOFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getTracesIdentifierForSessionFromEvents,
@@ -18,14 +22,16 @@ import {
   getEventsExactFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
   getLatestEvaluatorRunCost,
-  getRecentEvaluatorExecutionTraces,
-  getRecentRuleExecutionTraces,
+  getEvaluatorExecutionSummaries,
   getTotalCostByEvaluatorIds,
   getTotalCostByRule,
   createScoresCh,
   createTraceScore,
-  type EventFilterOptionColumn,
+  getUsersFromEventsTable,
+  getUsersCountFromEventsTable,
+  getTracingCountsByProjectInCreationIntervalFromEventsTable,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   getEventListCursor,
   getEventFilterNumericRange,
@@ -33,9 +39,14 @@ import {
   getEventFilterValuePage,
 } from "@/src/features/events/server/eventsService";
 import { prisma } from "@langfuse/shared/src/db";
+import { eventsRouter } from "@/src/features/events/server/eventsRouter";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import {
+  AI_GATEWAY_SERVICE_NAME,
+  LangfuseNotFoundError,
   type EventsTableFilterState,
   type FilterCondition,
   type TimeFilter,
@@ -65,7 +76,168 @@ const findFilterOption = (
 ) => rows.find((row) => row.column === column && row.value === value);
 
 describe("Clickhouse Events Repository Test", () => {
-  it("streams complete trace batches with full payloads and exact per-trace time bounds", async () => {
+  it("applies agent scope before observation pagination and counts", async () => {
+    const { projectId: scopedProjectId, orgId } =
+      await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const boundaryId = randomUUID();
+    const start = Date.now() - 3_600_000;
+    const agentScope = { name: "Researcher" };
+    const event = (
+      minute: number,
+      metadata_names: string[],
+      metadata_values: string[],
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: scopedProjectId,
+        trace_id: traceId,
+        parent_span_id: boundaryId,
+        user_id: "selected-user",
+        start_time: new Date(start + minute * 60_000),
+        metadata_names,
+        metadata_values,
+        ...overrides,
+      });
+    const matching = [
+      event(0, ["attributes.agent.name"], ["Researcher"], {
+        id: boundaryId,
+        span_id: boundaryId,
+        parent_span_id: randomUUID(),
+        type: "SPAN",
+      }),
+      event(1, ["lc_agent_name"], ["Researcher"], { type: "GENERATION" }),
+      event(2, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        type: "GENERATION",
+      }),
+      event(
+        3,
+        ["attributes.agent.name", "lc_agent_name"],
+        ["Researcher", "Researcher"],
+      ),
+    ];
+    await createEventsCh([
+      ...matching,
+      event(4, [], [], { type: "GENERATION" }),
+      event(5, ["attributes.agent.name"], ["researcher"]),
+      event(6, ["lc_agent_name"], ["Researcher assistant"]),
+      event(7, ["attributes.gen_ai.agent.name"], ["Researcher "]),
+      event(8, ["lc_agent_name"], ["Researcher"], {
+        user_id: "other-user",
+      }),
+      event(9, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        project_id: randomUUID(),
+      }),
+      event(61, ["attributes.agent.name"], ["Researcher"]),
+    ]);
+    const caller = eventsRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [
+                { id: scopedProjectId, role: "ADMIN", hasTraces: true },
+              ],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    const filter: FilterCondition[] = [
+      {
+        type: "string",
+        column: "userId",
+        operator: "=",
+        value: "selected-user",
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: ">=",
+        value: new Date(start),
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: "<=",
+        value: new Date(start + 3_600_000),
+      },
+    ];
+    const input = {
+      projectId: scopedProjectId,
+      filter,
+      searchQuery: null,
+      searchType: [],
+      agentScope,
+    };
+    const orderBy = { column: "startTime", order: "DESC" as const };
+    const expectedIds = matching.toReversed().map(({ id }) => id);
+    const first = await caller.all({ ...input, orderBy, page: 1, limit: 2 });
+    const second = await caller.all({ ...input, orderBy, page: 2, limit: 2 });
+    expect(
+      [...first.observations, ...second.observations].map(({ id }) => id),
+    ).toEqual(expectedIds);
+    expect([first.hasMore, second.hasMore]).toEqual([true, false]);
+    await expect(caller.countAll({ ...input, orderBy: null })).resolves.toEqual(
+      {
+        totalCount: 4,
+        uniqueTraceCount: 1,
+      },
+    );
+    const cursorFirst = await caller.listCursor({ ...input, limit: 2 });
+    const cursorSecond = await caller.listCursor({
+      ...input,
+      limit: 2,
+      cursor: cursorFirst.nextCursor,
+    });
+    expect(
+      [...cursorFirst.observations, ...cursorSecond.observations].map(
+        ({ id }) => id,
+      ),
+    ).toEqual(expectedIds);
+    expect([cursorFirst.hasMore, cursorSecond.hasMore]).toEqual([true, false]);
+    const facetInput = {
+      projectId: scopedProjectId,
+      filter,
+      startTimeFilter: filter.filter(
+        (condition) => condition.type === "datetime",
+      ),
+      agentScope,
+      columns: ["name" as const],
+      includeApproxCount: true,
+    };
+    const facets = await caller.filterOptions(facetInput);
+    expect(facets.approxTotalCount).toBe(4);
+    expect(facets.approxTotalCountIsPartial).toBe(false);
+    await expect(
+      caller.countAll({
+        ...input,
+        agentScope: { name: "Researcher " },
+        orderBy: null,
+      }),
+    ).resolves.toEqual({ totalCount: 1, uniqueTraceCount: 1 });
+    await expect(
+      caller.all({
+        ...input,
+        agentScope: { name: "" },
+        orderBy,
+        page: 1,
+        limit: 2,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      caller.countAll({ ...input, agentScope: undefined, orderBy: null }),
+    ).resolves.toEqual({
+      totalCount: 8,
+      uniqueTraceCount: 1,
+    });
+  });
+
+  it("streams complete traces with full payloads and exact per-trace time bounds", async () => {
     const batchProjectId = randomUUID();
     const otherProjectId = randomUUID();
     const firstTraceId = randomUUID();
@@ -192,7 +364,7 @@ describe("Clickhouse Events Repository Test", () => {
     let repeatedIntervalRowCount = 0;
     const foundTraces = new Set<string>();
     const traceGroups: string[] = [];
-    for await (const event of getTraceBatchEventStream({
+    for await (const event of getEventsDispatchEventStream({
       traces: [
         {
           projectId: batchProjectId,
@@ -305,7 +477,7 @@ describe("Clickhouse Events Repository Test", () => {
     await createEventsCh(expectedRows);
 
     const foundSpanIds: string[] = [];
-    for await (const event of getTraceBatchEventStream({ traces })) {
+    for await (const event of getEventsDispatchEventStream({ traces })) {
       foundSpanIds.push(event.span_id);
     }
 
@@ -313,11 +485,6 @@ describe("Clickhouse Events Repository Test", () => {
       expectedRows.map(({ span_id }) => span_id).sort(),
     );
   }, 120_000);
-
-  it("should kill redis connection", () => {
-    // we need at least one test case to avoid hanging
-    // redis connection when everything else is skipped.
-  });
 
   maybe("evaluator execution metrics", () => {
     it("returns evaluator costs from the last seven days excluding test runs", async () => {
@@ -356,6 +523,37 @@ describe("Clickhouse Events Repository Test", () => {
       await expect(
         getTotalCostByEvaluatorIds(projectId, [evaluatorId]),
       ).resolves.toEqual([{ evaluatorId, totalCost: 1.5 }]);
+    });
+
+    it("adds the cost of trace events without the evaluator id", async () => {
+      const evaluatorId = randomUUID();
+      const traceId = randomUUID();
+
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          type: "SPAN",
+          evaluator_id: evaluatorId,
+          cost_details: { total: 0.25 },
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          cost_details: { total: 0.75 },
+        }),
+        // Another trace in the same week, without the evaluator.
+        createEvent({
+          project_id: projectId,
+          type: "GENERATION",
+          cost_details: { total: 5 },
+        }),
+      ]);
+
+      await expect(
+        getTotalCostByEvaluatorIds(projectId, [evaluatorId]),
+      ).resolves.toEqual([{ evaluatorId, totalCost: 1 }]);
     });
 
     it("returns the latest evaluator trace cost", async () => {
@@ -424,7 +622,7 @@ describe("Clickhouse Events Repository Test", () => {
       ).resolves.toBeNull();
     });
 
-    it("returns recent evaluator traces without test runs", async () => {
+    it("counts evaluator execution health without tagged or legacy test runs", async () => {
       const traceId = randomUUID();
       const testTraceId = randomUUID();
       const failedTestSpanId = randomUUID();
@@ -468,14 +666,108 @@ describe("Clickhouse Events Repository Test", () => {
       ]);
 
       await expect(
-        getRecentEvaluatorExecutionTraces(projectId, [evaluatorId]),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          id: traceId,
-          evaluatorId,
+        getEvaluatorExecutionSummaries(projectId, [evaluatorId]),
+      ).resolves.toEqual([{ evaluatorId, total: 1, failed: 1 }]);
+    });
+  });
+
+  maybe("evaluator execution health", () => {
+    it("counts all seven-day execution traces once and excludes tests, old traces, and other projects", async () => {
+      const evaluatorId = randomUUID();
+      const otherEvaluatorId = randomUUID();
+      const traceIds = Array.from({ length: 8 }, () => randomUUID());
+      await createEventsCh([
+        ...traceIds.flatMap((traceId, index) => [
+          createEvent({
+            project_id: projectId,
+            trace_id: traceId,
+            evaluator_id: evaluatorId,
+            level: "DEFAULT",
+          }),
+          createEvent({
+            project_id: projectId,
+            trace_id: traceId,
+            evaluator_id: evaluatorId,
+            level: index < 4 ? "ERROR" : "DEFAULT",
+          }),
+        ]),
+        createEvent({
+          project_id: projectId,
+          evaluator_id: evaluatorId,
+          level: "ERROR",
+          start_time: (Date.now() - 8 * 24 * 60 * 60 * 1000) * 1000,
+        }),
+        createEvent({
+          project_id: randomUUID(),
+          evaluator_id: evaluatorId,
+          level: "ERROR",
+        }),
+        createEvent({
+          project_id: projectId,
+          evaluator_id: evaluatorId,
+          trace_name: "Test evaluator: Example",
+          level: "ERROR",
+        }),
+        createEvent({
+          project_id: projectId,
+          evaluator_id: otherEvaluatorId,
           level: "ERROR",
         }),
       ]);
+      await expect(
+        getEvaluatorExecutionSummaries(projectId, [evaluatorId]),
+      ).resolves.toEqual([{ evaluatorId, total: 8, failed: 4 }]);
+      await expect(
+        getEvaluatorExecutionSummaries(projectId, []),
+      ).resolves.toEqual([]);
+      await expect(
+        getEvaluatorExecutionSummaries(projectId, [randomUUID()]),
+      ).resolves.toEqual([]);
+    });
+
+    it("only counts each evaluator's most recent execution traces so recovered evaluators turn healthy", async () => {
+      const evaluatorId = randomUUID();
+      const busyEvaluatorId = randomUUID();
+      const hourInMicros = 60 * 60 * 1000 * 1000;
+      const now = Date.now() * 1000;
+      await createEventsCh([
+        ...Array.from({ length: 80 }, () =>
+          createEvent({
+            project_id: projectId,
+            evaluator_id: busyEvaluatorId,
+            level: "ERROR",
+            start_time: now - 30 * 60 * 1000 * 1000,
+          }),
+        ),
+        ...Array.from({ length: 60 }, () =>
+          createEvent({
+            project_id: projectId,
+            evaluator_id: evaluatorId,
+            level: "ERROR",
+            start_time: now - 48 * hourInMicros,
+          }),
+        ),
+        ...Array.from({ length: 50 }, () =>
+          createEvent({
+            project_id: projectId,
+            evaluator_id: evaluatorId,
+            level: "DEFAULT",
+            start_time: now - hourInMicros,
+          }),
+        ),
+      ]);
+
+      const summaries = await getEvaluatorExecutionSummaries(projectId, [
+        evaluatorId,
+        busyEvaluatorId,
+      ]);
+      expect(summaries).toHaveLength(2);
+      expect(summaries).toEqual(
+        expect.arrayContaining([
+          { evaluatorId, total: 50, failed: 0 },
+          { evaluatorId: busyEvaluatorId, total: 50, failed: 50 },
+        ]),
+      );
     });
   });
 
@@ -515,45 +807,6 @@ describe("Clickhouse Events Repository Test", () => {
         expect.arrayContaining([
           { ruleId, totalCost: 4 },
           { ruleId: legacyRuleId, totalCost: 30 },
-        ]),
-      );
-    });
-
-    it("returns the last five traces, falling back to job_configuration_id", async () => {
-      const ruleId = randomUUID();
-      const legacyRuleId = randomUUID();
-      const traceIds = Array.from({ length: 6 }, () => randomUUID());
-      const legacyTraceId = randomUUID();
-      const now = Date.now() * 1000;
-
-      await createEventsCh([
-        ...traceIds.map((traceId, index) =>
-          createEvent({
-            project_id: projectId,
-            trace_id: traceId,
-            start_time: now - index * 1_000_000,
-            metadata_names: ["evaluation_rule_id", "job_configuration_id"],
-            metadata_values: [ruleId, randomUUID()],
-          }),
-        ),
-        createEvent({
-          project_id: projectId,
-          trace_id: legacyTraceId,
-          metadata_names: ["job_configuration_id"],
-          metadata_values: [legacyRuleId],
-        }),
-      ]);
-
-      const traces = await getRecentRuleExecutionTraces(projectId, [
-        ruleId,
-        legacyRuleId,
-      ]);
-
-      expect(traces.filter((trace) => trace.ruleId === ruleId)).toHaveLength(5);
-      expect(traces.map(({ id }) => id)).not.toContain(traceIds[5]);
-      expect(traces).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: legacyTraceId, ruleId: legacyRuleId }),
         ]),
       );
     });
@@ -672,6 +925,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId,
           modelName: `gpt-4-${modelId}`,
           matchPattern: `(?i)^(gpt-?4-${modelId})$`,
@@ -1165,6 +1419,91 @@ describe("Clickhouse Events Repository Test", () => {
           startTimeLowerBound: new Date(observationStart + 3 * DAY_MS),
         }),
       ).rejects.toThrow();
+    });
+  });
+
+  maybe("getObservationIdentityByIdFromEventsTable", () => {
+    it("returns the full read's identity fields and throws on a miss", async () => {
+      const traceId = randomUUID();
+      const observationId = randomUUID();
+      const startTime = new Date("2026-01-01T00:00:00.000Z");
+
+      await createEventsCh([
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: startTime,
+        }),
+      ]);
+
+      const full = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId,
+      });
+      const identity = await getObservationIdentityByIdFromEventsTable({
+        id: observationId,
+        projectId,
+        startTime,
+      });
+      expect(identity).toEqual({
+        id: full?.id,
+        traceId: full?.traceId,
+        type: full?.type,
+        startTime: full?.startTime,
+      });
+      expect(identity).toEqual({
+        id: observationId,
+        traceId,
+        type: "GENERATION",
+        startTime,
+      });
+
+      await expect(
+        getObservationIdentityByIdFromEventsTable({
+          id: randomUUID(),
+          projectId,
+        }),
+      ).rejects.toThrow(LangfuseNotFoundError);
+    });
+  });
+
+  maybe("getAgentGraphDataFromEventsTable", () => {
+    it("bounds start_time by Date binds at millisecond precision", async () => {
+      const traceId = randomUUID();
+      const observationId = randomUUID();
+      const start = new Date(
+        Math.floor(Date.now() / 1000) * 1000 - 60_000 + 123,
+      );
+
+      await createEventsCh([
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "AGENT",
+          start_time: start.getTime(),
+        }),
+      ]);
+
+      const atStart = await getAgentGraphDataFromEventsTable({
+        projectId,
+        traceId,
+        minStartTime: start,
+        maxStartTime: start,
+      });
+      expect(atStart).toEqual([expect.objectContaining({ id: observationId })]);
+
+      const afterStart = await getAgentGraphDataFromEventsTable({
+        projectId,
+        traceId,
+        minStartTime: new Date(start.getTime() + 1),
+        maxStartTime: new Date(start.getTime() + 60_000),
+      });
+      expect(afterStart).toEqual([]);
     });
   });
 
@@ -4081,7 +4420,7 @@ describe("Clickhouse Events Repository Test", () => {
           traceId,
           projectId,
           selectIOAndMetadata: false,
-          selectToolData: false,
+          toolData: "none",
         });
 
       expect(totalCount).toBe(1);
@@ -4374,6 +4713,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId: projectId,
           modelName: `test-model-${modelId}`,
           matchPattern: `(?i)^(test-model-${modelId})$`,
@@ -4569,6 +4909,42 @@ describe("Clickhouse Events Repository Test", () => {
           }),
         ]);
       });
+    });
+  });
+
+  maybe("Trace tags", () => {
+    it("should return the tags of all observations, not only the latest", async () => {
+      const traceId = randomUUID();
+      const sharedTag = `shared-${traceId}`;
+      const middleTag = `middle-${traceId}`;
+      const start = new Date("2026-01-01T00:00:00.000Z").getTime();
+
+      await createEventsCh(
+        [[sharedTag], [sharedTag, middleTag], [sharedTag]].map((tags, i) => {
+          const id = randomUUID();
+          const timestamp = new Date(start + i * 1000);
+          return createEvent({
+            id,
+            span_id: id,
+            project_id: projectId,
+            trace_id: traceId,
+            tags,
+            start_time: timestamp,
+            event_ts: timestamp,
+          });
+        }),
+      );
+
+      const trace = await getTraceByIdFromEventsTable({ projectId, traceId });
+      expect(trace?.tags).toEqual([middleTag, sharedTag]);
+
+      const traces = await getTracesFromEventsTableForPublicApi({
+        projectId,
+        page: 1,
+        limit: 10,
+        tags: middleTag,
+      });
+      expect(traces.map((t) => t.id)).toEqual([traceId]);
     });
   });
 
@@ -5790,5 +6166,138 @@ describe("Clickhouse Events Repository Test", () => {
       expect(traceScoreCategoryLabels).toContain(traceCategoryName);
       expect(traceScoreCategoryLabels).not.toContain(observationCategoryName);
     });
+  });
+});
+
+describe("tracing counts by project on the events table", () => {
+  it("counts traces, observations and gateway requests created in the interval, excluding synthetic trace rows", async () => {
+    const projectA = randomUUID();
+    const projectB = randomUUID();
+    const legacyTraceId = randomUUID();
+    const otelTraceId = randomUUID();
+    const start = new Date("2026-01-10T00:00:00.000Z");
+    const end = new Date("2026-01-10T12:00:00.000Z");
+    const inWindow = new Date("2026-01-10T06:00:00.000Z");
+
+    const event = (
+      overrides: Partial<Parameters<typeof createEvent>[0]> & {
+        project_id: string;
+        trace_id: string;
+      },
+    ) => {
+      const spanId = overrides.span_id ?? randomUUID();
+      return createEvent({
+        created_at: inWindow,
+        ...overrides,
+        span_id: spanId,
+        id: spanId,
+      });
+    };
+
+    await createEventsCh([
+      // Ingestion-API trace: synthetic `t-` root row plus two observations.
+      event({
+        project_id: projectA,
+        trace_id: legacyTraceId,
+        span_id: `t-${legacyTraceId}`,
+        type: "SPAN",
+      }),
+      event({ project_id: projectA, trace_id: legacyTraceId }),
+      event({ project_id: projectA, trace_id: legacyTraceId }),
+      // OTel-native trace: real root span plus one child, no synthetic row.
+      event({ project_id: projectA, trace_id: otelTraceId }),
+      event({ project_id: projectA, trace_id: otelTraceId }),
+      // Created on the interval bounds: start is inclusive, end is exclusive.
+      event({
+        project_id: projectA,
+        trace_id: randomUUID(),
+        created_at: start,
+      }),
+      event({ project_id: projectA, trace_id: randomUUID(), created_at: end }),
+      event({ project_id: projectB, trace_id: randomUUID() }),
+      // AI gateway generations carry the gateway service; outside the window they don't count.
+      event({
+        project_id: projectB,
+        trace_id: randomUUID(),
+        service_name: AI_GATEWAY_SERVICE_NAME,
+      }),
+      event({
+        project_id: projectB,
+        trace_id: randomUUID(),
+        service_name: AI_GATEWAY_SERVICE_NAME,
+      }),
+      event({
+        project_id: projectB,
+        trace_id: randomUUID(),
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        created_at: end,
+      }),
+    ]);
+
+    const counts =
+      await getTracingCountsByProjectInCreationIntervalFromEventsTable({
+        start,
+        end,
+        projectIds: [projectA, projectB],
+      });
+
+    expect(
+      counts.sort((a, b) => a.projectId.localeCompare(b.projectId)),
+    ).toEqual(
+      [
+        { projectId: projectA, traces: 3, observations: 5, gatewayRequests: 0 },
+        { projectId: projectB, traces: 3, observations: 3, gatewayRequests: 2 },
+      ].sort((a, b) => a.projectId.localeCompare(b.projectId)),
+    );
+  });
+});
+
+describe("users search on the events table", () => {
+  it("matches LIKE wildcard characters in the search query literally", async () => {
+    const projectId = randomUUID();
+    const userIds = [
+      "gpt_4-user",
+      "gpt-4-user",
+      "save 100% user",
+      "save 1000 user",
+      "C:\\home",
+    ];
+    await createEventsCh(
+      userIds.map((userId) =>
+        createEvent({
+          id: randomUUID(),
+          span_id: randomUUID(),
+          trace_id: randomUUID(),
+          project_id: projectId,
+          user_id: userId,
+        }),
+      ),
+    );
+
+    const search = async (searchQuery: string) => {
+      const users = await getUsersFromEventsTable(
+        projectId,
+        [],
+        searchQuery,
+        50,
+        0,
+      );
+      const [count] = await getUsersCountFromEventsTable(
+        projectId,
+        [],
+        searchQuery,
+      );
+      return {
+        users: users.map((u) => u.user),
+        count: Number(count.totalCount),
+      };
+    };
+
+    expect(await search("gpt_4")).toEqual({ users: ["gpt_4-user"], count: 1 });
+    expect(await search("100%")).toEqual({
+      users: ["save 100% user"],
+      count: 1,
+    });
+    expect(await search("C:\\")).toEqual({ users: ["C:\\home"], count: 1 });
   });
 });

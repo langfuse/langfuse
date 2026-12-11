@@ -4,12 +4,12 @@
  *
  *  - `ClickHouseDatabase` — the Kysely row types (column autocomplete and typed
  *    comparisons).
- *  - `COLUMN_DATA_TYPES` — the coarse runtime type map the aggregate type-check
- *    pass consults (`typecheck.ts`).
- *  - `COLUMN_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
+ *  - `REGISTRY_COLUMN_NAMES` — every column name, which no FROM/JOIN alias
+ *    may take (`shadowing.ts`).
+ *  - `NUMERIC_BIND_TYPES` — the bind types `sum()` / `avg()` accept
+ *    (`compiler.ts`).
+ *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
- *  - `TENANTED_TABLES` — the relations the tenancy pass must scope
- *    (`tenancy.ts`).
  *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
  *    (`dedup.ts`). Each table names an existing production mechanism; the
  *    pass does not invent a new one.
@@ -18,40 +18,179 @@
  *
  * Column sets cover the relations the compiler targets, not a full schema
  * dump. Partition / sort keys stay unmodeled until a pass needs them.
+ *
+ * Every physical column of a registered table is either declared here or
+ * listed in {@link UNMODELED_COLUMNS}. `query-ast-registry-ddl.servertest.ts`
+ * checks both directions against the migrated ClickHouse schema:
+ *
+ *  - a declared column must exist with its declared type;
+ *  - a column a migration adds fails until it is modeled or listed, and the
+ *    failure prints the `defineTable` line to paste.
  */
 
 /**
  * ClickHouse column types the registry understands. Each maps to a TS row type
- * (for Kysely) and a coarse runtime category (for the type-check pass).
+ * (for Kysely), a bind type (for the compiler) and a coarse runtime category
+ * (for the `sum()` / `avg()` check).
  */
 export type ChColumnType =
   | "String"
-  | "Float"
-  | "DateTime"
+  | "Nullable(String)"
+  | "Float64"
+  | "Decimal(18,12)"
+  | "DateTime('UTC')"
+  | "DateTime64(3)"
+  | "DateTime64(3, 'UTC')"
+  | "DateTime64(6)"
+  | "UInt8"
+  | "UInt16"
+  | "UInt32"
+  | "UInt64"
+  | "Bool"
+  | "Nullable(UInt16)"
+  | "Nullable(DateTime64(6))"
   | "Array(String)"
-  | "Map(String, Float)";
+  | "Map(String, UInt64)"
+  | "Map(String, Decimal(18,12))"
+  | "Map(String, String)"
+  | "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))"
+  | "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))"
+  | "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))"
+  | "Array(Float64)"
+  | "Array(Float32)"
+  | "Array(BFloat16)"
+  | "Nullable(Float32)"
+  | "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)"
+  | "Enum8('initial' = 1, 'online' = 2)";
 
+/** One `skills_available` element, read as an object keyed by tuple name. */
+type SkillRef = {
+  langfuseSkillId: string | null;
+  skillVersion: number | null;
+  skillName: string;
+};
+
+/**
+ * One `topics.representative_summaries` element, read as an object keyed by
+ * tuple name: the facet summary that represents the topic.
+ */
+type RepresentativeSummaryRef = {
+  facet_id: string;
+  facet_version: number;
+  trace_id: string;
+  session_id: string;
+};
+
+/**
+ * Value names of an `Enum8(…)` type as the registry spells it, so the TS
+ * union follows the spelling the DDL servertest checks:
+ * `EnumNames<"Enum8('initial' = 1, 'online' = 2)">` → `"initial" | "online"`.
+ * Reads `'<name>' = <value>` entries separated by `, `; a name containing a
+ * quote is not parsed. Anything other than `Enum8(…)` → `never`.
+ */
+type EnumNames<T extends string> = T extends `Enum8(${infer Entries})`
+  ? EnumEntryNames<Entries>
+  : never;
+
+/** Names of `'a' = 1, 'b' = 2`, one entry per recursion step. */
+type EnumEntryNames<Entries extends string> =
+  Entries extends `'${infer Name}' = ${string}, ${infer Rest}`
+    ? Name | EnumEntryNames<Rest>
+    : Entries extends `'${infer Name}' = ${string}`
+      ? Name
+      : never;
+
+/**
+ * Logical TS type of a column: the value a caller binds, and what a result
+ * value means once parsed. Not the wire type: `JSONEachRow` returns
+ * `DateTime` / `DateTime64` as a `YYYY-MM-DD hh:mm:ss[.ffffff]` string. Type
+ * raw query results with `WireRow`, which maps `Date` to `string`.
+ */
 type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
   ? string
-  : T extends "Float"
-    ? number
-    : T extends "DateTime"
-      ? Date
-      : T extends "Array(String)"
-        ? string[]
-        : T extends "Map(String, Float)"
-          ? Record<string, number>
-          : never;
+  : T extends "Nullable(String)"
+    ? string | null
+    : T extends "Float64" | "Decimal(18,12)"
+      ? number
+      : T extends "UInt8" | "UInt16" | "UInt32" | "UInt64"
+        ? number
+        : T extends "Bool"
+          ? boolean
+          : T extends "Nullable(UInt16)"
+            ? number | null
+            : T extends
+                  | "DateTime('UTC')"
+                  | "DateTime64(3)"
+                  | "DateTime64(3, 'UTC')"
+                  | "DateTime64(6)"
+              ? Date
+              : T extends "Nullable(DateTime64(6))"
+                ? Date | null
+                : T extends "Array(String)"
+                  ? string[]
+                  : T extends
+                        | "Map(String, UInt64)"
+                        | "Map(String, Decimal(18,12))"
+                    ? Record<string, number>
+                    : T extends "Map(String, String)"
+                      ? Record<string, string>
+                      : T extends "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))"
+                        ? SkillRef[]
+                        : T extends "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))"
+                          ? (SkillRef & { filePath: string })[]
+                          : T extends "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))"
+                            ? RepresentativeSummaryRef[]
+                            : T extends
+                                  | "Array(Float64)"
+                                  | "Array(Float32)"
+                                  | "Array(BFloat16)"
+                              ? number[]
+                              : T extends "Nullable(Float32)"
+                                ? number | null
+                                : T extends `Enum8(${string})`
+                                  ? EnumNames<T>
+                                  : never;
 
-/** Coarse runtime category the aggregate type-check pass reasons about. */
-export type ColumnDataType = "string" | "number" | "date" | "array" | "map";
+/** Coarse runtime category of a column type; `NUMERIC_BIND_TYPES` keeps the `number` ones. */
+type ColumnDataType = "string" | "number" | "date" | "array" | "map";
 
 const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   String: "string",
-  Float: "number",
-  DateTime: "date",
+  "Nullable(String)": "string",
+  Float64: "number",
+  "Decimal(18,12)": "number",
+  UInt8: "number",
+  UInt16: "number",
+  UInt32: "number",
+  UInt64: "number",
+  // ClickHouse stores Bool as UInt8, so numeric aggregates accept it.
+  Bool: "number",
+  "Nullable(UInt16)": "number",
+  "DateTime('UTC')": "date",
+  "DateTime64(3)": "date",
+  "DateTime64(3, 'UTC')": "date",
+  "DateTime64(6)": "date",
+  "Nullable(DateTime64(6))": "date",
   "Array(String)": "array",
-  "Map(String, Float)": "map",
+  "Map(String, UInt64)": "map",
+  "Map(String, Decimal(18,12))": "map",
+  "Map(String, String)": "map",
+  "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))":
+    "array",
+  "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))":
+    "array",
+  "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))":
+    "array",
+  "Array(Float64)": "array",
+  "Array(Float32)": "array",
+  "Array(BFloat16)": "array",
+  "Nullable(Float32)": "number",
+  // An enum reads and binds as its value name, so it aggregates like a
+  // String. ORDER BY sorts it by the numeric value: `origin DESC` puts
+  // `online` (2) before `initial` (1).
+  "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
+    "string",
+  "Enum8('initial' = 1, 'online' = 2)": "string",
 };
 
 /**
@@ -75,13 +214,6 @@ export type DedupSpec =
 function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
   columns: Cols;
   /**
-   * Whether the tenancy pass must inject a `project_id` scope. Defaults to
-   * `true`: every relation modeled here is project-gated, and defaulting on is
-   * fail-closed — a table added without this flag is still scoped. Set `false`
-   * only for a genuinely global relation.
-   */
-  tenant?: boolean;
-  /**
    * Existing read-time collapse for this table. Omit until the family is
    * migrated; `none` is an explicit "do not collapse" (immutable rows).
    */
@@ -89,17 +221,138 @@ function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
 }) {
   return {
     columns: spec.columns,
-    tenant: spec.tenant ?? true,
     dedup: spec.dedup,
   };
 }
+
+const EVENTS_COLUMNS = {
+  environment: "String",
+  project_id: "String",
+  start_time: "DateTime64(6)",
+  span_id: "String",
+  trace_id: "String",
+  event_ts: "DateTime64(6)",
+  type: "String",
+  total_cost: "Decimal(18,12)",
+  experiment_id: "String",
+  prompt_id: "String",
+  prompt_name: "String",
+  prompt_version: "Nullable(UInt16)",
+  usage_details: "Map(String, UInt64)",
+  cost_details: "Map(String, Decimal(18,12))",
+  ingestion_sdk_name: "String",
+  ingestion_sdk_version: "String",
+  telemetry_sdk_language: "String",
+  source: "String",
+  is_deleted: "UInt8",
+  metadata_names: "Array(String)",
+  metadata_values: "Array(String)",
+  user_id: "String",
+  session_id: "String",
+  name: "String",
+  parent_span_id: "String",
+  end_time: "Nullable(DateTime64(6))",
+  tags: "Array(String)",
+  input: "String",
+  output: "String",
+  tool_calls: "Array(String)",
+  tool_call_names: "Array(String)",
+  experiment_item_expected_output: "String",
+  experiment_item_metadata_names: "Array(String)",
+  experiment_item_metadata_values: "Array(String)",
+  version: "String",
+  release: "String",
+  trace_name: "String",
+  level: "String",
+  status_message: "String",
+  completion_start_time: "Nullable(DateTime64(6))",
+  is_app_root: "Bool",
+  bookmarked: "Bool",
+  public: "Bool",
+  model_id: "String",
+  provided_model_name: "String",
+  model_parameters: "String",
+  provided_usage_details: "Map(String, UInt64)",
+  provided_cost_details: "Map(String, Decimal(18,12))",
+  calculated_input_cost: "Decimal(18,12)",
+  calculated_output_cost: "Decimal(18,12)",
+  calculated_total_cost: "Decimal(18,12)",
+  usage_pricing_tier_id: "Nullable(String)",
+  usage_pricing_tier_name: "Nullable(String)",
+  tool_definitions: "Map(String, String)",
+  input_length: "UInt64",
+  output_length: "UInt64",
+  evaluator_id: "String",
+  evaluation_rule_id: "String",
+  evaluator_execution_is_test: "Bool",
+  experiment_name: "String",
+  experiment_metadata_names: "Array(String)",
+  experiment_metadata_values: "Array(String)",
+  experiment_description: "String",
+  experiment_dataset_id: "String",
+  experiment_item_id: "String",
+  experiment_item_version: "Nullable(DateTime64(6))",
+  experiment_item_root_span_id: "String",
+  service_name: "String",
+  service_version: "String",
+  scope_name: "String",
+  scope_version: "String",
+  telemetry_sdk_name: "String",
+  telemetry_sdk_version: "String",
+  blob_storage_file_path: "String",
+  event_bytes: "UInt64",
+  created_at: "DateTime64(6)",
+  updated_at: "DateTime64(6)",
+  ingestion_api_key: "String",
+  skills_available:
+    "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))",
+  skills_resource_loaded:
+    "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))",
+} as const satisfies Record<string, ChColumnType>;
+
+/**
+ * How `events_core` cuts a column, read on `events_full`:
+ * - `text`: `leftUTF8(x, 200)`;
+ * - `elements`: `arrayMap(v -> leftUTF8(v, 200), x)`;
+ * - `length`: `lengthUTF8(leftUTF8(of, 200))`, materialized from the cut
+ *   `of` column.
+ *
+ * Either shape, told apart by `cut`: only a `length` entry has `of`, and it
+ * must name an events column (`{ cut: "length" }` alone or `{ cut: "text",
+ * of: … }` in {@link EVENTS_CORE_TRUNCATIONS} fails to compile).
+ */
+export type EventsCoreTruncation =
+  | { cut: "text" | "elements" }
+  | { cut: "length"; of: keyof typeof EVENTS_COLUMNS };
+
+/**
+ * Columns whose `events_core` copy differs from `events_full`, and how
+ * `events_core_mv` cuts each one to its first 200 code points
+ * (`EVENTS_CORE_TRUNCATION_LIMIT`). `schema.test.ts` holds it to the cuts
+ * of the latest `events_core_mv` query and the `events_core` materialized
+ * lengths in `clickhouse/migrations/canonical`.
+ */
+export const EVENTS_CORE_TRUNCATIONS = {
+  input: { cut: "text" },
+  output: { cut: "text" },
+  metadata_values: { cut: "elements" },
+  input_length: { cut: "length", of: "input" },
+  output_length: { cut: "length", of: "output" },
+} as const satisfies Partial<
+  Record<keyof typeof EVENTS_COLUMNS, EventsCoreTruncation>
+>;
+
+/** The columns of {@link EVENTS_CORE_TRUNCATIONS}. */
+export const EVENTS_CORE_TRUNCATED_COLUMNS: ReadonlySet<string> = new Set(
+  Object.keys(EVENTS_CORE_TRUNCATIONS),
+);
 
 const TABLE_REGISTRY = {
   traces: defineTable({
     columns: {
       environment: "String",
       project_id: "String",
-      timestamp: "DateTime",
+      timestamp: "DateTime64(3)",
       id: "String",
     },
   }),
@@ -107,34 +360,163 @@ const TABLE_REGISTRY = {
     columns: {
       environment: "String",
       project_id: "String",
-      start_time: "DateTime",
+      start_time: "DateTime64(3)",
       trace_id: "String",
-      cost_details: "Map(String, Float)",
-      usage_details: "Map(String, Float)",
+      cost_details: "Map(String, Decimal(18,12))",
+      usage_details: "Map(String, UInt64)",
     },
   }),
   events_core: defineTable({
-    columns: {
-      environment: "String",
-      project_id: "String",
-      start_time: "DateTime",
-      span_id: "String",
-      trace_id: "String",
-      event_ts: "DateTime",
-      type: "String",
-      total_cost: "Float",
-      metadata_names: "Array(String)",
-      metadata_values: "Array(String)",
-    },
+    columns: EVENTS_COLUMNS,
     // Immutable at read time. Do not inject LIMIT BY or FINAL.
+    dedup: { strategy: "none" },
+  }),
+  // Same projection as events_core with full I/O. Tenanted and immutable
+  // for the same reasons; selected when a point-read needs untruncated
+  // input/output or metadata.
+  events_full: defineTable({
+    columns: EVENTS_COLUMNS,
+    dedup: { strategy: "none" },
+  }),
+  // Logical relation over events_core / events_full. The routing pass
+  // (`eventsRouting.ts`) replaces it with one of them before any other pass
+  // runs, so ClickHouse never sees this name.
+  events: defineTable({
+    columns: EVENTS_COLUMNS,
+    dedup: { strategy: "none" },
+  }),
+  // Logical relation for reading the truncated copy on purpose
+  // (input/output/metadata previews): routing compiles it to events_core
+  // unless its WHERE needs events_full, and then cuts what it reads outside
+  // that WHERE (README, `eventsRouting.ts`).
+  events_truncated: defineTable({
+    columns: EVENTS_COLUMNS,
     dedup: { strategy: "none" },
   }),
   scores: defineTable({
     columns: {
+      id: "String",
       environment: "String",
       project_id: "String",
-      timestamp: "DateTime",
+      timestamp: "DateTime64(3)",
+      event_ts: "DateTime64(3)",
+      created_at: "DateTime64(3)",
+      updated_at: "DateTime64(3)",
       data_type: "String",
+      trace_id: "Nullable(String)",
+      session_id: "Nullable(String)",
+      observation_id: "Nullable(String)",
+      dataset_run_id: "Nullable(String)",
+      name: "String",
+      value: "Float64",
+      source: "String",
+      comment: "Nullable(String)",
+      author_user_id: "Nullable(String)",
+      config_id: "Nullable(String)",
+      string_value: "Nullable(String)",
+      queue_id: "Nullable(String)",
+      execution_trace_id: "Nullable(String)",
+      is_deleted: "UInt8",
+      metadata: "Map(String, String)",
+      evaluator_id: "String",
+      evaluation_rule_id: "String",
+    },
+  }),
+  // No dedup: definition reads take `LIMIT 1 BY project_id, id`; the naming
+  // cost sum reads every row.
+  topics: defineTable({
+    columns: {
+      project_id: "String",
+      id: "String",
+      stable_id: "String",
+      created_by_run_id: "String",
+      created_at: "DateTime64(3, 'UTC')",
+      name: "String",
+      description: "String",
+      radius: "Float64",
+      labels: "Array(String)",
+      cost_details: "Map(String, Decimal(18,12))",
+      metadata: "String",
+      centroid: "Array(Float64)",
+      representative_summaries:
+        "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+      parent_stable_id: "String",
+      type: "String",
+    },
+  }),
+  // No dedup: the latest-summary key spans facet versions and is computed
+  // from trace_id or session_id; cost sums and counts read every row.
+  topic_facet_summaries: defineTable({
+    columns: {
+      project_id: "String",
+      facet_id: "String",
+      facet_version: "UInt32",
+      trace_id: "String",
+      session_id: "String",
+      unit_hash: "UInt64",
+      unit_type: "String",
+      rule_ids: "Array(String)",
+      environment: "String",
+      trace_name: "String",
+      unit_start_time: "DateTime64(3, 'UTC')",
+      trigger_type: "String",
+      execution_id: "String",
+      summary: "String",
+      labels: "Array(String)",
+      transcript_id: "String",
+      transcript_version: "String",
+      transcript_bytes: "UInt32",
+      summary_model: "String",
+      embedding_model: "String",
+      provided_usage_details: "Map(String, UInt64)",
+      usage_details: "Map(String, UInt64)",
+      provided_cost_details: "Map(String, Decimal(18,12))",
+      cost_details: "Map(String, Decimal(18,12))",
+      total_cost: "Decimal(18,12)",
+      created_at: "DateTime64(3, 'UTC')",
+      metadata: "String",
+      processing_state:
+        "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)",
+      embedding: "Array(BFloat16)",
+    },
+  }),
+  // No dedup: each read keys the latest row differently (per source, per
+  // run and trace), never by the engine key, which includes origin.
+  topic_assignments: defineTable({
+    columns: {
+      project_id: "String",
+      facet_id: "String",
+      rule_id: "String",
+      clustering_run_id: "String",
+      facet_version: "UInt32",
+      trace_id: "String",
+      session_id: "String",
+      environment: "String",
+      trace_name: "String",
+      unit_start_time: "DateTime64(3, 'UTC')",
+      summary_processed_at: "DateTime64(3, 'UTC')",
+      topic_stable_id: "String",
+      topic_id: "String",
+      created_at: "DateTime64(3, 'UTC')",
+      unit_hash: "UInt64",
+      distance: "Nullable(Float32)",
+      runner_up_distance: "Nullable(Float32)",
+      origin: "Enum8('initial' = 1, 'online' = 2)",
+      coordinates: "Array(Float32)",
+    },
+  }),
+  // Append-only billing ledger, one row per ingestion of a billable unit
+  // (`0057_create_billable_events`). No dedup: readers that count units
+  // deduplicate themselves (`uniq` over event type and id). Only the columns
+  // the dashboard view reads; `event_type` and `environment` are
+  // `LowCardinality(String)`, an encoding the registry does not model.
+  billable_events: defineTable({
+    columns: {
+      ingested_at: "DateTime('UTC')",
+      project_id: "String",
+      event_type: "String",
+      event_id: "String",
+      environment: "String",
     },
   }),
 } as const;
@@ -143,61 +525,276 @@ type RowOf<Cols extends Record<string, ChColumnType>> = {
   [C in keyof Cols]: TsTypeOfColumn<Cols[C]>;
 };
 
-/** Derived Kysely row types. */
+/**
+ * Relations only the routing pass may name. Call sites read the logical
+ * `events` / `events_truncated` instead.
+ */
+export const PHYSICAL_EVENTS_TABLES: ReadonlySet<string> = new Set([
+  "events_core",
+  "events_full",
+] satisfies ReadonlyArray<keyof typeof TABLE_REGISTRY>);
+
+/** Logical relations the routing pass replaces with a physical events table. */
+export const LOGICAL_EVENTS_TABLES: ReadonlySet<string> = new Set([
+  "events",
+  "events_truncated",
+] satisfies ReadonlyArray<keyof typeof TABLE_REGISTRY>);
+
+type RowOfTable<T extends keyof typeof TABLE_REGISTRY> = RowOf<
+  (typeof TABLE_REGISTRY)[T]["columns"]
+>;
+
+// Named interfaces so type errors print `EventsRow` instead of every column.
+/** Row of the logical `events` and `events_truncated` relations. */
+export interface EventsRow extends RowOfTable<"events"> {}
+export interface TracesRow extends RowOfTable<"traces"> {}
+export interface ObservationsRow extends RowOfTable<"observations"> {}
+export interface ScoresRow extends RowOfTable<"scores"> {}
+export interface TopicsRow extends RowOfTable<"topics"> {}
+export interface TopicFacetSummariesRow extends RowOfTable<"topic_facet_summaries"> {}
+export interface TopicAssignmentsRow extends RowOfTable<"topic_assignments"> {}
+export interface BillableEventsRow extends RowOfTable<"billable_events"> {}
+
+type DatabaseTable = Exclude<
+  keyof typeof TABLE_REGISTRY,
+  "events_core" | "events_full"
+>;
+
+/** Kysely row types, without the physical events tables. */
 export type ClickHouseDatabase = {
-  [T in keyof typeof TABLE_REGISTRY]: RowOf<
-    (typeof TABLE_REGISTRY)[T]["columns"]
-  >;
+  traces: TracesRow;
+  observations: ObservationsRow;
+  events: EventsRow;
+  events_truncated: EventsRow;
+  scores: ScoresRow;
+  topics: TopicsRow;
+  topic_facet_summaries: TopicFacetSummariesRow;
+  topic_assignments: TopicAssignmentsRow;
+  billable_events: BillableEventsRow;
+};
+
+// Fails to compile when `ClickHouseDatabase` misses a registry table, names
+// one the registry lacks, or its row type drifts from the registry columns.
+type RegistryDatabase = { [T in DatabaseTable]: RowOfTable<T> };
+type AssertTrue<T extends true> = T;
+type Extends<A, B> = [A] extends [B] ? true : false;
+type _DatabaseCoversRegistry = AssertTrue<
+  Extends<ClickHouseDatabase, RegistryDatabase>
+>;
+type _RegistryCoversDatabase = AssertTrue<
+  Extends<RegistryDatabase, ClickHouseDatabase>
+>;
+
+/**
+ * Declared ClickHouse type per column, per physical registry table. A
+ * servertest checks it against `system.columns` of the migrated database. The
+ * logical events relations have no table of their own; their columns are
+ * `events_core`'s and `events_full`'s.
+ */
+export const TABLE_COLUMN_TYPES: Record<
+  string,
+  Record<string, ChColumnType>
+> = lookupTable(
+  Object.entries(TABLE_REGISTRY)
+    .filter(([table]) => !LOGICAL_EVENTS_TABLES.has(table))
+    .map(([table, spec]) => [table, spec.columns]),
+);
+
+/**
+ * Physical columns of each registry table that are deliberately not
+ * queryable through the AST. A column moves out of this list into the
+ * table's `defineTable` columns when a query needs it. Keyed by every
+ * physical registry table, so registering a table forces a decision for its
+ * columns; the servertest fails on an entry that is also modeled or missing
+ * from ClickHouse.
+ */
+export const UNMODELED_COLUMNS: Record<
+  Exclude<keyof typeof TABLE_REGISTRY, "events" | "events_truncated">,
+  readonly string[]
+> = {
+  traces: [
+    "name",
+    "user_id",
+    "metadata",
+    "release",
+    "version",
+    "public",
+    "bookmarked",
+    "tags",
+    "input",
+    "output",
+    "session_id",
+    "created_at",
+    "updated_at",
+    "event_ts",
+    "is_deleted",
+  ],
+  observations: [
+    "id",
+    "type",
+    "parent_observation_id",
+    "end_time",
+    "name",
+    "metadata",
+    "level",
+    "status_message",
+    "version",
+    "input",
+    "output",
+    "provided_model_name",
+    "internal_model_id",
+    "model_parameters",
+    "provided_usage_details",
+    "provided_cost_details",
+    "total_cost",
+    "completion_start_time",
+    "prompt_id",
+    "prompt_name",
+    "prompt_version",
+    "created_at",
+    "updated_at",
+    "event_ts",
+    "is_deleted",
+    "usage_pricing_tier_id",
+    "usage_pricing_tier_name",
+    "tool_definitions",
+    "tool_calls",
+    "tool_call_names",
+  ],
+  events_core: [],
+  events_full: [],
+  scores: [
+    "long_string_value",
+    "ingestion_api_key",
+    "ingestion_sdk_name",
+    "ingestion_sdk_version",
+  ],
+  topics: [],
+  // The `calculated_*_cost` columns stay out until a read needs them.
+  topic_facet_summaries: [
+    "calculated_input_cost",
+    "calculated_output_cost",
+    "calculated_total_cost",
+  ],
+  topic_assignments: [],
+  billable_events: ["event_time", "event_bytes"],
 };
 
 /**
- * Derived coarse runtime column-type map (column name -> category), consumed by
- * the aggregate type-check pass. Column names are consistent across tables in
- * this schema, so a flat map is unambiguous.
+ * Column names of all registry tables together. The shadowing pass rejects a
+ * FROM/JOIN alias in this set: ClickHouse may read `<alias>.<field>` as a
+ * subcolumn of the column with that name.
  */
-export const COLUMN_DATA_TYPES: Record<string, ColumnDataType> =
-  Object.fromEntries(
-    Object.values(TABLE_REGISTRY).flatMap((table) =>
-      Object.entries(table.columns).map(([name, chType]) => [
-        name,
-        RUNTIME_TYPE[chType],
-      ]),
-    ),
-  );
+export const REGISTRY_COLUMN_NAMES: ReadonlySet<string> = new Set(
+  Object.values(TABLE_REGISTRY).flatMap((spec) => Object.keys(spec.columns)),
+);
 
-/** Derived set of relations the tenancy pass must scope. */
-export const TENANTED_TABLES = new Set<string>(
-  Object.entries(TABLE_REGISTRY)
-    .filter(([, spec]) => spec.tenant)
-    .map(([name]) => name),
+/** Every registry relation name, the logical events relations included. */
+export const REGISTRY_TABLES: ReadonlySet<string> = new Set(
+  Object.keys(TABLE_REGISTRY),
 );
 
 /** Derived per-table read idioms, keyed by table name. */
-export const DEDUP_SPECS: Record<string, DedupSpec> = Object.fromEntries(
+export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
   Object.entries(TABLE_REGISTRY).flatMap(([name, spec]) =>
     spec.dedup ? [[name, spec.dedup]] : [],
   ),
 );
 
+/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
+export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
+
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
- * the coarse {@link COLUMN_DATA_TYPES} category: `DateTime` columns bind as
- * `DateTime64(3)`, `Float` as `Float64`, so an integer literal compared to
- * `total_cost` still becomes `{p:Float64}`.
+ * the coarse {@link RUNTIME_TYPE} category, so an integer literal compared
+ * to `value` still becomes `{p:Float64}`.
  */
 const BIND_TYPE: Record<ChColumnType, string> = {
   String: "String",
-  Float: "Float64",
-  DateTime: "DateTime64(3)",
+  Float64: "Float64",
+  "Decimal(18,12)": "Decimal(18, 12)",
+  UInt8: "UInt8",
+  UInt16: "UInt16",
+  UInt32: "UInt32",
+  UInt64: "UInt64",
+  Bool: "Bool",
+  // A bound value is never NULL; NULL checks compile to `IS NULL`.
+  "Nullable(String)": "String",
+  "Nullable(UInt16)": "UInt16",
+  "DateTime('UTC')": "DateTime('UTC')",
+  "DateTime64(3)": "DateTime64(3)",
+  // Binds with the zone, so the UTC string of a `Date` parses as UTC on any
+  // server timezone.
+  "DateTime64(3, 'UTC')": "DateTime64(3, 'UTC')",
+  "DateTime64(6)": "DateTime64(6)",
+  "Nullable(DateTime64(6))": "DateTime64(6)",
   "Array(String)": "Array(String)",
-  "Map(String, Float)": "Map(String, Float64)",
+  "Map(String, UInt64)": "Map(String, UInt64)",
+  "Map(String, Decimal(18,12))": "Map(String, Decimal(18, 12))",
+  "Map(String, String)": "Map(String, String)",
+  "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))":
+    "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))",
+  "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))":
+    "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))",
+  "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))":
+    "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+  "Array(Float64)": "Array(Float64)",
+  "Array(Float32)": "Array(Float32)",
+  "Array(BFloat16)": "Array(BFloat16)",
+  "Nullable(Float32)": "Float32",
+  // ClickHouse compares an enum to its value name, so a caller's name binds
+  // as a String. A name the enum lacks matches no row; a numeric string
+  // matches the value with that number ('3' matches 'complete').
+  "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
+    "String",
+  "Enum8('initial' = 1, 'online' = 2)": "String",
 };
 
-export const COLUMN_BIND_TYPES: Record<string, string> = Object.fromEntries(
+/**
+ * Bind types of the numeric registry column types, the ones `sum()` / `avg()`
+ * accept: `Float64` and `UInt16` are in, `Map(String, String)` is not.
+ */
+export const NUMERIC_BIND_TYPES: ReadonlySet<string> = new Set(
   Object.values(TABLE_REGISTRY).flatMap((table) =>
-    Object.entries(table.columns).map(([name, chType]) => [
-      name,
-      BIND_TYPE[chType],
-    ]),
+    Object.values(table.columns).flatMap((chType) =>
+      RUNTIME_TYPE[chType] === "number" ? [BIND_TYPE[chType]] : [],
+    ),
   ),
 );
+
+/** Bind type per column, per registry table. */
+export const TABLE_BIND_TYPES: Record<
+  string,
+  Record<string, string>
+> = perTableColumns(BIND_TYPE);
+
+/**
+ * Registry columns mapped through `byType`, per table:
+ * `perTableColumns(BIND_TYPE).scores.value` → `"Float64"`.
+ */
+function perTableColumns<V>(
+  byType: Record<ChColumnType, V>,
+): Record<string, Record<string, V>> {
+  return lookupTable(
+    Object.entries(TABLE_REGISTRY).map(([table, spec]) => [
+      table,
+      lookupTable(
+        Object.entries(spec.columns).map(([name, chType]) => [
+          name,
+          byType[chType],
+        ]),
+      ),
+    ]),
+  );
+}
+
+/**
+ * `Object.fromEntries` without `Object.prototype`, so a lookup by a name such
+ * as `constructor` or `toString` finds nothing instead of an inherited
+ * function: `lookupTable([["traces", 1]]).constructor` → undefined.
+ */
+export function lookupTable<V>(
+  entries: Iterable<readonly [string, V]>,
+): Record<string, V> {
+  return Object.assign(Object.create(null), Object.fromEntries(entries));
+}

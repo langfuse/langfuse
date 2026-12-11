@@ -1,6 +1,7 @@
 import { useRouter } from "next/router";
 import type { EvalTemplateType } from "@langfuse/shared";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { EvaluatorSetupLoadingPage } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupLoadingPage/EvaluatorSetupLoadingPage";
+import { useEvaluatorInitialTargetObject } from "@/src/features/evals/v2/hooks/useEvaluatorInitialTargetObject";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import { EvaluatorSetupPage } from "./EvaluatorSetupPage";
@@ -39,6 +40,8 @@ function toSetupDefinition(
         sourceCode: latest.sourceCode ?? "",
         sourceCodeLanguage: latest.sourceCodeLanguage ?? "TYPESCRIPT",
       };
+    case "FACET":
+      throw new Error("Facets are not shown as evaluators");
   }
 }
 
@@ -51,10 +54,16 @@ export default function EvaluatorDetailPage() {
     { enabled: Boolean(projectId && evaluatorId) },
   );
 
-  if (evaluator.isPending) {
-    return <Skeleton className="m-6 h-96 w-[calc(100%-3rem)]" />;
+  const target = useEvaluatorInitialTargetObject({
+    projectId,
+    evaluatorId,
+    evaluatorType: evaluator.data?.type,
+  });
+
+  if (evaluator.isPending || target.isPending) {
+    return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
-  if (!evaluator.data?.versions[0]) {
+  if (!evaluator.data?.versions[0] || evaluator.data.type === "FACET") {
     return <div className="p-6">Evaluator not found</div>;
   }
 
@@ -65,6 +74,7 @@ export default function EvaluatorDetailPage() {
       mode="edit"
       key={`${evaluator.data.id}-${latest.id}`}
       projectId={projectId}
+      initialTargetObject={target.initialTargetObject}
       initialEvaluator={{
         id: evaluator.data.id,
         name: evaluator.data.name,

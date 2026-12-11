@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   ClickhouseClientType,
   getCurrentSpan,
@@ -7,7 +8,9 @@ import {
   recordHistogram,
   recordIncrement,
   buildClickHouseLogComment,
+  shadowRunContext,
 } from "@langfuse/shared/src/server";
+import { context as otelContext } from "@opentelemetry/api";
 
 import type { PreparedEvent } from "@langfuse/native";
 
@@ -17,20 +20,38 @@ import { instrumentAsync } from "@langfuse/shared/src/server";
 import { backOff } from "exponential-backoff";
 import {
   jsonWriteStrategyFactory,
+  nativeTestWriteStrategyFactory,
   nativeWriteStrategyFactory,
   type ClickhouseWriteStrategy,
   type ClickhouseWriteStrategyFactory,
 } from "./writeStrategies";
 import { TableName, type RecordInsertType } from "./types";
+import { classifyJobFailure } from "../../queues/jobFailureReason";
 export { TableName } from "./types";
 
 const MULTI_PROJECT_LOG_COMMENT_PROJECT_ID = "MULTI_PROJECT";
+
+function isRetryableClickhouseInsertError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+
+  const errorMessage = (error as Error).message?.toLowerCase() || "";
+
+  // Socket hang up and client-side request timeouts ("Timeout error." from
+  // @clickhouse/client when request_timeout elapses) are transient: a retry
+  // opens a fresh connection that can land on a healthy replica.
+  return (
+    errorMessage.includes("socket hang up") ||
+    errorMessage.includes("timeout error")
+  );
+}
 
 export class ClickhouseWriter<
   PayloadMap extends WriterPayloadMap = JsonWriterPayloadMap,
 > {
   private static instance: ClickhouseWriter<JsonWriterPayloadMap> | null = null;
   private static nativeInstance: ClickhouseWriter<NativeWriterPayloadMap> | null =
+    null;
+  private static nativeTestInstance: ClickhouseWriter<NativeTestWriterPayloadMap> | null =
     null;
   private client: ClickhouseClientType | null;
   private readonly strategyFactory: ClickhouseWriteStrategyFactory<
@@ -57,7 +78,8 @@ export class ClickhouseWriter<
     this.strategyFactory = strategyFactory;
     this.allowedTable = allowedTable;
     this.logger = logger.child({ format: strategyFactory.format });
-    this.logPrefix = strategyFactory.format === "native" ? "[native] " : "";
+    this.logPrefix =
+      strategyFactory.format === "json" ? "" : `[${strategyFactory.format}] `;
     this.batchSize = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_BATCH_SIZE;
     this.writeInterval = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS;
     this.maxAttempts = env.LANGFUSE_INGESTION_CLICKHOUSE_MAX_ATTEMPTS;
@@ -73,6 +95,9 @@ export class ClickhouseWriter<
       [TableName.BlobStorageFileLog]: [],
       [TableName.DatasetRunItems]: [],
       [TableName.EventsFull]: [],
+      [TableName.EventsNativeTest]: [],
+      [TableName.TopicFacetSummaries]: [],
+      [TableName.TopicAssignments]: [],
     };
 
     this.start();
@@ -113,14 +138,44 @@ export class ClickhouseWriter<
     return instance;
   }
 
+  /**
+   * Get the singleton writer of the Rust shadow run. It accepts prepared events
+   * for events_native_test only, so it can never insert into events_full. Its
+   * flushes run under a shadow context, whichever caller creates or stops it.
+   */
+  public static getNativeTestInstance(
+    client?: ClickhouseClientType,
+  ): ClickhouseWriter<NativeTestWriterPayloadMap> {
+    let instance = ClickhouseWriter.nativeTestInstance;
+    if (!instance) {
+      instance = otelContext.with(
+        shadowRunContext("otel-rust-shadow-writer"),
+        () =>
+          new ClickhouseWriter<NativeTestWriterPayloadMap>(
+            client,
+            nativeTestWriteStrategyFactory,
+            TableName.EventsNativeTest,
+          ),
+      );
+      ClickhouseWriter.nativeTestInstance = instance;
+    } else if (client) {
+      instance.client = client;
+    }
+    return instance;
+  }
+
   /** Stop every writer instance created in this process. */
   public static async shutdownAll(): Promise<void> {
     await Promise.all([
       ClickhouseWriter.instance?.shutdown(),
       ClickhouseWriter.nativeInstance?.shutdown(),
+      otelContext.with(shadowRunContext("otel-rust-shadow-writer"), () =>
+        ClickhouseWriter.nativeTestInstance?.shutdown(),
+      ),
     ]);
     ClickhouseWriter.instance = null;
     ClickhouseWriter.nativeInstance = null;
+    ClickhouseWriter.nativeTestInstance = null;
   }
 
   private start() {
@@ -159,16 +214,7 @@ export class ClickhouseWriter<
   public async flushAll(fullQueue = false) {
     const tables = this.allowedTable
       ? [this.allowedTable]
-      : [
-          TableName.Traces,
-          TableName.TracesNull,
-          TableName.Scores,
-          TableName.Observations,
-          TableName.ObservationsBatchStaging,
-          TableName.BlobStorageFileLog,
-          TableName.DatasetRunItems,
-          TableName.EventsFull,
-        ];
+      : Object.values(TableName);
     return this.trackActiveFlush(
       instrumentAsync(
         {
@@ -199,20 +245,6 @@ export class ClickhouseWriter<
       () => this.activeFlushes.delete(flush),
     );
     return flush;
-  }
-
-  private isRetryableError(error: unknown): boolean {
-    if (!error || typeof error !== "object") return false;
-
-    const errorMessage = (error as Error).message?.toLowerCase() || "";
-
-    // Socket hang up and client-side request timeouts ("Timeout error." from
-    // @clickhouse/client when request_timeout elapses) are transient: a retry
-    // opens a fresh connection that can land on a healthy replica.
-    return (
-      errorMessage.includes("socket hang up") ||
-      errorMessage.includes("timeout error")
-    );
   }
 
   private isSizeError(error: unknown): boolean {
@@ -298,7 +330,7 @@ export class ClickhouseWriter<
 
     // Log wait time
     queueItems.forEach((item) => {
-      const waitTime = Date.now() - item.createdAt;
+      const waitTime = Date.now() - item.enqueuedAt;
       recordHistogram("langfuse.queue.clickhouse_writer.wait_time", waitTime, {
         format: this.strategyFactory.format,
         unit: "milliseconds",
@@ -309,6 +341,7 @@ export class ClickhouseWriter<
         {
           entity_type: tableName,
           type: "wait",
+          attempt: item.requeued ? "retry" : "first",
           format: this.strategyFactory.format,
           unit: "milliseconds",
         },
@@ -343,7 +376,7 @@ export class ClickhouseWriter<
         {
           numOfAttempts: env.LANGFUSE_INGESTION_CLICKHOUSE_MAX_ATTEMPTS,
           retry: (error: Error, attemptNumber: number) => {
-            const isRetryable = this.isRetryableError(error);
+            const isRetryable = isRetryableClickhouseInsertError(error);
             const isSizeError = this.isSizeError(error);
             const isStringLengthError = this.isStringLengthError(error);
 
@@ -383,7 +416,14 @@ export class ClickhouseWriter<
 
               // Prepend requeue items to the front of the queue to maintain order as much as possible with parallel execution.
               if (requeueItems.length > 0) {
-                entityQueue.unshift(...requeueItems);
+                const requeuedAt = Date.now();
+                entityQueue.unshift(
+                  ...requeueItems.map((item) => ({
+                    ...item,
+                    enqueuedAt: requeuedAt,
+                    requeued: true,
+                  })),
+                );
               }
 
               currentSpan?.addEvent("clickhouse-query-split-retry", {
@@ -471,18 +511,24 @@ export class ClickhouseWriter<
         err,
       );
 
+      this.logRejectedRow(tableName, err, queueItems, writeStrategy);
+
       // Re-add the records to the queue with incremented attempts
+      const reason = classifyJobFailure(err);
       let droppedCount = 0;
       queueItems.forEach((item) => {
         if (item.attempts < this.maxAttempts) {
           entityQueue.push({
             ...item,
             attempts: item.attempts + 1,
+            enqueuedAt: Date.now(),
+            requeued: true,
           });
         } else {
           // TODO - Add to a dead letter queue in Redis rather than dropping
           recordIncrement("langfuse.queue.clickhouse_writer.error", 1, {
             format: this.strategyFactory.format,
+            reason,
           });
           droppedCount++;
         }
@@ -492,7 +538,11 @@ export class ClickhouseWriter<
         recordIncrement(
           "langfuse.queue.clickhouse_writer.rows_dropped",
           droppedCount,
-          { entity_type: tableName, format: this.strategyFactory.format },
+          {
+            entity_type: tableName,
+            format: this.strategyFactory.format,
+            reason,
+          },
         );
 
         const droppedIds = queueItems
@@ -507,6 +557,27 @@ export class ClickhouseWriter<
     }
   }
 
+  /** Log the row a ClickHouse parse error names, so its S3 event file can be found. */
+  private logRejectedRow<T extends TableName>(
+    tableName: T,
+    err: unknown,
+    queueItems: ClickhouseWriterQueueItem<PayloadMap[T]>[],
+    strategy: ClickhouseWriteStrategy<PayloadMap[TableName]>,
+  ) {
+    const row = queueItems[failedRowNumber(err) - 1]?.data;
+    if (!row) return;
+    this.logger.error(
+      `${this.logPrefix}ClickhouseWriter: ClickHouse rejected ${tableName} row`,
+      {
+        ...strategy.droppedId(row),
+        blobStorageFilePath:
+          "blob_storage_file_path" in row
+            ? row.blob_storage_file_path
+            : undefined,
+      },
+    );
+  }
+
   public addToQueue<T extends TableName>(tableName: T, data: PayloadMap[T]) {
     if (this.allowedTable && tableName !== this.allowedTable) {
       throw new Error(
@@ -516,7 +587,8 @@ export class ClickhouseWriter<
 
     const entityQueue = this.queue[tableName];
     entityQueue.push({
-      createdAt: Date.now(),
+      enqueuedAt: Date.now(),
+      requeued: false,
       attempts: 1,
       data,
     });
@@ -570,6 +642,12 @@ export class ClickhouseWriter<
   }
 }
 
+/** 1-based row from ClickHouse parse errors, e.g. "Cannot parse input: ... (at row 11)"; NaN if absent. */
+function failedRowNumber(err: unknown): number {
+  const message = err instanceof Error ? err.message : "";
+  return Number(/\(at row (\d+)\)/.exec(message)?.[1]);
+}
+
 type WriterPayloadMap = { [T in TableName]: object };
 
 type JsonWriterPayloadMap = {
@@ -580,12 +658,20 @@ type NativeWriterPayloadMap = {
   [T in TableName]: T extends TableName.EventsFull ? PreparedEvent : never;
 };
 
+type NativeTestWriterPayloadMap = {
+  [T in TableName]: T extends TableName.EventsNativeTest
+    ? PreparedEvent
+    : never;
+};
+
 type ClickhouseQueue<PayloadMap extends WriterPayloadMap> = {
   [T in TableName]: ClickhouseWriterQueueItem<PayloadMap[T]>[];
 };
 
 type ClickhouseWriterQueueItem<Payload> = {
-  createdAt: number;
+  /** When the item last entered the in-memory queue, including requeues. */
+  enqueuedAt: number;
+  requeued: boolean;
   attempts: number;
   data: Payload;
 };

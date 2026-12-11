@@ -1,7 +1,12 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 import { type ViewVersion } from "@langfuse/shared/query";
 import { DataTable } from "@/src/components/table/data-table";
-import { useRowHeightLocalStorage } from "@/src/components/table/data-table-row-height-switch";
+import {
+  customRowHeightMenu,
+  isCompactRowHeight,
+  useCompactRows,
+  useRowHeightLocalStorage,
+} from "@/src/components/table/data-table-row-height-switch";
 import {
   DataTableMobileFilterControls,
   DataTableToolbar,
@@ -10,8 +15,7 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
+import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
@@ -20,18 +24,17 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
-import {
-  useColumnVisibility,
-  useColumnOrder,
-} from "@/src/features/column-visibility";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import {
   type UseSidebarFilterStateOptions,
   useSidebarFilterState,
-  transformFiltersForBackend,
-  sortOptionValues,
-} from "@/src/features/filters";
+} from "@/src/features/filters/hooks/useSidebarFilterState";
 
-import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateContext";
+import { transformFiltersForBackend } from "@/src/features/filters/lib/filter-transform";
+import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
+
+import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import {
   getScoreFilterConfig,
@@ -53,29 +56,25 @@ import {
 
 import { isNumericDataType } from "@/src/features/scores/lib/helpers";
 import { ScoresSearchBar } from "@/src/features/scores/components/ScoresSearchBar";
-import {
-  getScoreChartTimeRange,
-  ScoresChartView,
-  ScoresOutlierStrip,
-  useScoresChartViewState,
-} from "@/src/features/scores-chart-view";
-import { useOrderByState } from "@/src/features/orderBy";
+import { getScoreChartTimeRange } from "@/src/features/scores-chart-view/fns/scoreChartConfig";
+import { ScoresChartView } from "@/src/features/scores-chart-view/components/ScoresChartView";
+import { ScoresOutlierStrip } from "@/src/features/scores-chart-view/components/ScoresOutlierStrip";
+import { useScoresChartViewState } from "@/src/features/scores-chart-view/hooks/useScoresChartViewState";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { api } from "@/src/utils/api";
-import { TableHeaderControls } from "@/src/components/table/table-header-controls";
+import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 
 import type { RouterOutput } from "@/src/utils/types";
-import { TagList } from "@/src/features/tag";
+import { default as TagList } from "@/src/features/tag/components/TagList";
 import { cn } from "@/src/utils/tailwind";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { showSuccessToast } from "@/src/features/notifications";
-import {
-  TableActionMenu,
-  type TableAction,
-  useSelectAll,
-  TableSelectionManager,
-} from "@/src/features/table";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import type { TableAction } from "@/src/features/table/types";
+import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import React, {
   type ReactNode,
   useState,
@@ -84,19 +83,19 @@ import React, {
   useMemo,
 } from "react";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { useHasEntitlement } from "@/src/features/entitlements";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
   scoreLevelFromScore,
   type ScoreLevel,
-} from "@/src/components/score-tag";
-import { ViewModeToggle } from "@/src/features/chart-view";
+} from "@/src/components/ScoreTag";
+import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
 
 export type ScoresTableRow = {
   id: string;
@@ -141,6 +140,8 @@ export type ScoresTableProps = {
   hiddenColumns?: ScoresTableHiddenColumn[];
   localStorageSuffix?: string;
   disableUrlPersistence?: boolean;
+  /** Detail panel: toolbar inset to the panel edge, search inline, no saved views. */
+  insetToolbar?: boolean;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -173,6 +174,21 @@ function createFilterState(
   }, userFilterState);
 }
 
+function ScoreTraceTags({
+  tags,
+  fallbackCompact,
+}: {
+  tags: string[];
+  fallbackCompact: boolean;
+}) {
+  const compact = useCompactRows(fallbackCompact);
+  return (
+    <div className={cn("flex gap-x-2 gap-y-1", !compact && "flex-wrap")}>
+      <TagList selectedTags={tags} isLoading={false} viewOnly />
+    </div>
+  );
+}
+
 export default function ScoresTable({
   projectId,
   userId,
@@ -182,6 +198,7 @@ export default function ScoresTable({
   hiddenColumns = [],
   localStorageSuffix = "",
   disableUrlPersistence = false,
+  insetToolbar = false,
   showControlsInPageHeader = false,
   showAllEnvironments = false,
   renderTracePeek,
@@ -203,8 +220,7 @@ export default function ScoresTable({
   const { isV4 } = useReadPath();
   // In v4beta, scores must exclusively use events-backed endpoints (no traces-table route).
   const useEventsBackedScores = isV4;
-  // Same derivation `WidgetForm.tsx`/`ChartScores` use (`activeVersion`/
-  // `metricsVersion`) — the chart/outlier strip must read the same version
+  // The chart/outlier strip must read the same version
   // as the table's own data, or a non-beta project's trace/observation
   // breakdown would run against the events-backed view and come back empty.
   const chartViewVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -216,7 +232,15 @@ export default function ScoresTable({
   });
   const { selectAll, setSelectAll } = useSelectAll(projectId, "scores");
 
-  const [rowHeight, setRowHeight] = useRowHeightLocalStorage("scores", "s");
+  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
+    "scores",
+    "s",
+  );
+  const compactRows = isCompactRowHeight(
+    rowHeight,
+    rowHeights.mode,
+    rowHeights.activeHeightPx,
+  );
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
 
   // Convert timeRange to absolute date range for compatibility
@@ -270,9 +294,7 @@ export default function ScoresTable({
     queryParams: ["observation", "display", "timestamp", "traceId"],
     tableName: scoresFilterConfig.tableName,
     isV4,
-    extractParamsValuesFromRow: (
-      row: ScoresTableRow,
-    ): Record<string, string> =>
+    extractParamsValuesFromRow: (row: ScoresTableRow): Record<string, string> =>
       row.observationId ? { observation: row.observationId } : {},
     expandConfig: {
       basePath: `/project/${projectId}/traces`,
@@ -340,6 +362,7 @@ export default function ScoresTable({
   const scoreDeleteMutation = api.scores.deleteMany.useMutation({
     onSuccess: () => {
       showSuccessToast({
+        operation: "score.bulk_delete",
         title: "Scores deleted",
         description:
           "Selected scores will be deleted. Scores are removed asynchronously and may continue to be visible for up to 15 minutes.",
@@ -349,6 +372,7 @@ export default function ScoresTable({
       utils.scores.all.invalidate();
       utils.scores.allFromEvents.invalidate();
       utils.scores.countAllFromEvents.invalidate();
+      utils.sessions.observationsForSessionFromEvents.invalidate({ projectId });
 
       if (traceId) {
         utils.traces.byIdWithObservationsAndScores.invalidate({
@@ -692,9 +716,9 @@ export default function ScoresTable({
       enableHiding: true,
       size: 400,
       getCell: (value) => value || undefined,
-      singleLine: rowHeight === "s",
+      singleLine: compactRows,
     }),
-    createBadgeTableColumn<ScoresTableRow>({
+    createTagTableColumn<ScoresTableRow>({
       accessorKey: "environment",
       header: "Environment",
       size: 150,
@@ -708,23 +732,16 @@ export default function ScoresTable({
       size: 250,
       enableHiding: true,
       defaultHidden: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         if (isV4 && !scoreMetrics.data) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         const traceTags: string[] | undefined = row.getValue("traceTags");
         return (
           traceTags &&
           traceTags.length > 0 && (
-            <div
-              className={cn(
-                "flex gap-x-2 gap-y-1",
-                rowHeight !== "s" && "flex-wrap",
-              )}
-            >
-              <TagList selectedTags={traceTags} isLoading={false} viewOnly />
-            </div>
+            <ScoreTraceTags tags={traceTags} fallbackCompact={compactRows} />
           )
         );
       },
@@ -735,7 +752,7 @@ export default function ScoresTable({
       id: "metadata",
       size: 400,
       loadingCell: () => (
-        <ConnectedIOTableCell isLoading singleLine={rowHeight === "s"} />
+        <ConnectedIOTableCell isLoading singleLine={compactRows} />
       ),
       headerTooltip: {
         description: "Add metadata to scores to track additional information.",
@@ -748,7 +765,7 @@ export default function ScoresTable({
           <ScoresMetadataCell
             scoreId={scoreId}
             projectId={projectId}
-            singleLine={rowHeight === "s"}
+            singleLine={compactRows}
           />
         );
       },
@@ -910,15 +927,11 @@ export default function ScoresTable({
       defaultHidden: true,
       size: 150,
       variant: "avatar",
-      emptyValue: "",
       getUser: (author) => {
-        if (!author) return undefined;
+        if (!author?.userId) return undefined;
 
-        const { userId, name, image } = author;
-        return {
-          type: "user",
-          user: { id: userId, name, image },
-        };
+        const { name, image } = author;
+        return { type: "user", user: { name, image } };
       },
     }),
     createLinkTableColumn<ScoresTableRow>({
@@ -1131,6 +1144,45 @@ export default function ScoresTable({
     ? totalCount
     : visibleSelectedScoreIds.length;
 
+  if (
+    insetToolbar &&
+    !scores.isPending &&
+    !scores.isError &&
+    !totalScoreCountQuery.isError &&
+    totalCount === 0 &&
+    queryFilter.effectiveFilterState.length === 0
+  ) {
+    return (
+      <div className="flex h-full w-full flex-col items-center gap-1 px-8 pt-24 pb-8">
+        <span className="text-muted-foreground text-lg">No scores found</span>
+        <a
+          href="https://langfuse.com/faq/all/what-are-scores"
+          className="text-primary text-sm underline"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          What are scores?
+        </a>
+      </div>
+    );
+  }
+
+  const scoresSearchBar = (
+    <ScoresSearchBar
+      size={showControlsInPageHeader ? "large" : "default"}
+      key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
+      isV4={isV4}
+      projectId={projectId}
+      filterConfig={scoresFilterConfig}
+      filterState={queryFilter.searchBarFilterState}
+      managedEnvironmentPolicy={queryFilter.managedEnvironmentPolicyConfig}
+      setFilterState={setFiltersWrapper}
+      filterOptions={newFilterOptions}
+      isLoading={isSidebarFilterLoading}
+      inset={insetToolbar}
+    />
+  );
+
   return (
     <DataTableControlsProvider
       tableName={scoresFilterConfig.tableName}
@@ -1145,31 +1197,32 @@ export default function ScoresTable({
           />
         )}
         <SearchableTableFilterLayout
-          search={
-            <ScoresSearchBar
-              key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
-              isV4={isV4}
-              projectId={projectId}
-              filterConfig={scoresFilterConfig}
-              filterState={queryFilter.searchBarFilterState}
-              setFilterState={setFiltersWrapper}
-              filterOptions={newFilterOptions}
-              isLoading={isSidebarFilterLoading}
-            />
-          }
+          search={insetToolbar ? null : scoresSearchBar}
           toolbar={
             <DataTableToolbar
+              className={insetToolbar ? "px-4 py-2" : "px-3"}
+              rowClassName={insetToolbar ? undefined : "mt-1 mb-4"}
+              tableName={TableViewPresetTableName.Scores}
+              leadingControls={
+                insetToolbar ? (
+                  <div className="min-w-0 flex-1">{scoresSearchBar}</div>
+                ) : undefined
+              }
               columns={columns}
               filterState={queryFilter.explicitFilterState}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
               columnOrder={columnOrder}
               setColumnOrder={handleColumnOrderChange}
-              viewConfig={{
-                tableName: TableViewPresetTableName.Scores,
-                projectId,
-                controllers: viewControllers,
-              }}
+              viewConfig={
+                insetToolbar
+                  ? undefined
+                  : {
+                      tableName: TableViewPresetTableName.Scores,
+                      projectId,
+                      controllers: viewControllers,
+                    }
+              }
               actionButtons={[
                 visibleSelectedScoreIds.length > 0 || selectAll ? (
                   <TableActionMenu
@@ -1198,6 +1251,7 @@ export default function ScoresTable({
               ]}
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
+              customRowHeight={customRowHeightMenu(rowHeights)}
               timeRange={
                 showControlsInPageHeader || isTraceScoped
                   ? undefined
@@ -1323,6 +1377,9 @@ export default function ScoresTable({
                 columnOrder={columnOrder}
                 onColumnOrderChange={handleColumnOrderChange}
                 rowHeight={rowHeight}
+                customRowHeightPx={rowHeights.activeHeightPx}
+                onCustomRowHeightChange={rowHeights.setCustomPx}
+                onSelectRowHeight={setRowHeight}
               />
             )}
           </div>

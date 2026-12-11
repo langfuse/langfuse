@@ -1,226 +1,261 @@
-/**
- * TraceMessagesView - the trace as a conversation transcript
- *
- * Internal preview available in Internal view mode. Renders the transcript
- * assembled server-side from the trace's generations and tools with the same
- * message components as the formatted IO view: replayed conversation history
- * first, then the current turn with links to the observations that emitted it.
- */
-
-import { useMemo, useState } from "react";
+/* eslint-disable boundaries/dependencies -- TODO: component privacy */
+import { useState, type ComponentProps, type MouseEvent } from "react";
+import { useRouter } from "next/router";
+import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
-import type { NormalizedMessage } from "@langfuse/shared/src/utils/normalized-io";
-import { api, type RouterOutputs } from "@/src/utils/api";
-import { Button } from "@/src/components/ui/button";
-import { useMarkdownRenderCharacterLimit } from "@/src/hooks/useMarkdownRenderCharacterLimit";
-import { type MediaReturnType } from "@/src/features/media";
-import { ChatMessageList } from "@/src/features/traces/components/ChatMessageList";
-import { useSelection } from "@/src/features/traces/contexts/SelectionContext";
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
-import { toIOPreview } from "@/src/features/traces/parsers/toIOPreview";
-import { useDesktopLayoutContextOptional } from "../TraceLayoutDesktop";
+import { GitBranch } from "@langfuse/icons";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
+import {
+  useTraceData,
+  useSingleTraceData,
+} from "@/src/features/traces/contexts/TraceDataProvider";
+import {
+  useTraceMessagesNavigation,
+  type TraceMessagesNeighbor,
+} from "./hooks/useTraceMessagesNavigation";
+import { useTraceMessagesTranscript } from "./hooks/useTraceMessagesTranscript";
+// TODO: Before TraceMessagesView leaves internal preview, rename the components
+// shared by session and trace views and move them to a common location.
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
+import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
+import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
+import { ConnectedSessionMessagesView } from "../ConnectedSessionMessagesView/ConnectedSessionMessagesView";
+import { SessionTraceNavigationBar } from "./components/SessionTraceNavigationBar/SessionTraceNavigationBar";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
+import { cn } from "@/src/utils/tailwind";
 
-type Transcript = NonNullable<
-  RouterOutputs["events"]["transcriptByTraceId"]["transcript"]
->;
-type Thread = Transcript["threads"][number];
-
-// Media is looked up per contributing observation; bound the request fan-out
-// of agentic turns with very many tool calls.
-const MAX_MEDIA_LOOKUPS_PER_TURN = 20;
-
-export function TraceMessagesView() {
-  const { trace, observations } = useTraceData();
-  const { data, isLoading, error } = api.events.transcriptByTraceId.useQuery({
-    projectId: trace.projectId,
-    traceId: trace.id,
-    timestamp: trace.timestamp,
-  });
-  const observationNames = useMemo(
-    () => new Map(observations.map((o) => [o.id, o.name ?? o.id])),
-    [observations],
-  );
-
-  if (isLoading) {
-    return <Notice>Assembling messages…</Notice>;
+export function TraceMessagesView(
+  props:
+    | { variant: "loading" }
+    | {
+        variant: "ready";
+        onOpenObservation: (traceId: string, observationId: string) => void;
+      },
+) {
+  if (props.variant === "loading") {
+    return <SessionConversationTimeline variant="loading" />;
   }
-  if (error) {
-    return <Notice>{error.message}</Notice>;
-  }
-  if (!data?.transcript) {
+  return <ReadyTraceMessagesView onOpenObservation={props.onOpenObservation} />;
+}
+
+function ReadyTraceMessagesView({
+  onOpenObservation,
+}: {
+  onOpenObservation: (traceId: string, observationId: string) => void;
+}) {
+  const { projectId, scope, isPlaceholderData } = useTraceData();
+  if (scope.type === "session") {
     return (
-      <div className="flex flex-col">
-        {data?.cutoff && <CutoffNotice />}
-        <Notice>
-          No messages. Transcripts are assembled from generations and tool
-          observations with chat-shaped input and output.
-        </Notice>
-      </div>
+      <ConnectedSessionMessagesView
+        key={`${projectId}:${scope.sessionId}`}
+        projectId={projectId}
+        sessionId={scope.sessionId}
+        enabled={!isPlaceholderData}
+      />
     );
   }
-
-  const { threads } = data.transcript;
-  return (
-    <div className="flex h-full w-full flex-col gap-6 overflow-y-auto p-3">
-      {data.cutoff && <CutoffNotice />}
-      {threads.map((thread, index) => (
-        <ErrorBoundary
-          key={index}
-          fallback={<Notice>Unprocessable content.</Notice>}
-        >
-          <ThreadBlock
-            thread={thread}
-            title={threads.length > 1 ? `Thread ${index + 1}` : undefined}
-            observationNames={observationNames}
-            projectId={trace.projectId}
-            traceId={trace.id}
-          />
-        </ErrorBoundary>
-      ))}
-    </div>
-  );
+  return <SingleTraceMessagesView onOpenObservation={onOpenObservation} />;
 }
 
-function ThreadBlock({
-  thread,
-  title,
-  observationNames,
-  projectId,
-  traceId,
+function SingleTraceMessagesView({
+  onOpenObservation,
 }: {
-  thread: Thread;
-  title?: string;
-  observationNames: Map<string, string>;
-  projectId: string;
-  traceId: string;
+  onOpenObservation: (traceId: string, observationId: string) => void;
 }) {
-  const { setSelectedNodeId } = useSelection();
-  const layout = useDesktopLayoutContextOptional();
-  // History is context, not the point of the view; start folded.
-  const [showHistory, setShowHistory] = useState(false);
-  // Media of the emitting observations, so inline references resolve the way
-  // they do in the formatted view. History has no emitter to ask.
-  const mediaQueries = api.useQueries((t) =>
-    thread.currentTurn.observations
-      .slice(0, MAX_MEDIA_LOOKUPS_PER_TURN)
-      .map(({ id }) =>
-        t.media.getByTraceOrObservationId(
-          { projectId, traceId, observationId: id },
-          { refetchOnWindowFocus: false, staleTime: 50 * 60 * 1000 },
-        ),
-      ),
+  const { trace, isPlaceholderData } = useSingleTraceData();
+  const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
+  const { selectNode } = useSelection();
+  const [, setTraceView] = useQueryParam("traceView", StringParam);
+  const { isEmbedded } = useTracePresentation();
+  const { messageTrace } = useTraceMessagesNavigation();
+  const { data, state } = useTraceMessagesTranscript(
+    {
+      context: "other",
+      projectId: trace.projectId,
+      traceId: messageTrace.id,
+      timestamp: messageTrace.timestamp,
+    },
+    isPlaceholderData,
   );
-  const media = mediaQueries.flatMap((query) => query.data ?? []);
-
-  const selectObservation = (id: string) => {
-    setSelectedNodeId(id);
-    layout?.expandDetailPanel();
-  };
+  const includeNestedThreads = expandedTraceId === messageTrace.id;
+  const { hiddenThreadCount } = getSessionTranscriptThreads(
+    data?.transcript ?? null,
+    includeNestedThreads,
+  );
+  const entries = getSessionConversationEntries(
+    [{ trace: messageTrace, transcript: data?.transcript }],
+    includeNestedThreads,
+  );
+  const traces: SessionConversationTimelineTraceItem[] = entries.map(
+    (entry) => ({
+      ...entry,
+      trace: messageTrace,
+      turnNumber: 1,
+      variant: "single-trace",
+      includeNestedThreads,
+      state,
+      onOpenTrace: () => {
+        setTraceView(undefined, "pushIn");
+        selectNode(null);
+      },
+      onOpenObservation: (observationId) => {
+        onOpenObservation(messageTrace.id, observationId);
+      },
+      scrollTarget: null,
+    }),
+  );
+  const controller = useSessionConversationTimelineController(traces);
 
   return (
-    <section className="flex flex-col gap-3">
-      {title && <h3 className="text-sm font-bold">{title}</h3>}
-      {thread.conversationHistory.length > 0 && (
-        <>
-          <SectionLabel>
-            <button
-              type="button"
-              className="hover:text-foreground"
-              onClick={() => setShowHistory((shown) => !shown)}
-            >
-              {showHistory ? "Hide" : "Show"} conversation history (
-              {thread.conversationHistory.length})
-            </button>
-          </SectionLabel>
-          {showHistory && (
-            <div className="opacity-70">
-              <MessageList messages={thread.conversationHistory} media={[]} />
+    <ErrorBoundary
+      key={trace.id}
+      fallback={
+        <div className="text-muted-foreground p-3 text-sm">
+          Unprocessable content.
+        </div>
+      }
+    >
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-3",
+            // An embedded transcript keeps side padding and a little room on top.
+            isEmbedded ? "px-3 pt-2" : "p-4",
+          )}
+        >
+          {state.type === "transcript" && hiddenThreadCount > 0 && (
+            <HiddenThreadsDivider
+              count={hiddenThreadCount}
+              onShow={() => setExpandedTraceId(messageTrace.id)}
+            />
+          )}
+          {data?.cutoff && (!data.transcript || entries.length <= 1) && (
+            <div className="text-muted-foreground text-sm">
+              This trace exceeds the observation cap. Later observations are not
+              part of the transcript.
             </div>
           )}
-          <SectionLabel>Current turn</SectionLabel>
-        </>
-      )}
-      <div className="flex flex-wrap gap-1">
-        {thread.currentTurn.observations.map(({ id }) => (
-          <Button
-            key={id}
-            variant="outline"
-            size="sm"
-            className="h-6 px-2 text-xs"
-            title="Show observation"
-            onClick={() => selectObservation(id)}
-          >
-            {observationNames.get(id) ?? id}
-          </Button>
-        ))}
+          <SessionConversationTimeline
+            variant="ready"
+            traces={traces}
+            controller={controller}
+          />
+        </div>
       </div>
-      <MessageList messages={thread.currentTurn.messages} media={media} />
-    </section>
+    </ErrorBoundary>
   );
 }
 
-/** Formatted IO rendering of normalized messages, without re-parsing. */
-function MessageList({
-  messages,
-  media,
+function TraceViewTabBar({
+  label,
+  tabs,
+  sessionNavigation: showSessionNavigation,
 }: {
-  messages: NormalizedMessage[];
-  media: MediaReturnType[];
+  label: string;
+  tabs: (Pick<ComponentProps<typeof Tabs.Trigger>, "disabled"> & {
+    value: string;
+    label: string;
+  })[];
+  sessionNavigation: boolean;
 }) {
-  const characterLimit = useMarkdownRenderCharacterLimit();
-  const preview = useMemo(
-    () =>
-      toIOPreview({
-        messages,
-        toolDefinitions: [],
-        span: { input: undefined, output: undefined, metadata: undefined },
-      }),
-    [messages],
-  );
-  // Same size gate as the formatted view.
-  const shouldRenderMarkdown = useMemo(
-    () => JSON.stringify(preview.allMessages).length <= characterLimit,
-    [preview, characterLimit],
-  );
-
+  const router = useRouter();
+  const { sessionNavigation, inSession } = useTraceMessagesNavigation({
+    enabled: showSessionNavigation,
+  });
   return (
-    <div className="[&_.io-message-content]:px-2 [&_.io-message-header]:px-2">
-      <ChatMessageList
-        messages={preview.allMessages}
-        shouldRenderMarkdown={shouldRenderMarkdown}
-        media={media}
-        currentView="pretty"
-        messageToToolCallNumbers={preview.messageToToolCallNumbers}
-        inputMessageCount={preview.inputMessageCount}
-        collapseLongHistory={false}
-      />
+    <div className="flex shrink-0 items-center border-b px-2">
+      {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
+      <div
+        className="shrink-0"
+        onClick={inSession ? releasePointerFocus : undefined}
+      >
+        <Tabs.List variant="underline" divider="none" aria-label={label}>
+          {tabs.map((tab) => (
+            <Tabs.Trigger key={tab.value} {...tab} />
+          ))}
+        </Tabs.List>
+      </div>
+      {showSessionNavigation && sessionNavigation ? (
+        <div className="flex min-w-0 flex-1 items-center justify-end pl-6">
+          <SessionTraceNavigationBar
+            position={sessionNavigation.position}
+            total={sessionNavigation.total}
+            currentTraceId={sessionNavigation.currentTraceId}
+            timeline={sessionNavigation.timeline}
+            onSelectTrace={(traceId) => {
+              const selected = sessionNavigation.timeline.find(
+                (span) => span.id === traceId,
+              );
+              openNeighbor(router, selected?.link)?.();
+            }}
+            onPrevious={openNeighbor(router, sessionNavigation.previous)}
+            onNext={openNeighbor(router, sessionNavigation.next)}
+            previousHref={sessionNavigation.previous?.href}
+            nextHref={sessionNavigation.next?.href}
+            previousShallow={sessionNavigation.previous?.shallow}
+            nextShallow={sessionNavigation.next?.shallow}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+/** In a session, a tab clicked with the pointer gives up focus, so the arrow keys step through the session, not the tabs. */
+function releasePointerFocus(event: MouseEvent<HTMLElement>) {
+  const focused = document.activeElement;
+  if (
+    event.detail > 0 &&
+    focused instanceof HTMLElement &&
+    event.currentTarget.contains(focused)
+  ) {
+    focused.blur();
+  }
+}
+
+function openNeighbor(
+  router: ReturnType<typeof useRouter>,
+  neighbor: TraceMessagesNeighbor | undefined,
+) {
+  if (!neighbor) return undefined;
+  return () => {
+    router
+      .push(neighbor.href, undefined, { shallow: neighbor.shallow })
+      .catch(() => undefined);
+  };
+}
+
+function HiddenThreadsDivider({
+  count,
+  onShow,
+}: {
+  count: number;
+  onShow: () => void;
+}) {
+  const label = `${count} nested ${count === 1 ? "thread" : "threads"} hidden`;
   return (
-    <div className="text-muted-foreground flex items-center gap-2 text-xs tracking-wide uppercase">
-      <span className="bg-border h-px flex-1" />
-      {children}
-      <span className="bg-border h-px flex-1" />
+    <div
+      role="group"
+      aria-label={label}
+      className="text-muted-foreground flex shrink-0 items-center gap-3 pb-6 text-xs"
+    >
+      <div className="border-border min-w-0 flex-1 border-t border-dashed" />
+      <span className="flex items-center gap-1.5">
+        <GitBranch size="sm" aria-hidden="true" />
+        {label}
+      </span>
+      <span aria-hidden="true">·</span>
+      <InlineButton text="Show" onClick={onShow} />
+      <div className="border-border min-w-0 flex-1 border-t border-dashed" />
     </div>
   );
 }
 
-function CutoffNotice() {
-  return (
-    <Notice>
-      This trace exceeds the observation cap. Later observations are not part of
-      the transcript.
-    </Notice>
-  );
-}
-
-function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="text-muted-foreground m-3 rounded-md border border-dashed p-3 text-sm">
-      {children}
-    </div>
-  );
-}
+/** The trace view tabs; the row can also step through the traces of the session. */
+TraceMessagesView.TabBar = TraceViewTabBar;

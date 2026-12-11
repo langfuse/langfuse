@@ -1,6 +1,5 @@
-import Link from "next/link";
-import { CircleAlert } from "lucide-react";
-import { Button } from "@/src/components/ui/button";
+import { CircleAlert } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
 
 type CrashModalProps = {
   description: string;
@@ -18,7 +17,7 @@ export const CrashModal = ({
   return (
     <div className="border-border bg-card w-full max-w-xl rounded-xl border p-6 shadow-sm sm:p-8">
       <div className="bg-destructive/10 text-destructive flex size-10 items-center justify-center rounded-full">
-        <CircleAlert className="size-5" aria-hidden="true" />
+        <CircleAlert size="lg" aria-hidden="true" />
       </div>
 
       <div className="mt-4 min-w-0">
@@ -52,12 +51,14 @@ export const CrashModal = ({
         {!statusCode || showReturnHome ? (
           <div className="mt-6 flex flex-wrap gap-3">
             {!statusCode ? (
-              <Button onClick={() => window.location.reload()}>Reload</Button>
+              <Button text="Reload" onClick={() => window.location.reload()} />
             ) : null}
             {showReturnHome ? (
-              <Button asChild variant={!statusCode ? "secondary" : "default"}>
-                <Link href="/">Return home</Link>
-              </Button>
+              <Button
+                text="Return home"
+                href="/"
+                variant={!statusCode ? "secondary" : "primary"}
+              />
             ) : null}
           </div>
         ) : null}

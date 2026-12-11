@@ -1,16 +1,10 @@
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuLabel,
-} from "@/src/components/ui/dropdown-menu";
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { Download, Info } from "lucide-react";
+import { Download } from "@langfuse/icons";
 import {
   type BatchExportTableName,
   exportOptions,
@@ -20,7 +14,7 @@ import {
 } from "@langfuse/shared";
 import React from "react";
 import { api } from "@/src/utils/api";
-import { showSuccessToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 
 export type BatchExportTableButtonProps = {
   projectId: string;
@@ -29,18 +23,26 @@ export type BatchExportTableButtonProps = {
   filterState: any;
   searchQuery?: any;
   searchType?: any;
+  disabledReason?: string;
 };
 
 export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
   props,
 ) => {
   const [isExporting, setIsExporting] = React.useState(false);
+  const rowLimits = api.batchExport.rowLimits.useQuery(
+    { projectId: props.projectId },
+    { enabled: !props.disabledReason, staleTime: Infinity },
+  );
+  const [pickedRowLimit, setPickedRowLimit] = React.useState<number>();
+  const rowLimit = pickedRowLimit ?? rowLimits.data?.defaultRowLimit;
   const createExport = api.batchExport.create.useMutation({
     onSettled: () => {
       setIsExporting(false);
     },
     onSuccess: () => {
       showSuccessToast({
+        operation: "export.queue",
         title: "Export queued",
         description: "You will receive an email when the export is ready.",
         duration: 10000,
@@ -63,6 +65,7 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
         searchQuery: props.searchQuery || undefined,
         searchType: props.searchType || undefined,
         orderBy: props.orderByState,
+        rowLimit,
       },
     });
   };
@@ -87,11 +90,56 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
 
   const warningMessage = getWarningMessage();
 
+  // The formats wait for the row limits while they load. If they fail to load,
+  // exports go out without one and the worker's BATCH_EXPORT_ROW_LIMIT applies.
+  const getItems = (): DropdownMenuItemDefinition[] => {
+    if (props.disabledReason) return [];
+    if (rowLimits.isPending) {
+      return [{ type: "loading", id: "row-limits-loading" }];
+    }
+    const rowLimitItems: DropdownMenuItemDefinition[] =
+      rowLimits.data && rowLimit !== undefined
+        ? [
+            {
+              type: "submenu",
+              id: "row-limit",
+              title: `Row limit: ${rowLimit.toLocaleString("en-US")}`,
+              items: rowLimits.data.options.map((option) => ({
+                type: "radio",
+                id: `row-limit-${option}`,
+                title: `${option.toLocaleString("en-US")} rows`,
+                checked: option === rowLimit,
+                onSelect: () => setPickedRowLimit(option),
+              })),
+            },
+            { type: "separator", id: "row-limit-separator" },
+          ]
+        : [];
+    return [
+      ...rowLimitItems,
+      ...Object.entries(exportOptions).map(
+        ([key, options]): DropdownMenuItemDefinition => ({
+          type: "item",
+          id: key,
+          title: `As ${options.label}`,
+          onClick: () => handleExport(key as BatchExportFileFormat),
+        }),
+      ),
+    ];
+  };
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu
+      title="Export"
+      description={warningMessage ?? undefined}
+      emptyText={props.disabledReason}
+      width="wide"
+      items={getItems()}
+    >
+      {({ getTriggerProps }) => (
         <Button
-          variant="outline"
+          {...getTriggerProps()}
+          variant="ghost"
           size="icon"
           title="Export"
           className="hidden md:inline-flex"
@@ -99,33 +147,10 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
           {isExporting ? (
             <Spinner size="sm" />
           ) : (
-            <Download className="h-4 w-4" />
+            <Download size="base" color="default" />
           )}
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuPortal>
-        <DropdownMenuContent className="w-80">
-          <DropdownMenuLabel>Export</DropdownMenuLabel>
-          {warningMessage && (
-            <div className="text-muted-foreground px-2 py-1.5 text-xs">
-              <div className="flex items-start gap-1.5">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{warningMessage}</span>
-              </div>
-            </div>
-          )}
-          <DropdownMenuSeparator />
-          {Object.entries(exportOptions).map(([key, options]) => (
-            <DropdownMenuItem
-              key={key}
-              className="capitalize"
-              onClick={() => handleExport(key as BatchExportFileFormat)}
-            >
-              as {options.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenuPortal>
+      )}
     </DropdownMenu>
   );
 };

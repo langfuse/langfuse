@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /**
  * Full-text search input for the mobile Filters sheet, used when the grammar
@@ -22,17 +22,11 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
 export function MobileFullTextSearch({
   currentQuery,
   updateQuery,
-  tableAllowsFullTextSearch,
-  metadataSearchFields,
   tableName = "observations-events",
-  isV4 = true,
 }: {
   currentQuery?: string;
   updateQuery: (query: string) => void;
-  tableAllowsFullTextSearch?: boolean;
-  metadataSearchFields?: string[];
   tableName?: string;
-  isV4?: boolean;
 }) {
   const capture = usePostHogClientCapture();
   const committed = currentQuery ?? "";
@@ -51,7 +45,7 @@ export function MobileFullTextSearch({
   const submit = (query: string) => {
     capture("table:search_submit", {
       tableName,
-      isV4,
+      isV4: true,
     });
     updateQuery(query);
   };
@@ -59,11 +53,7 @@ export function MobileFullTextSearch({
   return (
     <SearchInput
       size="large"
-      placeholder={
-        tableAllowsFullTextSearch
-          ? "Search…"
-          : `Search (${metadataSearchFields?.join(", ") ?? ""})`
-      }
+      placeholder="Search…"
       value={draft}
       onChange={(next) => {
         setDraft(next);

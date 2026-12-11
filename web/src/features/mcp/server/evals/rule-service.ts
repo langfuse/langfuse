@@ -1,11 +1,12 @@
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import {
   isPublicApiEvaluatorType,
   toApiReadMappings,
   toPublicEvaluatorType,
+  toPublicRuleTarget,
   toStoredMappingList,
-} from "@/src/features/public-api/server";
+} from "@/src/features/public-api/server/evaluation/evaluationAdapters";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import { InvalidRequestError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -17,15 +18,18 @@ import {
 } from "./rule-schema";
 
 export function createMcpRuleService(context: ServerContext) {
-  return new RuleService(prisma, ({ action, ruleId }) =>
-    auditLog({
-      action,
-      resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: ruleId,
-      projectId: context.projectId,
-      orgId: context.orgId,
-      apiKeyId: context.apiKeyId,
-    }),
+  return new RuleService(
+    prisma,
+    ({ action, ruleId }) =>
+      auditLog({
+        action,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: ruleId,
+        projectId: context.projectId,
+        orgId: context.orgId,
+        apiKeyId: context.apiKeyId,
+      }),
+    { includeTraceTranscriptRules: true },
   );
 }
 
@@ -55,7 +59,7 @@ export async function assertRuleAssignmentsReplaceableViaMcp(
   );
   if (hidden.length > 0) {
     throw new InvalidRequestError(
-      "This rule uses experimental evaluators that are not visible through MCP. Update its evaluator assignments in the Langfuse UI.",
+      "This rule uses internal evaluators that are not visible through MCP. Update its evaluator assignments in the Langfuse UI.",
     );
   }
 }
@@ -66,6 +70,7 @@ export function toMcpEvaluationRule(
   return EvaluationRuleResponseSchema.parse({
     id: rule.id,
     name: rule.name,
+    target: toPublicRuleTarget(rule),
     enabled: rule.enabled,
     sampling: rule.sampling,
     filter: rule.filter,

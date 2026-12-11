@@ -1,14 +1,26 @@
-/* eslint-disable @repo/no-exotic-operators */
 import { randomUUID } from "crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import {
+  createOrgMembership,
+  deleteOrgMembership,
+} from "@langfuse/shared/memberships";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME } from "@langfuse/shared/in-app-agent";
-import { createAndAddApiKeysToDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
+import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  UserId,
+} from "@langfuse/shared/rbac";
 import { ResumeForwardedPropsSchema } from "./runtime/types";
 import { env } from "../../env";
+import { InAppAgentSkillSource } from "./runtime/skill-source";
+import { LANGFUSE_HALO_SKILLS } from "@repo/langfuse-skills";
 
 const createConversationId = () => `aconv_${randomUUID()}`;
 const createRunId = () => `arun_${randomUUID()}`;
@@ -18,11 +30,22 @@ vi.hoisted(() => {
   // provider. Keep its provider selection explicit rather than inheriting the
   // developer's root .env.
   delete process.env.LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER;
-  process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION ??= "DEV";
-  process.env.NEXTAUTH_URL ??= "http://localhost:3000";
-  process.env.LANGFUSE_AI_PROVIDER ??= "bedrock";
-  process.env.LANGFUSE_AI_AWS_BEDROCK_REGION ??= "eu-central-1";
-  process.env.LANGFUSE_AI_MODEL ??= "test-bedrock-model";
+  delete process.env.LANGFUSE_IN_APP_AGENT_SKILLS_TAG;
+  if (process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === undefined) {
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+  }
+  if (process.env.NEXTAUTH_URL === undefined) {
+    process.env.NEXTAUTH_URL = "http://localhost:3000";
+  }
+  if (process.env.LANGFUSE_AI_PROVIDER === undefined) {
+    process.env.LANGFUSE_AI_PROVIDER = "bedrock";
+  }
+  if (process.env.LANGFUSE_AI_AWS_BEDROCK_REGION === undefined) {
+    process.env.LANGFUSE_AI_AWS_BEDROCK_REGION = "eu-central-1";
+  }
+  if (process.env.LANGFUSE_AI_MODEL === undefined) {
+    process.env.LANGFUSE_AI_MODEL = "test-bedrock-model";
+  }
 });
 
 /**
@@ -36,6 +59,7 @@ type AgentScenario = (ctx: {
     threadId: string;
     runId: string;
     context: Array<{ description: string; value: string }>;
+    messages: Array<{ role: string; content?: unknown }>;
     forwardedProps: unknown;
   };
   signal: AbortSignal;
@@ -45,8 +69,10 @@ type AgentScenario = (ctx: {
       modelId: string;
     };
     awsProfile?: string;
+    automation?: { assertActive: () => Promise<void> };
     langfuseClient?: unknown;
     useLocalPrompt: boolean;
+    skillSource: InAppAgentSkillSource;
     langfuseMcp: {
       toolPolicy: {
         available: ReadonlySet<string>;
@@ -177,14 +203,12 @@ vi.mock("@langfuse/shared/src/server/auth/apiKeys", async (importOriginal) => {
 
   return {
     ...actual,
-    deleteInAppAgentMcpApiKeyFromDb: async (
-      ...args: Parameters<typeof actual.deleteInAppAgentMcpApiKeyFromDb>
-    ) => {
+    deleteApiKeys: async (...args: Parameters<typeof actual.deleteApiKeys>) => {
       scenarioRef.apiKeyDeleteCalls += 1;
       if (scenarioRef.failApiKeyDelete) {
         throw new Error("simulated api key delete failure");
       }
-      return actual.deleteInAppAgentMcpApiKeyFromDb(...args);
+      return actual.deleteApiKeys(...args);
     },
   };
 });
@@ -240,8 +264,10 @@ async function seedBackgroundRun(opts?: {
   const user = await prisma.user.create({
     data: { email: `bg-${randomUUID()}@langfuse.com`, name: "bg-user" },
   });
-  await prisma.organizationMembership.create({
-    data: { orgId: project.orgId, userId: user.id, role: "MEMBER" },
+  await createOrgMembership(prisma, {
+    orgId: project.orgId,
+    userId: user.id,
+    role: "MEMBER",
   });
   const conversation = await prisma.inAppAgentConversation.create({
     data: {
@@ -274,6 +300,40 @@ const getRun = (projectId: string, runId: string) =>
 
 const getInAppAgentApiKeys = (projectId: string) =>
   prisma.apiKey.findMany({ where: { projectId, isInAppAgentKey: true } });
+
+async function linkHaloAutomation(
+  seeded: Awaited<ReturnType<typeof seedBackgroundRun>>,
+) {
+  const { projectId, user, run } = seeded;
+  await prisma.inAppAgentConversation.update({
+    where: { id_projectId: { id: run.conversationId, projectId } },
+    data: { createdByUserId: null },
+  });
+  await prisma.inAppAgentRun.update({
+    where: { id_projectId: { id: run.id, projectId } },
+    data: { model: null, triggeredByUserId: null },
+  });
+  const automation = await prisma.haloAutomation.create({
+    data: {
+      projectId,
+      createdByUserId: user.id,
+      name: "Test automation",
+      instruction: "Summarize activity",
+      scheduleCursor: new Date(),
+    },
+  });
+  await prisma.haloAutomationRun.create({
+    data: {
+      id: run.id,
+      automationId: automation.id,
+      instruction: automation.instruction,
+      status: "QUEUED",
+      agentRunId: run.id,
+      agentRunProjectId: projectId,
+    },
+  });
+  return automation;
+}
 
 /** A run resuming an approved tool call whose interrupt event is persisted on a parked parent run. */
 async function seedApprovedContinuation(opts?: {
@@ -342,6 +402,145 @@ describe("executeInAppAgentRun", () => {
     observabilityRef.traceException.mockClear();
   });
 
+  it("executes linked automations through the shared driver with read-only policy", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, run } = seeded;
+    await linkHaloAutomation(seeded);
+    scenarioRef.current = async (params) => {
+      expect(params.input.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: "user",
+            content: "Summarize activity",
+          }),
+        ]),
+      );
+      expect(
+        params.options.langfuseMcp.toolPolicy.available.has("createComment"),
+      ).toBe(false);
+      const key = (await getInAppAgentApiKeys(projectId))[0];
+      expect(key.createdByUserId).toBeNull();
+      await completingScenario(params);
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).status,
+    ).toBe("SUCCEEDED");
+    expect(await getInAppAgentApiKeys(projectId)).toHaveLength(0);
+  });
+
+  it("rechecks the automation owner's access before tool execution", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, orgId, user, run } = seeded;
+    await linkHaloAutomation(seeded);
+    const execute = vi.fn(async ({ options }: Parameters<AgentScenario>[0]) => {
+      expect(options.automation).toBeDefined();
+      await options.automation!.assertActive();
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+      await expect(options.automation!.assertActive()).rejects.toThrow();
+      await options.onError(new Error("owner access revoked"));
+      await options.onFinish();
+    });
+    scenarioRef.current = execute;
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect((await getRun(projectId, run.id)).status).toBe("FAILED");
+  });
+
+  it("does not fall back to an ordinary claim when automation owner access is revoked", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, orgId, user, run } = seeded;
+    await linkHaloAutomation(seeded);
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    const executed = vi.fn();
+    scenarioRef.current = async () => {
+      executed();
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect(executed).not.toHaveBeenCalled();
+    expect((await getRun(projectId, run.id)).status).not.toBe("RUNNING");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).reason,
+    ).toBe("OWNER_ACCESS_REVOKED");
+  });
+
+  it("fences transcript and finalization after the automation lease expires", async () => {
+    const seeded = await seedBackgroundRun();
+    const { projectId, run } = seeded;
+    await linkHaloAutomation(seeded);
+    scenarioRef.current = async ({ options }) => {
+      await prisma.inAppAgentRun.update({
+        where: { id_projectId: { id: run.id, projectId } },
+        data: { heartbeatAt: new Date(0) },
+      });
+      await options.onEvent(textChunk("must not persist"));
+      await options.onComplete();
+      await options.onFinish();
+    };
+
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect((await getRun(projectId, run.id)).status).toBe("RUNNING");
+    expect(
+      (
+        await prisma.haloAutomationRun.findUniqueOrThrow({
+          where: { id: run.id },
+        })
+      ).status,
+    ).toBe("RUNNING");
+    const events = await prisma.inAppAgentEvent.findMany({
+      where: { projectId, runId: run.id },
+    });
+    expect(events.map((event) => event.type)).toEqual(["RUN_STARTED"]);
+  });
+
+  it("passes repository skills when no managed tag is configured", async () => {
+    const { projectId, run } = await seedBackgroundRun();
+    let selectedSkills: unknown;
+    let selectedEntries: unknown;
+    scenarioRef.current = async (params) => {
+      selectedSkills = params.options.skillSource;
+      selectedEntries = await params.options.skillSource.readdir("/skills");
+      await completingScenario(params);
+    };
+
+    await executeInAppAgentRun({ projectId, runId: run.id });
+
+    expect(selectedSkills).toBeInstanceOf(InAppAgentSkillSource);
+    expect(selectedEntries).toEqual(
+      LANGFUSE_HALO_SKILLS.map(({ frontmatter }) => ({
+        name: frontmatter.name,
+        type: "directory",
+      })),
+    );
+  });
+
   it("does not regenerate the conversation title after executing a user-message run", async () => {
     const { projectId, run } = await seedBackgroundRun();
 
@@ -350,32 +549,6 @@ describe("executeInAppAgentRun", () => {
     await executeInAppAgentRun({ projectId, runId: run.id });
 
     expect(scenarioRef.titleInferenceCalls).toBe(0);
-  });
-
-  it("prefers the ambient AWS profile over the configured agent profile", async () => {
-    const workerEnv = env as {
-      AWS_PROFILE?: string;
-      LANGFUSE_IN_APP_AGENT_AWS_PROFILE?: string;
-    };
-    const originalAwsProfile = workerEnv.AWS_PROFILE;
-    const originalConfiguredProfile =
-      workerEnv.LANGFUSE_IN_APP_AGENT_AWS_PROFILE;
-    workerEnv.AWS_PROFILE = "developer-profile";
-    workerEnv.LANGFUSE_IN_APP_AGENT_AWS_PROFILE = "playground";
-
-    const { projectId, run } = await seedBackgroundRun();
-    scenarioRef.current = async ({ options }) => {
-      expect(options.awsProfile).toBe("developer-profile");
-      await options.onComplete();
-      await options.onFinish();
-    };
-
-    try {
-      await executeInAppAgentRun({ projectId, runId: run.id });
-    } finally {
-      workerEnv.AWS_PROFILE = originalAwsProfile;
-      workerEnv.LANGFUSE_IN_APP_AGENT_AWS_PROFILE = originalConfiguredProfile;
-    }
   });
 
   it("uses the bundled prompt in self-hosted production", async () => {
@@ -471,8 +644,11 @@ describe("executeInAppAgentRun", () => {
     const { projectId, conversation, run } = await seedBackgroundRun();
 
     let keysDuringRun = -1;
+    let keyExpiresAt: Date | null | undefined;
     scenarioRef.current = async ({ options }) => {
-      keysDuringRun = (await getInAppAgentApiKeys(projectId)).length;
+      const keys = await getInAppAgentApiKeys(projectId);
+      keysDuringRun = keys.length;
+      keyExpiresAt = keys[0]?.expiresAt;
       await options.onEvent({
         type: "RUN_STARTED",
         threadId: conversation.id,
@@ -494,6 +670,11 @@ describe("executeInAppAgentRun", () => {
     expect(finished.errorCode).toBeNull();
     // Key was minted and linked during the run, deleted and unlinked after.
     expect(keysDuringRun).toBe(1);
+    expect(keyExpiresAt).toEqual(
+      new Date(
+        finished.claimedAt!.getTime() + IN_APP_AGENT_RUN_MAX_DURATION_MS,
+      ),
+    );
     expect(await getInAppAgentApiKeys(projectId)).toHaveLength(0);
     expect(finished.mcpApiKeyId).toBeNull();
 
@@ -891,17 +1072,17 @@ describe("executeInAppAgentRun", () => {
   });
 
   it("reconciles a stale RUNNING delivery and acknowledges without starting the agent loop", async () => {
-    const { projectId, run, user } = await seedBackgroundRun({
+    const { projectId, orgId, run, user } = await seedBackgroundRun({
       status: "RUNNING",
     });
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
-    const key = await createAndAddApiKeysToDb({
-      prisma,
-      entityId: projectId,
-      scope: "PROJECT",
-      note: "stale-run mcp key",
+    const key = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      name: "stale-run mcp key",
       isInAppAgentKey: true,
-      createdByUserId: user.id,
     });
     await prisma.inAppAgentRun.update({
       where: { id_projectId: { id: run.id, projectId } },
@@ -931,17 +1112,17 @@ describe("executeInAppAgentRun", () => {
   });
 
   it("clears the MCP pointer on claim-miss even when the key row is already gone", async () => {
-    const { projectId, run, user } = await seedBackgroundRun({
+    const { projectId, orgId, run, user } = await seedBackgroundRun({
       status: "RUNNING",
     });
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
-    const key = await createAndAddApiKeysToDb({
-      prisma,
-      entityId: projectId,
-      scope: "PROJECT",
-      note: "already-deleted mcp key",
+    const key = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      name: "already-deleted mcp key",
       isInAppAgentKey: true,
-      createdByUserId: user.id,
     });
     await prisma.inAppAgentRun.update({
       where: { id_projectId: { id: run.id, projectId } },
@@ -982,17 +1163,17 @@ describe("executeInAppAgentRun", () => {
   });
 
   it("leaves a user project key intact when mcpApiKeyId points at it", async () => {
-    const { projectId, run, user } = await seedBackgroundRun({
+    const { projectId, orgId, run, user } = await seedBackgroundRun({
       status: "RUNNING",
     });
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
-    const userKey = await createAndAddApiKeysToDb({
-      prisma,
-      entityId: projectId,
-      scope: "PROJECT",
-      note: "user project key",
+    const userKey = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      name: "user project key",
       isInAppAgentKey: false,
-      createdByUserId: user.id,
     });
     await prisma.inAppAgentRun.update({
       where: { id_projectId: { id: run.id, projectId } },

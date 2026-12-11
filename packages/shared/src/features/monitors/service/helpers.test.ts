@@ -3,7 +3,8 @@ import { MonitorView as PrismaMonitorView, Prisma } from "@prisma/client";
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { InvalidRequestError, LangfuseNotFoundError } from "../../../errors";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
 import { singleFilter } from "../../../interfaces/filters";
 import {
   MonitorNoDataModeSchema,
@@ -311,12 +312,6 @@ describe("calculateSchedulerBatchId", () => {
     windowMs: 5n * 60_000n,
   };
 
-  it("is deterministic across calls", () => {
-    expect(calculateSchedulerBatchId(base)).toBe(
-      calculateSchedulerBatchId(base),
-    );
-  });
-
   it("is filter-order-insensitive", () => {
     const reordered = {
       ...base,
@@ -541,6 +536,7 @@ describe("monitorFromPrisma", () => {
     warningThreshold: null,
     noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
     renotify: { mode: "OFF" as const },
+    notifyOnRecovery: true,
     severity: MonitorSeveritySchema.enum.UNKNOWN,
     severityChangedAt: null,
     alertedAt: null,
