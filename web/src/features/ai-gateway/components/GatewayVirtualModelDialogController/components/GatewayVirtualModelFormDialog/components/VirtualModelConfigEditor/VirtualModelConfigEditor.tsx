@@ -1,6 +1,7 @@
 import { type ChangeEvent, type KeyboardEvent, useId, useState } from "react";
 import {
   Braces,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -22,6 +23,7 @@ import {
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -185,6 +187,7 @@ export function VirtualModelConfigEditor({
       <div className="bg-border h-px" />
       <SectionHeader
         title="Retries & timeouts"
+        hint={`Timeouts cannot exceed the gateway's configured limits (default 600 s request / 120 s first-token). First-token timeout applies to streaming and is skipped on the last fallback. Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries per step with exponential backoff honoring Retry-After up to 5 s.`}
         open={openSection === "retries"}
         hasError={hasRetriesError}
         onClick={handleToggleRetries}
@@ -196,6 +199,7 @@ export function VirtualModelConfigEditor({
       <div className="bg-border h-px" />
       <SectionHeader
         title="Headers"
+        hint="Non-secret headers only. Auth, credential, framing, and Langfuse control headers are blocked."
         open={openSection === "headers"}
         hasError={hasHeadersError}
         onClick={handleToggleHeaders}
@@ -213,36 +217,41 @@ export function VirtualModelConfigEditor({
 
 function SectionHeader({
   title,
+  hint,
   open,
   hasError,
   onClick,
 }: {
   title: string;
+  hint?: string;
   open: boolean;
   hasError: boolean;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={onClick}
-      className="text-foreground hover:bg-accent flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left"
-    >
-      <span
-        className={
-          open
-            ? "flex rotate-90 transition-transform"
-            : "flex transition-transform"
-        }
+    <div className="hover:bg-accent flex w-full items-center gap-1.5 pr-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onClick}
+        className="text-foreground flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent py-2 pr-1 pl-3 text-left"
       >
-        <ChevronRight size="sm" color="muted" />
-      </span>
-      <span className="text-sm font-bold">{title}</span>
-      {hasError ? (
-        <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
-      ) : null}
-    </button>
+        <span
+          className={
+            open
+              ? "flex rotate-90 transition-transform"
+              : "flex transition-transform"
+          }
+        >
+          <ChevronRight size="sm" color="muted" />
+        </span>
+        <span className="text-sm font-bold">{title}</span>
+        {hasError ? (
+          <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
+        ) : null}
+      </button>
+      {hint ? <InfoHint label={`${title} info`} content={hint} /> : null}
+    </div>
   );
 }
 
@@ -332,8 +341,8 @@ function BodyRuleRow({
     onPatch(rule.id, { value: event.target.value });
   };
 
-  const handleBooleanChange = (event: ChangeEvent<HTMLSelectElement>) => {
-    onPatch(rule.id, { value: event.target.value });
+  const handleBooleanSelect = (nextValue: "true" | "false") => {
+    onPatch(rule.id, { value: nextValue });
   };
 
   const handleValueTypeChange = (nextType: VirtualModelBodyValueType) => {
@@ -349,13 +358,32 @@ function BodyRuleRow({
     onDelete(rule.id);
   };
 
+  const booleanValue: "true" | "false" =
+    rule.value === "false" ? "false" : "true";
+  const booleanMenuItems: DropdownMenuItemDefinition[] = [
+    {
+      type: "item",
+      id: "true",
+      title: "true",
+      icon: booleanValue === "true" ? Check : undefined,
+      onClick: () => handleBooleanSelect("true"),
+    },
+    {
+      type: "item",
+      id: "false",
+      title: "false",
+      icon: booleanValue === "false" ? Check : undefined,
+      onClick: () => handleBooleanSelect("false"),
+    },
+  ];
+
   const activeTypeMeta = BODY_VALUE_TYPES[rule.valueType];
   const ActiveTypeIcon = activeTypeMeta.icon;
   const typeMenuItems: DropdownMenuItemDefinition[] = BODY_VALUE_TYPE_ORDER.map(
     (typeKey) => {
       const meta = BODY_VALUE_TYPES[typeKey];
       return {
-        type: "item",
+        type: "entity",
         id: typeKey,
         title: meta.label,
         icon: meta.icon,
@@ -390,15 +418,23 @@ function BodyRuleRow({
       {rule.op !== "remove" ? (
         <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-stretch overflow-hidden rounded-md border focus-within:ring-3">
           {rule.valueType === "boolean" ? (
-            <select
-              aria-label="Boolean parameter value"
-              value={rule.value === "false" ? "false" : "true"}
-              onChange={handleBooleanChange}
-              className="text-foreground h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent px-2.5 text-sm outline-hidden"
+            <DropdownMenu
+              ariaLabel="Boolean parameter value"
+              items={booleanMenuItems}
+              placement="bottom-start"
             >
-              <option value="true">true</option>
-              <option value="false">false</option>
-            </select>
+              {({ getTriggerProps }) => (
+                <button
+                  type="button"
+                  {...getTriggerProps()}
+                  aria-label={`Boolean parameter value: ${booleanValue}`}
+                  className="text-foreground hover:bg-accent/50 flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 border-0 bg-transparent px-2.5 font-mono text-sm leading-none outline-hidden transition-colors"
+                >
+                  <span>{booleanValue}</span>
+                  <ChevronDown size="sm" color="muted" aria-hidden />
+                </button>
+              )}
+            </DropdownMenu>
           ) : (
             <input
               type="text"
@@ -627,14 +663,6 @@ function RetriesSection({
           <FormError message={errors.fallbackStatusCodes} />
         ) : null}
       </div>
-
-      <p className="text-muted-foreground text-xs">
-        Timeouts cannot exceed the gateway&apos;s configured limits (default 600
-        s request / 120 s first-token). First-token timeout applies to streaming
-        and is skipped on the last fallback. Up to{" "}
-        {GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries per step with exponential
-        backoff honoring Retry-After up to 5 s.
-      </p>
     </div>
   );
 }
@@ -708,10 +736,6 @@ function HeaderRulesSection({
           />
         </div>
       ) : null}
-      <p className="text-muted-foreground text-xs">
-        Non-secret headers only. Auth, credential, framing, and Langfuse control
-        headers are blocked.
-      </p>
     </div>
   );
 }

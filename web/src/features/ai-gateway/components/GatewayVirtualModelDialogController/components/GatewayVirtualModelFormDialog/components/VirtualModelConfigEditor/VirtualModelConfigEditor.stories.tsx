@@ -34,12 +34,19 @@ export const RequestBodyOpen = meta.story({
         {
           id: "r3",
           op: "override",
+          path: "store",
+          valueType: "boolean",
+          value: "true",
+        },
+        {
+          id: "r4",
+          op: "override",
           path: "thinking",
           valueType: "json",
           value: '{"type":"enabled","budget_tokens":4000}',
         },
         {
-          id: "r4",
+          id: "r5",
           op: "remove",
           path: "reasoning",
           valueType: "string",
