@@ -11,10 +11,10 @@ import {
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
-import { Checkbox } from "../../../Checkbox/Checkbox";
-import { Badge } from "../../../Badge/Badge";
-import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator";
-import { markerColors } from "../../../Tag/Tag";
+import { Checkbox } from "../../Checkbox/Checkbox";
+import { Badge } from "../../Badge/Badge";
+import { DropdownIndicator } from "../../DropdownIndicator/DropdownIndicator";
+import { markerColors } from "../../Tag/Tag";
 
 type SlottedProps = Omit<ComponentPropsWithoutRef<typeof Slot>, "className">;
 

@@ -3,9 +3,8 @@
 import { clsx } from "clsx";
 import * as React from "react";
 import { defaultFilter } from "cmdk";
-import { Badge } from "../../Badge/Badge";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
-import { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import { SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
 type ControlledProps<V extends string> = React.ComponentProps<
@@ -26,8 +25,6 @@ type SelectInputProps<V extends string> = Pick<
   | "aria-label"
   | "disabled"
   | "onBlur"
-  | "variant"
-  | "shouldShowSelectedBadges"
 > & {
   value: V;
   onValueChange: (value: V) => void;
@@ -64,8 +61,6 @@ export function SelectInput<V extends string>({
   error,
   prefix,
   clearAction,
-  variant,
-  shouldShowSelectedBadges = false,
   ref,
   ...triggerProps
 }: SelectInputProps<V>) {
@@ -96,7 +91,6 @@ export function SelectInput<V extends string>({
     const label =
       selectedOption?.label ??
       (getAdditionalOption && value ? value : undefined);
-    const selectedBadges = selectedOption?.badges;
     return (
       <SelectDropdown
         {...triggerProps}
@@ -104,7 +98,6 @@ export function SelectInput<V extends string>({
         value={value}
         options={options}
         customOption={additionalOption}
-        dropdownWidth={dropdownWidth}
         openState={openState}
         onValueChange={onValueChange}
         emptyMessage={emptyMessage}
@@ -115,7 +108,6 @@ export function SelectInput<V extends string>({
             error={error}
             disabled={triggerProps.disabled}
             prefix={prefix}
-            variant={variant}
             clear={clear}
           >
             <button {...getTriggerProps()}>
@@ -129,20 +121,6 @@ export function SelectInput<V extends string>({
               >
                 {label ?? placeholder}
               </span>
-              {shouldShowSelectedBadges &&
-                selectedBadges &&
-                selectedBadges.length > 0 && (
-                  <span className="flex shrink-0 items-center gap-1">
-                    {selectedBadges.map((badge, index) => (
-                      <Badge
-                        key={index}
-                        size="sm"
-                        {...badge}
-                        color={badge.color ?? "filled"}
-                      />
-                    ))}
-                  </span>
-                )}
             </button>
           </SelectControl>
         )}
@@ -209,8 +187,6 @@ export function SelectInput<V extends string>({
       }}
       error={error}
       prefix={prefix}
-      variant={variant}
-      shouldShowSelectedBadges={shouldShowSelectedBadges}
       clearAction={clear}
     />
   );

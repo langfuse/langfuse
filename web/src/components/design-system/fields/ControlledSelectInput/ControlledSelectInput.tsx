@@ -6,13 +6,12 @@ import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
-import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import type { SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 import type { InputControl } from "../internal/InputControl/InputControl";
-import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
+import { InputDropdown } from "../../internal/InputDropdown/InputDropdown";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { assertUnreachable } from "@/src/utils/types";
-import { Badge } from "../../Badge/Badge";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
 type SelectedOption<V extends string> = Pick<
@@ -20,7 +19,7 @@ type SelectedOption<V extends string> = Pick<
     React.ComponentProps<typeof SelectDropdown<V>>["options"][number],
     { value: V }
   >,
-  "value" | "label" | "icon" | "badges"
+  "value" | "label" | "icon"
 >;
 
 /** Search and selection are caller-owned; options are rendered without filtering. */
@@ -41,8 +40,6 @@ export function ControlledSelectInput<V extends string>({
   error,
   prefix,
   clearAction,
-  variant,
-  shouldShowSelectedBadges = false,
   ref,
   ...triggerProps
 }: Pick<
@@ -57,8 +54,6 @@ export function ControlledSelectInput<V extends string>({
   | "onBlur"
 > & {
   prefix?: React.ComponentProps<typeof InputControl>["prefix"];
-  variant?: React.ComponentProps<typeof SelectControl>["variant"];
-  shouldShowSelectedBadges?: boolean;
   /**
    * Shown in place of the caret. Pass it whenever clearing is allowed,
    * including when the selected id is not in `options` and `value` is null.
@@ -197,7 +192,6 @@ export function ControlledSelectInput<V extends string>({
           error={error}
           disabled={triggerProps.disabled}
           prefix={prefix}
-          variant={variant}
           clear={
             clearAction
               ? { label: clearAction.label, onClear: clearAction.onClear }
@@ -223,20 +217,6 @@ export function ControlledSelectInput<V extends string>({
             >
               {value?.label ?? placeholder}
             </span>
-            {shouldShowSelectedBadges &&
-              value?.badges &&
-              value.badges.length > 0 && (
-                <span className="flex shrink-0 items-center gap-1">
-                  {value.badges.map((badge, index) => (
-                    <Badge
-                      key={index}
-                      size="sm"
-                      {...badge}
-                      color={badge.color ?? "filled"}
-                    />
-                  ))}
-                </span>
-              )}
           </PopoverPrimitive.Trigger>
         </SelectControl>
       </PopoverPrimitive.Anchor>
