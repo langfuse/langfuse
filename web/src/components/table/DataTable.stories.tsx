@@ -1,7 +1,7 @@
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions, no-nested-ternary */
 import preview from "../../../.storybook/preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { expect, fireEvent, fn } from "storybook/test";
+import { expect, fireEvent, fn, waitFor } from "storybook/test";
 import {
   type OnChangeFn,
   type PaginationState,
@@ -1986,6 +1986,55 @@ export const RemovedKeyboardHandleCancelsResize = meta.story({
     await pointAtResizeHandle(replacement, "pointerup", 48, 2);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledTimes(1);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledWith(128);
+  },
+});
+
+export const PinnedCellMatchesRowHighlight = meta.story({
+  name: "(Test) Pinned Cell Matches Row Highlight",
+  args: {
+    tableName: "story-pinned-cell-row-highlight",
+    columns: rightPinnedColumns,
+    rowSelection: { [TRACE_ROWS[0]!.id]: true },
+  },
+  play: async ({ canvasElement }) => {
+    const pinnedHeader = canvasElement.querySelector<HTMLTableCellElement>(
+      "thead tr:last-child th:last-child",
+    );
+    const selectedRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="0"]',
+    );
+    const idleRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="1"]',
+    );
+    if (!pinnedHeader || !selectedRow || !idleRow) {
+      throw new globalThis.Error("Expected table header and body rows");
+    }
+
+    const selectedPinnedCell = selectedRow.cells[selectedRow.cells.length - 1];
+    const idlePinnedCell = idleRow.cells[idleRow.cells.length - 1];
+    const surfaceBg = getComputedStyle(pinnedHeader).backgroundColor;
+    const selectedRowBg = getComputedStyle(selectedRow).backgroundColor;
+
+    expect(surfaceBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(selectedRowBg).not.toBe(surfaceBg);
+    expect(getComputedStyle(idlePinnedCell).position).toBe("sticky");
+    expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(surfaceBg);
+    expect(getComputedStyle(selectedPinnedCell).backgroundColor).toBe(
+      selectedRowBg,
+    );
+
+    if ("__vitest_browser__" in globalThis) {
+      const { userEvent: browserUserEvent } = await import("vitest/browser");
+      await browserUserEvent.hover(idlePinnedCell);
+      await waitFor(() => {
+        const hoveredRowBg = getComputedStyle(idleRow).backgroundColor;
+        expect(hoveredRowBg).toBe(selectedRowBg);
+        expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(
+          hoveredRowBg,
+        );
+      });
+      await browserUserEvent.unhover(idlePinnedCell);
+    }
   },
 });
 
