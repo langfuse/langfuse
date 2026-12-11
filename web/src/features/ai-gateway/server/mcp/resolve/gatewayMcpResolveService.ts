@@ -87,20 +87,25 @@ export class GatewayMcpResolveService {
       );
     }
 
-    // Start server lookup alongside rate limiting to avoid an extra sequential
-    // Redis round trip; rate-limit rejections still win.
-    const serverPromise = this.findEnabledServer({
+    // Overlap only the Redis cache lookup with rate limiting so a rate-limited
+    // caller never falls through to Postgres.
+    const cachedServerPromise = this.cache.getMcpServer({
       organizationId: context.organizationId,
-      serverName: params.serverName,
+      name: params.serverName,
     });
-    serverPromise.catch(() => {});
+    cachedServerPromise.catch(() => {});
 
     await enforceGatewayRateLimits({
       context,
       requestBytes: params.requestBytes,
     });
 
-    const server = await serverPromise;
+    const cachedServer = await cachedServerPromise;
+    const server = await this.resolveEnabledServer({
+      organizationId: context.organizationId,
+      serverName: params.serverName,
+      cached: cachedServer,
+    });
     if (!server) {
       throw new GatewayControlPlaneError(
         `MCP server '${params.serverName}' not found`,
@@ -151,23 +156,29 @@ export class GatewayMcpResolveService {
     };
   }
 
-  private async findEnabledServer(params: {
+  private async resolveEnabledServer(params: {
     organizationId: string;
     serverName: string;
+    cached: Awaited<ReturnType<GatewayResolveCache["getMcpServer"]>>;
   }): Promise<CachedMcpServer | null> {
-    const cached = await this.cache.getMcpServer({
-      organizationId: params.organizationId,
-      name: params.serverName,
-    });
-    if (cached.hit) {
-      return cached.server.status === "ENABLED" ? cached.server : null;
+    if (params.cached.hit) {
+      return params.cached.server?.status === "ENABLED"
+        ? params.cached.server
+        : null;
     }
 
     const server = await this.repo.findByName({
       organizationId: params.organizationId,
       name: params.serverName,
     });
-    if (!server) return null;
+    if (!server) {
+      await this.cache.setMcpServer({
+        organizationId: params.organizationId,
+        name: params.serverName,
+        server: null,
+      });
+      return null;
+    }
 
     const cacheEntry: CachedMcpServer = {
       id: server.id,
@@ -179,6 +190,7 @@ export class GatewayMcpResolveService {
     };
     await this.cache.setMcpServer({
       organizationId: params.organizationId,
+      name: server.name,
       server: cacheEntry,
     });
 

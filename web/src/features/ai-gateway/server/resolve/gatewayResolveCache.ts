@@ -43,6 +43,9 @@ const invalidatedEntryTtlSeconds = 5;
  */
 export const GATEWAY_RESOLVE_KEY_NON_EXISTENT = "gateway-key-non-existent";
 
+const GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT =
+  "gateway-mcp-server-non-existent";
+
 const CachedVirtualModelStepSchema = z.object({
   strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
   targets: z.array(
@@ -141,6 +144,11 @@ const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
 
 const virtualModelsCacheKey = (organizationId: string) =>
   `${CACHE_PREFIX}:vm:${organizationId}`;
+
+const CachedMcpServerCacheEntrySchema = z.union([
+  CachedMcpServerSchema,
+  z.literal(GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT),
+]);
 
 const mcpServerCacheKey = (organizationId: string, name: string) =>
   `${CACHE_PREFIX}:mcp:${organizationId}:${name}`;
@@ -324,7 +332,7 @@ export class GatewayResolveCache {
   async getMcpServer(params: {
     organizationId: string;
     name: string;
-  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer }> {
+  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer | null }> {
     if (!this.enabled) return { hit: false };
 
     const key = mcpServerCacheKey(params.organizationId, params.name);
@@ -335,12 +343,18 @@ export class GatewayResolveCache {
       const entry: unknown = JSON.parse(cached);
       if (entry === apiKeyCacheInvalidated) return { hit: false };
 
-      const parsed = CachedMcpServerSchema.safeParse(entry);
+      const parsed = CachedMcpServerCacheEntrySchema.safeParse(entry);
       if (!parsed.success) {
         await this.redis!.del(key);
         return { hit: false };
       }
-      return { hit: true, server: parsed.data };
+      return {
+        hit: true,
+        server:
+          parsed.data === GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT
+            ? null
+            : parsed.data,
+      };
     } catch (error) {
       logger.error("Error reading gateway MCP server resolve cache", error);
       return { hit: false };
@@ -349,19 +363,21 @@ export class GatewayResolveCache {
 
   async setMcpServer(params: {
     organizationId: string;
-    server: CachedMcpServer;
+    name: string;
+    server: CachedMcpServer | null;
   }) {
     if (!this.enabled) return;
 
-    const key = mcpServerCacheKey(params.organizationId, params.server.name);
+    const key = mcpServerCacheKey(params.organizationId, params.name);
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
     const index = organizationIndexKey(params.organizationId);
+    const payload = params.server ?? GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT;
     try {
       // NX so a stale read cannot overwrite an invalidation marker.
       await Promise.all([
         this.redis!.set(
           key,
-          JSON.stringify(params.server),
+          JSON.stringify(payload),
           "EX",
           configuredTtl,
           "NX",
