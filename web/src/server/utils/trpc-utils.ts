@@ -2,6 +2,8 @@ import { TRPCError, type TRPC_ERROR_CODE_KEY } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
+import { signInRequiredMessage } from "@/src/features/context/withAuthorizationContext";
+
 // Note: copied from official documentation: https://trpc.io/docs/server/error-handling#error-codes
 const HTTP_STATUS_CODE_TO_TRPC_ERROR_CODE: Record<number, TRPC_ERROR_CODE_KEY> =
   {
@@ -36,11 +38,9 @@ export const getTRPCErrorCodeFromHTTPStatusCode = (
   return HTTP_STATUS_CODE_TO_TRPC_ERROR_CODE[httpStatus] ?? DEFAULT_ERROR_CODE;
 };
 
-const SIGN_IN_REQUIRED_MESSAGE = "Sign in required";
-
 /** The 401 for a request that reaches a signed-in-only procedure without a session. */
 export const signInRequiredError = () =>
-  new TRPCError({ code: "UNAUTHORIZED", message: SIGN_IN_REQUIRED_MESSAGE });
+  new TRPCError({ code: "UNAUTHORIZED", message: signInRequiredMessage });
 
 /**
  * Whether error is the sign-in gate's 401. These log at debug: a signed-out
@@ -49,7 +49,7 @@ export const signInRequiredError = () =>
  * permissions and keep their level.
  */
 export const isSignInRequiredError = (error: TRPCError) =>
-  error.code === "UNAUTHORIZED" && error.message === SIGN_IN_REQUIRED_MESSAGE;
+  error.code === "UNAUTHORIZED" && error.message === signInRequiredMessage;
 
 type TRPCErrorLogLevel = "debug" | "info" | "warn" | "error";
 

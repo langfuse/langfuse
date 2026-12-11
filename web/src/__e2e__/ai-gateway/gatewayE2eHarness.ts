@@ -438,10 +438,7 @@ export async function withGatewayApiKey(
       });
       keyGuardrailIds.forEach((id) => guardrailIds.delete(id));
     }
-    await suite.admin.caller.aiGateway.revokeApiKey({
-      orgId: ORGANIZATION_ID,
-      id: gatewayKey.id,
-    });
+    await suite.admin.caller.apiKeys.delete({ id: gatewayKey.id });
     apiKeyIds.delete(gatewayKey.id);
   }
 }

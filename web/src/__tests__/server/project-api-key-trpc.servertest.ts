@@ -350,8 +350,8 @@ describe("project API keys trpc", () => {
       expect(assignment.orgId).toBe(project.orgId);
 
       await expect(
-        caller.projectApiKeys.delete({ projectId, id: key.id }),
-      ).resolves.toBe(true);
+        caller.apiKeys.delete({ id: key.id }),
+      ).resolves.toMatchObject({ id: key.id });
 
       await expect(
         prisma.roleAssignment.count({
@@ -361,15 +361,12 @@ describe("project API keys trpc", () => {
     });
   });
 
-  describe("projectApiKeys.delete", () => {
+  describe("apiKeys.delete on project keys", () => {
     it("returns NOT_FOUND for a missing API key", async () => {
-      const { caller, projectId } = await createProjectCaller();
+      const { caller } = await createProjectCaller();
 
       await expect(
-        caller.projectApiKeys.delete({
-          projectId,
-          id: randomUUID(),
-        }),
+        caller.apiKeys.delete({ id: randomUUID() }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
@@ -386,7 +383,7 @@ describe("project API keys trpc", () => {
         select: { fastHashedSecretKey: true },
       });
 
-      await caller.projectApiKeys.delete({ projectId, id: key.id });
+      await caller.apiKeys.delete({ id: key.id });
 
       const audit = await prisma.auditLog.findFirstOrThrow({
         where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
@@ -405,7 +402,7 @@ describe("project API keys trpc", () => {
         createdBy: UserId("user-1"),
       });
 
-      await caller.projectApiKeys.delete({ projectId, id: key.id });
+      await caller.apiKeys.delete({ id: key.id });
 
       const audit = await prisma.auditLog.findFirstOrThrow({
         where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
@@ -429,7 +426,7 @@ describe("project API keys trpc", () => {
       const staleContext = await new AuthenticatorCache().get(credential);
       expect(staleContext).not.toBeNull();
 
-      await caller.projectApiKeys.delete({ projectId, id: key.id });
+      await caller.apiKeys.delete({ id: key.id });
       await new AuthenticatorCache().set(credential, staleContext!);
 
       await expect(authenticate()).resolves.toMatchObject({ success: false });
@@ -446,10 +443,7 @@ describe("project API keys trpc", () => {
       });
 
       await expect(
-        caller.projectApiKeys.delete({
-          projectId,
-          id: inAppAgentKey.id,
-        }),
+        caller.apiKeys.delete({ id: inAppAgentKey.id }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       await expect(

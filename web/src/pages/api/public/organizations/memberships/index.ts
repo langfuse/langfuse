@@ -8,6 +8,7 @@ import {
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { hasEntitlementBasedOnPlan, BaseError } from "@langfuse/shared";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
@@ -66,7 +67,7 @@ export default async function handler(
     if (req.method === "GET") {
       return await handleGetMemberships(req, res, authCheck.scope.orgId);
     }
-    let context = authCheck.ctx;
+    let context: AuthorizationContext = authCheck.ctx;
     if (!context) {
       const authentication = await authenticator.authenticate({
         headers: req.headers,

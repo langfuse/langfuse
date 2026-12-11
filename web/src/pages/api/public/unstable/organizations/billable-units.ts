@@ -54,13 +54,14 @@ const toBucketProjectRows = (rows: UsageRow[]) => {
 
 export default withUnstablePublicApiMiddlewares({
   GET: async (req, res) => {
-    const scope = await authenticateOrganizationApiRequest(
+    const auth = await authenticateOrganizationApiRequest(
       req,
       res,
       "organizationUsage:read",
       { errorContract: structuredPublicApiErrorContract },
     );
-    if (!scope) return;
+    if (!auth) return;
+    const { scope } = auth;
 
     const parsed = GetBillableUnitsV1Query.safeParse(req.query);
     if (!parsed.success) {

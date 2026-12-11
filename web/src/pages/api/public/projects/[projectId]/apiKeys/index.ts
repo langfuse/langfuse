@@ -1,16 +1,17 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
-import { isBaseError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import { isBaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
-import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import {
   validateQueryAndExtractId,
   handleGetApiKeys,
   handleCreateApiKey,
 } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
-import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import {
+  authenticateOrganizationApiRequest,
+  projectErrorContract,
+} from "@/src/features/public-api/server/authenticateOrganizationApiRequest";
 
 export default async function handler(
   req: NextApiRequest,
@@ -24,44 +25,25 @@ export default async function handler(
       return;
     }
 
-    const authCheck = await enforceAuth({
+    const auth = await authenticateOrganizationApiRequest(
       req,
-      action: req.method === "GET" ? "apiKeys:read" : "apiKeys:CUD",
-    });
-    if (!authCheck.success) {
-      return writeProjectError(res, authCheck.error);
-    }
+      res,
+      req.method === "GET" ? "apiKeys:read" : "apiKeys:CUD",
+      { errorContract: projectErrorContract },
+    );
+    if (!auth) return;
+    const { scope } = auth;
 
     const projectId = validateQueryAndExtractId(req.query);
     if (!projectId) {
       return res.status(400).json({ message: "Invalid project ID" });
     }
 
-    if (
-      !hasEntitlementBasedOnPlan({
-        plan: authCheck.scope.plan,
-        entitlement: "admin-api",
-      })
-    ) {
-      return res.status(403).json({
-        error: "This feature is not available on your current plan.",
-      });
-    }
-
-    const rateLimitCheck =
-      await RateLimitService.getInstance().rateLimitRequest(
-        authCheck.scope,
-        "public-api",
-      );
-    if (rateLimitCheck?.isRateLimited()) {
-      return rateLimitCheck.sendRestResponseIfLimited(res);
-    }
-
     // Check if project exists and belongs to the organization
     const project = await prisma.project.findFirst({
       where: {
         id: projectId,
-        orgId: authCheck.scope.orgId,
+        orgId: scope.orgId,
       },
     });
 
@@ -80,8 +62,8 @@ export default async function handler(
           req,
           res,
           projectId,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
+          scope.orgId,
+          scope.apiKeyId,
         );
       default:
         res.status(405).json({ message: "Method Not Allowed" });

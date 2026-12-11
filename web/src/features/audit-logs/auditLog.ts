@@ -469,10 +469,9 @@ async function stageInSavepoint(
 
 /** UserSession is the part of a signed-in session an audit log names its actor from. */
 type UserSession = Pick<Session, "policies"> & {
-  user: Pick<
-    NonNullable<Session["user"]>,
-    "id" | "name" | "email" | "organizations"
-  >;
+  user: Pick<NonNullable<Session["user"]>, "id" | "name" | "email"> & {
+    organizations: { id: string; supportAccess?: boolean }[];
+  };
 };
 
 /** UserAccess is the roles a user holds on an org and project, and whether they act through a support access grant. */

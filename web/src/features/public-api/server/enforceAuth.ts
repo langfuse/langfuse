@@ -33,6 +33,8 @@ import { authenticator } from "@/src/features/apiKey/authenticator";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { type ServiceContext } from "@/src/features/context/service";
 import {
   forbiddenError,
   invalidRequestError,
@@ -66,7 +68,7 @@ type ApiAction = Action | typeof __dangerouslySkipAuthz;
 /** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
 export type AccessResult = Success & {
   scope: ApiAccessScope;
-  ctx: AuthorizationContext;
+  ctx: ServiceContext;
 };
 
 /** EnforceAuthResult is the authorized scope, or the typed error the route renders. */
@@ -494,7 +496,7 @@ function access(
       orgId,
       projectId: projectId ?? null,
     }),
-    ctx: context,
+    ctx: withPrisma(context),
   };
 }
 
