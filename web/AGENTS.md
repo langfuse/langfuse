@@ -117,6 +117,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   and the access checks in `src/features/rbac/utils/checkProjectAccess.ts` and
   `src/features/rbac/utils/checkOrganizationAccess.ts`.
 - Entitlements guidance lives in `src/features/entitlements/README.md`.
+- Follow the [error and success feedback guidelines](docs/error-feedback.md): render feedback inline in context and treat toasts as a fallback only.
 - Prefer Shadcn/ui primitives from `src/components/ui`; if a missing component
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
@@ -289,44 +290,6 @@ Sentry instrumentation skill first and decide whether it should capture at all
 1. Throw `BaseError` subclasses (eg `LangfuseNotFoundError`) from handlers and services.
 2. Let `BaseError`s bubble up to the tRPC and REST middlewares (eg. don't `try/catch` and rethrow in to `TRPCError` the handler)
 3. Extend the `BaseError` or its subclasses in [`packages/shared/src/errors/`](../packages/shared/src/errors/) as needed.
-
-### Toasts
-
-- Use the typed helpers exported by `src/features/notifications`; importing the
-  Sonner `toast` API outside their implementation is lint-prohibited.
-- Every toast requires a static `operation` from `toastOperations.ts` or a typed
-  tRPC procedure path. Register a new semantic intent when needed; never use
-  resource identifiers, names, messages, URLs, or form values.
-- Errors and warnings additionally require `errorOrigin` and `errorCategory`.
-  For tRPC catches, use `classifyTrpcToastError(error, operation)` to retain
-  classification, request path, response code/status, and error ID. Local
-  validation, clipboard, and product-state branches must classify explicitly.
-- `showToast` preserves native Sonner presentation; `showErrorToast` and
-  `showSuccessToast` render the custom cards. Analytics captures metadata only,
-  never the title, description, or exception payload.
-- Direct TanStack queries or mutations that can show global error toasts must include a
-  registered `meta.toastOperation`. Unattributed global failures use explicit
-  gap markers (`query.execute` / `mutation.execute`, `isOperationFallback=true`),
-  not an inferred intent from customer-controlled query keys.
-
-### Error and success feedback
-
-Show as few toasts as possible. Render errors and confirmations in context where the user is looking, and never imply the user did something wrong when the cause is on our side.
-
-- **Global tRPC seam (`api.ts`):** Unhandled query failures flow through `QueryCache.onError` and unhandled mutation failures flow through default `mutations.onError`, both calling `handleTrpcError` → `trpcErrorToast`. Silence query toasts per call site with `meta: { silentHttpCodes: [...] }` or `meta: { silentAllErrors: true }`. Silence mutation toasts by passing `onError` in `useMutation({ onError })` options (a per-call `onError` on `mutate`/`mutateAsync` still triggers the default toast); report unexpected errors once with `reportTrpcErrorWithoutToast` in either `useMutation`'s `onError` (with `reportNonTrpcError` in any `mutateAsync` `catch`) or the `mutateAsync` `catch`.
-- **Available primitives:** Full-page `ErrorPage` and design-system primitives `Banner`, `Callout`, `StatusMessage`, `FormError` (also `Form.Error`), `DisabledActionTooltip`, `CopyIconButton`, and `Spinner`. A compact inline error state with Retry is planned in the design system, not yet available.
-- **Primary entity missing or forbidden:** Render a full-page `ErrorPage` for the page's main resource and silence the toast on that query with `meta.silentHttpCodes` (e.g. `[401, 403, 404]`).
-- **Background or secondary query failures:** For columns, polls, metrics, filter options, and sub-panels, fail quietly inline (e.g. `"Couldn't load X"` plus Retry in that component, or `"–"`) with no toast (`meta.silentAllErrors` or `meta.silentHttpCodes`).
-- **422 resource limit:** Treat like a background or secondary failure with neutral inline copy; never tell the user to narrow a query they didn't write.
-- **Background refetch with stale data:** Keep the existing rows visible and show a small inline `"Couldn't refresh"` note instead of a toast.
-- **Failed user actions (mutations):** Show the error inline where the action happened (field `FormError`, dialog error, or next to the button) with Retry where it makes sense, using a `useMutation`-level `onError` instead of the global toast. Keep the error visible if the user dismisses a dialog (block close while pending, or fall back to a toast). Use an error toast only as a fallback when no inline surface exists or the originating UI is gone.
-- **Known permissions:** Render a disabled control with `DisabledActionTooltip` explaining the reason instead of letting the request fail.
-- **Slow or async backend jobs:** Use optimistic UI or an inline pending state (e.g. `Spinner` or a loading button), not a success toast.
-- **Success:** Drop the success toast when the result is visible on screen; otherwise show an inline micro-confirmation (button reads `"Saved"`, copy icon turns into a check as in `CopyIconButton`). Keep a success toast only when the result is off-screen and the toast carries a useful link.
-- **Global events:** Truly global events (offline, session expired) may still toast.
-- **Copy:** Use plain words and sentence case — never tRPC code titles like `"Forbidden"`, `"Not Found"`, or `"Precondition Failed"`. Say what happened and what to do, never blame the user for our failure, and omit exclamation marks. Examples: `"Couldn't load scores"` with Retry; `"This trace doesn't exist or is still being processed"`.
-- **Sentry reporting:** Expected preconditions (user lacks access, resource gone) are not reported to Sentry as errors; prefer `ErrorPage` over `ErrorPageWithSentry` for expected missing/forbidden states and follow the Sentry instrumentation skill.
-- **Toast cleanup:** When removing a toast, also remove its now-unused entry in `toastOperations.ts` and dead imports.
 
 ### Add frontend feature
 

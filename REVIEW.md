@@ -49,7 +49,7 @@ Use their technical rules, not their implementation or handoff workflows.
 - Allow `useLayoutEffect` for DOM measurement or layout correction that must happen before paint. Otherwise prefer `useEffect`. Check for feedback loops and unnecessary blocking work; neither hook is a violation by name alone.
 - Before flagging an effect as avoidable, show a viable alternative preserving the required timing, updates, and cleanup. Do not demand a lifecycle rewrite without establishing that it works for the integration.
 - Use the router for navigation. Preserve existing URL state and local/session storage settings.
-- Follow [Error and success feedback](web/AGENTS.md#error-and-success-feedback) for user-facing errors and confirmations: render feedback inline in context instead of toasting, silence global error toasts when handling failures inline, and remove unused `toastOperations` entries when removing a toast.
+- Follow the [error and success feedback guidelines](web/docs/error-feedback.md): prefer inline feedback over toasts, silence global error toasts when handling failures inline, and remove unused `toastOperations.ts` entries when dropping a toast.
 
 ### API errors
 
