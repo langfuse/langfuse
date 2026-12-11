@@ -12,6 +12,7 @@ use crate::{
     capture::{RelayOutcome, sse::SseDecoder},
     inference::MemoryReservation,
     resolution::McpServerTarget,
+    telemetry::McpObservationLevel,
     transport::{self, ProviderError, StreamObserver},
 };
 
@@ -49,28 +50,37 @@ impl StreamObserver for McpSseObserver {
     }
 
     fn finish(self, outcome: RelayOutcome) {
-        let stream_error = match outcome {
-            RelayOutcome::Timeout => Some("Upstream MCP SSE stream timed out".to_owned()),
-            RelayOutcome::TransportError => {
-                Some("Upstream MCP SSE stream transport error".to_owned())
-            }
-            RelayOutcome::Cancelled if self.final_outcome.is_none() => {
-                Some("MCP SSE stream cancelled before response completed".to_owned())
-            }
-            RelayOutcome::Eof if self.final_outcome.is_none() => {
-                Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned())
-            }
-            RelayOutcome::Eof | RelayOutcome::Cancelled => None,
-        };
         let http_is_error = self.status.is_client_error() || self.status.is_server_error();
+        let has_rpc_outcome = self.final_outcome.is_some();
         let (rpc_is_error, rpc_error_message, output) =
             self.final_outcome.unwrap_or((false, None, None));
-        let is_error = http_is_error || rpc_is_error || stream_error.is_some();
-        let error_message = stream_error.or(rpc_error_message).or_else(|| {
-            http_is_error.then(|| format!("Upstream MCP HTTP {}", self.status.as_u16()))
-        });
+        let (level, error_message) = match outcome {
+            RelayOutcome::Timeout => (
+                McpObservationLevel::Error,
+                Some("Upstream MCP SSE stream timed out".to_owned()),
+            ),
+            RelayOutcome::TransportError => (
+                McpObservationLevel::Error,
+                Some("Upstream MCP SSE stream transport error".to_owned()),
+            ),
+            RelayOutcome::Cancelled if !http_is_error && !has_rpc_outcome => (
+                McpObservationLevel::Warning,
+                Some("Client cancelled the response".to_owned()),
+            ),
+            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome => (
+                McpObservationLevel::Error,
+                Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
+            ),
+            _ if http_is_error || rpc_is_error => (
+                McpObservationLevel::Error,
+                rpc_error_message.or_else(|| {
+                    http_is_error.then(|| format!("Upstream MCP HTTP {}", self.status.as_u16()))
+                }),
+            ),
+            _ => (McpObservationLevel::Default, None),
+        };
         self.telemetry_session
-            .finish(Some(self.status.as_u16()), is_error, error_message, output);
+            .finish(Some(self.status.as_u16()), level, error_message, output);
     }
 }
 
@@ -106,12 +116,21 @@ pub(super) fn relay_sse_response(
 
     let body = if needs_response_filtering(&method, &server) {
         let filtered = filtered_sse_stream(upstream_chunks, method, server, reservation);
-        transport::relay_observed_stream(filtered, "mcp", deadline, stall_timeout, (), observer)
+        transport::relay_observed_stream(
+            filtered,
+            "mcp",
+            deadline,
+            remaining,
+            stall_timeout,
+            (),
+            observer,
+        )
     } else {
         transport::relay_observed_stream(
             upstream_chunks,
             "mcp",
             deadline,
+            remaining,
             stall_timeout,
             reservation,
             observer,

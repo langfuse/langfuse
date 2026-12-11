@@ -22,6 +22,7 @@ const META_INPUT_RESPONSES_KEY: &str = "io.modelcontextprotocol/inputResponses";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
+const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_CAPABILITY_DISABLED: i64 = -32021;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
@@ -69,8 +70,8 @@ struct JsonRpcEnvelope {
 
 #[derive(Default, Deserialize)]
 struct McpParamsHead {
-    name: Option<String>,
-    uri: Option<String>,
+    name: Option<Value>,
+    uri: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
@@ -224,11 +225,18 @@ pub(crate) fn parse_mcp_request(
         ));
     };
 
-    let params_head = envelope
-        .params
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<McpParamsHead>(raw.get()).ok())
-        .unwrap_or_default();
+    let params_head = match envelope.params.as_deref() {
+        Some(raw) => serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| {
+            ProtocolRejection::jsonrpc(
+                StatusCode::BAD_REQUEST,
+                error_id,
+                JSONRPC_INVALID_PARAMS,
+                "Invalid params: must be a JSON object without duplicate metadata fields",
+                None,
+            )
+        })?,
+        None => McpParamsHead::default(),
+    };
     let target_name = extract_target_name(&method, &params_head);
     let params_meta = params_head.meta.as_ref();
 
@@ -574,8 +582,10 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
 
 fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
     let raw = match method {
-        "tools/call" | "prompts/get" => params.name.as_deref(),
-        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => params.uri.as_deref(),
+        "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
+        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
+            params.uri.as_ref().and_then(Value::as_str)
+        }
         _ => None,
     }?;
     (!raw.trim().is_empty()).then(|| raw.to_owned())

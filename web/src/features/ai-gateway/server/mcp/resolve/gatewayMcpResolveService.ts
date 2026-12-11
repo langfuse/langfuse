@@ -87,15 +87,20 @@ export class GatewayMcpResolveService {
       );
     }
 
+    // Start server lookup alongside rate limiting to avoid an extra sequential
+    // Redis round trip; rate-limit rejections still win.
+    const serverPromise = this.findEnabledServer({
+      organizationId: context.organizationId,
+      serverName: params.serverName,
+    });
+    serverPromise.catch(() => {});
+
     await enforceGatewayRateLimits({
       context,
       requestBytes: params.requestBytes,
     });
 
-    const server = await this.findEnabledServer({
-      organizationId: context.organizationId,
-      serverName: params.serverName,
-    });
+    const server = await serverPromise;
     if (!server) {
       throw new GatewayControlPlaneError(
         `MCP server '${params.serverName}' not found`,

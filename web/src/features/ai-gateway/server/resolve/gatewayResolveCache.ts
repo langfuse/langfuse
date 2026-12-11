@@ -403,6 +403,32 @@ export class GatewayResolveCache {
     }
   }
 
+  /**
+   * Unconditionally marks specific MCP server cache entries invalidated so an
+   * in-flight cold read cannot populate stale config via `SET ... NX`, without
+   * evicting cached LLM inference contexts for the organization.
+   */
+  async invalidateMcpServers(organizationId: string, names: readonly string[]) {
+    if (!this.enabled || names.length === 0) return;
+
+    try {
+      const uniqueNames = [...new Set(names)];
+      const keys = uniqueNames.map((name) =>
+        mcpServerCacheKey(organizationId, name),
+      );
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
+      );
+    } catch (error) {
+      logger.error(
+        "Error invalidating gateway MCP server resolve cache",
+        error,
+      );
+    }
+  }
+
   /** invalidateApiKey marks a gateway API key's cached contexts invalidated */
   async invalidateApiKey(fastHashedSecretKey: string) {
     if (!this.enabled) return;
@@ -425,6 +451,11 @@ export class GatewayResolveCache {
 export const invalidateGatewayResolveCacheForOrganization = (
   organizationId: string,
 ) => new GatewayResolveCache().invalidateOrganization(organizationId);
+
+export const invalidateGatewayMcpServerCache = (
+  organizationId: string,
+  names: readonly string[],
+) => new GatewayResolveCache().invalidateMcpServers(organizationId, names);
 
 export const invalidateGatewayResolveCacheForApiKey = (
   fastHashedSecretKey: string,

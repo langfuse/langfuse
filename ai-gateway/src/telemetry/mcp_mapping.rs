@@ -22,6 +22,23 @@ impl McpObservationKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpObservationLevel {
+    Default,
+    Warning,
+    Error,
+}
+
+impl McpObservationLevel {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "DEFAULT",
+            Self::Warning => "WARNING",
+            Self::Error => "ERROR",
+        }
+    }
+}
+
 pub(crate) struct McpCallFacts {
     pub(crate) server_id: String,
     pub(crate) server_name: String,
@@ -40,7 +57,7 @@ pub(crate) struct McpCallFacts {
     pub(crate) start_time_unix_ms: u64,
     pub(crate) duration_ms: u64,
     pub(crate) http_status: Option<u16>,
-    pub(crate) is_error: bool,
+    pub(crate) level: McpObservationLevel,
     pub(crate) error_message: Option<String>,
     pub(crate) input: Option<Value>,
     pub(crate) output: Option<Value>,
@@ -70,7 +87,8 @@ fn mcp_user_id_source<'a>(
 
 pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
     let full = facts.ingestion_mode == IngestionMode::Full;
-    let level = if facts.is_error { "ERROR" } else { "DEFAULT" };
+    let level = facts.level.as_str();
+    let is_error = facts.level == McpObservationLevel::Error;
     let metadata = mcp_metadata(&facts, context);
 
     let mut attributes = vec![attribute(
@@ -125,7 +143,7 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         "startTimeUnixNano": facts.start_time_unix_ms.saturating_mul(1_000_000).to_string(),
         "endTimeUnixNano": facts.start_time_unix_ms.saturating_add(facts.duration_ms).saturating_mul(1_000_000).to_string(),
         "attributes": attributes,
-        "status": { "code": if facts.is_error { 2 } else { 0 } },
+        "status": { "code": if is_error { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
         if let Some(parent) = &context.parent_span_id {

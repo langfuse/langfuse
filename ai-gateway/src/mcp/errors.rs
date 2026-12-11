@@ -101,6 +101,7 @@ pub(super) fn buffered_mcp_response(
     status: StatusCode,
     bytes: Vec<u8>,
     content_type: Option<HeaderValue>,
+    retry_after: Option<HeaderValue>,
     deadline: tokio::time::Instant,
     stall_timeout: Duration,
     reservation: MemoryReservation,
@@ -113,12 +114,14 @@ pub(super) fn buffered_mcp_response(
     };
     let mut response = Response::new(body);
     *response.status_mut() = status;
+    let headers = response.headers_mut();
     if let Some(content_type) = content_type {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, content_type);
+        headers.insert(header::CONTENT_TYPE, content_type);
     }
-    response.headers_mut().insert(
+    if let Some(retry_after) = retry_after {
+        headers.insert(header::RETRY_AFTER, retry_after);
+    }
+    headers.insert(
         HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
         HeaderValue::from_static(MCP_PROTOCOL_VERSION),
     );

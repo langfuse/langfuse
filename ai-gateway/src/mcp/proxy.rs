@@ -16,6 +16,7 @@ use crate::{
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
     resolution::{McpAuthType, McpResolvedContext, McpServerTarget, ResolutionError},
+    telemetry::McpObservationLevel,
 };
 
 use super::{
@@ -235,7 +236,12 @@ async fn forward_mcp_request(
     {
         Ok(response) => response,
         Err((status, code, message)) => {
-            telemetry_session.finish(Some(status.as_u16()), true, Some(message.to_owned()), None);
+            telemetry_session.finish(
+                Some(status.as_u16()),
+                McpObservationLevel::Error,
+                Some(message.to_owned()),
+                None,
+            );
             return mcp_http_error(status, code, message, correlation);
         }
     };
@@ -244,7 +250,7 @@ async fn forward_mcp_request(
         let message = "Configured MCP server URL returned a redirect; configure the final URL";
         telemetry_session.finish(
             Some(upstream_response.status().as_u16()),
-            true,
+            McpObservationLevel::Error,
             Some(message.to_owned()),
             None,
         );
@@ -336,6 +342,10 @@ async fn handle_buffered_upstream_response(
         .headers()
         .get(header::CONTENT_TYPE)
         .cloned();
+    let retry_after = upstream_response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .cloned();
     let remaining_budget = execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -348,7 +358,7 @@ async fn handle_buffered_upstream_response(
                 let (status, code, message) = error.details();
                 telemetry_session.finish(
                     Some(status.as_u16()),
-                    true,
+                    McpObservationLevel::Error,
                     Some(message.to_owned()),
                     None,
                 );
@@ -358,6 +368,7 @@ async fn handle_buffered_upstream_response(
 
     let needs_telemetry = telemetry_session.is_active();
     let include_content = telemetry_session.is_full_ingestion();
+    let is_success_status = upstream_status.is_success();
     let body_len = body_bytes.len();
     let method_owned = method.to_owned();
     let server_owned = server.clone();
@@ -371,6 +382,7 @@ async fn handle_buffered_upstream_response(
                     body_bytes,
                     &method_owned,
                     &server_owned,
+                    is_success_status,
                     needs_telemetry,
                     include_content,
                 );
@@ -383,15 +395,18 @@ async fn handle_buffered_upstream_response(
         Err(error) => return resolution_error_response(error, correlation),
     };
 
-    let delivery_deadline = tokio::time::Instant::now()
-        + execution_limits
-            .max_execution_time
-            .saturating_sub(telemetry_session.started().elapsed());
+    // Always grant at least `stall_timeout` to deliver an already-complete buffered body.
+    let remaining_after_parse = execution_limits
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
+    let delivery_deadline =
+        tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
 
     finalize_buffered_response(
         processed,
         upstream_status,
         content_type,
+        retry_after,
         telemetry_session,
         correlation,
         delivery_deadline,
@@ -408,6 +423,7 @@ fn finalize_buffered_response(
     processed: ProcessedUpstreamBody,
     upstream_status: StatusCode,
     content_type: Option<HeaderValue>,
+    retry_after: Option<HeaderValue>,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
     delivery_deadline: tokio::time::Instant,
@@ -425,16 +441,17 @@ fn finalize_buffered_response(
             let error_message = rpc_error_message.or_else(|| {
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
             });
-            telemetry_session.finish(
-                Some(upstream_status.as_u16()),
-                http_is_error || rpc_is_error,
-                error_message,
-                output,
-            );
+            let level = if http_is_error || rpc_is_error {
+                McpObservationLevel::Error
+            } else {
+                McpObservationLevel::Default
+            };
+            telemetry_session.finish(Some(upstream_status.as_u16()), level, error_message, output);
             buffered_mcp_response(
                 upstream_status,
                 bytes,
                 Some(HeaderValue::from_static("application/json")),
+                retry_after,
                 delivery_deadline,
                 stall_timeout,
                 reservation,
@@ -444,7 +461,7 @@ fn finalize_buffered_response(
             let message = "Upstream MCP response could not be parsed for capability filtering";
             telemetry_session.finish(
                 Some(StatusCode::BAD_GATEWAY.as_u16()),
-                true,
+                McpObservationLevel::Error,
                 Some(message.to_owned()),
                 None,
             );
@@ -456,9 +473,14 @@ fn finalize_buffered_response(
             )
         }
         ProcessedUpstreamBody::Raw(raw_bytes) => {
+            let level = if http_is_error {
+                McpObservationLevel::Error
+            } else {
+                McpObservationLevel::Default
+            };
             telemetry_session.finish(
                 Some(upstream_status.as_u16()),
-                http_is_error,
+                level,
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
                 None,
             );
@@ -466,6 +488,7 @@ fn finalize_buffered_response(
                 upstream_status,
                 raw_bytes,
                 content_type,
+                retry_after,
                 delivery_deadline,
                 stall_timeout,
                 reservation,
@@ -478,13 +501,14 @@ fn process_buffered_response(
     body_bytes: Vec<u8>,
     method: &str,
     server: &McpServerTarget,
+    is_success_status: bool,
     needs_telemetry: bool,
     include_content: bool,
 ) -> ProcessedUpstreamBody {
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
-    let filter_required = needs_response_filtering(method, server);
+    let filter_required = is_success_status && needs_response_filtering(method, server);
     // Avoid allocating a serde_json::Value DOM altogether when nothing inspects
     // or mutates the body (e.g. tools/list or IngestionMode::None).
     if !filter_required && !needs_telemetry {

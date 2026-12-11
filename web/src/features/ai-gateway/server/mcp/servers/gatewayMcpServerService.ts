@@ -11,7 +11,7 @@ import {
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
-import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayMcpCapability,
   GatewayMcpServerRow,
@@ -87,7 +87,9 @@ export class GatewayMcpServerService {
       throw error;
     }
 
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      created.name,
+    ]);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -145,7 +147,10 @@ export class GatewayMcpServerService {
       throw error;
     }
 
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      existing.name,
+      updated.name,
+    ]);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -177,7 +182,9 @@ export class GatewayMcpServerService {
       id: params.id,
     });
 
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      existing.name,
+    ]);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,

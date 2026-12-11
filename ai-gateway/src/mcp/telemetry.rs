@@ -5,15 +5,17 @@ use serde_json::{Map, Value};
 use crate::{
     correlation::RequestCorrelation,
     resolution::{IngestionMode, McpResolvedContext, MetadataValue},
-    telemetry::{DeliveryContext, McpCallFacts, McpObservationKind, Telemetry},
+    telemetry::{
+        DeliveryContext, McpCallFacts, McpObservationKind, McpObservationLevel, Telemetry,
+    },
 };
 
 use super::protocol::ParsedMcpRequest;
 
-pub(super) struct McpTelemetrySession {
-    telemetry: Option<Telemetry>,
-    delivery: Option<DeliveryContext>,
-    observation_kind: Option<McpObservationKind>,
+struct PendingTelemetry {
+    telemetry: Telemetry,
+    delivery: DeliveryContext,
+    observation_kind: McpObservationKind,
     server_id: String,
     server_name: String,
     method: String,
@@ -28,8 +30,13 @@ pub(super) struct McpTelemetrySession {
     request_id: String,
     ingestion_mode: IngestionMode,
     start_time_unix_ms: u64,
-    started: Instant,
     input: Option<Value>,
+}
+
+pub(super) struct McpTelemetrySession {
+    pending: Option<PendingTelemetry>,
+    ingestion_mode: IngestionMode,
+    started: Instant,
 }
 
 impl McpTelemetrySession {
@@ -45,39 +52,48 @@ impl McpTelemetrySession {
         if let Some(delivery) = &delivery {
             correlation.record_generation(delivery.generation_ids());
         }
-        let input =
-            if observation_kind.is_some() && resolved.ingestion_mode() == IngestionMode::Full {
-                parsed.take_params_for_telemetry()
-            } else {
-                parsed.drop_params_raw();
-                None
-            };
-        let attribution = resolved.attribution();
-        let key_metadata = attribution
-            .key_metadata()
-            .iter()
-            .map(|(key, value)| (key.clone(), metadata_value_to_json(value)))
-            .collect();
+        let ingestion_mode = resolved.ingestion_mode();
+        let input = if observation_kind.is_some() && ingestion_mode == IngestionMode::Full {
+            parsed.take_params_for_telemetry()
+        } else {
+            parsed.drop_params_raw();
+            None
+        };
+        let pending = match (telemetry, delivery, observation_kind) {
+            (Some(telemetry), Some(delivery), Some(observation_kind)) => {
+                let attribution = resolved.attribution();
+                let key_metadata = attribution
+                    .key_metadata()
+                    .iter()
+                    .map(|(key, value)| (key.clone(), metadata_value_to_json(value)))
+                    .collect();
+                Some(PendingTelemetry {
+                    telemetry,
+                    delivery,
+                    observation_kind,
+                    server_id: resolved.server().id().to_owned(),
+                    server_name: resolved.server().name().to_owned(),
+                    method: parsed.method.clone(),
+                    target_name: parsed.target_name.clone(),
+                    organization_id: attribution.organization_id().as_str().to_owned(),
+                    api_key_id: attribution.api_key_id().to_owned(),
+                    key_name: attribution.key_name().map(str::to_owned),
+                    key_owner_user_id: attribution.user_id().map(str::to_owned),
+                    key_owner_name: attribution.user_name().map(str::to_owned),
+                    key_owner_email: attribution.user_email().map(str::to_owned),
+                    key_metadata,
+                    request_id: correlation.id().to_owned(),
+                    ingestion_mode,
+                    start_time_unix_ms: now_unix_ms(),
+                    input,
+                })
+            }
+            _ => None,
+        };
         Self {
-            telemetry,
-            delivery,
-            observation_kind,
-            server_id: resolved.server().id().to_owned(),
-            server_name: resolved.server().name().to_owned(),
-            method: parsed.method.clone(),
-            target_name: parsed.target_name.clone(),
-            organization_id: attribution.organization_id().as_str().to_owned(),
-            api_key_id: attribution.api_key_id().to_owned(),
-            key_name: attribution.key_name().map(str::to_owned),
-            key_owner_user_id: attribution.user_id().map(str::to_owned),
-            key_owner_name: attribution.user_name().map(str::to_owned),
-            key_owner_email: attribution.user_email().map(str::to_owned),
-            key_metadata,
-            request_id: correlation.id().to_owned(),
-            ingestion_mode: resolved.ingestion_mode(),
-            start_time_unix_ms: now_unix_ms(),
+            pending,
+            ingestion_mode,
             started: Instant::now(),
-            input,
         }
     }
 
@@ -90,46 +106,66 @@ impl McpTelemetrySession {
     }
 
     pub(super) fn is_active(&self) -> bool {
-        self.telemetry.is_some() && self.delivery.is_some() && self.observation_kind.is_some()
+        self.pending.is_some()
     }
 
     pub(super) fn finish(
-        self,
+        mut self,
         http_status: Option<u16>,
-        is_error: bool,
+        level: McpObservationLevel,
         error_message: Option<String>,
         output: Option<Value>,
     ) {
-        let (Some(telemetry), Some(delivery), Some(observation_kind)) =
-            (self.telemetry, self.delivery, self.observation_kind)
-        else {
+        self.emit(http_status, level, error_message, output);
+    }
+
+    fn emit(
+        &mut self,
+        http_status: Option<u16>,
+        level: McpObservationLevel,
+        error_message: Option<String>,
+        output: Option<Value>,
+    ) {
+        let Some(pending) = self.pending.take() else {
             return;
         };
         let duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let facts = McpCallFacts {
-            server_id: self.server_id,
-            server_name: self.server_name,
-            method: self.method,
-            target_name: self.target_name,
-            observation_kind,
-            organization_id: self.organization_id,
-            api_key_id: self.api_key_id,
-            key_name: self.key_name,
-            key_owner_user_id: self.key_owner_user_id,
-            key_owner_name: self.key_owner_name,
-            key_owner_email: self.key_owner_email,
-            key_metadata: self.key_metadata,
-            request_id: self.request_id,
-            ingestion_mode: self.ingestion_mode,
-            start_time_unix_ms: self.start_time_unix_ms,
+            server_id: pending.server_id,
+            server_name: pending.server_name,
+            method: pending.method,
+            target_name: pending.target_name,
+            observation_kind: pending.observation_kind,
+            organization_id: pending.organization_id,
+            api_key_id: pending.api_key_id,
+            key_name: pending.key_name,
+            key_owner_user_id: pending.key_owner_user_id,
+            key_owner_name: pending.key_owner_name,
+            key_owner_email: pending.key_owner_email,
+            key_metadata: pending.key_metadata,
+            request_id: pending.request_id,
+            ingestion_mode: pending.ingestion_mode,
+            start_time_unix_ms: pending.start_time_unix_ms,
             duration_ms,
             http_status,
-            is_error,
+            level,
             error_message,
-            input: self.input,
+            input: pending.input,
             output,
         };
-        telemetry.record_mcp(delivery, facts);
+        pending.telemetry.record_mcp(pending.delivery, facts);
+    }
+}
+
+impl Drop for McpTelemetrySession {
+    fn drop(&mut self) {
+        // Records client disconnect when the handler future is dropped mid-call.
+        self.emit(
+            None,
+            McpObservationLevel::Warning,
+            Some("Client disconnected before the MCP server responded".to_owned()),
+            None,
+        );
     }
 }
 

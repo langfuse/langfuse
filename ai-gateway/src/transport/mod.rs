@@ -194,13 +194,15 @@ pub(crate) fn relay<T: Send + 'static>(
     )
 }
 
-/// Relay any chunk stream under `deadline` and bidirectional `stall_timeout`,
-/// feeding each delivered chunk into `observer` and finalizing it on completion.
+/// Relay any chunk stream under `deadline` with independent upstream and
+/// downstream stall timeouts, feeding each delivered chunk into `observer` and
+/// finalizing it on completion.
 pub(crate) fn relay_observed_stream<S, T, C>(
     upstream: S,
     provider: &'static str,
     deadline: Instant,
-    stall_timeout: Duration,
+    upstream_stall_timeout: Duration,
+    downstream_stall_timeout: Duration,
     owner: T,
     observer: C,
 ) -> Body
@@ -209,11 +211,12 @@ where
     T: Send + 'static,
     C: StreamObserver,
 {
-    relay_stream(
+    relay_stream_with_timeouts(
         upstream,
         Some(provider),
         deadline,
-        stall_timeout,
+        upstream_stall_timeout,
+        downstream_stall_timeout,
         owner,
         Some(observer),
         true,
@@ -308,6 +311,37 @@ where
     T: Send + 'static,
     C: StreamObserver,
 {
+    relay_stream_with_timeouts(
+        upstream,
+        provider,
+        deadline,
+        stall_timeout,
+        stall_timeout,
+        owner,
+        capture,
+        feed_capture,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal relay helper with distinct upstream and downstream stall budgets"
+)]
+fn relay_stream_with_timeouts<S, T, C>(
+    upstream: S,
+    provider: Option<&'static str>,
+    deadline: Instant,
+    upstream_stall_timeout: Duration,
+    downstream_stall_timeout: Duration,
+    owner: T,
+    capture: Option<C>,
+    feed_capture: bool,
+) -> Body
+where
+    S: Stream<Item = Result<Bytes, ProviderError>> + Send + 'static,
+    T: Send + 'static,
+    C: StreamObserver,
+{
     let (sender, receiver) = mpsc::channel(1);
     // Covers the response body after provider headers until the relay is
     // finalized, which the header-scoped client span cannot see.
@@ -338,7 +372,7 @@ where
     let task = tokio::spawn(async move {
         let pump = async {
             tokio::pin!(upstream);
-            while let Some(chunk) = tokio::time::timeout(stall_timeout, upstream.next())
+            while let Some(chunk) = tokio::time::timeout(upstream_stall_timeout, upstream.next())
                 .await
                 .map_err(|_| ProviderError::Timeout)?
             {
@@ -353,7 +387,7 @@ where
                 // One queued chunk plus one pending send; no per-chunk tasks.
                 for bytes in chunk.chunks(64 * 1024) {
                     let sent = tokio::time::timeout(
-                        stall_timeout,
+                        downstream_stall_timeout,
                         sender.send(Bytes::copy_from_slice(bytes)),
                     )
                     .await
@@ -383,7 +417,7 @@ where
         // Upstream EOF alone does not release admission: the downstream may still
         // have queued bytes. The stall timeout also covers an unpolled downstream body.
         if tokio::time::timeout_at(
-            deadline.min(Instant::now() + stall_timeout),
+            deadline.min(Instant::now() + downstream_stall_timeout),
             pump_resources.released.notified(),
         )
         .await
