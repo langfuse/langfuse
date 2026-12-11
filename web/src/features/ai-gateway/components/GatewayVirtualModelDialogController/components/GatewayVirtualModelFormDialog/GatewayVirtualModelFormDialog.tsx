@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 
@@ -76,6 +76,7 @@ export function GatewayVirtualModelFormDialog({
   onSubmit,
 }: GatewayVirtualModelFormDialogProps) {
   const formId = useId();
+  const [openTargetKey, setOpenTargetKey] = useState<string | null>(null);
   const form = useForm<FormDraftValues>({
     defaultValues: toFormDraftValues(initialValues),
     mode: "onChange",
@@ -224,11 +225,13 @@ export function GatewayVirtualModelFormDialog({
                 const [moved] = next.splice(fromIndex, 1);
                 if (!moved) return;
                 next.splice(toIndex, 0, moved);
+                setOpenTargetKey(null);
                 field.onChange(next);
               };
 
               const removeStep = (index: number) => {
                 if (steps.length <= 1) return;
+                setOpenTargetKey(null);
                 field.onChange(steps.filter((_, i) => i !== index));
               };
 
@@ -263,31 +266,53 @@ export function GatewayVirtualModelFormDialog({
                   </div>
 
                   <div className="flex flex-col">
-                    {steps.map((step, stepIndex) => (
-                      <div key={stepIndex} className="flex flex-col">
-                        {stepIndex > 0 ? (
-                          <div className="border-border ml-4 border-l py-2 pl-3">
-                            <span className="text-muted-foreground text-xs">
-                              {`If step ${stepIndex} can't serve the request`}
-                            </span>
-                          </div>
-                        ) : null}
-                        <VirtualModelStepCard
-                          stepIndex={stepIndex}
-                          totalSteps={steps.length}
-                          step={step}
-                          modelOptions={modelOptions}
-                          targetErrors={targetApiErrors[stepIndex]}
-                          targetConfigStates={parsedTargetConfigs[stepIndex]}
-                          onChange={(nextStep) =>
-                            updateStep(stepIndex, nextStep)
-                          }
-                          onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
-                          onMoveDown={() => moveStep(stepIndex, stepIndex + 1)}
-                          onRemoveStep={() => removeStep(stepIndex)}
-                        />
-                      </div>
-                    ))}
+                    {steps.map((step, stepIndex) => {
+                      const openTargetIndex = openTargetKey?.startsWith(
+                        `${stepIndex}:`,
+                      )
+                        ? Number.parseInt(openTargetKey.split(":")[1] ?? "", 10)
+                        : null;
+                      const handleToggleTargetOverrides = (
+                        targetIndex: number,
+                      ) => {
+                        const key = `${stepIndex}:${targetIndex}`;
+                        setOpenTargetKey((current) =>
+                          current === key ? null : key,
+                        );
+                      };
+
+                      return (
+                        <div key={stepIndex} className="flex flex-col">
+                          {stepIndex > 0 ? (
+                            <div className="border-border ml-4 border-l py-2 pl-3">
+                              <span className="text-muted-foreground text-xs">
+                                {`If step ${stepIndex} can't serve the request`}
+                              </span>
+                            </div>
+                          ) : null}
+                          <VirtualModelStepCard
+                            stepIndex={stepIndex}
+                            totalSteps={steps.length}
+                            step={step}
+                            modelOptions={modelOptions}
+                            targetErrors={targetApiErrors[stepIndex]}
+                            targetConfigStates={parsedTargetConfigs[stepIndex]}
+                            openTargetIndex={openTargetIndex}
+                            onChange={(nextStep) =>
+                              updateStep(stepIndex, nextStep)
+                            }
+                            onToggleTargetOverrides={
+                              handleToggleTargetOverrides
+                            }
+                            onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
+                            onMoveDown={() =>
+                              moveStep(stepIndex, stepIndex + 1)
+                            }
+                            onRemoveStep={() => removeStep(stepIndex)}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {canAddStep ? (

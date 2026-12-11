@@ -1,514 +1,675 @@
-import { type ChangeEvent, type ReactNode, useId, useState } from "react";
-import { Plus, Trash2 } from "@langfuse/icons";
+import { type ChangeEvent, type KeyboardEvent, useId, useState } from "react";
+import {
+  ChevronRight,
+  ChevronUp,
+  Minus,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Card } from "@/src/components/design-system/Card/Card";
-import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
+  GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
-  GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
-  GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
-  GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import type {
-  VirtualModelConfigDraft,
-  VirtualModelHeaderDraftRow,
+import {
+  emptyVirtualModelConfigDraft,
+  type VirtualModelBodyRuleDraft,
+  type VirtualModelBodyRuleOp,
+  type VirtualModelConfigDraft,
+  type VirtualModelHeaderRuleDraft,
+  type VirtualModelHeaderRuleOp,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
 import type { VirtualModelConfigDraftErrors } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/parseVirtualModelConfigDraft";
 
-type ConfigTabValue = "parameters" | "reliability" | "headers";
-type TextDraftField = Exclude<keyof VirtualModelConfigDraft, "setHeaders">;
+type SectionKey = "body" | "retries" | "headers";
+
+const BODY_OP_OPTIONS: { value: VirtualModelBodyRuleOp; label: string }[] = [
+  { value: "default", label: "Set default" },
+  { value: "override", label: "Override" },
+  { value: "remove", label: "Remove" },
+];
+
+const HEADER_OP_OPTIONS: { value: VirtualModelHeaderRuleOp; label: string }[] =
+  [
+    { value: "set", label: "Set" },
+    { value: "remove", label: "Remove" },
+    { value: "forward", label: "Forward" },
+  ];
+
+const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelHeaderRuleOp, string> = {
+  set: "x-team",
+  remove: "anthropic-beta",
+  forward: "x-tenant-id",
+};
 
 export type VirtualModelConfigEditorProps = {
-  title: string;
-  description: string;
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
-  configuredCount: number;
-  defaultExpanded?: boolean;
+  hasOverrides: boolean;
+  defaultOpenSection?: SectionKey | null;
   onChange: (nextDraft: VirtualModelConfigDraft) => void;
+  onCollapse: () => void;
 };
 
 export function VirtualModelConfigEditor({
-  title,
-  description,
   draft,
   errors,
-  configuredCount,
-  defaultExpanded = false,
+  hasOverrides,
+  defaultOpenSection = "body",
   onChange,
+  onCollapse,
 }: VirtualModelConfigEditorProps) {
-  const controlsId = useId();
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-  const [activeTab, setActiveTab] = useState<ConfigTabValue>("parameters");
-
-  const hasParamsError = Boolean(
-    errors.defaultParams || errors.overrideParams || errors.dropParams,
+  const [openSection, setOpenSection] = useState<SectionKey | null>(
+    defaultOpenSection,
   );
-  const hasReliabilityError = Boolean(
+
+  const hasBodyError = Boolean(errors.body);
+  const hasRetriesError = Boolean(
     errors.timeoutMs ||
     errors.ttftTimeoutMs ||
     errors.retries ||
     errors.fallbackStatusCodes,
   );
-  const hasHeadersError = Boolean(
-    errors.setHeaders || errors.removeHeaders || errors.forwardHeaders,
-  );
-  const hasAnyError = hasParamsError || hasReliabilityError || hasHeadersError;
+  const hasHeadersError = Boolean(errors.headers);
+  const hasAnyError = hasBodyError || hasRetriesError || hasHeadersError;
 
-  const handleTabChange = (value: string) => {
-    if (
-      value === "parameters" ||
-      value === "reliability" ||
-      value === "headers"
-    ) {
-      setActiveTab(value);
+  const handleReset = () => {
+    onChange(emptyVirtualModelConfigDraft());
+  };
+
+  const handleToggleBody = () => {
+    setOpenSection((current) => (current === "body" ? null : "body"));
+  };
+
+  const handleToggleRetries = () => {
+    setOpenSection((current) => (current === "retries" ? null : "retries"));
+  };
+
+  const handleToggleHeaders = () => {
+    setOpenSection((current) => (current === "headers" ? null : "headers"));
+  };
+
+  const handleBodyRulesChange = (nextRules: VirtualModelBodyRuleDraft[]) => {
+    onChange({ ...draft, bodyRules: nextRules });
+  };
+
+  const handleHeaderRulesChange = (
+    nextRules: VirtualModelHeaderRuleDraft[],
+  ) => {
+    onChange({ ...draft, headerRules: nextRules });
+  };
+
+  return (
+    <div className="border-input bg-background flex flex-col overflow-hidden rounded-md border">
+      <div className="border-border flex items-center gap-1 border-b py-1 pr-1 pl-3">
+        <span className="text-muted-foreground flex-1 text-xs">
+          Overrides for this model only
+        </span>
+        {hasAnyError ? <Badge color="error" size="sm" text="Invalid" /> : null}
+        {hasOverrides ? (
+          <Button
+            type="button"
+            text="Reset"
+            icon={RotateCcw}
+            variant="ghost"
+            size="sm"
+            onClick={handleReset}
+          />
+        ) : null}
+        <IconButton
+          type="button"
+          icon={ChevronUp}
+          label="Collapse overrides"
+          variant="ghost"
+          size="sm"
+          onClick={onCollapse}
+        />
+      </div>
+
+      <SectionHeader
+        title="Request body"
+        open={openSection === "body"}
+        hasError={hasBodyError}
+        onClick={handleToggleBody}
+      />
+      {openSection === "body" ? (
+        <BodyRulesSection
+          rules={draft.bodyRules}
+          error={errors.body}
+          onChange={handleBodyRulesChange}
+        />
+      ) : null}
+
+      <div className="bg-border h-px" />
+      <SectionHeader
+        title="Retries & timeouts"
+        open={openSection === "retries"}
+        hasError={hasRetriesError}
+        onClick={handleToggleRetries}
+      />
+      {openSection === "retries" ? (
+        <RetriesSection draft={draft} errors={errors} onChange={onChange} />
+      ) : null}
+
+      <div className="bg-border h-px" />
+      <SectionHeader
+        title="Headers"
+        open={openSection === "headers"}
+        hasError={hasHeadersError}
+        onClick={handleToggleHeaders}
+      />
+      {openSection === "headers" ? (
+        <HeaderRulesSection
+          rules={draft.headerRules}
+          error={errors.headers}
+          onChange={handleHeaderRulesChange}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SectionHeader({
+  title,
+  open,
+  hasError,
+  onClick,
+}: {
+  title: string;
+  open: boolean;
+  hasError: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onClick}
+      className="text-foreground hover:bg-accent flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left"
+    >
+      <span
+        className={
+          open
+            ? "flex rotate-90 transition-transform"
+            : "flex transition-transform"
+        }
+      >
+        <ChevronRight size="sm" color="muted" />
+      </span>
+      <span className="text-sm font-bold">{title}</span>
+      {hasError ? (
+        <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
+      ) : null}
+    </button>
+  );
+}
+
+function BodyRulesSection({
+  rules,
+  error,
+  onChange,
+}: {
+  rules: VirtualModelBodyRuleDraft[];
+  error?: string;
+  onChange: (nextRules: VirtualModelBodyRuleDraft[]) => void;
+}) {
+  const canAdd = rules.length < GATEWAY_VIRTUAL_MODEL_MAX_PARAMS;
+
+  const handlePatch = (
+    id: string,
+    patch: Partial<VirtualModelBodyRuleDraft>,
+  ) => {
+    onChange(
+      rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)),
+    );
+  };
+
+  const handleDelete = (id: string) => {
+    onChange(rules.filter((rule) => rule.id !== id));
+  };
+
+  const handleAdd = () => {
+    if (!canAdd) return;
+    onChange([
+      ...rules,
+      { id: crypto.randomUUID(), op: "override", path: "", value: "" },
+    ]);
+  };
+
+  return (
+    <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
+      {rules.map((rule) => (
+        <BodyRuleRow
+          key={rule.id}
+          rule={rule}
+          onPatch={handlePatch}
+          onDelete={handleDelete}
+        />
+      ))}
+      {error ? <FormError message={error} /> : null}
+      {canAdd ? (
+        <div className="flex">
+          <Button
+            type="button"
+            text="Add parameter"
+            icon={Plus}
+            variant="ghost"
+            size="sm"
+            onClick={handleAdd}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BodyRuleRow({
+  rule,
+  onPatch,
+  onDelete,
+}: {
+  rule: VirtualModelBodyRuleDraft;
+  onPatch: (id: string, patch: Partial<VirtualModelBodyRuleDraft>) => void;
+  onDelete: (id: string) => void;
+}) {
+  const handleOpChange = (op: VirtualModelBodyRuleOp) => {
+    onPatch(rule.id, { op });
+  };
+
+  const handlePathChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onPatch(rule.id, { path: event.target.value });
+  };
+
+  const handleValueChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onPatch(rule.id, { value: event.target.value });
+  };
+
+  const handleRemove = () => {
+    onDelete(rule.id);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="w-32 shrink-0">
+        <SelectInput<VirtualModelBodyRuleOp>
+          aria-label="Body action"
+          value={rule.op}
+          options={BODY_OP_OPTIONS}
+          placeholder="Action"
+          emptyMessage="No actions"
+          noCapture
+          onValueChange={handleOpChange}
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <Input
+          aria-label="Parameter path"
+          prefix={{ label: "$.", appearance: "segmented" }}
+          placeholder="output_config.effort"
+          value={rule.path}
+          onChange={handlePathChange}
+        />
+      </div>
+      {rule.op !== "remove" ? (
+        <div className="min-w-0 flex-1">
+          <Input
+            aria-label="JSON value"
+            placeholder='JSON, e.g. 4096 or "medium"'
+            value={rule.value}
+            onChange={handleValueChange}
+          />
+        </div>
+      ) : null}
+      <IconButton
+        type="button"
+        icon={Trash2}
+        label="Delete parameter rule"
+        variant="ghost"
+        size="sm"
+        onClick={handleRemove}
+      />
+    </div>
+  );
+}
+
+function RetriesSection({
+  draft,
+  errors,
+  onChange,
+}: {
+  draft: VirtualModelConfigDraft;
+  errors: VirtualModelConfigDraftErrors;
+  onChange: (nextDraft: VirtualModelConfigDraft) => void;
+}) {
+  const codesInputId = useId();
+  const [codeDraft, setCodeDraft] = useState("");
+
+  const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange({
+      ...draft,
+      timeoutMsText: event.target.value.replace(/[^0-9]/g, ""),
+    });
+  };
+
+  const handleTtftChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange({
+      ...draft,
+      ttftTimeoutMsText: event.target.value.replace(/[^0-9]/g, ""),
+    });
+  };
+
+  const handleDecrementRetries = () => {
+    onChange({ ...draft, retries: Math.max(0, draft.retries - 1) });
+  };
+
+  const handleIncrementRetries = () => {
+    onChange({
+      ...draft,
+      retries: Math.min(GATEWAY_VIRTUAL_MODEL_MAX_RETRIES, draft.retries + 1),
+    });
+  };
+
+  const addCodes = (raw: string) => {
+    let nextCodes = [...draft.fallbackOn];
+    for (const token of raw.split(/[\s,]+/)) {
+      const normalized = token.trim().toLowerCase();
+      const valid = /^[45]\d{2}$/.test(normalized) || normalized === "5xx";
+      const coveredBy5xx =
+        normalized.startsWith("5") &&
+        normalized !== "5xx" &&
+        nextCodes.includes("5xx");
+      if (valid && !nextCodes.includes(normalized) && !coveredBy5xx) {
+        nextCodes = [...nextCodes, normalized];
+      }
+    }
+    onChange({ ...draft, fallbackOn: nextCodes });
+  };
+
+  const handleCodeDraftChange = (event: ChangeEvent<HTMLInputElement>) => {
+    setCodeDraft(
+      event.target.value
+        .toLowerCase()
+        .replace(/[^0-9x, ]/g, "")
+        .slice(0, 24),
+    );
+  };
+
+  const handleCodeKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Backspace" && !codeDraft) {
+      onChange({ ...draft, fallbackOn: draft.fallbackOn.slice(0, -1) });
+    } else if (event.key === "Enter" || event.key === ",") {
+      event.preventDefault();
+      addCodes(codeDraft);
+      setCodeDraft("");
     }
   };
 
-  const handleFieldChange = (field: TextDraftField, value: string) => {
-    onChange({ ...draft, [field]: value });
+  const handleCodeBlur = () => {
+    if (!codeDraft.trim()) return;
+    addCodes(codeDraft);
+    setCodeDraft("");
   };
 
-  const handleSetHeadersChange = (nextRows: VirtualModelHeaderDraftRow[]) => {
-    onChange({ ...draft, setHeaders: nextRows });
-  };
-
-  return (
-    <Card>
-      <div className="flex flex-col gap-2 p-3">
-        <div className="flex items-center gap-2">
-          <ExpandToggle
-            expanded={isExpanded}
-            onExpandedChange={setIsExpanded}
-            label={title}
-            expandedLabel={title}
-            variant="icon"
-            iconPosition="left"
-            size="sm"
-            emphasis="strong"
-            controls={controlsId}
-          />
-          {configuredCount > 0 ? (
-            <Badge color="filled" size="sm" text={`${configuredCount} set`} />
-          ) : null}
-          {hasAnyError ? (
-            <Badge color="error" size="sm" text="Invalid" />
-          ) : null}
-        </div>
-
-        {isExpanded ? (
-          <div id={controlsId} className="flex flex-col gap-3 pt-1">
-            <p className="text-muted-foreground text-xs">{description}</p>
-
-            <Tabs value={activeTab} onValueChange={handleTabChange}>
-              <Tabs.List variant="inset" size="sm">
-                <Tabs.Trigger
-                  value="parameters"
-                  label={hasParamsError ? "Parameters *" : "Parameters"}
-                />
-                <Tabs.Trigger
-                  value="reliability"
-                  label={
-                    hasReliabilityError
-                      ? "Timeouts & retries *"
-                      : "Timeouts & retries"
-                  }
-                />
-                <Tabs.Trigger
-                  value="headers"
-                  label={hasHeadersError ? "Headers *" : "Headers"}
-                />
-              </Tabs.List>
-
-              <Tabs.Content value="parameters">
-                <ParametersTabPanel
-                  draft={draft}
-                  errors={errors}
-                  onFieldChange={handleFieldChange}
-                />
-              </Tabs.Content>
-
-              <Tabs.Content value="reliability">
-                <ReliabilityTabPanel
-                  draft={draft}
-                  errors={errors}
-                  onFieldChange={handleFieldChange}
-                />
-              </Tabs.Content>
-
-              <Tabs.Content value="headers">
-                <HeadersTabPanel
-                  draft={draft}
-                  errors={errors}
-                  onFieldChange={handleFieldChange}
-                  onSetHeadersChange={handleSetHeadersChange}
-                />
-              </Tabs.Content>
-            </Tabs>
-          </div>
-        ) : null}
-      </div>
-    </Card>
-  );
-}
-
-function ConfigField({
-  label,
-  description,
-  error,
-  children,
-}: {
-  label: string;
-  description?: string;
-  error?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-foreground text-xs font-bold">{label}</span>
-      {description ? (
-        <span className="text-muted-foreground text-xs">{description}</span>
-      ) : null}
-      {children}
-      {error ? <FormError message={error} /> : null}
-    </div>
-  );
-}
-
-function ParametersTabPanel({
-  draft,
-  errors,
-  onFieldChange,
-}: {
-  draft: VirtualModelConfigDraft;
-  errors: VirtualModelConfigDraftErrors;
-  onFieldChange: (field: TextDraftField, value: string) => void;
-}) {
-  const handleDefaultParamsChange = (
-    event: ChangeEvent<HTMLTextAreaElement>,
-  ) => {
-    onFieldChange("defaultParamsText", event.target.value);
-  };
-
-  const handleOverrideParamsChange = (
-    event: ChangeEvent<HTMLTextAreaElement>,
-  ) => {
-    onFieldChange("overrideParamsText", event.target.value);
-  };
-
-  const handleDropParamsChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onFieldChange("dropParamsText", event.target.value);
+  const handleRemoveCode = (codeToRemove: string) => {
+    onChange({
+      ...draft,
+      fallbackOn: draft.fallbackOn.filter((code) => code !== codeToRemove),
+    });
   };
 
   return (
-    <div className="flex flex-col gap-3 pt-3">
-      <ConfigField
-        label="Default parameters (JSON)"
-        description="Applied when omitted by the caller. Reserved keys (model, stream) are blocked."
-        error={errors.defaultParams}
-      >
-        <Textarea
-          aria-label="Default parameters JSON"
-          placeholder='{"max_tokens": 4096}'
-          value={draft.defaultParamsText}
-          onChange={handleDefaultParamsChange}
-        />
-      </ConfigField>
-
-      <ConfigField
-        label="Override parameters (JSON)"
-        description="Always replaces caller values. Nested JSON objects merge cleanly."
-        error={errors.overrideParams}
-      >
-        <Textarea
-          aria-label="Override parameters JSON"
-          placeholder='{"temperature": 0, "output_config": {"effort": "medium"}}'
-          value={draft.overrideParamsText}
-          onChange={handleOverrideParamsChange}
-        />
-      </ConfigField>
-
-      <ConfigField
-        label="Drop parameters"
-        description="Comma-separated fields or nested paths to remove after defaults and overrides."
-        error={errors.dropParams}
-      >
-        <Input
-          aria-label="Drop parameters"
-          placeholder="thinking, output_config, tools[*].function.strict"
-          value={draft.dropParamsText}
-          error={Boolean(errors.dropParams)}
-          onChange={handleDropParamsChange}
-        />
-      </ConfigField>
-    </div>
-  );
-}
-
-function ReliabilityTabPanel({
-  draft,
-  errors,
-  onFieldChange,
-}: {
-  draft: VirtualModelConfigDraft;
-  errors: VirtualModelConfigDraftErrors;
-  onFieldChange: (field: TextDraftField, value: string) => void;
-}) {
-  const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onFieldChange("timeoutMsText", event.target.value);
-  };
-
-  const handleTtftTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onFieldChange("ttftTimeoutMsText", event.target.value);
-  };
-
-  const handleRetriesChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onFieldChange("retriesText", event.target.value);
-  };
-
-  const handleFallbackStatusCodesChange = (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    onFieldChange("fallbackStatusCodesText", event.target.value);
-  };
-
-  return (
-    <div className="flex flex-col gap-3 pt-3">
+    <div className="flex flex-col gap-3 pt-0.5 pr-3 pb-3 pl-8">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <ConfigField label="Request timeout (ms)" error={errors.timeoutMs}>
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
+            Request timeout (ms)
+          </span>
           <Input
-            type="number"
+            aria-label="Request timeout in ms"
             inputMode="numeric"
-            min={GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS}
-            max={GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS}
-            aria-label="Request timeout in milliseconds"
             placeholder="Default"
             value={draft.timeoutMsText}
             error={Boolean(errors.timeoutMs)}
             onChange={handleTimeoutChange}
           />
-        </ConfigField>
+          {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
+        </div>
 
-        <ConfigField
-          label="First-token timeout (ms)"
-          error={errors.ttftTimeoutMs}
-        >
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
+            First token within (ms)
+          </span>
           <Input
-            type="number"
+            aria-label="First-token timeout in ms"
             inputMode="numeric"
-            min={GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS}
-            max={GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS}
-            aria-label="First-token timeout in milliseconds"
             placeholder="None"
             value={draft.ttftTimeoutMsText}
             error={Boolean(errors.ttftTimeoutMs)}
-            onChange={handleTtftTimeoutChange}
+            onChange={handleTtftChange}
           />
-        </ConfigField>
+          {errors.ttftTimeoutMs ? (
+            <FormError message={errors.ttftTimeoutMs} />
+          ) : null}
+        </div>
 
-        <ConfigField label="Same-target retries" error={errors.retries}>
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
-            aria-label="Same-target retries"
-            placeholder="0"
-            value={draft.retriesText}
-            error={Boolean(errors.retries)}
-            onChange={handleRetriesChange}
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
+            Same-target retries
+          </span>
+          <div className="flex h-8 items-center gap-1">
+            <IconButton
+              type="button"
+              icon={Minus}
+              label="Fewer retries"
+              variant="outline"
+              size="sm"
+              disabled={draft.retries <= 0}
+              onClick={handleDecrementRetries}
+            />
+            <span className="w-7 text-center font-mono text-sm">
+              {draft.retries}
+            </span>
+            <IconButton
+              type="button"
+              icon={Plus}
+              label="More retries"
+              variant="outline"
+              size="sm"
+              disabled={draft.retries >= GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
+              onClick={handleIncrementRetries}
+            />
+          </div>
+          {errors.retries ? <FormError message={errors.retries} /> : null}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label className="text-muted-foreground text-xs" htmlFor={codesInputId}>
+          Retry or fall back on
+        </label>
+        <label
+          htmlFor={codesInputId}
+          className="border-input bg-background focus-within:border-ring focus-within:ring-ring flex min-h-8 cursor-text flex-wrap items-center gap-1.5 rounded-md border px-1.5 py-1 focus-within:ring-1"
+        >
+          {draft.fallbackOn.map((code) => (
+            <StatusCodeTag key={code} code={code} onRemove={handleRemoveCode} />
+          ))}
+          <input
+            id={codesInputId}
+            className="text-foreground placeholder:text-muted-foreground h-5 min-w-16 flex-1 border-0 bg-transparent px-0.5 font-mono text-sm outline-none placeholder:font-sans"
+            value={codeDraft}
+            onChange={handleCodeDraftChange}
+            onKeyDown={handleCodeKeyDown}
+            onBlur={handleCodeBlur}
+            placeholder={
+              draft.fallbackOn.length > 0
+                ? "Add code"
+                : "Type a code like 429 or 5xx, then Enter"
+            }
+            aria-label="Add a status code, press Enter"
+            autoComplete="off"
           />
-        </ConfigField>
+        </label>
+        {errors.fallbackStatusCodes ? (
+          <FormError message={errors.fallbackStatusCodes} />
+        ) : null}
       </div>
 
       <p className="text-muted-foreground text-xs">
-        First-token timeout applies to streaming requests only and is skipped on
-        the final fallback attempt. Retries use exponential backoff and honor
-        Retry-After up to 5s.
+        First-token timeout is for streaming and skipped on the last fallback.
+        Retries back off exponentially and honor Retry-After up to 5 s.
       </p>
-
-      <ConfigField
-        label="Fallback status codes"
-        description="Comma-separated HTTP status codes (400–599) that trigger retry or fallback. Leave blank for defaults (401, 402, 403, 408, 429, 5xx)."
-        error={errors.fallbackStatusCodes}
-      >
-        <Input
-          aria-label="Fallback status codes"
-          placeholder="408, 429, 500, 502, 503, 529"
-          value={draft.fallbackStatusCodesText}
-          error={Boolean(errors.fallbackStatusCodes)}
-          onChange={handleFallbackStatusCodesChange}
-        />
-      </ConfigField>
     </div>
   );
 }
 
-function HeadersTabPanel({
-  draft,
-  errors,
-  onFieldChange,
-  onSetHeadersChange,
+function StatusCodeTag({
+  code,
+  onRemove,
 }: {
-  draft: VirtualModelConfigDraft;
-  errors: VirtualModelConfigDraftErrors;
-  onFieldChange: (field: TextDraftField, value: string) => void;
-  onSetHeadersChange: (nextRows: VirtualModelHeaderDraftRow[]) => void;
+  code: string;
+  onRemove: (code: string) => void;
 }) {
-  const canAddHeader =
-    draft.setHeaders.length < GATEWAY_VIRTUAL_MODEL_MAX_HEADERS;
-
-  const handleAddHeader = () => {
-    if (!canAddHeader) return;
-    onSetHeadersChange([
-      ...draft.setHeaders,
-      { id: crypto.randomUUID(), name: "", value: "" },
-    ]);
+  const handleRemove = () => {
+    onRemove(code);
   };
 
-  const handleUpdateHeader = (
+  return <Tag text={code} remove={{ onRemove: handleRemove }} />;
+}
+
+function HeaderRulesSection({
+  rules,
+  error,
+  onChange,
+}: {
+  rules: VirtualModelHeaderRuleDraft[];
+  error?: string;
+  onChange: (nextRules: VirtualModelHeaderRuleDraft[]) => void;
+}) {
+  const canAdd = rules.length < GATEWAY_VIRTUAL_MODEL_MAX_HEADERS;
+
+  const handlePatch = (
     id: string,
-    field: "name" | "value",
-    value: string,
+    patch: Partial<VirtualModelHeaderRuleDraft>,
   ) => {
-    onSetHeadersChange(
-      draft.setHeaders.map((row) =>
-        row.id === id ? { ...row, [field]: value } : row,
-      ),
+    onChange(
+      rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)),
     );
   };
 
-  const handleRemoveHeaderRow = (id: string) => {
-    onSetHeadersChange(draft.setHeaders.filter((row) => row.id !== id));
+  const handleDelete = (id: string) => {
+    onChange(rules.filter((rule) => rule.id !== id));
   };
 
-  const handleRemoveHeadersTextChange = (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    onFieldChange("removeHeadersText", event.target.value);
-  };
-
-  const handleForwardHeadersTextChange = (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    onFieldChange("forwardHeadersText", event.target.value);
+  const handleAdd = () => {
+    if (!canAdd) return;
+    onChange([
+      ...rules,
+      { id: crypto.randomUUID(), op: "set", name: "", value: "" },
+    ]);
   };
 
   return (
-    <div className="flex flex-col gap-3 pt-3">
-      <p className="text-muted-foreground text-xs">
-        Non-secret headers only (stored in virtual model config). Auth headers,
-        credentials, framing headers, and Langfuse control headers are blocked.
-      </p>
-
-      <ConfigField label="Set headers" error={errors.setHeaders}>
-        <div className="flex flex-col gap-2">
-          {draft.setHeaders.map((row) => (
-            <HeaderOverrideRow
-              key={row.id}
-              row={row}
-              onUpdate={handleUpdateHeader}
-              onRemove={handleRemoveHeaderRow}
-            />
-          ))}
-          {canAddHeader ? (
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                icon={Plus}
-                text="Add header"
-                onClick={handleAddHeader}
-              />
-            </div>
-          ) : null}
+    <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
+      {rules.map((rule) => (
+        <HeaderRuleRow
+          key={rule.id}
+          rule={rule}
+          onPatch={handlePatch}
+          onDelete={handleDelete}
+        />
+      ))}
+      {error ? <FormError message={error} /> : null}
+      {canAdd ? (
+        <div className="flex">
+          <Button
+            type="button"
+            text="Add header"
+            icon={Plus}
+            variant="ghost"
+            size="sm"
+            onClick={handleAdd}
+          />
         </div>
-      </ConfigField>
-
-      <ConfigField
-        label="Remove headers"
-        description="Comma-separated headers to strip before signing and sending upstream."
-        error={errors.removeHeaders}
-      >
-        <Input
-          aria-label="Remove headers"
-          placeholder="anthropic-beta"
-          value={draft.removeHeadersText}
-          error={Boolean(errors.removeHeaders)}
-          onChange={handleRemoveHeadersTextChange}
-        />
-      </ConfigField>
-
-      <ConfigField
-        label="Forward caller headers"
-        description="Comma-separated allowlist of additional caller headers to forward upstream."
-        error={errors.forwardHeaders}
-      >
-        <Input
-          aria-label="Forward caller headers"
-          placeholder="x-tenant-id, x-correlation-id"
-          value={draft.forwardHeadersText}
-          error={Boolean(errors.forwardHeaders)}
-          onChange={handleForwardHeadersTextChange}
-        />
-      </ConfigField>
+      ) : null}
+      <p className="text-muted-foreground text-xs">
+        Non-secret headers only. Auth, credential, framing, and Langfuse control
+        headers are blocked.
+      </p>
     </div>
   );
 }
 
-function HeaderOverrideRow({
-  row,
-  onUpdate,
-  onRemove,
+function HeaderRuleRow({
+  rule,
+  onPatch,
+  onDelete,
 }: {
-  row: VirtualModelHeaderDraftRow;
-  onUpdate: (id: string, field: "name" | "value", value: string) => void;
-  onRemove: (id: string) => void;
+  rule: VirtualModelHeaderRuleDraft;
+  onPatch: (id: string, patch: Partial<VirtualModelHeaderRuleDraft>) => void;
+  onDelete: (id: string) => void;
 }) {
+  const handleOpChange = (op: VirtualModelHeaderRuleOp) => {
+    onPatch(rule.id, { op });
+  };
+
   const handleNameChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onUpdate(row.id, "name", event.target.value);
+    onPatch(rule.id, { name: event.target.value });
   };
 
   const handleValueChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onUpdate(row.id, "value", event.target.value);
+    onPatch(rule.id, { value: event.target.value });
   };
 
   const handleRemove = () => {
-    onRemove(row.id);
+    onDelete(rule.id);
   };
 
   return (
     <div className="flex items-center gap-2">
+      <div className="w-28 shrink-0">
+        <SelectInput<VirtualModelHeaderRuleOp>
+          aria-label="Header action"
+          value={rule.op}
+          options={HEADER_OP_OPTIONS}
+          placeholder="Action"
+          emptyMessage="No actions"
+          noCapture
+          onValueChange={handleOpChange}
+        />
+      </div>
       <div className="min-w-0 flex-1">
         <Input
           aria-label="Header name"
-          placeholder="anthropic-beta"
-          value={row.name}
+          placeholder={HEADER_NAME_PLACEHOLDERS[rule.op]}
+          value={rule.name}
           onChange={handleNameChange}
         />
       </div>
-      <div className="min-w-0 flex-1">
-        <Input
-          aria-label="Header value"
-          placeholder="context-1m-2025-08-07"
-          value={row.value}
-          onChange={handleValueChange}
-        />
-      </div>
+      {rule.op === "set" ? (
+        <div className="min-w-0 flex-1">
+          <Input
+            aria-label="Header value"
+            placeholder="value"
+            value={rule.value}
+            onChange={handleValueChange}
+          />
+        </div>
+      ) : null}
       <IconButton
         type="button"
         icon={Trash2}
-        label="Remove header"
-        variant="plain"
+        label="Delete header rule"
+        variant="ghost"
         size="sm"
         onClick={handleRemove}
       />

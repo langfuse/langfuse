@@ -1,28 +1,38 @@
 import {
+  GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS,
+  GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelJsonValue,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
-import type { VirtualModelConfigDraft } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
+import type {
+  VirtualModelBodyRuleDraft,
+  VirtualModelConfigDraft,
+  VirtualModelHeaderRuleDraft,
+} from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
+
+const FORBIDDEN_PATH_SEGMENTS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 export type VirtualModelConfigDraftErrors = {
-  defaultParams?: string;
-  overrideParams?: string;
-  dropParams?: string;
+  body?: string;
   timeoutMs?: string;
   ttftTimeoutMs?: string;
   retries?: string;
   fallbackStatusCodes?: string;
-  setHeaders?: string;
-  removeHeaders?: string;
-  forwardHeaders?: string;
+  headers?: string;
 };
 
 export type ParsedVirtualModelConfigDraft = {
   config: GatewayVirtualModelConfig | undefined;
   errors: VirtualModelConfigDraftErrors;
   hasErrors: boolean;
-  configuredCount: number;
+  hasOverrides: boolean;
 };
 
 export function parseVirtualModelConfigDraft(
@@ -30,17 +40,10 @@ export function parseVirtualModelConfigDraft(
 ): ParsedVirtualModelConfigDraft {
   const errors: VirtualModelConfigDraftErrors = {};
 
-  const defaultParams = parseJsonObjectField(
-    draft.defaultParamsText,
-    "defaultParams",
+  const { defaultParams, overrideParams, dropParams } = parseBodyRules(
+    draft.bodyRules,
     errors,
   );
-  const overrideParams = parseJsonObjectField(
-    draft.overrideParamsText,
-    "overrideParams",
-    errors,
-  );
-  const dropParams = splitList(draft.dropParamsText);
   const timeoutMs = parseOptionalInteger(
     draft.timeoutMsText,
     "timeoutMs",
@@ -51,14 +54,8 @@ export function parseVirtualModelConfigDraft(
     "ttftTimeoutMs",
     errors,
   );
-  const retries = parseOptionalInteger(draft.retriesText, "retries", errors);
-  const fallbackStatusCodes = parseStatusCodes(
-    draft.fallbackStatusCodesText,
-    errors,
-  );
-  const setHeaders = parseSetHeaders(draft.setHeaders, errors);
-  const removeHeaders = splitList(draft.removeHeadersText);
-  const forwardHeaders = splitList(draft.forwardHeadersText);
+  const fallbackStatusCodes = parseFallbackTags(draft.fallbackOn, errors);
+  const headers = parseHeaderRules(draft.headerRules, errors);
 
   const candidate: Record<string, unknown> = {
     ...(defaultParams ? { defaultParams } : {}),
@@ -66,19 +63,9 @@ export function parseVirtualModelConfigDraft(
     ...(dropParams.length > 0 ? { dropParams } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
-    ...(retries !== undefined ? { retries } : {}),
-    ...(fallbackStatusCodes && fallbackStatusCodes.length > 0
-      ? { fallbackStatusCodes }
-      : {}),
-    ...(setHeaders || removeHeaders.length > 0 || forwardHeaders.length > 0
-      ? {
-          headers: {
-            ...(setHeaders ? { set: setHeaders } : {}),
-            ...(removeHeaders.length > 0 ? { remove: removeHeaders } : {}),
-            ...(forwardHeaders.length > 0 ? { forward: forwardHeaders } : {}),
-          },
-        }
-      : {}),
+    ...(draft.retries > 0 ? { retries: draft.retries } : {}),
+    ...(fallbackStatusCodes ? { fallbackStatusCodes } : {}),
+    ...(headers ? { headers } : {}),
   };
 
   const parsed = GatewayVirtualModelConfigSchema.safeParse(candidate);
@@ -94,34 +81,135 @@ export function parseVirtualModelConfigDraft(
       ? parsed.data
       : undefined;
 
-  const configuredCount = countConfiguredSections(draft);
-  return { config, errors, hasErrors, configuredCount };
+  return {
+    config,
+    errors,
+    hasErrors,
+    hasOverrides: hasConfiguredOverrides(draft),
+  };
 }
 
-function parseJsonObjectField(
-  raw: string,
-  field: "defaultParams" | "overrideParams",
+function hasConfiguredOverrides(draft: VirtualModelConfigDraft): boolean {
+  return (
+    draft.bodyRules.length > 0 ||
+    draft.headerRules.length > 0 ||
+    draft.timeoutMsText.trim().length > 0 ||
+    draft.ttftTimeoutMsText.trim().length > 0 ||
+    draft.retries > 0 ||
+    !isDefaultFallbackTags(draft.fallbackOn)
+  );
+}
+
+function isDefaultFallbackTags(tags: readonly string[]): boolean {
+  return (
+    tags.length === GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS.length &&
+    GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS.every(
+      (code, index) => tags[index] === code,
+    )
+  );
+}
+
+function parseBodyRules(
+  rules: readonly VirtualModelBodyRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
-): Record<string, GatewayVirtualModelJsonValue> | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    errors[field] = "Must be valid JSON";
-    return undefined;
+): {
+  defaultParams?: Record<string, GatewayVirtualModelJsonValue>;
+  overrideParams?: Record<string, GatewayVirtualModelJsonValue>;
+  dropParams: string[];
+} {
+  const defaultParams: Record<string, GatewayVirtualModelJsonValue> = {};
+  const overrideParams: Record<string, GatewayVirtualModelJsonValue> = {};
+  const dropParams: string[] = [];
+
+  for (const rule of rules) {
+    const path = rule.path.trim();
+    const rawValue = rule.value.trim();
+    if (!path && !rawValue) continue;
+    if (!path) {
+      if (!errors.body) errors.body = "Parameter path is required";
+      continue;
+    }
+    if (rule.op === "remove") {
+      dropParams.push(path);
+      continue;
+    }
+    if (!rawValue) {
+      if (!errors.body) errors.body = `Enter a JSON value for ${path}`;
+      continue;
+    }
+    let parsedValue: unknown;
+    try {
+      parsedValue = JSON.parse(rawValue);
+    } catch {
+      if (!errors.body) {
+        errors.body = `Value for ${path} must be valid JSON (e.g. 4096 or "medium")`;
+      }
+      continue;
+    }
+    const targetMap = rule.op === "default" ? defaultParams : overrideParams;
+    const pathError = insertAtDotPath(
+      targetMap,
+      path,
+      parsedValue as GatewayVirtualModelJsonValue,
+    );
+    if (pathError && !errors.body) {
+      errors.body = pathError;
+    }
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    errors[field] = 'Must be a JSON object (e.g. {"temperature": 0})';
-    return undefined;
+
+  return {
+    defaultParams:
+      Object.keys(defaultParams).length > 0 ? defaultParams : undefined,
+    overrideParams:
+      Object.keys(overrideParams).length > 0 ? overrideParams : undefined,
+    dropParams,
+  };
+}
+
+function insertAtDotPath(
+  root: Record<string, GatewayVirtualModelJsonValue>,
+  path: string,
+  value: GatewayVirtualModelJsonValue,
+): string | null {
+  const segments = path.split(".");
+  if (
+    segments.some(
+      (segment) =>
+        segment.length === 0 ||
+        /\s/.test(segment) ||
+        segment.includes("[") ||
+        segment.includes("]") ||
+        FORBIDDEN_PATH_SEGMENTS.has(segment),
+    )
+  ) {
+    return `Invalid parameter path: ${path}`;
   }
-  return parsed as Record<string, GatewayVirtualModelJsonValue>;
+  let current = root;
+  for (let index = 0; index < segments.length - 1; index++) {
+    const segment = segments[index]!;
+    const existing = current[segment];
+    if (existing === undefined) {
+      const next: Record<string, GatewayVirtualModelJsonValue> = {};
+      current[segment] = next;
+      current = next;
+    } else if (
+      existing !== null &&
+      typeof existing === "object" &&
+      !Array.isArray(existing)
+    ) {
+      current = existing;
+    } else {
+      return `Conflicting rules for parameter path: ${path}`;
+    }
+  }
+  const leaf = segments[segments.length - 1]!;
+  current[leaf] = value;
+  return null;
 }
 
 function parseOptionalInteger(
   raw: string,
-  field: "timeoutMs" | "ttftTimeoutMs" | "retries",
+  field: "timeoutMs" | "ttftTimeoutMs",
   errors: VirtualModelConfigDraftErrors,
 ): number | undefined {
   const trimmed = raw.trim();
@@ -133,54 +221,76 @@ function parseOptionalInteger(
   return Number.parseInt(trimmed, 10);
 }
 
-function parseStatusCodes(
-  raw: string,
+function parseFallbackTags(
+  tags: readonly string[],
   errors: VirtualModelConfigDraftErrors,
 ): number[] | undefined {
-  const tokens = splitList(raw);
-  if (tokens.length === 0) return undefined;
-  const codes: number[] = [];
-  for (const token of tokens) {
-    if (!/^\d{3}$/.test(token)) {
-      errors.fallbackStatusCodes = `Invalid HTTP status code: ${token}`;
+  if (isDefaultFallbackTags(tags)) return undefined;
+  if (tags.length === 0) {
+    errors.fallbackStatusCodes =
+      "Add at least one status code or reset to defaults";
+    return undefined;
+  }
+  const codes = new Set<number>();
+  for (const raw of tags) {
+    const token = raw.trim().toLowerCase();
+    if (token === "5xx") {
+      for (const code of GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES) {
+        codes.add(code);
+      }
+      continue;
+    }
+    if (!/^[45]\d{2}$/.test(token)) {
+      errors.fallbackStatusCodes = `Invalid HTTP status code: ${raw}`;
       return undefined;
     }
-    codes.push(Number.parseInt(token, 10));
+    codes.add(Number.parseInt(token, 10));
   }
-  return codes;
+  return [...codes].sort((a, b) => a - b);
 }
 
-function parseSetHeaders(
-  rows: VirtualModelConfigDraft["setHeaders"],
+function parseHeaderRules(
+  rules: readonly VirtualModelHeaderRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
-): Record<string, string> | undefined {
-  const nonEmpty = rows.filter(
-    (row) => row.name.trim().length > 0 || row.value.length > 0,
-  );
-  if (nonEmpty.length === 0) return undefined;
+):
+  | { set?: Record<string, string>; remove?: string[]; forward?: string[] }
+  | undefined {
+  const set: Record<string, string> = {};
+  const seenSet = new Set<string>();
+  const remove: string[] = [];
+  const forward: string[] = [];
 
-  // Catch case-insensitive duplicates before mapping into a plain object;
-  // GatewayVirtualModelConfigSchema validates header name/value rules.
-  const result: Record<string, string> = {};
-  const seen = new Set<string>();
-  for (const row of nonEmpty) {
-    const trimmedName = row.name.trim();
-    const lower = trimmedName.toLowerCase();
-    if (trimmedName && seen.has(lower)) {
-      errors.setHeaders = `Duplicate header name: ${trimmedName}`;
-      return undefined;
+  for (const rule of rules) {
+    const name = rule.name.trim();
+    if (!name && !rule.value) continue;
+    if (!name) {
+      if (!errors.headers) errors.headers = "Header name is required";
+      continue;
     }
-    if (trimmedName) seen.add(lower);
-    result[trimmedName] = row.value;
+    if (rule.op === "set") {
+      const lower = name.toLowerCase();
+      if (seenSet.has(lower)) {
+        if (!errors.headers) errors.headers = `Duplicate header name: ${name}`;
+        continue;
+      }
+      seenSet.add(lower);
+      set[name] = rule.value;
+    } else if (rule.op === "remove") {
+      remove.push(name);
+    } else {
+      forward.push(name);
+    }
   }
-  return result;
-}
 
-function splitList(raw: string): string[] {
-  return raw
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+  const hasAny =
+    Object.keys(set).length > 0 || remove.length > 0 || forward.length > 0;
+  if (!hasAny) return undefined;
+
+  return {
+    ...(Object.keys(set).length > 0 ? { set } : {}),
+    ...(remove.length > 0 ? { remove } : {}),
+    ...(forward.length > 0 ? { forward } : {}),
+  };
 }
 
 function assignSchemaIssue(
@@ -189,12 +299,13 @@ function assignSchemaIssue(
   errors: VirtualModelConfigDraftErrors,
 ) {
   const root = path[0];
-  if (root === "defaultParams" && !errors.defaultParams) {
-    errors.defaultParams = message;
-  } else if (root === "overrideParams" && !errors.overrideParams) {
-    errors.overrideParams = message;
-  } else if (root === "dropParams" && !errors.dropParams) {
-    errors.dropParams = message;
+  if (
+    (root === "defaultParams" ||
+      root === "overrideParams" ||
+      root === "dropParams") &&
+    !errors.body
+  ) {
+    errors.body = message;
   } else if (root === "timeoutMs" && !errors.timeoutMs) {
     errors.timeoutMs = message;
   } else if (root === "ttftTimeoutMs" && !errors.ttftTimeoutMs) {
@@ -203,35 +314,7 @@ function assignSchemaIssue(
     errors.retries = message;
   } else if (root === "fallbackStatusCodes" && !errors.fallbackStatusCodes) {
     errors.fallbackStatusCodes = message;
-  } else if (root === "headers") {
-    const sub = path[1];
-    if (sub === "set" && !errors.setHeaders) {
-      errors.setHeaders = message;
-    } else if (sub === "remove" && !errors.removeHeaders) {
-      errors.removeHeaders = message;
-    } else if (sub === "forward" && !errors.forwardHeaders) {
-      errors.forwardHeaders = message;
-    }
+  } else if (root === "headers" && !errors.headers) {
+    errors.headers = message;
   }
-}
-
-function countConfiguredSections(draft: VirtualModelConfigDraft): number {
-  let count = 0;
-  if (draft.defaultParamsText.trim().length > 0) count += 1;
-  if (draft.overrideParamsText.trim().length > 0) count += 1;
-  if (draft.dropParamsText.trim().length > 0) count += 1;
-  if (draft.timeoutMsText.trim().length > 0) count += 1;
-  if (draft.ttftTimeoutMsText.trim().length > 0) count += 1;
-  if (draft.retriesText.trim().length > 0) count += 1;
-  if (draft.fallbackStatusCodesText.trim().length > 0) count += 1;
-  if (
-    draft.setHeaders.some(
-      (row) => row.name.trim().length > 0 || row.value.length > 0,
-    )
-  ) {
-    count += 1;
-  }
-  if (draft.removeHeadersText.trim().length > 0) count += 1;
-  if (draft.forwardHeadersText.trim().length > 0) count += 1;
-  return count;
 }

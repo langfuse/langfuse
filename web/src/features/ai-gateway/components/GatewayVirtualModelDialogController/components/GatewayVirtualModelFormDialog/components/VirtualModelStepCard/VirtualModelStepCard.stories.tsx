@@ -30,6 +30,7 @@ const meta = preview.meta({
   args: {
     modelOptions: SAMPLE_OPTIONS,
     onChange: fn(),
+    onToggleTargetOverrides: fn(),
     onMoveUp: fn(),
     onMoveDown: fn(),
     onRemoveStep: fn(),
@@ -59,14 +60,20 @@ export const SinglePrimaryTarget = meta.story({
 
 const bedrockFallbackDraft = {
   ...emptyVirtualModelConfigDraft(),
-  dropParamsText: "thinking, output_config",
-  removeHeadersText: "anthropic-beta",
+  bodyRules: [
+    { id: "r1", op: "default" as const, path: "max_tokens", value: "4096" },
+    { id: "r2", op: "remove" as const, path: "thinking", value: "" },
+  ],
+  headerRules: [
+    { id: "h1", op: "remove" as const, name: "anthropic-beta", value: "" },
+  ],
 };
 
-export const WeightedFallbackWithTargetOverrides = meta.story({
+export const WeightedStepWithOverridesOpen = meta.story({
   args: {
     stepIndex: 1,
     totalSteps: 2,
+    openTargetIndex: 1,
     step: {
       strategy: "weighted",
       targets: [

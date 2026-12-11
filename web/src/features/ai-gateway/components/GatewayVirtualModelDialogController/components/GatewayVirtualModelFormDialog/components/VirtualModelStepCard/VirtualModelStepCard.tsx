@@ -1,5 +1,11 @@
 import { type ChangeEvent } from "react";
-import { ChevronDown, ChevronUp, Trash2, X } from "@langfuse/icons";
+import {
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -49,8 +55,10 @@ export type VirtualModelStepCardProps = {
   modelOptions: readonly VirtualModelSelectableOption[];
   targetErrors?: Readonly<Record<number, string>>;
   targetConfigStates?: readonly ParsedVirtualModelConfigDraft[];
+  openTargetIndex?: number | null;
   errorMessage?: string;
   onChange: (nextStep: VirtualModelStepDraft) => void;
+  onToggleTargetOverrides?: (targetIndex: number) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onRemoveStep: () => void;
@@ -63,8 +71,10 @@ export function VirtualModelStepCard({
   modelOptions,
   targetErrors,
   targetConfigStates,
+  openTargetIndex = null,
   errorMessage,
   onChange,
+  onToggleTargetOverrides,
   onMoveUp,
   onMoveDown,
   onRemoveStep,
@@ -243,7 +253,7 @@ export function VirtualModelStepCard({
                 <span className="text-muted-foreground w-24 text-left text-xs">
                   Traffic
                 </span>
-                <span className="w-6 shrink-0" aria-hidden />
+                <span className="w-14 shrink-0" aria-hidden />
               </div>
             ) : null}
 
@@ -255,6 +265,7 @@ export function VirtualModelStepCard({
                   targetCount={step.targets.length}
                   target={target}
                   isWeightedSplit={isWeightedSplit}
+                  isOverridesOpen={openTargetIndex === targetIndex}
                   optionByValue={optionByValue}
                   selectOptions={selectOptions}
                   selectedKeys={selectedKeys}
@@ -264,6 +275,7 @@ export function VirtualModelStepCard({
                   onModelChange={handleTargetModelChange}
                   onWeightChange={handleWeightChange}
                   onConfigChange={handleTargetConfigChange}
+                  onToggleOverrides={onToggleTargetOverrides}
                   onRemoveTarget={handleRemoveTarget}
                 />
               ))}
@@ -298,6 +310,7 @@ function VirtualModelTargetRow({
   targetCount,
   target,
   isWeightedSplit,
+  isOverridesOpen,
   optionByValue,
   selectOptions,
   selectedKeys,
@@ -307,12 +320,14 @@ function VirtualModelTargetRow({
   onModelChange,
   onWeightChange,
   onConfigChange,
+  onToggleOverrides,
   onRemoveTarget,
 }: {
   targetIndex: number;
   targetCount: number;
   target: VirtualModelStepTargetDraft;
   isWeightedSplit: boolean;
+  isOverridesOpen: boolean;
   optionByValue: ReadonlyMap<string, VirtualModelSelectableOption>;
   selectOptions: Array<{
     value: string;
@@ -330,6 +345,7 @@ function VirtualModelTargetRow({
     targetIndex: number,
     nextDraft: VirtualModelConfigDraft,
   ) => void;
+  onToggleOverrides?: (targetIndex: number) => void;
   onRemoveTarget: (targetIndex: number) => void;
 }) {
   const currentValue =
@@ -358,12 +374,20 @@ function VirtualModelTargetRow({
       ]
     : rowOptions;
 
+  const hasOverrides = configState?.hasOverrides ?? false;
+  const hasConfigError = configState?.hasErrors ?? false;
+  const showDot = (hasOverrides || hasConfigError) && !isOverridesOpen;
+
   const handleModelValueChange = (value: string) => {
     onModelChange(targetIndex, value);
   };
 
   const handleWeightInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     onWeightChange(targetIndex, event.target.value);
+  };
+
+  const handleToggleClick = () => {
+    onToggleOverrides?.(targetIndex);
   };
 
   const handleRemoveClick = () => {
@@ -375,7 +399,7 @@ function VirtualModelTargetRow({
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="group/target flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <SelectInput
@@ -391,41 +415,72 @@ function VirtualModelTargetRow({
         </div>
 
         {isWeightedSplit ? (
-          <>
-            <div className="flex w-24 shrink-0 items-center gap-1">
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={targetCount === 2 ? 99 : 100}
-                step={1}
-                aria-label={`Traffic percentage for model ${targetIndex + 1}`}
-                value={target.weight === 0 ? "" : String(target.weight)}
-                onChange={handleWeightInputChange}
-                error={Boolean(weightSumError)}
-              />
-              <span className="text-muted-foreground shrink-0 text-xs">%</span>
-            </div>
-            <IconButton
-              type="button"
-              icon={X}
-              label="Remove model from step"
-              variant="plain"
-              size="sm"
-              onClick={handleRemoveClick}
+          <div className="flex w-24 shrink-0 items-center gap-1">
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={targetCount === 2 ? 99 : 100}
+              step={1}
+              aria-label={`Traffic percentage for model ${targetIndex + 1}`}
+              value={target.weight === 0 ? "" : String(target.weight)}
+              onChange={handleWeightInputChange}
+              error={Boolean(weightSumError)}
             />
-          </>
+            <span className="text-muted-foreground shrink-0 text-xs">%</span>
+          </div>
+        ) : null}
+
+        <div
+          className={
+            hasOverrides || hasConfigError || isOverridesOpen
+              ? "relative flex shrink-0 items-center opacity-100 transition-opacity"
+              : "relative flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/target:opacity-100 group-hover/target:opacity-100"
+          }
+        >
+          <IconButton
+            type="button"
+            icon={SlidersHorizontal}
+            label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
+            variant={isOverridesOpen ? "subtle" : "ghost"}
+            size="sm"
+            onClick={handleToggleClick}
+          />
+          {showDot ? (
+            <span
+              aria-hidden
+              className={
+                hasConfigError
+                  ? "bg-destructive pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
+                  : "bg-primary pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full"
+              }
+            />
+          ) : null}
+        </div>
+
+        {isWeightedSplit ? (
+          <IconButton
+            type="button"
+            icon={X}
+            label="Remove model from step"
+            variant="plain"
+            size="sm"
+            onClick={handleRemoveClick}
+          />
         ) : null}
       </div>
+
       {targetError ? <FormError message={targetError} /> : null}
-      <VirtualModelConfigEditor
-        title="Request configuration"
-        description="Parameters, timeouts, retries, and headers for this target."
-        draft={target.configDraft}
-        errors={configState?.errors ?? {}}
-        configuredCount={configState?.configuredCount ?? 0}
-        onChange={handleConfigDraftChange}
-      />
+
+      {isOverridesOpen ? (
+        <VirtualModelConfigEditor
+          draft={target.configDraft}
+          errors={configState?.errors ?? {}}
+          hasOverrides={hasOverrides}
+          onChange={handleConfigDraftChange}
+          onCollapse={handleToggleClick}
+        />
+      ) : null}
     </div>
   );
 }

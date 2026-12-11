@@ -8,73 +8,80 @@ const meta = preview.meta({
   component: VirtualModelConfigEditor,
   args: {
     onChange: fn(),
+    onCollapse: fn(),
   },
 });
 
-export const CollapsedEmpty = meta.story({
+export const RequestBodyOpen = meta.story({
   args: {
-    title: "Request configuration",
-    description: "Parameters, timeouts, retries, and headers for this target.",
-    draft: emptyVirtualModelConfigDraft(),
-    errors: {},
-    configuredCount: 0,
-    defaultExpanded: false,
-  },
-});
-
-export const ExpandedWithValues = meta.story({
-  args: {
-    title: "Request configuration",
-    description: "Parameters, timeouts, retries, and headers for this target.",
     draft: {
-      defaultParamsText: JSON.stringify({ max_tokens: 8192 }, null, 2),
-      overrideParamsText: JSON.stringify(
-        { output_config: { effort: "medium" } },
-        null,
-        2,
-      ),
-      dropParamsText: "thinking, tools[*].function.strict",
-      timeoutMsText: "30000",
-      ttftTimeoutMsText: "6000",
-      retriesText: "1",
-      fallbackStatusCodesText: "408, 429, 500, 502, 503, 529",
-      setHeaders: [
+      ...emptyVirtualModelConfigDraft(),
+      bodyRules: [
+        { id: "r1", op: "default", path: "max_tokens", value: "4096" },
         {
-          id: "h-1",
-          name: "anthropic-beta",
-          value: "context-1m-2025-08-07",
+          id: "r2",
+          op: "override",
+          path: "output_config.effort",
+          value: '"medium"',
         },
+        { id: "r3", op: "remove", path: "thinking", value: "" },
       ],
-      removeHeadersText: "",
-      forwardHeadersText: "x-tenant-id",
     },
     errors: {},
-    configuredCount: 9,
-    defaultExpanded: true,
+    hasOverrides: true,
+    defaultOpenSection: "body",
+  },
+});
+
+export const RetriesAndTimeoutsOpen = meta.story({
+  args: {
+    draft: {
+      ...emptyVirtualModelConfigDraft(),
+      timeoutMsText: "30000",
+      ttftTimeoutMsText: "6000",
+      retries: 2,
+      fallbackOn: ["408", "429", "5xx"],
+    },
+    errors: {},
+    hasOverrides: true,
+    defaultOpenSection: "retries",
+  },
+});
+
+export const HeadersOpen = meta.story({
+  args: {
+    draft: {
+      ...emptyVirtualModelConfigDraft(),
+      headerRules: [
+        { id: "h1", op: "set", name: "x-team", value: "platform" },
+        { id: "h2", op: "remove", name: "anthropic-beta", value: "" },
+        { id: "h3", op: "forward", name: "x-tenant-id", value: "" },
+      ],
+    },
+    errors: {},
+    hasOverrides: true,
+    defaultOpenSection: "headers",
   },
 });
 
 export const WithValidationErrors = meta.story({
   args: {
-    title: "Target overrides",
-    description:
-      "Overrides virtual model defaults for this specific model target.",
     draft: {
       ...emptyVirtualModelConfigDraft(),
-      defaultParamsText: '{"model": "gpt-5"}',
-      overrideParamsText: "{invalid",
-      dropParamsText: "stream",
+      bodyRules: [
+        { id: "r1", op: "override", path: "model", value: '"gpt-5"' },
+      ],
+      headerRules: [
+        { id: "h1", op: "set", name: "authorization", value: "Bearer x" },
+      ],
       timeoutMsText: "500",
-      setHeaders: [{ id: "h-1", name: "authorization", value: "Bearer x" }],
     },
     errors: {
-      defaultParams: 'The "model" parameter cannot be overridden',
-      overrideParams: "Must be valid JSON",
-      dropParams: 'The "stream" parameter cannot be dropped',
+      body: 'The "model" parameter cannot be overridden',
       timeoutMs: "Timeout must be at least 1000 ms",
-      setHeaders: "The authorization header cannot be overridden or forwarded",
+      headers: "The authorization header cannot be overridden or forwarded",
     },
-    configuredCount: 5,
-    defaultExpanded: true,
+    hasOverrides: true,
+    defaultOpenSection: "body",
   },
 });

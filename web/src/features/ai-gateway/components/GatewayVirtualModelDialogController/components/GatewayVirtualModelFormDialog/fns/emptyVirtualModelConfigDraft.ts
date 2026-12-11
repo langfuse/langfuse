@@ -1,33 +1,39 @@
-export type VirtualModelHeaderDraftRow = {
+import { GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+
+export type VirtualModelBodyRuleOp = "default" | "override" | "remove";
+
+export type VirtualModelBodyRuleDraft = {
   id: string;
+  op: VirtualModelBodyRuleOp;
+  path: string;
+  value: string;
+};
+
+export type VirtualModelHeaderRuleOp = "set" | "remove" | "forward";
+
+export type VirtualModelHeaderRuleDraft = {
+  id: string;
+  op: VirtualModelHeaderRuleOp;
   name: string;
   value: string;
 };
 
 export type VirtualModelConfigDraft = {
-  defaultParamsText: string;
-  overrideParamsText: string;
-  dropParamsText: string;
+  bodyRules: VirtualModelBodyRuleDraft[];
+  headerRules: VirtualModelHeaderRuleDraft[];
   timeoutMsText: string;
   ttftTimeoutMsText: string;
-  retriesText: string;
-  fallbackStatusCodesText: string;
-  setHeaders: VirtualModelHeaderDraftRow[];
-  removeHeadersText: string;
-  forwardHeadersText: string;
+  retries: number;
+  fallbackOn: string[];
 };
 
 export function emptyVirtualModelConfigDraft(): VirtualModelConfigDraft {
   return {
-    defaultParamsText: "",
-    overrideParamsText: "",
-    dropParamsText: "",
+    bodyRules: [],
+    headerRules: [],
     timeoutMsText: "",
     ttftTimeoutMsText: "",
-    retriesText: "",
-    fallbackStatusCodesText: "",
-    setHeaders: [],
-    removeHeadersText: "",
-    forwardHeadersText: "",
+    retries: 0,
+    fallbackOn: [...GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS],
   };
 }
