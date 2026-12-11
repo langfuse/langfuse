@@ -535,6 +535,7 @@ export default function ExperimentsTable({
     prefix: "Trace",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.traceItem,
+    compactRows,
   });
 
   // Observation-level item scores (scores on observations, observation_id IS NOT NULL)
@@ -558,6 +559,7 @@ export default function ExperimentsTable({
         : [],
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.observationItem,
+    compactRows,
   });
 
   // Experiment-level scores (direct dataset_run_id match)
@@ -580,6 +582,7 @@ export default function ExperimentsTable({
     prefix: "Experiment",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.experiment,
+    compactRows,
   });
 
   const availableMetricOptions = useMemo(

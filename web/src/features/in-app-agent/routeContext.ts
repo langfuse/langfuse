@@ -1,3 +1,4 @@
+// The route segments after /project/<id>; none on the project home.
 export function getInAppAgentProjectRoute(currentUrl: string):
   | {
       parsedUrl: URL;
@@ -17,7 +18,7 @@ export function getInAppAgentProjectRoute(currentUrl: string):
 
   if (
     projectSegmentIndex === -1 ||
-    rawPathSegments.length <= projectSegmentIndex + 2
+    rawPathSegments.length < projectSegmentIndex + 2
   ) {
     return undefined;
   }

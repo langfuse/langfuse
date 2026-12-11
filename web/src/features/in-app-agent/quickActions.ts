@@ -365,7 +365,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
 
 // Coarse section -> tab classifier for the quick-action picker.
 // getInAppAgentScreenContextDescription() in context.ts classifies the same
-// URL at entity granularity (for the banner and focused action sets).
+// URL at entity granularity (for the page tag and focused action sets).
 const QUICK_ACTION_CONTEXT_BY_PROJECT_SECTION: Record<
   string,
   InAppAgentQuickActionContext

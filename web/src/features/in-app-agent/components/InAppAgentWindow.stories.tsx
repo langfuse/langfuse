@@ -13,6 +13,7 @@ import {
   type InAppAgentWindowMessage,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { getInAppAgentQuickActionContext } from "@/src/features/in-app-agent/quickActions";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import {
@@ -722,7 +723,7 @@ const meta = preview.meta({
     onSubmitFeedback: fn(),
     quickActionContext: getInAppAgentQuickActionContext("/"),
     quickActionResetKey: "/",
-    screenContextDescription: { type: "page" as const },
+    pageContext: getInAppAgentAskPageContext("page"),
     showCloseButton: true,
   },
   render: (args) => <StatefulInAppAgentWindow {...args} />,
@@ -933,10 +934,73 @@ export const Empty = meta.story({
   },
 });
 
+/** The field names the page the assistant was opened on. */
+export const PageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("trace-list"),
+  },
+});
+
+export const PageTagLongName = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
+  },
+});
+
+/** Project home adds nothing beyond the project, so it has no tag. */
+export const NoPageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("home"),
+  },
+});
+
+/** After the first question the field keeps the page tag. */
+export const PageTagFollowUp = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency outliers",
+    pageContext: getInAppAgentAskPageContext(
+      "page",
+      "/project/project-1/annotation-queues",
+    ),
+    messages: [
+      {
+        id: "user-1",
+        role: "user",
+        content: { type: "text", text: "Why is this trace slow?" },
+      },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "It reranks 400 documents in a single call.",
+        },
+      },
+      {
+        id: "user-2",
+        role: "user",
+        content: { type: "text", text: "How did cost change this week?" },
+      },
+      {
+        id: "assistant-2",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "Model cost is up 8% on last week, driven by the reranker.",
+        },
+      },
+    ],
+  },
+});
+
 export const Conversation = meta.story({
   args: {
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "experimentRun" as const },
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
     messages: [
       {
         id: "user-1",
@@ -1100,7 +1164,7 @@ export const GroupedAssistantTurn = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "grouped-user",
@@ -1362,7 +1426,7 @@ export const MultiBlockAnswer = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "multiblock-user",
