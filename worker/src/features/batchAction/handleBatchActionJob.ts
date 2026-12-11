@@ -241,10 +241,12 @@ export const handleBatchActionJob = async (
       userId,
     } = batchActionEvent;
 
-    logger.info(
-      `Processing batch action ${actionId} in project ${projectId} requested by user ${userId ?? "unknown"}`,
-      { projectId, actionId, actorType: "USER", userId },
-    );
+    if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
+      logger.info(
+        `Processing batch action ${actionId} in project ${projectId} requested by user ${userId ?? "unknown"}`,
+        { projectId, actionId, actorType: "USER", userId },
+      );
+    }
 
     if (type === BatchActionType.Create && !targetId) {
       throw new Error(`Target ID is required for create action`);
