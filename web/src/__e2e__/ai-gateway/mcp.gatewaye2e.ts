@@ -12,7 +12,7 @@ import {
   withGatewayApiKey,
 } from "./gatewayE2eHarness";
 
-const PUBLIC_2026_MCP_URL = "https://docs.mcp.cloudflare.com/mcp";
+const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const MCP_2026_META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientCapabilities": {},
@@ -22,13 +22,13 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   const suite = setUpGatewayE2e();
 
   it(
-    "proxies a public 2026-07-28 MCP server, enforces disabled capabilities, and ingests a TOOL observation",
+    "proxies the Langfuse Docs 2026-07-28 MCP server, enforces disabled capabilities, and ingests a TOOL observation",
     async () => {
-      const serverName = `e2e-cf-docs-${randomBytes(3).toString("hex")}`;
+      const serverName = `e2e-lf-docs-${randomBytes(3).toString("hex")}`;
       const created = await suite.admin.caller.aiGateway.mcp.create({
         orgId: ORGANIZATION_ID,
         name: serverName,
-        url: PUBLIC_2026_MCP_URL,
+        url: LANGFUSE_DOCS_MCP_URL,
         disabledCapabilities: ["PROMPTS"],
       });
 
@@ -71,7 +71,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(legacyBody.error?.code).toBe(-32022);
           expect(legacyBody.error?.data?.supported).toEqual(["2026-07-28"]);
 
-          // 3. server/discover forwards live upstream response and strips disabled PROMPTS capability.
+          // 3. server/discover forwards the live Langfuse Docs MCP response with tools enabled.
           const discoverResponse = await postMcp(
             {
               jsonrpc: "2.0",
@@ -107,7 +107,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           };
           expect(promptsListBody.result?.prompts).toEqual([]);
 
-          // 5. tools/list returns real tools from https://docs.mcp.cloudflare.com/mcp.
+          // 5. tools/list returns real tools from https://langfuse.com/api/mcp.
           const toolsListResponse = await postMcp({
             jsonrpc: "2.0",
             id: 4,
@@ -120,11 +120,11 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           };
           expect(
             toolsListBody.result?.tools?.some(
-              (tool) => tool.name === "migrate_pages_to_workers_guide",
+              (tool) => tool.name === "getLangfuseOverview",
             ),
           ).toBe(true);
 
-          // 6. tools/call executes against the live MCP server and ingests a TOOL observation.
+          // 6. tools/call executes against https://langfuse.com/api/mcp and ingests a TOOL observation.
           const traceId = randomBytes(16).toString("hex");
           const parentSpanId = randomBytes(8).toString("hex");
           const toolCallResponse = await postMcp(
@@ -133,7 +133,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               id: 5,
               method: "tools/call",
               params: {
-                name: "migrate_pages_to_workers_guide",
+                name: "getLangfuseOverview",
                 arguments: {},
                 _meta: {
                   ...MCP_2026_META,
@@ -143,7 +143,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             },
             {
               "Mcp-Method": "tools/call",
-              "Mcp-Name": "migrate_pages_to_workers_guide",
+              "Mcp-Name": "getLangfuseOverview",
             },
           );
           expect(toolCallResponse.status).toBe(200);
@@ -158,7 +158,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           const toolCallBody = (await toolCallResponse.json()) as {
             result?: { content?: Array<{ type?: string; text?: string }> };
           };
-          expect(toolCallBody.result?.content?.[0]?.text).toContain("Workers");
+          expect(toolCallBody.result?.content?.[0]?.text).toContain("Langfuse");
 
           await waitForExpect(
             async () => {
@@ -171,18 +171,60 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               expect(observation).toBeTruthy();
               expect(observation?.traceId).toBe(traceId);
               expect(observation?.type).toBe("TOOL");
-              expect(observation?.name).toBe("migrate_pages_to_workers_guide");
+              expect(observation?.name).toBe("getLangfuseOverview");
               expect(
                 observation?.metadata?.["langfuse.gateway.api_key.id"],
               ).toBe(key.id);
               expect(
                 observation?.metadata?.["langfuse.gateway.mcp.server.name"],
               ).toBe(serverName);
-              expect(JSON.stringify(observation?.output)).toContain("Workers");
+              expect(JSON.stringify(observation?.output)).toContain("Langfuse");
             },
             90_000,
             POLL_INTERVAL_MS,
           );
+
+          // 7. Disabling TOOLS invalidates the resolve cache, strips tools from server/discover, and blocks tools/call.
+          await suite.admin.caller.aiGateway.mcp.update({
+            orgId: ORGANIZATION_ID,
+            id: created.id,
+            disabledCapabilities: ["TOOLS"],
+          });
+
+          const strippedDiscoverResponse = await postMcp(
+            {
+              jsonrpc: "2.0",
+              id: 6,
+              method: "server/discover",
+              params: { _meta: MCP_2026_META },
+            },
+            { "Mcp-Method": "server/discover" },
+          );
+          expect(strippedDiscoverResponse.status).toBe(200);
+          const strippedDiscoverBody =
+            (await strippedDiscoverResponse.json()) as {
+              result?: { capabilities?: Record<string, unknown> };
+            };
+          expect(
+            strippedDiscoverBody.result?.capabilities?.tools,
+          ).toBeUndefined();
+
+          const disabledToolCallResponse = await postMcp({
+            jsonrpc: "2.0",
+            id: 7,
+            method: "tools/call",
+            params: {
+              name: "getLangfuseOverview",
+              arguments: {},
+              _meta: MCP_2026_META,
+            },
+          });
+          expect(disabledToolCallResponse.status).toBe(200);
+          const disabledToolCallBody =
+            (await disabledToolCallResponse.json()) as {
+              error?: { code?: number };
+            };
+          expect(disabledToolCallBody.error?.code).toBe(-32601);
         });
       } finally {
         await suite.admin.caller.aiGateway.mcp.delete({
