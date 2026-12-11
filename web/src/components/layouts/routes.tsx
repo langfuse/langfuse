@@ -205,6 +205,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Reports",
+    featureFlag: "internalFeatures",
     label: <FeatureReleaseStatus status="internal" />,
     href: "/project/[projectId]/reports",
     icon: ClipboardPen,

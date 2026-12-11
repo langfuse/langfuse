@@ -45,11 +45,11 @@ async function prepare() {
   const { org, project, auth, publicKey } = await createOrgProjectAndApiKey();
   orgIds.push(org.id);
   const user = await prisma.user.create({
-    data: { email: `report-${randomUUID()}@example.com` },
+    data: { email: `report-${randomUUID()}@langfuse.com` },
   });
   userIds.push(user.id);
   const session = createSession({
-    user: { id: user.id },
+    user: { id: user.id, email: user.email },
     organizations: [
       {
         id: org.id,

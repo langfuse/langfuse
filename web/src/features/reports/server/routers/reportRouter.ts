@@ -1,3 +1,4 @@
+import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { InvalidRequestError, PayloadTooLargeError } from "@langfuse/shared";
 import { type ReportRevision } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
@@ -35,7 +36,13 @@ const viewInput = ref.extend({
   revision: ReportVersionSchema.optional(),
 });
 
-const project = protectedProjectProcedureWithoutTracing.input(projectInput);
+const project = protectedProjectProcedureWithoutTracing
+  .input(projectInput)
+  .use(({ ctx, next }) => {
+    if (!isInternalViewEnabled(ctx.session))
+      throw new TRPCError({ code: "FORBIDDEN" });
+    return next();
+  });
 const read = project.use(({ ctx, input, next }) => {
   throwIfNoProjectAccess({
     session: ctx.session,
