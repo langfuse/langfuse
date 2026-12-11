@@ -38,36 +38,34 @@ function IncludeCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
   const checked =
     required || (value !== null && table.selected.includes(value));
   return (
-    <Checkbox
-      aria-label={required ? `${label} (required)` : label}
-      checked={checked}
-      disabled={required}
-      onCheckedChange={
-        required || value === null
-          ? undefined
-          : (next) => table.onToggle(value, next === true)
-      }
-    />
+    <div className="flex items-center">
+      <Checkbox
+        aria-label={required ? `${label} (required)` : label}
+        checked={checked}
+        disabled={required}
+        onCheckedChange={
+          required || value === null
+            ? undefined
+            : (next) => table.onToggle(value, next === true)
+        }
+      />
+    </div>
   );
 }
 
 function FieldCountCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
-  return <span className="ml-auto">{fieldCount(row.original.columns)}</span>;
-}
-
-function ColumnsCell({ row }: CellContext<ExportFieldGroupRow, unknown>) {
   return (
-    <span className="block whitespace-normal">{row.original.columns}</span>
+    <span className="tabular-nums">{fieldCount(row.original.columns)}</span>
   );
 }
 
 const columns: ColumnDef<ExportFieldGroupRow>[] = [
   {
-    id: "include",
+    id: "select",
     header: "",
-    size: 40,
-    minSize: 40,
-    maxSize: 40,
+    size: 48,
+    minSize: 48,
+    maxSize: 48,
     enableResizing: false,
     cell: IncludeCell,
   },
@@ -79,14 +77,13 @@ const columns: ColumnDef<ExportFieldGroupRow>[] = [
     maxSize: 200,
     enableResizing: false,
   }),
-  {
-    id: "columns",
+  createTextTableColumn<ExportFieldGroupRow>({
+    accessorKey: "columns",
     header: "Columns",
     size: 480,
     minSize: 240,
     enableResizing: false,
-    cell: ColumnsCell,
-  },
+  }),
   {
     id: "fieldCount",
     header: "Fields",
@@ -111,14 +108,15 @@ export function ExportFieldGroupTable({
 }) {
   return (
     <ExportFieldGroupTableContext value={{ selected, onToggle }}>
-      <Table
-        tableName="export field groups"
-        columns={columns}
-        data={{ status: "success", data: rows }}
-        enableColumnResizing={false}
-        rowHeight="m"
-        topBorder={false}
-      />
+      <div className="px-2">
+        <Table
+          tableName="export field groups"
+          columns={columns}
+          data={{ status: "success", data: rows }}
+          enableColumnResizing={false}
+          topBorder={false}
+        />
+      </div>
     </ExportFieldGroupTableContext>
   );
 }

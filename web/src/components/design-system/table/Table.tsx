@@ -73,6 +73,10 @@ const rowHeightClasses = {
   l: "h-64",
 };
 
+function alignsToEnd(className?: string) {
+  return className?.split(/\s+/).includes("text-right") ?? false;
+}
+
 export function Table<TData extends object>({
   tableName,
   columns,
@@ -230,7 +234,13 @@ export function Table<TData extends object>({
                       )}
                       style={{ width: header.getSize() }}
                     >
-                      <div className="flex min-w-0 items-center select-none">
+                      <div
+                        className={clsx(
+                          "flex min-w-0 items-center select-none",
+                          alignsToEnd(column.headerClassName) &&
+                            "w-full justify-end",
+                        )}
+                      >
                         {!header.isPlaceholder && !isSortable && (
                           <span
                             className="truncate leading-normal"
@@ -447,6 +457,8 @@ export function Table<TData extends object>({
                           <div
                             className={clsx(
                               "flex min-w-0 items-center",
+                              alignsToEnd(column.cellClassName) &&
+                                "w-full justify-end",
                               rowHeight === "s" && "h-8",
                               rowHeight === "m" && "h-20",
                               rowHeight === "l" && "h-60",
