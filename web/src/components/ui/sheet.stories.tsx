@@ -8,7 +8,7 @@ import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button as TriggerButton } from "./button";
-import { IN_APP_AGENT_DOCK_WIDTH } from "@/src/features/in-app-agent/lib/inAppAgentDockWidth";
+import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./sheet";
 
 const meta = preview.meta({ component: SheetContent });
@@ -179,34 +179,25 @@ export const EscapeDismissesNestedMenu = meta.story({
   },
 });
 
-export const StopsAtDockedAssistant = meta.story({
-  name: "(Test) Right Sheet Stops at the Docked Assistant",
-  beforeEach: () => {
-    const root = document.documentElement;
-    root.style.setProperty(
-      "--in-app-agent-dock-width",
-      IN_APP_AGENT_DOCK_WIDTH,
-    );
-    return () => root.style.removeProperty("--in-app-agent-dock-width");
-  },
+export const StaysInsidePageArea = meta.story({
+  name: "(Test) Right Sheet Stays Inside the Page Area",
   render: () => (
-    <Sheet defaultOpen modal={false}>
-      <SheetContent className="sm:max-w-2xl">
-        <SheetHeader>
-          <SheetTitle>Setup</SheetTitle>
-        </SheetHeader>
-      </SheetContent>
-    </Sheet>
+    <PageAreaContext.Provider value={{ rightInsetPx: 400, isHidden: false }}>
+      <Sheet defaultOpen modal={false}>
+        <SheetContent className="sm:max-w-2xl">
+          <SheetHeader>
+            <SheetTitle>Setup</SheetTitle>
+          </SheetHeader>
+        </SheetContent>
+      </Sheet>
+    </PageAreaContext.Provider>
   ),
   play: async ({ canvasElement }) => {
-    const { documentElement, body } = canvasElement.ownerDocument;
-    const dockWidth =
-      parseFloat(IN_APP_AGENT_DOCK_WIDTH) *
-      parseFloat(getComputedStyle(documentElement).fontSize);
+    const { body } = canvasElement.ownerDocument;
     const sheet = await within(body).findByRole("dialog", { name: "Setup" });
     await waitFor(() => {
       const rect = sheet.getBoundingClientRect();
-      expect(Math.round(window.innerWidth - rect.right)).toBe(dockWidth);
+      expect(Math.round(window.innerWidth - rect.right)).toBe(400);
       expect(rect.left).toBeGreaterThanOrEqual(0);
     });
   },

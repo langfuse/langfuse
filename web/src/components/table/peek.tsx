@@ -16,6 +16,7 @@ import { urlSearchParamsToQuery } from "@/src/utils/navigation";
 import { PeekTableStateProvider } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { PeekHeader } from "@/src/components/table/peek/PeekHeader";
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { shouldIgnoreOutsideInteraction } from "@/src/utils/outside-interaction";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -250,6 +251,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     ),
   });
   const ignoredSelectors = props.peekEventOptions?.ignoredSelectors ?? [];
+  const pageArea = usePageArea();
 
   // Gate the first render on mount so we never paint the desktop sheet before
   // `useIsHandheld` resolves (which would flash the wrong shell on a mobile
@@ -279,10 +281,8 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     // Open is driven by row clicks / detail-page navigation; we only react to
     // close requests (Escape, swipe-down, click-outside, the close button).
     if (open) return;
-    // Hidden behind the full-page assistant, there is nothing on screen to
-    // dismiss.
-    if (document.documentElement.hasAttribute("data-in-app-agent-full-page"))
-      return;
+    // Hidden with the page, there is nothing on screen to dismiss.
+    if (pageArea.isHidden) return;
     // A stale URL parameter alone must not block dismissal.
     if (
       typeof router.query.sessionPeek === "string" &&
@@ -414,9 +414,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 "shadow-[-12px_0_32px_-16px_hsl(var(--foreground)/0.3)] dark:shadow-[-12px_0_32px_-16px_hsl(var(--background)/0.3)]",
                 "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-100 data-[state=open]:duration-100",
                 "has-[[data-peek-layout=review-navigation]]:min-w-[min(1120px,var(--peek-max-width))] has-[[data-peek-layout=review]]:min-w-[min(800px,var(--peek-max-width))]",
-                // The full-page assistant replaces the page content, this
-                // panel included.
-                "in-data-in-app-agent-full-page:hidden",
+                // The panel portals out of the page, so it hides with it
+                // explicitly.
+                pageArea.isHidden && "hidden",
                 panel.isResizing && "select-none",
               )}
             >

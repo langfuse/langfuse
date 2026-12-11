@@ -43,8 +43,8 @@ export function beginPeekResize(
   // Notified once per drag gesture that commits a widget width (not on
   // expand-commits or cancelled drags) — the hook's analytics seam.
   onWidthCommit?: (fraction: number) => void,
-  // Px between the panel's right edge and the viewport's (the docked
-  // assistant), so the handle stays under the pointer.
+  // Px between the panel's right edge and the viewport's, so the handle
+  // stays under the pointer.
   rightInsetPx = 0,
 ): () => void {
   // Only primary-button drags; the keyboard path handles the rest.

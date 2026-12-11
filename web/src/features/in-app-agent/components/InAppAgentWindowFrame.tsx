@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, Ref } from "react";
 
 import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { cn } from "@/src/utils/tailwind";
@@ -9,10 +9,15 @@ import { cn } from "@/src/utils/tailwind";
  */
 export function InAppAgentWindowFrame({
   layoutMode,
+  ref,
   children,
-}: PropsWithChildren<{ layoutMode: InAppAgentLayoutMode }>) {
+}: PropsWithChildren<{
+  layoutMode: InAppAgentLayoutMode;
+  ref?: Ref<HTMLElement>;
+}>) {
   return (
     <aside
+      ref={ref}
       // Using the assistant never dismisses a panel that closes on outside
       // interaction, such as the table peek.
       data-ignore-outside-interaction

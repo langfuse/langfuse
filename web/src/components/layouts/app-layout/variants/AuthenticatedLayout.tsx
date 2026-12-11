@@ -252,9 +252,6 @@ export function AuthenticatedLayout({
 
   const content = (
     <>
-      {/* The assistant window host lives here (not in PageHeader with its
-            launcher button) so the open window survives route changes. On
-            desktop it sits beside the page content or takes its place. */}
       <InAppAgentDockLayout>
         <AppContentWithRightDrawer>{children}</AppContentWithRightDrawer>
       </InAppAgentDockLayout>

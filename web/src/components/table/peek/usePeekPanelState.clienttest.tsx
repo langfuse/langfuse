@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { PEEK_DEFAULT_WIDTH_FRACTION } from "@/src/components/table/peek/store/peekPanelStore";
 
 const STORAGE_KEY = "peekViewWidthFraction";
@@ -12,12 +13,19 @@ const widthFraction = (style: React.CSSProperties) => {
   return match ? parseFloat(match[1]) / 100 : NaN;
 };
 
-function setup(isExpanded = false) {
+function setup(isExpanded = false, rightInsetPx = 0) {
   const onExpandedChange = vi.fn();
   const { result, rerender } = renderHook(
     ({ isExpanded }) =>
       usePeekPanelState({ isOpen: true, isExpanded, onExpandedChange }),
-    { initialProps: { isExpanded } },
+    {
+      initialProps: { isExpanded },
+      wrapper: ({ children }: React.PropsWithChildren) => (
+        <PageAreaContext.Provider value={{ rightInsetPx, isHidden: false }}>
+          {children}
+        </PageAreaContext.Provider>
+      ),
+    },
   );
   return { result, rerender, onExpandedChange };
 }
@@ -40,9 +48,6 @@ describe("usePeekPanelState", () => {
     window.localStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    const root = document.documentElement;
-    root.style.removeProperty("--in-app-agent-dock-width");
-    root.style.removeProperty("font-size");
   });
 
   it("renders the widget width and a stable resize-handle contract", () => {
@@ -64,11 +69,8 @@ describe("usePeekPanelState", () => {
     expect(String(result.current.panelStyle.width)).toContain("calc(100vw");
   });
 
-  it("measures a drag from the docked assistant's edge", () => {
-    const root = document.documentElement;
-    root.style.fontSize = "16px";
-    root.style.setProperty("--in-app-agent-dock-width", "25rem");
-    const { result } = setup();
+  it("measures a drag from the page area's right edge", () => {
+    const { result } = setup(false, 400);
 
     act(() => {
       result.current.resizeHandleProps.onPointerDown({
@@ -76,7 +78,7 @@ describe("usePeekPanelState", () => {
         preventDefault: () => {},
       } as unknown as React.PointerEvent);
     });
-    // Half a viewport left of the dock's left edge.
+    // Half a viewport left of the page area's right edge.
     act(() => {
       window.dispatchEvent(
         new MouseEvent("pointermove", {

@@ -7,6 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
@@ -54,9 +55,9 @@ const sheetVariants = cva(
         bottom:
           "inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         left: "top-banner-offset bottom-0 left-0 h-screen-with-banner w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
-        // Stops at the docked assistant and stays within the space beside it.
+        // Stays inside the page area: `--sheet-right-inset` is its right edge.
         right:
-          "top-banner-offset bottom-0 right-[var(--in-app-agent-dock-width,0px)] h-screen-with-banner w-[min(75%,calc(100%-var(--in-app-agent-dock-width,0px)))] border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
+          "top-banner-offset bottom-0 right-[var(--sheet-right-inset,0px)] h-screen-with-banner w-[min(75%,calc(100%-var(--sheet-right-inset,0px)))] border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
       },
     },
     defaultVariants: {
@@ -73,56 +74,68 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ComponentRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, children, onEscapeKeyDown, ...props }, ref) => {
-  const [modalContainer, setModalContainer] =
-    React.useState<HTMLDivElement | null>(null);
-  const [popoverContainer, setPopoverContainer] =
-    React.useState<HTMLDivElement | null>(null);
-  return (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        ref={ref}
-        className={cn(sheetVariants({ side }), className)}
-        {...props}
-        onEscapeKeyDown={(event) => {
-          onEscapeKeyDown?.(event);
-          // Nested menus handle Escape after the Sheet's capture listener.
-          // Non-search menus can keep focus on their trigger inside the Sheet.
-          // Let them dismiss without closing the surrounding editing surface.
-          if (
-            popoverContainer?.contains(
-              popoverContainer.ownerDocument.activeElement,
-            ) ||
-            popoverContainer?.querySelector('[role="menu"]')
-          ) {
-            event.preventDefault();
-          }
-        }}
-      >
-        <LayerContainerProvider name="modal" container={modalContainer}>
-          <PopoverLayerProvider container={popoverContainer}>
-            {children}
-          </PopoverLayerProvider>
-        </LayerContainerProvider>
-        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
-          <X size="base" />
-          <span className="sr-only">Close</span>
-        </SheetPrimitive.Close>
-        <div
-          className="absolute isolate"
-          data-layer="modal"
-          ref={setModalContainer}
-        />
-        <div
-          className="absolute isolate"
-          data-layer="popover"
-          ref={setPopoverContainer}
-        />
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  );
-});
+>(
+  (
+    { side = "right", className, style, children, onEscapeKeyDown, ...props },
+    ref,
+  ) => {
+    const [modalContainer, setModalContainer] =
+      React.useState<HTMLDivElement | null>(null);
+    const [popoverContainer, setPopoverContainer] =
+      React.useState<HTMLDivElement | null>(null);
+    const { rightInsetPx } = usePageArea();
+    const insetStyle: React.CSSProperties & { "--sheet-right-inset": string } =
+      {
+        "--sheet-right-inset": `${rightInsetPx}px`,
+        ...style,
+      };
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <SheetPrimitive.Content
+          ref={ref}
+          className={cn(sheetVariants({ side }), className)}
+          style={insetStyle}
+          {...props}
+          onEscapeKeyDown={(event) => {
+            onEscapeKeyDown?.(event);
+            // Nested menus handle Escape after the Sheet's capture listener.
+            // Non-search menus can keep focus on their trigger inside the Sheet.
+            // Let them dismiss without closing the surrounding editing surface.
+            if (
+              popoverContainer?.contains(
+                popoverContainer.ownerDocument.activeElement,
+              ) ||
+              popoverContainer?.querySelector('[role="menu"]')
+            ) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <LayerContainerProvider name="modal" container={modalContainer}>
+            <PopoverLayerProvider container={popoverContainer}>
+              {children}
+            </PopoverLayerProvider>
+          </LayerContainerProvider>
+          <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
+            <X size="base" />
+            <span className="sr-only">Close</span>
+          </SheetPrimitive.Close>
+          <div
+            className="absolute isolate"
+            data-layer="modal"
+            ref={setModalContainer}
+          />
+          <div
+            className="absolute isolate"
+            data-layer="popover"
+            ref={setPopoverContainer}
+          />
+        </SheetPrimitive.Content>
+      </SheetPortal>
+    );
+  },
+);
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({

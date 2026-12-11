@@ -627,7 +627,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     screenContextDescription,
   );
   const capture = usePostHogClientCapture();
-  // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
+  // A phone renders the assistant full-screen (see InAppAgentDockLayout), so
   // it never auto-focuses — that springs the keyboard over the conversation.
   const isHandheld = useIsHandheld();
   // Full-screen has no full-page variant. Narrowing a desktop window into

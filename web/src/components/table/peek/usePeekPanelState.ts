@@ -18,6 +18,7 @@ import {
   selectWidgetWidth,
 } from "@/src/components/table/peek/store/peekPanelStore";
 import { beginPeekResize } from "@/src/components/table/peek/actions/resizePeekPanel";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 
 // A burst of keyboard nudges is one resize action — trailing-debounce it into
 // a single onResized notification.
@@ -47,22 +48,6 @@ export type PeekPanelView = {
     onKeyDown: (event: ReactKeyboardEvent) => void;
   };
 };
-
-/** Set on the document root while the assistant is docked to the right. */
-const DOCKED_ASSISTANT_WIDTH_PROPERTY = "--in-app-agent-dock-width";
-const DOCKED_ASSISTANT_WIDTH = `var(${DOCKED_ASSISTANT_WIDTH_PROPERTY}, 0px)`;
-
-/** The docked assistant's width in px, for the pointer and width math CSS cannot do. */
-function readDockedAssistantWidthPx(): number {
-  if (typeof document === "undefined") return 0;
-  const root = document.documentElement;
-  const width = root.style.getPropertyValue(DOCKED_ASSISTANT_WIDTH_PROPERTY);
-  const amount = parseFloat(width);
-  if (!Number.isFinite(amount)) return 0;
-  return width.trim().endsWith("rem")
-    ? amount * parseFloat(getComputedStyle(root).fontSize)
-    : amount;
-}
 
 /** Right edge of the (left-docked) sidebar = its current width, in px. */
 function readSidebarOffsetPx(): number {
@@ -107,6 +92,7 @@ export function usePeekPanelState({
    */
   onResized?: (widthFraction: number, trigger: "drag" | "keyboard") => void;
 }): PeekPanelView {
+  const { rightInsetPx } = usePageArea();
   const [store] = useState(() =>
     createPeekPanelStore({
       widthStorageKey,
@@ -217,12 +203,12 @@ export function usePeekPanelState({
   // (`viewport − sidebar`). Capping the widget too means dragging to the max
   // lands on the exact same width as expanded — no snap-back jump — and the
   // panel never paints over the sidebar even if a stored fraction is large.
-  // The docked assistant keeps its place at the right edge: the panel starts
-  // left of it and gives up that much of its maximum width.
-  const maxWidth = `calc(100vw - ${sidebarOffset}px - ${DOCKED_ASSISTANT_WIDTH})`;
+  // The panel stays inside the page area: it starts at the area's right edge
+  // and gives up that much of its maximum width.
+  const maxWidth = `calc(100vw - ${sidebarOffset}px - ${rightInsetPx}px)`;
   const panelStyle: CSSProperties & { "--peek-max-width": string } = {
     "--peek-max-width": maxWidth,
-    right: DOCKED_ASSISTANT_WIDTH,
+    right: rightInsetPx,
     width: effectiveExpanded ? maxWidth : `min(${widgetWidth}, ${maxWidth})`,
   };
   const getPanelWidthPx = useCallback(() => {
@@ -232,10 +218,10 @@ export function usePeekPanelState({
       resolveEffectiveWidthFraction({
         widgetWidthFraction: draftFraction ?? widthFraction,
         isExpanded: effectiveExpanded,
-        sidebarOffsetPx: sidebarOffset + readDockedAssistantWidthPx(),
+        sidebarOffsetPx: sidebarOffset + rightInsetPx,
       }) * window.innerWidth
     );
-  }, [store, effectiveExpanded, sidebarOffset]);
+  }, [store, effectiveExpanded, sidebarOffset, rightInsetPx]);
 
   // End an in-flight drag (drop listeners, restore body styles, clear drag
   // state) on unmount and whenever the peek closes — the host outlives
@@ -258,17 +244,16 @@ export function usePeekPanelState({
     (event: ReactPointerEvent) => {
       cancelKeyboardResizeNotify();
       // The drag flips to expanded at the sidebar edge (viewport − sidebar −
-      // docked assistant), clamped to the widget bounds, so it can't overshoot
+      // right inset), clamped to the widget bounds, so it can't overshoot
       // onto the sidebar.
       const vw = typeof window === "undefined" ? 0 : window.innerWidth;
-      const dockedAssistantWidth = readDockedAssistantWidthPx();
       const expandAtFraction =
         vw > 0
           ? Math.min(
               PEEK_EXPAND_ENTER_FRACTION,
               Math.max(
                 PEEK_MIN_WIDTH_FRACTION,
-                (vw - sidebarOffset - dockedAssistantWidth) / vw,
+                (vw - sidebarOffset - rightInsetPx) / vw,
               ),
             )
           : PEEK_EXPAND_ENTER_FRACTION;
@@ -279,13 +264,14 @@ export function usePeekPanelState({
         expandAtFraction,
         effectiveExpanded,
         (fraction) => onResizedRef.current?.(fraction, "drag"),
-        dockedAssistantWidth,
+        rightInsetPx,
       );
     },
     [
       store,
       commitExpanded,
       sidebarOffset,
+      rightInsetPx,
       effectiveExpanded,
       cancelKeyboardResizeNotify,
     ],

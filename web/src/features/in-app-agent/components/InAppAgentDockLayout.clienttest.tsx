@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { InAppAgentWindowHost } from "./InAppAgentWindowHost";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
+import { InAppAgentDockLayout } from "./InAppAgentDockLayout";
 
 const mocks = vi.hoisted(() => ({
   open: false,
@@ -85,7 +86,24 @@ function stubHandheld() {
   );
 }
 
-describe("InAppAgentWindowHost", () => {
+/** A page overlay: reports the page area the layout gives it. */
+function PageAreaProbe() {
+  const { rightInsetPx, isHidden } = usePageArea();
+  return (
+    <output data-testid="page-area">
+      {rightInsetPx}px {isHidden ? "hidden" : "shown"}
+    </output>
+  );
+}
+
+// A new element per call, so a rerender reads the mocked state again.
+const layout = () => (
+  <InAppAgentDockLayout>
+    <PageAreaProbe />
+  </InAppAgentDockLayout>
+);
+
+describe("InAppAgentDockLayout", () => {
   beforeEach(() => {
     mocks.open = false;
     mocks.layoutMode = "dock-right";
@@ -96,28 +114,26 @@ describe("InAppAgentWindowHost", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     // jsdom has no visual viewport, so leaving a stubbed one behind would hand
     // the next test a phone it never asked for.
     Reflect.deleteProperty(window, "visualViewport");
   });
 
-  it("docks beside the page on desktop and tells right-edge panels its width", () => {
-    const dockWidth = () =>
-      document.documentElement.style.getPropertyValue(
-        "--in-app-agent-dock-width",
-      );
-    const { rerender } = render(<InAppAgentWindowHost />, {
-      wrapper: LayerProvider,
-    });
+  it("docks beside the page on desktop and gives page overlays the area left of it", () => {
+    // jsdom lays nothing out, so the test owns the docked frame's width.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    const pageArea = () => screen.getByTestId("page-area").textContent;
+    const { rerender } = render(layout(), { wrapper: LayerProvider });
     expect(screen.queryByTestId("window")).toBeNull();
-    expect(dockWidth()).toBe("");
+    expect(pageArea()).toBe("0px shown");
 
     mocks.open = true;
-    rerender(<InAppAgentWindowHost />);
+    rerender(layout());
     // Inline with the page, not a drawer over it.
     expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
     expect(document.querySelector("#in-app-agent-drawer")).toBeNull();
-    expect(dockWidth()).toBe("25rem");
+    expect(pageArea()).toBe("400px shown");
 
     fireEvent.click(screen.getByRole("button", { name: "Open full page" }));
     expect(mocks.setLayoutMode).toHaveBeenCalledWith("full");
@@ -125,23 +141,18 @@ describe("InAppAgentWindowHost", () => {
       layoutMode: "full",
     });
 
-    // Full page leaves no dock for a panel to stop at; the panel hides with
-    // the page instead.
+    // Full page leaves no dock for an overlay to stop at; it hides with the
+    // page instead.
     mocks.layoutMode = "full";
-    rerender(<InAppAgentWindowHost />);
+    rerender(layout());
     expect(
       screen.getByRole("button", { name: "Dock to side" }),
     ).toBeInTheDocument();
-    expect(dockWidth()).toBe("");
-    expect(document.documentElement).toHaveAttribute(
-      "data-in-app-agent-full-page",
-    );
+    expect(pageArea()).toBe("0px hidden");
 
     mocks.layoutMode = "dock-right";
-    rerender(<InAppAgentWindowHost />);
-    expect(document.documentElement).not.toHaveAttribute(
-      "data-in-app-agent-full-page",
-    );
+    rerender(layout());
+    expect(pageArea()).toBe("400px shown");
   });
 
   it("renders a full-screen drawer instead of the inline window on a handheld", async () => {
@@ -152,7 +163,7 @@ describe("InAppAgentWindowHost", () => {
     stubHandheld();
     mocks.open = true;
 
-    const { rerender, unmount } = render(<InAppAgentWindowHost />, {
+    const { rerender, unmount } = render(<InAppAgentDockLayout />, {
       wrapper: LayerProvider,
     });
 
@@ -164,7 +175,7 @@ describe("InAppAgentWindowHost", () => {
     // Closing drives the drawer's own `open` prop rather than unmounting the
     // tree from under it, so Vaul can animate itself out.
     mocks.open = false;
-    rerender(<InAppAgentWindowHost />);
+    rerender(<InAppAgentDockLayout />);
     expect(document.querySelector("#in-app-agent-drawer")).toHaveAttribute(
       "data-state",
       "closed",
@@ -180,7 +191,7 @@ describe("InAppAgentWindowHost", () => {
     const resizeViewportTo = stubVisualViewport(669);
     mocks.open = true;
 
-    const { unmount } = render(<InAppAgentWindowHost />, {
+    const { unmount } = render(<InAppAgentDockLayout />, {
       wrapper: LayerProvider,
     });
     const drawer = document.querySelector<HTMLElement>("#in-app-agent-drawer");
