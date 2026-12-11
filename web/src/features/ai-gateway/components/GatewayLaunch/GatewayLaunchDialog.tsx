@@ -22,6 +22,7 @@ const copy = {
       "Track spend by person, team, and key",
       "Approve and remove models for entire company",
       "Record full traces, not just token counts",
+      "Keep agents running by balancing traffic and adding fallbacks",
     ],
     features: [
       "Your providers, one endpoint",
