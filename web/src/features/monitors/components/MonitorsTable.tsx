@@ -11,7 +11,8 @@ import { useRouter } from "next/router";
 import { useMemo } from "react";
 import { useMediaQuery } from "react-responsive";
 
-import { DeleteMonitorButton } from "@/src/components/deleteButton";
+import { DeleteMonitorDialogController } from "./DeleteMonitorDialogController";
+import { IconOnlyButton } from "@/src/components/IconOnlyButton";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { DataTable } from "@/src/components/table/data-table";
 import { DataTableControls } from "@/src/components/table/data-table-controls";
@@ -417,58 +418,14 @@ function MonitorRowActions({
     ? undefined
     : { reason: "You don't have permission to manage this alert." };
 
-  const editButton = (
-    <Button
-      asChild
-      variant="ghost"
-      size={collapsed ? "default" : "icon"}
-      disabled={!hasCUDAccess}
-      aria-label="Edit alert"
-      title="Edit"
-      className={cn(!collapsed && rowActionIconColors)}
+  return (
+    <div
+      className={collapsed ? undefined : "flex items-center gap-0"}
+      onClick={(e) => e.stopPropagation()}
     >
-      <Link
-        href={monitorHref(projectId, monitor.id)}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <SquarePen size="base" color="default" aria-hidden="true" />
-        {collapsed ? <span className="ml-2">Edit</span> : null}
-      </Link>
-    </Button>
-  );
-
-  const pauseButton = (
-    <Button
-      variant="ghost"
-      size={collapsed ? "default" : "icon"}
-      disabled={!hasCUDAccess || isStatusPending}
-      aria-label={isPaused ? "Resume alert" : "Pause alert"}
-      title={isPaused ? "Resume" : "Pause"}
-      className={cn(!collapsed && rowActionIconColors)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggleStatus();
-      }}
-    >
-      {isPaused ? (
-        <PlayCircle size="lg" color="default" aria-hidden="true" />
-      ) : (
-        <PauseCircle size="lg" color="default" aria-hidden="true" />
-      )}
-      {collapsed ? (
-        <span className="ml-2">{isPaused ? "Resume" : "Pause"}</span>
-      ) : null}
-    </Button>
-  );
-
-  if (collapsed) {
-    return (
-      <div onClick={(e) => e.stopPropagation()}>
-        <DeleteMonitorButton
-          itemId={monitor.id}
-          projectId={projectId}
-          isTableAction
-          renderTrigger={({ openDialog, hasAccess }) => (
+      <DeleteMonitorDialogController itemId={monitor.id} projectId={projectId}>
+        {({ openDialog, disabledReason }) =>
+          collapsed ? (
             <DropdownMenu
               ariaLabel="Alert actions"
               items={[
@@ -497,12 +454,9 @@ function MonitorRowActions({
                   id: "delete",
                   title: "Delete",
                   icon: TrashIcon,
-                  disabled: hasAccess
-                    ? undefined
-                    : {
-                        reason:
-                          "You don't have permission to delete this alert.",
-                      },
+                  disabled: disabledReason
+                    ? { reason: disabledReason }
+                    : undefined,
                   onClick: openDialog,
                 },
               ]}
@@ -518,28 +472,50 @@ function MonitorRowActions({
                 </Button>
               )}
             </DropdownMenu>
-          )}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="flex items-center gap-0"
-      onClick={(e) => e.stopPropagation()}
-    >
-      {pauseButton}
-      {editButton}
-      <DeleteMonitorButton
-        itemId={monitor.id}
-        projectId={projectId}
-        isTableAction
-        icon
-        variant="ghost"
-        title="Delete"
-        className={rowActionIconColors}
-      />
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={!hasCUDAccess || isStatusPending}
+                aria-label={isPaused ? "Resume alert" : "Pause alert"}
+                title={isPaused ? "Resume" : "Pause"}
+                className={rowActionIconColors}
+                onClick={onToggleStatus}
+              >
+                {isPaused ? (
+                  <PlayCircle size="lg" color="default" aria-hidden="true" />
+                ) : (
+                  <PauseCircle size="lg" color="default" aria-hidden="true" />
+                )}
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                disabled={!hasCUDAccess}
+                aria-label="Edit alert"
+                title="Edit"
+                className={rowActionIconColors}
+              >
+                <Link href={monitorHref(projectId, monitor.id)}>
+                  <SquarePen size="base" color="default" aria-hidden="true" />
+                </Link>
+              </Button>
+              <IconOnlyButton
+                icon={<TrashIcon size="base" />}
+                label="Delete"
+                aria-label="delete"
+                disabledReason={disabledReason}
+                variant="ghost"
+                size="icon"
+                className={rowActionIconColors}
+                onClick={openDialog}
+              />
+            </>
+          )
+        }
+      </DeleteMonitorDialogController>
     </div>
   );
 }
