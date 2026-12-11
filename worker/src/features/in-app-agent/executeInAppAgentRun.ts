@@ -4,6 +4,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
+  isOrganizationAITelemetryEnabled,
   logger,
   recordIncrement,
   traceException,
@@ -723,7 +724,9 @@ export async function executeInAppAgentRun(
         },
         ...getInAppAgentPromptAndSkills(abortController.signal),
         langfuseTracing: buildTracingConfig({
-          aiTelemetryEnabled: project.organization.aiTelemetryEnabled,
+          aiTelemetryEnabled: isOrganizationAITelemetryEnabled(
+            project.organization,
+          ),
           projectId,
           conversationId: conversation.id,
           runId,
