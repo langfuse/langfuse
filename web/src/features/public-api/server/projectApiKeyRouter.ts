@@ -72,7 +72,7 @@ export const projectApiKeysRouter = createTRPCRouter({
 
       return apiKeys.map(({ roleAssignments, ...apiKey }) => ({
         ...apiKey,
-        role: roleAssignments[0]?.systemRole ?? null,
+        role: roleAssignments.at(0)?.systemRole ?? null,
       }));
     }),
   create: protectedProjectProcedure

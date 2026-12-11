@@ -194,16 +194,11 @@ function PermissionsCell({
   );
 }
 
-/** PermissionSetLabel shows a named permission set's icon and name. */
+/** PermissionSetLabel shows a named permission set's name. */
 function PermissionSetLabel({ permissionSet }: { permissionSet: RoleDisplay }) {
-  const { Icon, name } = permissionSet;
-
   return (
-    <span className="flex max-w-full min-w-0 items-center gap-1.5">
-      <Icon size="sm" __rawClassName="shrink-0" />
-      <span className="truncate" title={name}>
-        {name}
-      </span>
+    <span className="max-w-full truncate" title={permissionSet.name}>
+      {permissionSet.name}
     </span>
   );
 }
@@ -212,7 +207,7 @@ function PermissionSetLabel({ permissionSet }: { permissionSet: RoleDisplay }) {
 function createPermissionsColumn(permissionsAction: PermissionsAction) {
   return createTableColumn<ApiKeySettingsTableRow, SystemRole>({
     id: "role",
-    accessorFn: (apiKey) => apiKeyRole(apiKey),
+    accessorFn: (apiKey) => apiKey.role,
     header: "Permissions",
     enableResizing: false,
     loadingCell: <SkeletonText length={14} />,
@@ -227,12 +222,6 @@ function renderPermissionsCell(
 ) {
   if (!role) return null;
   return <PermissionsCell role={role} permissionsAction={permissionsAction} />;
-}
-
-/** apiKeyRole reads the role of a project key row. */
-function apiKeyRole(apiKey: ApiKeySettingsTableRow): SystemRole | null {
-  if ("role" in apiKey) return apiKey.role;
-  return null;
 }
 
 function toGatewayKeySettingsFilter({

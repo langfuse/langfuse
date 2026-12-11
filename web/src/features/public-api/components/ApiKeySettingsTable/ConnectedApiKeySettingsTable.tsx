@@ -245,20 +245,20 @@ function ApiKeyNameDialog({
   );
 }
 
-/** usePermissionsPopup holds the permissions popup state; only project keys carry a role. */
+/** usePermissionsPopup holds the permissions popup state for the table's permissions column. */
 function usePermissionsPopup(scope: ApiKeyScope) {
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<SystemRole | null>(null);
-  const action = useMemo(() => {
-    if (scope !== "project") return undefined;
-    return {
+  const action = useMemo(
+    () => ({
       scope,
       onClick: (target: SystemRole) => {
         setRole(target);
         setOpen(true);
       },
-    };
-  }, [scope]);
+    }),
+    [scope],
+  );
 
   return { open, setOpen, role, action };
 }

@@ -20,6 +20,7 @@ const apiKey = {
     image: "https://i.pravatar.cc/150?u=ada@example.com",
   },
   createdByApiKey: null,
+  role: null,
 };
 
 export const Default = meta.story({
