@@ -13,10 +13,8 @@ import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import { FilterList } from "./clickhouse-filter";
 import { EventsAggQueryBuilder } from "./event-query-builder";
-import {
-  buildEventsObservationRowSelection,
-  withoutPositionInTrace,
-} from "./events-observation-row-selection";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
+import { withoutPositionInTrace } from "../../repositories/events-row-selection";
 import { createFilterFromFilterState } from "./factory";
 
 export const EVENTS_FILTER_OPTION_TOP_N = 1000;

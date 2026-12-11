@@ -45,13 +45,6 @@ import {
   startTimeFromOf,
 } from "../../repositories/events-row-selection";
 
-export {
-  type EventsObservationFilterGroups,
-  groupEventsObservationFilters,
-  type StartTimeBounds,
-  withoutPositionInTrace,
-} from "../../repositories/events-row-selection";
-
 const EVENT_SEARCH_COLUMNS = [
   "span_id",
   "name",
