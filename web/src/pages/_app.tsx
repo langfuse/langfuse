@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 // Must stay the first import: installs a `crypto.randomUUID` fallback for
 // non-secure (plain-HTTP) origins before any other module can call it
 // (LFE-10858).
@@ -12,17 +13,16 @@ import {
   clearV4BetaEnabledSentryTag,
   setV4BetaEnabledSentryTag,
 } from "@/src/utils/sentryV4BetaTag";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { CommandMenuProvider } from "@/src/features/command-k-menu/CommandMenuProvider";
 
 import { api } from "@/src/utils/api";
 
-import { NextAdapterPagesWithReadyGuard } from "@/src/utils/nextAdapterPagesWithReadyGuard";
+import { NextAdapterPagesWithReadyGuard } from "@/src/utils/NextAdapterPagesWithReadyGuard";
 import { QueryParamProvider } from "use-query-params";
 
 import "@/src/styles/globals.css";
-import { plexMono } from "@/src/styles/fonts";
-import { AppLayout } from "@/src/components/layouts/app-layout";
+import { fontVariables } from "@/src/styles/fonts";
+import { AppLayout } from "@/src/components/layouts/app-layout/AppLayout";
 import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
@@ -84,24 +84,24 @@ if (typeof window !== "undefined") {
 }
 
 import { ResilientSessionProvider } from "@/src/features/auth/components/ResilientSessionProvider";
-import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages";
+import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { env } from "@/src/env.mjs";
 import { ThemeProvider } from "@/src/features/theming/ThemeProvider";
-import { MarkdownRenderCharacterLimitProvider } from "@/src/hooks/useMarkdownRenderCharacterLimit";
-import { SupportDrawerProvider } from "@/src/features/support-chat";
+import { MarkdownRenderCharacterLimitProvider } from "@/src/components/MarkdownRenderCharacterLimitProvider/MarkdownRenderCharacterLimitProvider";
+import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawerProvider";
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { installStaleChunkReloadListener } from "@/src/features/version-update/reloadOnStaleChunk";
-import { InAppAiAgentProvider } from "@/src/features/in-app-agent";
-import { useLangfuseCloudRegion } from "@/src/features/organizations";
-import { ScoreCacheProvider } from "@/src/features/scores";
-import { CorrectionCacheProvider } from "@/src/features/corrections";
+import { InAppAiAgentProvider } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
+import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/CorrectionCacheProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
-  V4_BETA_ENABLED_POSTHOG_PROPERTY,
   getPostHogClientConfig,
   isPostHogClientEnabled,
   isProductAnalyticsAvailable,
-} from "@/src/features/posthog-analytics";
+} from "@/src/features/posthog-analytics/productAnalyticsAvailability";
 
 // Session replay is a Langfuse Cloud feature, so self-hosted never records.
 // The product-analytics gate makes this redundant in HIPAA (PostHog is not
@@ -138,6 +138,7 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       },
     },
     autocapture: false,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     enable_heatmaps: true,
     persistence: "cookie",
   });
@@ -175,7 +176,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
   );
 
   return (
-    <div className={`${plexMono.variable} contents`}>
+    <div className={`${fontVariables} contents`}>
       {/* Replaces Next's default `width=device-width` (next/head dedupes by
           name). `maximum-scale=1` stops iOS Safari auto-zooming a focused
           sub-16px field; iOS ignores `user-scalable=no` for user gestures, so
@@ -195,46 +196,44 @@ const MyApp: AppType<{ session: Session | null }> = ({
           adapter={NextAdapterPagesWithReadyGuard}
           options={{ enableBatching: true }}
         >
-          <TooltipProvider>
-            <CommandMenuProvider>
-              <PostHogProvider client={posthog}>
-                <SessionProvider
-                  session={session}
-                  refetchOnWindowFocus={true}
-                  refetchInterval={5 * 60} // 5 minutes
-                  basePath={authBasePath}
-                >
-                  <ResilientSessionProvider basePath={authBasePath}>
-                    <DetailPageListsProvider>
-                      <MarkdownRenderCharacterLimitProvider>
-                        <ThemeProvider
-                          attribute="class"
-                          enableSystem
-                          disableTransitionOnChange
-                        >
-                          <ScoreCacheProvider>
-                            <CorrectionCacheProvider>
-                              <SupportDrawerProvider defaultOpen={false}>
-                                <V4MigrationPanelProvider defaultOpen={false}>
-                                  <InAppAiAgentProvider defaultOpen={false}>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAiAgentProvider>
-                                </V4MigrationPanelProvider>
-                              </SupportDrawerProvider>
-                            </CorrectionCacheProvider>
-                          </ScoreCacheProvider>
-                        </ThemeProvider>
-                      </MarkdownRenderCharacterLimitProvider>
-                    </DetailPageListsProvider>
-                  </ResilientSessionProvider>
-                </SessionProvider>
-              </PostHogProvider>
-            </CommandMenuProvider>
-          </TooltipProvider>
+          <CommandMenuProvider>
+            <PostHogProvider client={posthog}>
+              <SessionProvider
+                session={session}
+                refetchOnWindowFocus={true}
+                refetchInterval={5 * 60} // 5 minutes
+                basePath={authBasePath}
+              >
+                <ResilientSessionProvider basePath={authBasePath}>
+                  <DetailPageListsProvider>
+                    <MarkdownRenderCharacterLimitProvider>
+                      <ThemeProvider
+                        attribute="class"
+                        enableSystem
+                        disableTransitionOnChange
+                      >
+                        <ScoreCacheProvider>
+                          <CorrectionCacheProvider>
+                            <SupportDrawerProvider>
+                              <V4MigrationPanelProvider>
+                                <InAppAiAgentProvider defaultOpen={false}>
+                                  {skipAppLayout ? (
+                                    page
+                                  ) : (
+                                    <AppLayout>{page}</AppLayout>
+                                  )}
+                                </InAppAiAgentProvider>
+                              </V4MigrationPanelProvider>
+                            </SupportDrawerProvider>
+                          </CorrectionCacheProvider>
+                        </ScoreCacheProvider>
+                      </ThemeProvider>
+                    </MarkdownRenderCharacterLimitProvider>
+                  </DetailPageListsProvider>
+                </ResilientSessionProvider>
+              </SessionProvider>
+            </PostHogProvider>
+          </CommandMenuProvider>
         </QueryParamProvider>
       </LayerProvider>
     </div>
@@ -281,9 +280,10 @@ function UserTracking() {
         });
       }
 
-      // Sentry — user identity stays on setUser; v4 is a boolean tag only
+      // Sentry — id only. Email must not reach events or static-lifecycle spans
+      // (shared US org, including HIPAA). dataCollection.userInfo:false does
+      // not scrub values set here.
       setUser({
-        email: sessionUser.email ?? undefined,
         id: sessionUser.id ?? undefined,
       });
       setV4BetaEnabledSentryTag(sessionUser.v4BetaEnabled);

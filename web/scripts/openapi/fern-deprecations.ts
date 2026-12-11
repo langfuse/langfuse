@@ -11,6 +11,16 @@ type FernAvailability =
 
 type FernDefinition = {
   "base-path"?: string;
+  types?: Record<
+    string,
+    | string
+    | {
+        properties?: FernProperties;
+        "extra-properties"?: boolean;
+        type?: string;
+        validation?: { min?: number; max?: number };
+      }
+  >;
   service?: {
     "base-path"?: string;
     endpoints?: Record<
@@ -20,6 +30,7 @@ type FernDefinition = {
         "base-path"?: string;
         method?: string;
         path?: string;
+        request?: string | { body?: string | { properties?: FernProperties } };
       }
     >;
   };
@@ -113,3 +124,105 @@ export function getFernDeprecatedOperations(
     });
   });
 }
+
+/** getFernDeprecatedProperties locates named-type and inline-request properties in the exported schema. */
+export function getFernDeprecatedProperties(
+  definitionDirectory: string,
+): string[][] {
+  const apiDefinition = parse(
+    fs.readFileSync(path.join(definitionDirectory, "api.yml"), "utf8"),
+  ) as FernDefinition;
+
+  return listYamlFiles(definitionDirectory).flatMap((definitionPath) => {
+    const definition = parse(
+      fs.readFileSync(definitionPath, "utf8"),
+    ) as FernDefinition;
+    const namespace = path
+      .relative(definitionDirectory, path.dirname(definitionPath))
+      .split(path.sep)
+      .join("");
+    const typeProperties = Object.entries(definition.types ?? {}).flatMap(
+      ([name, type]) =>
+        deprecatedPropertyPaths(
+          typeof type === "string" ? undefined : type.properties,
+          ["components", "schemas", `${namespace}${name}`, "properties"],
+        ),
+    );
+    const service = definition.service;
+    const requestProperties = Object.values(service?.endpoints ?? {}).flatMap(
+      (endpoint) => {
+        const request = endpoint.request;
+        const body = typeof request === "object" ? request.body : undefined;
+        if (typeof body !== "object" || !endpoint.method) return [];
+        return deprecatedPropertyPaths(body.properties, [
+          "paths",
+          joinApiPath(
+            apiDefinition["base-path"],
+            service?.["base-path"],
+            endpoint["base-path"],
+            endpoint.path,
+          ),
+          endpoint.method.toLowerCase(),
+          "requestBody",
+          "content",
+          "application/json",
+          "schema",
+          "properties",
+        ]);
+      },
+    );
+    return [...typeProperties, ...requestProperties];
+  });
+}
+
+export type FernTypeConstraint =
+  | { path: string[]; key: "additionalProperties"; value: false }
+  | { path: string[]; key: "enum"; value: number[] };
+
+/** The Fern exporter omits closed objects and bounds on integer aliases. */
+export function getFernTypeConstraints(
+  definitionDirectory: string,
+): FernTypeConstraint[] {
+  return listYamlFiles(definitionDirectory).flatMap((definitionPath) => {
+    const definition = parse(
+      fs.readFileSync(definitionPath, "utf8"),
+    ) as FernDefinition;
+    const namespace = path
+      .relative(definitionDirectory, path.dirname(definitionPath))
+      .split(path.sep)
+      .join("");
+    return Object.entries(definition.types ?? {}).flatMap<FernTypeConstraint>(
+      ([name, type]) => {
+        if (typeof type !== "object") return [];
+        const path = ["components", "schemas", `${namespace}${name}`];
+        if (type["extra-properties"] === false)
+          return [{ path, key: "additionalProperties", value: false }];
+        const fixed = type.validation?.min;
+        if (
+          type.type === "integer" &&
+          fixed !== undefined &&
+          Number.isInteger(fixed) &&
+          fixed === type.validation?.max
+        )
+          return [{ path, key: "enum", value: [fixed] }];
+        return [];
+      },
+    );
+  });
+}
+
+function deprecatedPropertyPaths(
+  properties: FernProperties | undefined,
+  prefix: string[],
+): string[][] {
+  return Object.entries(properties ?? {}).flatMap(([name, property]) =>
+    typeof property === "object" && isDeprecated(property.availability)
+      ? [[...prefix, name]]
+      : [],
+  );
+}
+
+type FernProperties = Record<
+  string,
+  string | { availability?: FernAvailability }
+>;

@@ -15,15 +15,28 @@ import {
 } from "@langfuse/shared/src/server";
 
 import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
+import { initializeEventByteAccounting } from "../../services/ClickhouseWriter/eventByteAccounting";
 import { otelIngestionQueueProcessorBuilder } from "../../queues/otelIngestionQueue";
 import { ingestionQueueProcessorBuilder } from "../../queues/ingestionQueue";
-import { configureOtelReplayEnvironment } from "./otelReplaySetup";
+import {
+  configureOtelReplayEnvironment,
+  otelReplayMocks,
+} from "./otelReplaySetup";
 
 type OtelReplayStoredRow = Record<string, unknown>;
 
 export type OtelReplayResult = {
+  mode: OtelRawReplayMode;
   storedRows: OtelReplayStoredRow[];
   legacyRows?: Partial<Record<LegacyReplayTable, OtelReplayStoredRow[]>>;
+  evaluatedSpans: [string, string][];
+  sideEffects?: unknown;
+};
+
+export type OtelRawReplayComparison = {
+  originalTs: OtelReplayResult;
+  earlyTs: OtelReplayResult;
+  earlyRust: OtelReplayResult;
 };
 
 type LegacyReplayTable =
@@ -39,6 +52,8 @@ const legacyReplayTables: LegacyReplayTable[] = [
   TableName.ObservationsBatchStaging,
 ];
 
+type OtelRawReplayMode = "original-ts" | "early-ts" | "early-rust";
+
 type RunOtelReplayParams = {
   /** The exact S3 document bytes passed to the production queue processor. */
   bytes: Buffer;
@@ -49,15 +64,23 @@ type RunOtelReplayParams = {
   overflowEnabled?: boolean;
   overflowSizeLimitBytes?: number;
   writeMode?: "events_only" | "dual";
-  failLegacyQueueProcessing?: boolean;
+  sdkName?: string;
+  sdkVersion?: string;
+  captureSideEffects?: () => unknown;
 };
+
+const rawReplayModes: readonly OtelRawReplayMode[] = [
+  "original-ts",
+  "early-ts",
+  "early-rust",
+];
+
+let eventByteAccountingReady: Promise<void> | undefined;
 
 // The legacy processor caches its storage client. Keep this fake's identity stable
 // across sequential replays, but release all file contents after each run.
 const eventStorage = {
-  source: undefined as
-    | { path: string; bytes: Buffer; failLegacyDownloads?: boolean }
-    | undefined,
+  source: undefined as { path: string; bytes: Buffer } | undefined,
   uploaded: new Map<string, string>(),
   async uploadJson(
     path: string,
@@ -67,12 +90,7 @@ const eventStorage = {
   },
   read(path: string): Buffer {
     const uploaded = eventStorage.uploaded.get(path);
-    if (uploaded !== undefined) {
-      if (eventStorage.source?.failLegacyDownloads) {
-        throw new Error("simulated legacy ingestion read failure");
-      }
-      return Buffer.from(uploaded);
-    }
+    if (uploaded !== undefined) return Buffer.from(uploaded);
     if (path === eventStorage.source?.path) return eventStorage.source.bytes;
     throw new Error(`Replay event file not found: ${path}`);
   },
@@ -90,13 +108,79 @@ const eventStorage = {
   },
 };
 
-/**
- * Replay an S3 OTEL document through the production queue and JSON writer, then
- * read its events_full rows from an isolated ClickHouse Memory table.
- */
-export async function runOtelReplay(
+const differentialClockFields = new Set([
+  "created_at",
+  "updated_at",
+  "event_ts",
+]);
+
+export function comparableOtelReplayRows(
+  rows: OtelReplayStoredRow[] = [],
+): OtelReplayStoredRow[] {
+  return rows
+    .map((row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(
+          ([key]) => !differentialClockFields.has(key),
+        ),
+      ),
+    )
+    .sort((left, right) =>
+      JSON.stringify(left).localeCompare(JSON.stringify(right)),
+    );
+}
+
+export function expectRawNativeParity(
+  comparison: OtelRawReplayComparison,
+): void {
+  expect(comparison.earlyTs.evaluatedSpans).toEqual(
+    comparison.originalTs.evaluatedSpans,
+  );
+  expect(comparison.earlyRust.evaluatedSpans).toEqual(
+    comparison.originalTs.evaluatedSpans,
+  );
+  expect(comparableOtelReplayRows(comparison.earlyTs.storedRows)).toEqual(
+    comparableOtelReplayRows(comparison.originalTs.storedRows),
+  );
+  expect(comparableOtelReplayRows(comparison.earlyRust.storedRows)).toEqual(
+    comparableOtelReplayRows(comparison.originalTs.storedRows),
+  );
+}
+
+/** Replay identical unparsed bytes through all production OTEL implementations. */
+export async function runOtelReplayComparison(
   params: RunOtelReplayParams,
+): Promise<OtelRawReplayComparison> {
+  const results = {} as Record<OtelRawReplayMode, OtelReplayResult>;
+  for (const mode of rawReplayModes) {
+    results[mode] = await runOneOtelReplay({
+      ...params,
+      mode,
+      bytes: Buffer.from(params.bytes),
+    });
+  }
+
+  return {
+    originalTs: results["original-ts"],
+    earlyTs: results["early-ts"],
+    earlyRust: results["early-rust"],
+  };
+}
+
+/**
+ * Replay an S3 OTEL document through the production queue and selected writer,
+ * then read its events_full rows from an isolated ClickHouse Memory table.
+ */
+export async function runOneOtelReplay(
+  params: RunOtelReplayParams & { mode: OtelRawReplayMode },
 ): Promise<OtelReplayResult> {
+  if (!eventByteAccountingReady) {
+    eventByteAccountingReady = initializeEventByteAccounting();
+  }
+  await eventByteAccountingReady;
+
+  const evaluationStart =
+    otelReplayMocks.scheduleObservationEvals.mock.calls.length;
   const projectId = params.projectId ?? "otel-replay-test";
   const fileKey = params.fileKey ?? "otel-replay/test.json";
   const writeMode = params.writeMode ?? "events_only";
@@ -107,13 +191,16 @@ export async function runOtelReplay(
     mediaUploadEnabled: params.mediaUploadEnabled,
     overflowEnabled: params.overflowEnabled,
     overflowSizeLimitBytes: params.overflowSizeLimitBytes,
+    earlyMediaExtractionEnabled: params.mode !== "original-ts",
+    directImplementation: params.mode === "early-rust" ? "rust" : "ts",
     writeMode,
+    v4NativeOtelBehaviour: "direct",
   });
 
+  eventStorage.uploaded.clear();
   eventStorage.source = {
     path: fileKey,
     bytes: Buffer.from(params.bytes),
-    failLegacyDownloads: params.failLegacyQueueProcessing,
   };
   const storageClient = eventStorage as unknown as ReturnType<
     typeof getS3EventStorageClient
@@ -136,6 +223,11 @@ export async function runOtelReplay(
   const restoreQueueAddSpies: Array<() => void> = [];
   let unmappedInsertError: Error | undefined;
   let writer: ReturnType<typeof ClickhouseWriter.getInstance> | undefined;
+  let nativeWriter:
+    | ReturnType<typeof ClickhouseWriter.getNativeInstance>
+    | undefined;
+  let jsonEventsFullInsertCount = 0;
+  let nativeInsert = false;
   let replayResult: OtelReplayResult | undefined;
   let primaryError: Error | undefined;
   const cleanupErrors: unknown[] = [];
@@ -153,6 +245,12 @@ export async function runOtelReplay(
     const insert = async (
       insertParams: Parameters<ClickhouseClientType["insert"]>[0],
     ) => {
+      if (
+        params.mode === "early-rust" &&
+        insertParams.table === TableName.EventsFull
+      ) {
+        jsonEventsFullInsertCount += 1;
+      }
       const isolatedTable = isolatedTableNames.get(
         insertParams.table as TableName,
       );
@@ -167,15 +265,41 @@ export async function runOtelReplay(
 
       return client.insert({ ...insertParams, table: isolatedTable });
     };
+    const exec = async (
+      execParams: Parameters<ClickhouseClientType["exec"]>[0],
+    ) => {
+      if (params.mode !== "early-rust") {
+        throw new Error(
+          `${params.mode} replay unexpectedly used ClickHouse exec: ${execParams.query}`,
+        );
+      }
+      if (execParams.query !== "INSERT INTO events_full FORMAT Native") {
+        throw new Error(
+          `Unexpected ClickHouse exec query in OTEL replay: ${execParams.query}`,
+        );
+      }
+      if (!("values" in execParams)) {
+        throw new Error("Native OTEL replay insert has no values stream");
+      }
+
+      nativeInsert = true;
+      return client.exec({
+        ...execParams,
+        query: `INSERT INTO ${tableName} FORMAT Native`,
+        values: execParams.values,
+      });
+    };
     const testClient = new Proxy(client, {
       get(target, property, receiver) {
         if (property === "insert") return insert;
+        if (property === "exec") return exec;
         return Reflect.get(target, property, receiver);
       },
     });
 
     await ClickhouseWriter.shutdownAll();
     writer = ClickhouseWriter.getInstance(testClient);
+    nativeWriter = ClickhouseWriter.getNativeInstance(testClient);
 
     const processor = otelIngestionQueueProcessorBuilder(false);
     const job = {
@@ -190,12 +314,11 @@ export async function runOtelReplay(
             scope: {
               projectId,
               orgId: params.orgId ?? "otel-replay-org",
-              accessLevel: "project",
             },
           },
           ingestionVersion: "4",
-          sdkName: "otel-replay",
-          sdkVersion: "test",
+          sdkName: params.sdkName ?? "otel-replay",
+          sdkVersion: params.sdkVersion ?? "test",
         },
       },
     } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>;
@@ -227,8 +350,15 @@ export async function runOtelReplay(
     }
 
     await processor(job, undefined);
-    expect(eventStorage.download).toHaveBeenCalledExactlyOnceWith(fileKey);
-    expect(eventStorage.downloadBytes).not.toHaveBeenCalled();
+    if (params.mode === "original-ts") {
+      expect(eventStorage.download).toHaveBeenCalledExactlyOnceWith(fileKey);
+      expect(eventStorage.downloadBytes).not.toHaveBeenCalled();
+    } else {
+      expect(eventStorage.downloadBytes).toHaveBeenCalledExactlyOnceWith(
+        fileKey,
+      );
+      expect(eventStorage.download).not.toHaveBeenCalled();
+    }
 
     if (writeMode === "dual") {
       const legacyProcessor = ingestionQueueProcessorBuilder(false);
@@ -238,12 +368,23 @@ export async function runOtelReplay(
     }
 
     await ClickhouseWriter.shutdownAll();
+    if (params.mode === "early-rust") {
+      expect(nativeInsert).toBe(true);
+      expect(jsonEventsFullInsertCount).toBe(0);
+    } else {
+      expect(nativeInsert).toBe(false);
+    }
     for (const table of isolatedTableNames.keys()) {
-      const pendingRows = writer.queue[table].length;
-      if (pendingRows > 0) {
-        throw new Error(
-          `ClickHouse replay retained ${pendingRows} ${table} rows after shutdown`,
-        );
+      for (const [format, candidate] of [
+        ["JSONEachRow", writer],
+        ["Native", nativeWriter],
+      ] as const) {
+        const pendingRows = candidate?.queue[table].length ?? 0;
+        if (pendingRows > 0) {
+          throw new Error(
+            `ClickHouse replay retained ${pendingRows} ${format} ${table} rows after shutdown`,
+          );
+        }
       }
     }
 
@@ -276,8 +417,17 @@ export async function runOtelReplay(
         : undefined;
 
     replayResult = {
+      mode: params.mode,
       storedRows: (await result.json()) as OtelReplayStoredRow[],
       legacyRows,
+      evaluatedSpans: otelReplayMocks.scheduleObservationEvals.mock.calls
+        .slice(evaluationStart)
+        .map(([{ observation }]): [string, string] => [
+          observation.trace_id,
+          observation.span_id,
+        ])
+        .sort(),
+      sideEffects: params.captureSideEffects?.(),
     };
   } catch (error) {
     primaryError = new Error(

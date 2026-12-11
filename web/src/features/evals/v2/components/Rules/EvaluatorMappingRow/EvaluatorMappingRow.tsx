@@ -1,12 +1,14 @@
 /* eslint-disable no-nested-ternary */
-import { Check, ChevronDown, TriangleAlert, Unlink } from "lucide-react";
+import { Check, ChevronDown, TriangleAlert, Unlink } from "@langfuse/icons";
 import {
+  EvalTargetObject,
+  findUnreadableVariables,
   type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import { memo, type ReactNode, useState } from "react";
-import { useStore } from "zustand";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/ui/button";
 import {
   Collapsible,
@@ -16,18 +18,18 @@ import {
 import { VariableMapping } from "@/src/features/evals/v2/components/VariableMapping/VariableMapping";
 import { extractVariableMappingValue } from "@/src/features/evals/v2/fns/variableMapping/extractVariableMappingValue";
 import { useVariableMappingController } from "@/src/features/evals/v2/hooks/useVariableMappingController";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { VariableFieldState } from "@/src/features/evals/v2/types/variableMapping";
-import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
 
 export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   evaluatorId,
   evaluatorName,
   evaluatorType,
   defaultVariableMapping,
-  store,
   sampleObject,
   unvalidatedSourceColumnIds = [],
   sourceUnavailableMessage = "No matching observation is available to validate JSON paths.",
+  targetWarning,
   disabled = false,
   costEstimate,
 }: {
@@ -35,32 +37,36 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   evaluatorName: string;
   evaluatorType: EvalTemplateType;
   defaultVariableMapping: ObservationVariableMapping[];
-  store: RuleSetupStore;
   sampleObject: Record<string, unknown> | null;
   unvalidatedSourceColumnIds?: string[];
   sourceUnavailableMessage?: string;
+  /** Set when the evaluator reads data the rule target does not provide. */
+  targetWarning?: string;
   disabled?: boolean;
   costEstimate: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const variableMappingOverride = useStore(
-    store,
+  const variableMappingOverride = useRuleSetupStore(
     (state) =>
       state.assignments.find(
         (assignment) => assignment.evaluatorId === evaluatorId,
       )?.variableMapping,
   );
-  const setVariableMapping = useStore(
-    store,
+  const setVariableMapping = useRuleSetupStore(
     (state) => state.actions.setVariableMapping,
   );
-  const detachEvaluator = useStore(
-    store,
+  const detachEvaluator = useRuleSetupStore(
     (state) => state.actions.detachEvaluator,
   );
+  const targetObject = useRuleSetupStore((state) => state.targetObject);
+  const isTraceTranscript = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const variableMapping = useVariableMappingController();
   const isCodeEvaluator = evaluatorType === "CODE";
+  const codeEvaluatorMessage = isTraceTranscript
+    ? "The trace transcript is available directly in code evaluators, so no variable mapping is required."
+    : "Observation data is available directly in code evaluators, so no variable mapping is required.";
   const mapping = variableMappingOverride ?? defaultVariableMapping;
+  const unreadableVariables = findUnreadableVariables(mapping, targetObject);
   const mappings = mapping.map((entry) => ({
     variable: entry.templateVariable,
     fieldState: {
@@ -70,6 +76,7 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   }));
   const mappedVariableCount = mapping.filter((entry) => {
     if (!entry.selectedColumnId) return false;
+    if (unreadableVariables.includes(entry.templateVariable)) return false;
     if (unvalidatedSourceColumnIds.includes(entry.selectedColumnId))
       return true;
     if (!sampleObject) return true;
@@ -114,7 +121,8 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
                 className="min-w-0 flex-1 justify-start gap-2 px-0 hover:bg-transparent"
               >
                 <ChevronDown
-                  className={`text-foreground-tertiary icon-base shrink-0 translate-y-px transition-transform ${open ? "" : "-rotate-90"}`}
+                  size="base"
+                  __rawClassName={`text-foreground-tertiary translate-y-px transition-transform ${open ? "" : "-rotate-90"}`}
                 />
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="truncate" title={evaluatorName}>
@@ -126,7 +134,8 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
                       {allVariablesMapped ? (
                         <Check
                           aria-label="All variables mapped"
-                          className="icon-base text-dark-green"
+                          size="base"
+                          __rawClassName="text-dark-green"
                         />
                       ) : hasInvalidMappings ? (
                         <span
@@ -135,7 +144,8 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
                           className="text-dark-yellow inline-flex shrink-0"
                         >
                           <TriangleAlert
-                            className="icon-base text-icon-foreground"
+                            size="base"
+                            color="default"
                             aria-hidden
                           />
                         </span>
@@ -155,15 +165,19 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
             disabled={disabled}
             onClick={() => detachEvaluator(evaluatorId)}
           >
-            <Unlink className="icon-base text-icon-foreground" />
+            <Unlink size="base" color="default" />
             Disconnect
           </Button>
         </div>
+        {targetWarning ? (
+          <div className="px-3 pb-2">
+            <Banner variant="warning">{targetWarning}</Banner>
+          </div>
+        ) : null}
         <CollapsibleContent className="border-t p-3">
           {isCodeEvaluator ? (
             <p className="text-muted-foreground text-sm">
-              Observation data is available directly in code evaluators, so no
-              variable mapping is required.
+              {codeEvaluatorMessage}
             </p>
           ) : mapping.length === 0 ? (
             <p className="text-muted-foreground text-sm">

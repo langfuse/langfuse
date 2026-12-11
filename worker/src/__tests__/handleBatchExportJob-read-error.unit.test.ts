@@ -17,20 +17,25 @@ const mocks = vi.hoisted(() => ({
   getSignedUrl: vi.fn(),
 }));
 
-vi.mock("@langfuse/shared/src/db", () => ({
-  prisma: {
+vi.mock("@langfuse/shared/src/db", () => {
+  const prisma = {
+    $executeRaw: vi.fn(),
+    $transaction: (fn: (tx: unknown) => unknown) => fn(prisma),
     batchExport: {
+      count: vi.fn().mockResolvedValue(0),
       findFirst: mocks.findBatchExport,
       update: mocks.updateBatchExport,
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 vi.mock("@langfuse/shared/src/server", () => ({
   applyCommentFilters: mocks.applyCommentFilters,
   getCurrentSpan: vi.fn(() => undefined),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   sendBatchExportSuccessEmail: vi.fn(),
+  storageKeys: () => undefined,
   StorageServiceFactory: {
     getInstance: () => ({
       uploadFileBuffered: mocks.uploadFileBuffered,
@@ -50,6 +55,8 @@ vi.mock("../env", () => ({
     LANGFUSE_S3_BATCH_EXPORT_PREFIX: "",
     BATCH_EXPORT_DOWNLOAD_LINK_EXPIRATION_HOURS: 24,
     BATCH_EXPORT_S3_PART_SIZE_MIB: 20,
+    // These tests cover the JS format path.
+    LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS: ["*"],
   },
 }));
 

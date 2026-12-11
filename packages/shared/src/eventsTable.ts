@@ -1,4 +1,5 @@
-import { type ColumnDefinition } from "./tableDefinitions";
+import { sumMapValuesWhereKeyContainsSql } from "./utils/clickhouseMapSql";
+import type { ColumnDefinition } from "./tableDefinitions/types";
 
 export const eventsTableHasParentObservationSql = "e.parent_span_id != ''";
 export const eventsTableIsRootObservationSqlForAlias = (alias: string) => {
@@ -37,7 +38,7 @@ export const normalizeEventsTraceName = (
   traceName: string | null | undefined,
 ): string | null => traceName || null;
 export const eventsTableTraceNameAggregationSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, ${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> ''), ''))`;
+  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, (${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> '')), ''))`;
 export const eventsTableTraceNameAggregationSql =
   eventsTableTraceNameAggregationSqlForAlias("e");
 
@@ -52,6 +53,13 @@ export const isRootObservation = ({
 // absent (NULL != '' is NULL, i.e. not true), so only real payloads match.
 export const eventsTableHasInputSql = "e.input != ''";
 export const eventsTableHasOutputSql = "e.output != ''";
+export const eventsTableLoadedSkillNamesSql =
+  "e.skills_resource_loaded.skillName";
+export const eventsTableLoadedSkillVersionsSql =
+  "arrayMap(skill -> concat(skill.skillName, '@', toString(skill.skillVersion)), e.skills_resource_loaded)";
+export const eventsTableAvailableSkillNamesSql = "e.skills_available.skillName";
+export const eventsTableAvailableSkillVersionsSql =
+  "arrayMap(skill -> concat(skill.skillName, '@', toString(skill.skillVersion)), e.skills_available)";
 
 const isCachedInputMetric = (key: string): boolean => {
   const normalizedKey = key.toLowerCase();
@@ -243,6 +251,7 @@ const eventsTableColsDefinition = [
     name: "Prompt Version",
     id: "promptVersion",
     type: "number",
+    step: 1,
     internal: "e.prompt_version",
     nullable: true,
   },
@@ -274,14 +283,15 @@ const eventsTableColsDefinition = [
     name: "Input Tokens",
     id: "inputTokens",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, usage_details)))",
+    step: 1,
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "input"),
     nullable: true,
   },
   {
     name: "Cached Input Tokens",
     id: "cachedInputTokens",
     type: "number",
+    step: 1,
     internal: eventsTableCachedInputTokensSql,
     nullable: true,
   },
@@ -289,14 +299,15 @@ const eventsTableColsDefinition = [
     name: "Output Tokens",
     id: "outputTokens",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details)))",
+    step: 1,
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "output"),
     nullable: true,
   },
   {
     name: "Total Tokens",
     id: "totalTokens",
     type: "number",
+    step: 1,
     internal:
       "if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)",
     nullable: true,
@@ -305,8 +316,7 @@ const eventsTableColsDefinition = [
     name: "Input Cost ($)",
     id: "inputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "input"),
     nullable: true,
   },
   {
@@ -320,8 +330,7 @@ const eventsTableColsDefinition = [
     name: "Output Cost ($)",
     id: "outputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "output"),
     nullable: true,
   },
   {
@@ -343,8 +352,7 @@ const eventsTableColsDefinition = [
     name: "Tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal:
-      "(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details))) / (date_diff('millisecond', start_time, end_time) / 1000))",
+    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
     nullable: true,
   },
   {
@@ -434,6 +442,7 @@ const eventsTableColsDefinition = [
     name: "Comment Count",
     id: "commentCount",
     type: "number",
+    step: 1,
     internal: "", // handled by comment filter helpers
   },
   {
@@ -441,6 +450,13 @@ const eventsTableColsDefinition = [
     id: "commentContent",
     type: "string",
     internal: "", // handled by comment filter helpers
+  },
+  {
+    name: "Topics",
+    id: "topics",
+    type: "categoryOptions",
+    internal: "", // resolved to trace ids by the web topic filter
+    options: [], // to be added at runtime
   },
   {
     name: "Has Parent Observation",
@@ -491,6 +507,34 @@ const eventsTableColsDefinition = [
     nullable: true,
   },
   {
+    name: "Loaded Skill Names",
+    id: "skillsNamesLoaded",
+    type: "arrayOptions",
+    internal: eventsTableLoadedSkillNamesSql,
+    options: [],
+  },
+  {
+    name: "Loaded Skill Versions",
+    id: "skillsVersionsLoaded",
+    type: "arrayOptions",
+    internal: eventsTableLoadedSkillVersionsSql,
+    options: [],
+  },
+  {
+    name: "Available Skill Names",
+    id: "skillNamesAvailable",
+    type: "arrayOptions",
+    internal: eventsTableAvailableSkillNamesSql,
+    options: [],
+  },
+  {
+    name: "Available Skill Versions",
+    id: "skillVersionsAvailable",
+    type: "arrayOptions",
+    internal: eventsTableAvailableSkillVersionsSql,
+    options: [],
+  },
+  {
     name: "Available Tool Names",
     id: "toolNames",
     type: "arrayOptions",
@@ -510,6 +554,7 @@ const eventsTableColsDefinition = [
     name: "Available Tools",
     id: "toolDefinitions",
     type: "number",
+    step: 1,
     internal: "length(mapKeys(e.tool_definitions))",
     nullable: true,
   },
@@ -517,6 +562,7 @@ const eventsTableColsDefinition = [
     name: "Tool Calls",
     id: "toolCalls",
     type: "number",
+    step: 1,
     internal: "length(e.tool_calls)",
     nullable: true,
   },
@@ -550,10 +596,11 @@ export const isNumericEventsTableColumnId = (
   );
 
 // Subset of columns that are allowed to be used as filters in the MCP observations API
+// listObservations has explicit fromStartTime and toStartTime arguments to bound database scans.
+// A startTime condition in its filter array would replace both bounds, bypassing the 14-day limit.
 const OBSERVATION_MCP_ALLOWED_EVENTS_TABLE_FILTER_COLUMN_IDS = [
   "id",
   "traceId",
-  "startTime",
   "endTime",
   "name",
   "type",

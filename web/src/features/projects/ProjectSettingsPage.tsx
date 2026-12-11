@@ -1,62 +1,77 @@
+import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
-import { DeleteProjectDialogController } from "@/src/features/projects/components/DeleteProjectDialogController";
+import { DeleteProjectDialogController } from "@/src/features/projects/components/DeleteProjectDialogController/DeleteProjectDialogController";
 import { HostNameProject } from "@/src/features/projects/components/HostNameProject";
 import RenameProject from "@/src/features/projects/components/RenameProject";
 import { Button } from "@/src/components/ui/button";
 import Link from "next/link";
-import { LlmApiKeyList } from "@/src/features/public-api/components/LLMApiKeyList";
+import { LlmApiKeyList } from "@/src/features/public-api/components/LlmApiKeyList";
 import { PagedSettingsContainer } from "@/src/components/PagedSettingsContainer";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
-import {
-  useHasProjectAccess,
-  useHasOrganizationAccess,
-} from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
-import { PostHogLogo } from "@/src/components/PosthogLogo";
+import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement } from "@/src/features/entitlements";
+import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
-import { BatchExportsSettingsPage } from "@/src/features/batch-exports";
-import { BatchActionsSettingsPage } from "@/src/features/batch-actions";
-import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer";
-import { ModelsSettings } from "@/src/features/models";
+import { isCloudPlan } from "@langfuse/shared";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
+import { Webhook } from "@langfuse/icons";
+import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
+import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
+import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/AuditLogsSettingsPage";
+import { ModelsSettings } from "@/src/features/models/components/ModelsSettings";
 import ConfigureRetention from "@/src/features/projects/components/ConfigureRetention";
-import ContainerPage from "@/src/components/layouts/container-page";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
-import { ProtectedLabelsSettings } from "@/src/features/prompts";
-import { SiSlack } from "react-icons/si";
-import { ScoreConfigSettings } from "@/src/features/score-configs";
+import ContainerPage from "@/src/components/layouts/ContainerPage";
+import { default as ProtectedLabelsSettings } from "@/src/features/prompts/components/ProtectedLabelsSettings";
+import { SiSlack } from "@langfuse/icons/si";
+import { ScoreConfigSettings } from "@/src/features/score-configs/components/ScoreConfigSettings";
 import { env } from "@/src/env.mjs";
 import { PersonalNotificationSettings } from "@/src/features/notifications/components/PersonalNotificationSettings";
 import { ProjectNotificationChannels } from "@/src/features/notifications/components/ProjectNotificationChannels";
 import useSessionStorage from "@/src/components/useSessionStorage";
-import { WebCalloutIntegrationCard } from "@/src/features/web-callouts";
-import { DeveloperToolsSettings } from "@/src/features/developer-tools";
+import { useWebCallouts } from "@/src/features/web-callouts/useWebCallouts";
+import { DeveloperToolsSettings } from "@/src/features/developer-tools/components/DeveloperToolsSettings";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { api } from "@/src/utils/api";
+import { IntegrationCardHeader } from "@/src/features/projects/components/IntegrationCardHeader/IntegrationCardHeader";
+import { usePostHogIntegration } from "@/src/features/posthog-integration/usePostHogIntegration";
+import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
+import { useBlobStorageIntegration } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
+import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
+import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
+import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
+  const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const showRetentionSettings = useHasEntitlement("data-retention");
-  const showProtectedLabelsSettings = useHasEntitlement(
-    "prompt-protected-labels",
-  );
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const isCloud = isCloudPlan(usePlan()) === true;
+  const showRetentionSettings = useHasEntitlement("data-retention") || isCloud;
+  const showProtectedLabelsSettings =
+    useHasEntitlement("prompt-protected-labels") || isCloud;
   const showProjectNotificationChannels = useHasProjectAccess({
     projectId: project?.id,
     scope: "automations:CUD",
@@ -66,6 +81,20 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
+  const canReadGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+  const showGroups = canReadGroups;
+  const hasInternalFeatures = useInternalFeaturesEnabled();
+  const canReadAutomations = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "haloAutomations:read",
+  });
+  const showHaloAutomations =
+    hasInternalFeatures &&
+    session?.environment?.inAppAgentEnabled === true &&
+    canReadAutomations;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -80,6 +109,8 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProjectNotificationChannels,
     showScoreConfigSettings,
     showV4Migration,
+    showGroups,
+    showHaloAutomations,
   });
 }
 
@@ -93,6 +124,8 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels,
   showScoreConfigSettings,
   showV4Migration,
+  showGroups,
+  showHaloAutomations,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -103,6 +136,8 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
+  showGroups: boolean;
+  showHaloAutomations: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -115,24 +150,27 @@ const getProjectSettingsPages = ({
         {showRetentionSettings && <ConfigureRetention />}
         <div>
           <Header title="Debug Information" />
-          <JSONView
-            title="Metadata"
-            json={{
-              project: {
-                name: project.name,
-                id: project.id,
-                ...project.metadata,
-              },
-              org: {
-                name: organization.name,
-                id: organization.id,
-                ...organization.metadata,
-              },
-              ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-                cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-              }),
-            }}
-          />
+          <Card className="mb-4 p-3">
+            <JSONView
+              title="Metadata"
+              json={{
+                project: {
+                  name: project.name,
+                  id: project.id,
+                  ...project.metadata,
+                },
+                org: {
+                  name: organization.name,
+                  id: organization.id,
+                  ...organization.metadata,
+                },
+                ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+                  cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+                }),
+              }}
+              borderless
+            />
+          </Card>
         </div>
         <SettingsDangerZone
           items={[
@@ -221,7 +259,12 @@ const getProjectSettingsPages = ({
     ],
     content: (
       <div className="flex flex-col gap-6">
-        <LlmApiKeyList projectId={project.id} />
+        <LlmApiKeyList
+          projectId={project.id}
+          projectName={project.name}
+          organizationId={organization.id}
+          organizationName={organization.name}
+        />
       </div>
     ),
     show: showLLMConnectionsSettings,
@@ -258,6 +301,13 @@ const getProjectSettingsPages = ({
     ),
   },
   {
+    title: "Groups",
+    slug: "groups",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "idp"],
+    content: <ProjectGroupsSettings projectId={project.id} />,
+    show: showGroups,
+  },
+  {
     title: "Integrations",
     slug: "integrations",
     cmdKKeywords: ["posthog", "mixpanel", "analytics", "callback", "webhook"],
@@ -280,6 +330,15 @@ const getProjectSettingsPages = ({
     slug: "audit-logs",
     cmdKKeywords: ["trail"],
     content: <AuditLogsSettingsPage projectId={project.id} />,
+  },
+  {
+    title: "Halo automations",
+    slug: "halo-automations",
+    isInternalFeature: true,
+    content: (
+      <ConnectedHaloAutomations key={project.id} projectId={project.id} />
+    ),
+    show: showHaloAutomations,
   },
   {
     title: "Notifications",
@@ -306,7 +365,7 @@ const getProjectSettingsPages = ({
     href: `/organization/${organization.id}/settings`,
   },
   {
-    title: "v4 Migration",
+    title: "V4 migration",
     slug: "v4-migration",
     href: "/v4-migration",
     show: showV4Migration,
@@ -325,7 +384,9 @@ export default function ProjectSettingsPage() {
           title: "Project Settings",
         }}
       >
-        <NoDataOrLoading isLoading />
+        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+          <div className="bg-skeleton h-full w-full rounded-md" />
+        </div>
       </ContainerPage>
     );
   }
@@ -407,22 +468,31 @@ const Integrations = (props: { projectId: string }) => {
     projectId: props.projectId,
     scope: "integrations:CRUD",
   });
-  const showExternalMediaStorage =
-    api.externalMediaStorage.isFeatureEnabled.useQuery({
-      projectId: props.projectId,
-    }).data === true;
 
-  const allowBlobStorageIntegration = useHasEntitlement(
-    "scheduled-blob-exports",
+  // Hide toast errors on integration screen. Error will appear inside integration
+  const silentError = { silentAllErrors: true };
+  const posthog = usePostHogIntegration(props.projectId, silentError);
+  const mixpanel = useMixpanelIntegration(props.projectId, silentError);
+  const blobStorage = useBlobStorageIntegration(props.projectId, silentError);
+  const externalMediaStorage = useExternalMediaStorage(
+    props.projectId,
+    silentError,
   );
+  const slack = useSlackIntegration(props.projectId, silentError);
+  const webCallouts = useWebCallouts(props.projectId, silentError);
 
   return (
     <div>
       <Header title="Integrations" />
       <div className="space-y-6">
         <Card className="p-3">
-          {}
-          <PostHogLogo className="text-foreground mb-4 w-40" />
+          <IntegrationCardHeader
+            status={posthog.isConfigured ? posthog.status : undefined}
+            isLoading={posthog.query.isLoading}
+            hasAccess={hasAccess}
+          >
+            <PostHogLogo className="text-foreground w-40" />
+          </IntegrationCardHeader>
           <p className="text-primary mb-4 text-sm">
             We have teamed up with PostHog (OSS product analytics) to make
             Langfuse Events/Metrics available in your Posthog Dashboards.
@@ -447,7 +517,13 @@ const Integrations = (props: { projectId: string }) => {
         </Card>
 
         <Card className="p-3">
-          <MixpanelLogo className="text-foreground mb-4 w-20" />
+          <IntegrationCardHeader
+            status={mixpanel.isConfigured ? mixpanel.status : undefined}
+            isLoading={mixpanel.query.isLoading}
+            hasAccess={hasAccess}
+          >
+            <MixpanelLogo className="text-foreground w-20" />
+          </IntegrationCardHeader>
           <p className="text-primary mb-4 text-sm">
             Integrate with Mixpanel to sync your Langfuse traces, generations,
             and scores for advanced product analytics and insights.
@@ -472,21 +548,31 @@ const Integrations = (props: { projectId: string }) => {
         </Card>
 
         <Card className="p-3">
-          <span className="font-bold">Blob Storage</span>
+          <IntegrationCardHeader
+            status={blobStorage.status}
+            isLoading={blobStorage.query.isLoading}
+            hasAccess={hasAccess}
+          >
+            <span className="font-bold">Blob Storage</span>
+          </IntegrationCardHeader>
           <p className="text-primary mb-4 text-sm">
             Configure scheduled exports of your trace data to S3 compatible
-            storages or Azure Blob Storage. Set up a scheduled export to your
-            own storage for data analysis or backup purposes.
+            storages, Azure Blob Storage, or Google Cloud Storage. Set up a
+            scheduled export to your own storage for data analysis or backup
+            purposes.
           </p>
           <div className="flex items-center gap-2">
-            <ActionButton
+            <LockedActionButton
+              lock="blob-exports"
               variant="secondary"
               hasAccess={hasAccess}
-              hasEntitlement={allowBlobStorageIntegration}
+              // An existing integration stays reachable after a downgrade so
+              // its status is visible and it can be deleted.
+              isAlwaysOpen={Boolean(blobStorage.query.data?.config)}
               href={`/project/${props.projectId}/settings/integrations/blobstorage`}
             >
               Configure
-            </ActionButton>
+            </LockedActionButton>
             <Button asChild variant="ghost">
               <Link
                 href="https://langfuse.com/docs/query-traces#blob-storage"
@@ -498,38 +584,29 @@ const Integrations = (props: { projectId: string }) => {
           </div>
         </Card>
 
-        {showExternalMediaStorage ? (
-          <Card className="p-3">
-            <span className="font-bold">External Media Storage</span>
-            <p className="text-primary mb-4 text-sm">
-              Resolve media referenced by s3:// URIs from your own Amazon S3 or
-              S3-compatible bucket.
-            </p>
-            <div className="flex items-center gap-2">
-              <ActionButton
-                variant="secondary"
-                hasAccess={hasAccess}
-                href={`/project/${props.projectId}/settings/integrations/external-media-storage`}
-              >
-                Configure
-              </ActionButton>
-              <Button asChild variant="ghost">
-                <Link
-                  href="https://langfuse.com/docs/observability/features/multi-modality#external-s3-media"
-                  target="_blank"
-                >
-                  Integration Docs ↗
-                </Link>
-              </Button>
-            </div>
-          </Card>
-        ) : null}
+        <ExternalMediaStorageIntegrationCard
+          projectId={props.projectId}
+          hasAccess={hasAccess}
+          hasEntitlement={
+            externalMediaStorage.isFeatureEnabled ||
+            externalMediaStorage.featureAvailability.isPending
+          }
+          isLoading={
+            externalMediaStorage.featureAvailability.isPending ||
+            externalMediaStorage.query.isLoading
+          }
+          status={externalMediaStorage.status}
+        />
 
         <Card className="p-3">
-          <div className="mb-4 flex items-center gap-2">
-            <SiSlack className="text-foreground icon-lg" />
+          <IntegrationCardHeader
+            status={slack.isConfigured ? slack.status : undefined}
+            isLoading={slack.query.isLoading}
+            hasAccess={hasAccess}
+          >
+            <SiSlack size="lg" color="foreground" />
             <span className="font-bold">Slack</span>
-          </div>
+          </IntegrationCardHeader>
           <p className="text-primary mb-4 text-sm">
             Connect a Slack workspace and create channel automations to receive
             Langfuse alerts natively in Slack.
@@ -545,10 +622,27 @@ const Integrations = (props: { projectId: string }) => {
           </div>
         </Card>
 
-        <WebCalloutIntegrationCard
-          projectId={props.projectId}
-          hasAccess={hasAccess}
-        />
+        <Card className="p-3">
+          <IntegrationCardHeader
+            status={webCallouts.status}
+            isLoading={webCallouts.query.isLoading}
+            hasAccess={hasAccess}
+          >
+            <Webhook size="lg" color="foreground" />
+            <span className="font-bold">Web Callouts</span>
+          </IntegrationCardHeader>
+          <p className="text-primary mb-4 text-sm">
+            Send backend callouts from trace, observation, and session detail
+            views to your own application.
+          </p>
+          <ActionButton
+            variant="secondary"
+            hasAccess={hasAccess}
+            href={`/project/${props.projectId}/settings/integrations/web-callouts`}
+          >
+            Configure
+          </ActionButton>
+        </Card>
       </div>
     </div>
   );

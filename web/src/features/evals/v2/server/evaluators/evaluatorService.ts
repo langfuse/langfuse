@@ -25,7 +25,7 @@ import {
   invalidateProjectEvalConfigCaches,
   logger,
 } from "@langfuse/shared/src/server";
-import { resolveLangfuseAiFeatureAvailability } from "@/src/features/ai-features/server";
+import { resolveLangfuseAiFeatureAvailability } from "@/src/features/ai-features/server/availability";
 import { getEvaluatorDefinitionPreflightError } from "@/src/features/evals/server/evaluator-preflight";
 import {
   type CreateEvaluatorInput,
@@ -40,7 +40,10 @@ import {
   encodeEvaluatorVersionCursor,
   EvaluatorDefinitionSchema,
 } from "./evaluatorTypes";
-import { testEvaluator as executeEvaluatorTest } from "./testEvaluator";
+import {
+  testEvaluator as executeEvaluatorTest,
+  testEvaluatorOnTrace as executeEvaluatorTestOnTrace,
+} from "./testEvaluator";
 import * as repository from "./evaluatorRepository";
 import {
   EvaluatorConfigurationError,
@@ -51,6 +54,8 @@ import {
   assertEvaluatorConfigurationValid,
   getDecisionModelConfigurationError,
 } from "./evaluatorValidation";
+import { assertInheritingRulesCanReadMapping } from "../rules/ruleService";
+import type { RuleVisibility } from "../rules/ruleRepository";
 
 type SuggestEvaluatorTextParams = {
   projectId: string;
@@ -113,6 +118,8 @@ function prepareEvaluatorDefinitionForPersistence(
   definition: EvaluatorDefinition,
 ): EvaluatorDefinitionForPersistence {
   if (definition.type === EvalTemplateType.CODE) {
+    // Observation jobs still read this stored list. Trace jobs ignore it and
+    // read [{ threads }], with the payload shaped by targetType.
     return {
       ...definition,
       variableMapping: getCodeEvalVariableMapping(),
@@ -153,6 +160,7 @@ export class EvaluatorService {
     orderBy?: EvaluatorListOrderBy;
     search?: string;
     filter?: FilterState;
+    includeTraceTranscriptAssignments?: boolean;
   }) {
     const page = await repository.listEvaluators({
       prisma: this.prisma,
@@ -170,6 +178,7 @@ export class EvaluatorService {
     cursor?: { createdAt: Date; id: string };
     search?: string;
     types?: EvalTemplateType[];
+    includeTraceTranscriptAssignments?: boolean;
   }) {
     const page = await repository.listEvaluatorsCursor({
       prisma: this.prisma,
@@ -208,11 +217,17 @@ export class EvaluatorService {
     });
   }
 
-  async get(projectId: string, evaluatorId: string) {
+  async get(
+    projectId: string,
+    evaluatorId: string,
+    options?: { includeTraceTranscriptAssignments?: boolean },
+  ) {
     const evaluator = await repository.findEvaluator({
       prisma: this.prisma,
       projectId,
       evaluatorId,
+      includeTraceTranscriptAssignments:
+        options?.includeTraceTranscriptAssignments,
     });
     if (!evaluator) throw new LangfuseNotFoundError("Evaluator not found");
     return normalizeEvaluatorPromptMessages(evaluator);
@@ -413,7 +428,11 @@ export class EvaluatorService {
   async update(
     input: UpdateEvaluatorInput,
     createdByUserId: string | null,
-    options?: { forceNewVersion?: boolean },
+    options?: {
+      forceNewVersion?: boolean;
+      ruleVisibility?: RuleVisibility;
+      includeTraceTranscriptAssignments?: boolean;
+    },
   ) {
     const block = await validateEvaluatorForPersistence(input);
     const evaluator = await this.prisma.$transaction((tx) =>
@@ -423,6 +442,9 @@ export class EvaluatorService {
         createdByUserId,
         forceNewVersion: options?.forceNewVersion ?? false,
         block,
+        ruleVisibility: options?.ruleVisibility,
+        includeTraceTranscriptAssignments:
+          options?.includeTraceTranscriptAssignments,
       }),
     );
     await invalidateProjectEvalConfigCaches(input.projectId);
@@ -434,7 +456,14 @@ export class EvaluatorService {
     return normalizeEvaluatorPromptMessages(evaluator);
   }
 
-  async patch(input: PatchEvaluatorInput, createdByUserId: string | null) {
+  async patch(
+    input: PatchEvaluatorInput,
+    createdByUserId: string | null,
+    options?: {
+      ruleVisibility?: RuleVisibility;
+      includeTraceTranscriptAssignments?: boolean;
+    },
+  ) {
     const validationResult = input.definition
       ? await this.validatePatchedEvaluatorForPersistence(
           input,
@@ -447,6 +476,9 @@ export class EvaluatorService {
         input,
         createdByUserId,
         validationResult,
+        ruleVisibility: options?.ruleVisibility,
+        includeTraceTranscriptAssignments:
+          options?.includeTraceTranscriptAssignments,
       }),
     );
     await invalidateProjectEvalConfigCaches(input.projectId);
@@ -576,7 +608,10 @@ export class EvaluatorService {
     await this.audit({ action: "delete", projectId, evaluatorId });
   }
 
-  async deleteMany(input: DeleteEvaluatorsInput) {
+  async deleteMany(
+    input: DeleteEvaluatorsInput,
+    options?: { includeTraceTranscriptAssignments?: boolean },
+  ) {
     const evaluatorIds = await this.prisma.$transaction(async (prisma) => {
       const ids =
         "evaluatorIds" in input
@@ -586,6 +621,8 @@ export class EvaluatorService {
               projectId: input.projectId,
               search: input.search,
               filter: input.filter,
+              includeTraceTranscriptAssignments:
+                options?.includeTraceTranscriptAssignments,
             });
 
       for (const evaluatorId of ids) {
@@ -624,9 +661,47 @@ export class EvaluatorService {
       definition: requestedDefinition,
       ...executionParams
     } = params;
+    return executeEvaluatorTest({
+      ...executionParams,
+      ...(await this.resolveTestDefinition({
+        projectId: params.projectId,
+        evaluatorId: requestedEvaluatorId,
+        definition: requestedDefinition,
+      })),
+    });
+  }
 
-    let evaluatorId = requestedEvaluatorId;
-    let definition = requestedDefinition;
+  async testEvaluatorOnTrace(
+    params: Omit<
+      Parameters<typeof executeEvaluatorTestOnTrace>[0],
+      "evaluatorId" | "definition" | "includeEvaluatorLink"
+    > & {
+      evaluatorId?: string;
+      definition?: EvaluatorDefinition;
+    },
+  ) {
+    const {
+      evaluatorId: requestedEvaluatorId,
+      definition: requestedDefinition,
+      ...executionParams
+    } = params;
+    return executeEvaluatorTestOnTrace({
+      ...executionParams,
+      ...(await this.resolveTestDefinition({
+        projectId: params.projectId,
+        evaluatorId: requestedEvaluatorId,
+        definition: requestedDefinition,
+      })),
+    });
+  }
+
+  private async resolveTestDefinition(params: {
+    projectId: string;
+    evaluatorId?: string;
+    definition?: EvaluatorDefinition;
+  }) {
+    let evaluatorId = params.evaluatorId;
+    let definition = params.definition;
     let includeEvaluatorLink = false;
 
     if (definition) {
@@ -665,12 +740,7 @@ export class EvaluatorService {
       includeEvaluatorLink = true;
     }
 
-    return executeEvaluatorTest({
-      ...executionParams,
-      evaluatorId,
-      definition,
-      includeEvaluatorLink,
-    });
+    return { evaluatorId, definition, includeEvaluatorLink };
   }
 
   async suggestName(params: SuggestEvaluatorTextParams) {
@@ -758,6 +828,8 @@ async function patchEvaluator(params: {
   };
   createdByUserId: string | null;
   validationResult: Awaited<ReturnType<typeof validateEvaluatorForPersistence>>;
+  ruleVisibility?: RuleVisibility;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const { tx, input, createdByUserId } = params;
   const current = await repository.findEvaluator({
@@ -789,6 +861,13 @@ async function patchEvaluator(params: {
       input.definition,
     );
     if (definitionChanged) {
+      await assertInheritingRulesCanReadMapping({
+        prisma: tx,
+        projectId: input.projectId,
+        evaluatorId: input.evaluatorId,
+        definition: input.definition,
+        visibility: params.ruleVisibility,
+      });
       await repository.appendEvaluatorVersion({
         tx,
         evaluatorId: input.evaluatorId,
@@ -811,6 +890,7 @@ async function patchEvaluator(params: {
     prisma: tx,
     projectId: input.projectId,
     evaluatorId: input.evaluatorId,
+    includeTraceTranscriptAssignments: params.includeTraceTranscriptAssignments,
   });
   if (!updated) throw new LangfuseNotFoundError("Evaluator not found");
   return updated;
@@ -822,6 +902,8 @@ async function updateEvaluator(params: {
   createdByUserId: string | null;
   forceNewVersion: boolean;
   block: Awaited<ReturnType<typeof validateEvaluatorForPersistence>>;
+  ruleVisibility?: RuleVisibility;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const { tx, input, createdByUserId } = params;
   const current = await repository.findEvaluator({
@@ -850,6 +932,16 @@ async function updateEvaluator(params: {
     description: input.description,
   });
 
+  if (definitionChanged) {
+    await assertInheritingRulesCanReadMapping({
+      prisma: tx,
+      projectId: input.projectId,
+      evaluatorId: input.evaluatorId,
+      definition: input.definition,
+      visibility: params.ruleVisibility,
+    });
+  }
+
   // Name-based upserts from the unstable API preserve every write as a new
   // version. Stable ID-based updates only version actual definition changes.
   if (params.forceNewVersion || definitionChanged) {
@@ -875,6 +967,7 @@ async function updateEvaluator(params: {
     prisma: tx,
     projectId: input.projectId,
     evaluatorId: input.evaluatorId,
+    includeTraceTranscriptAssignments: params.includeTraceTranscriptAssignments,
   });
   if (!updated) throw new LangfuseNotFoundError("Evaluator not found");
   return updated;

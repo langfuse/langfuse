@@ -4,5 +4,13 @@
     "dockerfile": "Dockerfile"
   },
   "forwardPorts": [3000, 5432, 6379, 8123, 9000],
+  // Turbo replays host-specific outputs such as the native addon, so the
+  // container must not share the host checkout's turbo cache. Keep it outside
+  // the bind-mounted workspace so nothing in the checkout changes owner, and
+  // use containerEnv so every process in the container sees it, not only the
+  // editor's.
+  "containerEnv": {
+    "TURBO_CACHE_DIR": "/tmp/turbo-cache"
+  },
   "postCreateCommand": "cp .env.dev.example .env && pnpm i"
 }

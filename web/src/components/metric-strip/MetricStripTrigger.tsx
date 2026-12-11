@@ -11,14 +11,10 @@ import { cn } from "@/src/utils/tailwind";
 
 export type MetricStripTriggerVariant = "metric" | "aggregation";
 
-/** Shared so a strip whose menu is a different primitive still matches. */
-export const METRIC_STRIP_TRIGGER_CLASS =
-  "flex items-center gap-0.5 text-[13px] leading-none";
+const METRIC_STRIP_TRIGGER_CLASS =
+  "flex items-center gap-0.5 text-sm leading-none";
 
-export const metricStripTriggerClasses: Record<
-  MetricStripTriggerVariant,
-  string
-> = {
+const metricStripTriggerClasses: Record<MetricStripTriggerVariant, string> = {
   metric: "text-foreground hover:text-muted-foreground font-bold",
   aggregation:
     "text-muted-foreground hover:text-foreground underline-offset-2 hover:underline",

@@ -1,6 +1,6 @@
 import preview from "../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { chartColors } from "../constants";
+import { chartFillColors } from "../constants";
 import { PieChart } from "./PieChart";
 
 const data = [
@@ -16,8 +16,7 @@ const meta = preview.meta({
     layout: "fullscreen",
   },
   args: {
-    data,
-    valueFormatter: (value) => value.toLocaleString(),
+    variant: "default",
   },
   decorators: [
     (Story) => (
@@ -28,9 +27,12 @@ const meta = preview.meta({
   ],
 });
 
-export const Default = meta.story({});
+export const Default = meta.story({ args: { data } });
+
+export const Loading = meta.story({ args: { variant: "loading" } });
 
 export const HoverColors = meta.story({
+  args: { data },
   name: "(Test) Hover Colors",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -46,7 +48,7 @@ export const HoverColors = meta.story({
     );
 
     await userEvent.unhover(first);
-    await expect(second).toHaveAttribute("fill", chartColors[1]);
+    await expect(second).toHaveAttribute("fill", chartFillColors[1]);
   },
 });
 
@@ -140,6 +142,7 @@ export const OversizedCenterTextHidden = meta.story({
 });
 
 export const KeyboardFocus = meta.story({
+  args: { data },
   name: "(Test) Keyboard Focus",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -152,9 +155,7 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Claude Sonnet");
     await expect(tooltip).toHaveTextContent("31");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(slice);

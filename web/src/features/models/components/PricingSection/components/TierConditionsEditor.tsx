@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary */
-import { PlusCircle, Trash2 } from "lucide-react";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { PlusCircle, Trash2 } from "@langfuse/icons";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
@@ -62,16 +63,16 @@ export function TierConditionsEditor({
             })
           }
         >
-          <PlusCircle className="icon-base text-icon-foreground mr-1" />
+          <PlusCircle size="base" color="default" __rawClassName="mr-1" />
           Add Condition
         </Button>
       </div>
 
       {fields.length === 0 && (
-        <div className="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
+        <Banner variant="error">
           <strong>Warning:</strong> Non-default tiers require at least one
           condition. This tier will fail validation.
-        </div>
+        </Banner>
       )}
 
       {fields.map((condition, conditionIndex) => {
@@ -90,7 +91,7 @@ export function TierConditionsEditor({
                 size="sm"
                 onClick={() => remove(conditionIndex)}
               >
-                <Trash2 className="icon-base text-icon-foreground" />
+                <Trash2 size="base" color="default" />
               </Button>
             </div>
 

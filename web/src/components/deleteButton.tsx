@@ -1,20 +1,14 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
 import { useMemo, useState } from "react";
 import { useRouter } from "next/router";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/src/components/ui/popover";
 import { Button, type ButtonProps } from "@/src/components/ui/button";
-import { LockIcon, TrashIcon } from "lucide-react";
+import { LockIcon, TrashIcon } from "@langfuse/icons";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { type ProjectScope } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { showSuccessToast } from "@/src/features/notifications";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
 export type DeleteButtonProps = {
@@ -26,7 +20,6 @@ export type DeleteButtonProps = {
   redirectUrl?: string;
   deleteConfirmation?: string;
   icon?: boolean;
-  enabled?: boolean;
   variant?: ButtonProps["variant"];
   size?: ButtonProps["size"];
   title?: string;
@@ -52,15 +45,10 @@ type BaseDeleteButtonProps = Omit<DeleteButtonProps, "itemId"> & {
   customDeletePrompt?: string;
   executeDeleteMutation: (onSuccess: () => void) => Promise<void>;
   isDeleteMutationLoading: boolean;
-  itemId?: string;
-  // when set, the popover explains why deletion is blocked instead of asking for confirmation
-  deleteBlocker?: React.ReactNode;
-  onPopoverOpenChange?: (open: boolean) => void;
 };
 
 export function DeleteButton({
   variant,
-  itemId,
   projectId,
   isTableAction = false,
   scope,
@@ -68,7 +56,6 @@ export function DeleteButton({
   redirectUrl,
   deleteConfirmation,
   icon = false,
-  enabled = true,
   title,
   className,
   size,
@@ -78,12 +65,9 @@ export function DeleteButton({
   executeDeleteMutation,
   isDeleteMutationLoading,
   customDeletePrompt,
-  deleteBlocker,
-  onPopoverOpenChange,
   "aria-label": ariaLabel,
 }: BaseDeleteButtonProps) {
   const [isDeleted, setIsDeleted] = useState(false);
-  const [open, setOpen] = useState(false);
   const router = useRouter();
   const capture = usePostHogClientCapture();
 
@@ -106,151 +90,85 @@ export function DeleteButton({
     capture,
   ]);
 
-  if (!deleteBlocker) {
-    return (
-      <ConfirmationDialogController
-        title={`Delete ${entityToDeleteName}?`}
-        text={
-          customDeletePrompt ??
-          `This action cannot be undone. It removes all the data associated with this ${entityToDeleteName}. If this is the project default, it will be deleted for all users.`
-        }
-        confirmationText={deleteConfirmation}
-        confirmLabel={`Delete ${entityToDeleteName}`}
-        variant="destructive"
-        loading={isDeleteMutationLoading || isDeleted}
-        onConfirm={() => executeDeleteMutation(onDeleteSuccess)}
-      >
-        {({ openDialog }) =>
-          icon ? (
-            <IconOnlyButton
-              icon={<TrashIcon className="icon-base" />}
-              label={title ?? "Delete"}
-              aria-label={ariaLabel ?? "delete"}
-              disabledReason={
-                hasAccess
-                  ? undefined
-                  : `You don't have permission to delete this ${entityToDeleteName}.`
-              }
-              variant={variant ?? "outline"}
-              size={size ?? "icon"}
-              className={className}
-              disabled={!enabled}
-              onClick={(event) => {
-                event.stopPropagation();
-                captureDeleteOpen(capture, isTableAction);
-                onPopoverOpenChange?.(true);
-                openDialog();
-              }}
-            />
-          ) : (
-            <Button
-              variant={variant ?? "ghost"}
-              size={size ?? "default"}
-              title={title}
-              aria-label={ariaLabel}
-              className={className}
-              disabled={!hasAccess || !enabled}
-              onClick={(event) => {
-                event.stopPropagation();
-                captureDeleteOpen(capture, isTableAction);
-                onPopoverOpenChange?.(true);
-                openDialog();
-              }}
-            >
-              {hasAccess ? (
-                <TrashIcon className="icon-base text-icon-foreground mr-2" />
-              ) : (
-                <LockIcon className="icon-base text-icon-foreground mr-2" />
-              )}
-              Delete
-            </Button>
-          )
-        }
-      </ConfirmationDialogController>
-    );
-  }
-
   return (
-    <Popover
-      key={itemId ?? "delete-action"}
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        onPopoverOpenChange?.(o);
-      }}
+    <ConfirmationDialogController
+      title={`Delete ${entityToDeleteName}?`}
+      text={
+        customDeletePrompt ??
+        `This action cannot be undone. It removes all the data associated with this ${entityToDeleteName}. If this is the project default, it will be deleted for all users.`
+      }
+      confirmationText={deleteConfirmation}
+      confirmLabel={`Delete ${entityToDeleteName}`}
+      variant="destructive"
+      loading={isDeleteMutationLoading || isDeleted}
+      onConfirm={() => executeDeleteMutation(onDeleteSuccess)}
     >
-      {icon ? (
-        // Icon-only: a compact button with a built-in tooltip; the popover is
-        // opened from onClick since the tooltip wrapper can't be a trigger.
-        <PopoverAnchor asChild>
-          <span className="inline-flex">
-            <IconOnlyButton
-              icon={<TrashIcon className="icon-base" />}
-              label={title ?? "Delete"}
-              aria-label={ariaLabel ?? "delete"}
-              disabledReason={
-                hasAccess
-                  ? undefined
-                  : `You don't have permission to delete this ${entityToDeleteName}.`
-              }
-              variant={variant ?? "outline"}
-              size={size ?? "icon"}
-              className={className}
-              disabled={!enabled}
-              onClick={(e) => {
-                e.stopPropagation();
-                captureDeleteOpen(capture, isTableAction);
-                // Opening via controlled state (PopoverAnchor, not
-                // PopoverTrigger) means Radix never echoes onOpenChange, so
-                // notify consumers explicitly.
-                setOpen(true);
-                onPopoverOpenChange?.(true);
-              }}
-            />
-          </span>
-        </PopoverAnchor>
-      ) : (
-        <PopoverTrigger asChild>
+      {({ openDialog }) =>
+        icon ? (
+          <IconOnlyButton
+            icon={<TrashIcon size="base" />}
+            label={title ?? "Delete"}
+            aria-label={ariaLabel ?? "delete"}
+            disabledReason={
+              hasAccess
+                ? undefined
+                : `You don't have permission to delete this ${entityToDeleteName}.`
+            }
+            variant={variant ?? "outline"}
+            size={size ?? "icon"}
+            className={className}
+            onClick={(event) => {
+              event.stopPropagation();
+              captureDeleteOpen(capture, isTableAction);
+              openDialog();
+            }}
+          />
+        ) : (
           <Button
             variant={variant ?? "ghost"}
             size={size ?? "default"}
             title={title}
             aria-label={ariaLabel}
             className={className}
-            disabled={!hasAccess || !enabled}
-            onClick={(e) => {
-              e.stopPropagation();
+            disabled={!hasAccess}
+            onClick={(event) => {
+              event.stopPropagation();
               captureDeleteOpen(capture, isTableAction);
+              openDialog();
             }}
           >
             {hasAccess ? (
-              <TrashIcon className="icon-base text-icon-foreground mr-2" />
+              <TrashIcon size="base" color="default" __rawClassName="mr-2" />
             ) : (
-              <LockIcon className="icon-base text-icon-foreground mr-2" />
+              <LockIcon size="base" color="default" __rawClassName="mr-2" />
             )}
             Delete
           </Button>
-        </PopoverTrigger>
-      )}
-      <PopoverContent onClick={(e) => e.stopPropagation()}>
-        {deleteBlocker}
-      </PopoverContent>
-    </Popover>
+        )
+      }
+    </ConfirmationDialogController>
   );
 }
 
 /** DeleteMonitorButton deletes a monitor through the shared confirm-then-delete pattern. */
-export function DeleteMonitorButton(props: DeleteButtonProps) {
+export function DeleteMonitorButton(
+  props: Pick<
+    DeleteButtonProps,
+    | "itemId"
+    | "projectId"
+    | "isTableAction"
+    | "icon"
+    | "variant"
+    | "title"
+    | "className"
+  >,
+) {
   const utils = api.useUtils();
-  const {
-    itemId,
-    projectId,
-    scope = "alerts:CUD",
-    invalidateFunc = () => utils.monitors.invalidate(),
-  } = props;
+  const { itemId, projectId } = props;
   const monitorMutation = api.monitors.delete.useMutation({
     onSuccess: () => {
       showSuccessToast({
+        operation: "monitor.delete",
         title: "Alert deleted",
         description: "The alert has been deleted successfully",
       });
@@ -270,8 +188,8 @@ export function DeleteMonitorButton(props: DeleteButtonProps) {
   return (
     <DeleteButton
       {...props}
-      scope={scope}
-      invalidateFunc={invalidateFunc}
+      scope="alerts:CUD"
+      invalidateFunc={() => utils.monitors.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("monitors:delete_form_open", {
           source: isTableAction ? "table-single-row" : "monitor",
@@ -290,18 +208,28 @@ export function DeleteMonitorButton(props: DeleteButtonProps) {
   );
 }
 
-export function DeleteEvalConfigButton(props: DeleteButtonProps) {
+export function DeleteEvalConfigButton(
+  props: Pick<
+    DeleteButtonProps,
+    | "itemId"
+    | "projectId"
+    | "isTableAction"
+    | "redirectUrl"
+    | "deleteConfirmation"
+    | "icon"
+    | "variant"
+    | "size"
+    | "title"
+    | "aria-label"
+  >,
+) {
   const utils = api.useUtils();
-  const {
-    itemId,
-    projectId,
-    scope = "evaluationRule:CUD",
-    invalidateFunc = () => utils.evals.invalidate(),
-  } = props;
+  const { itemId, projectId } = props;
 
   const evaluatorMutation = api.evals.deleteEvalJob.useMutation({
     onSuccess: () => {
       showSuccessToast({
+        operation: "evaluator.delete",
         title: "Running evaluator deleted",
         description: "The running evaluator has been deleted successfully",
       });
@@ -324,8 +252,8 @@ export function DeleteEvalConfigButton(props: DeleteButtonProps) {
   return (
     <DeleteButton
       {...props}
-      scope={scope}
-      invalidateFunc={invalidateFunc}
+      scope="evaluationRule:CUD"
+      invalidateFunc={() => utils.evals.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("eval_config:delete_form_open", {
           source: isTableAction ? "table-single-row" : "eval config detail",
@@ -345,19 +273,16 @@ export function DeleteEvalConfigButton(props: DeleteButtonProps) {
 }
 
 export function DeleteEvaluationModelButton(
-  props: Omit<DeleteButtonProps, "itemId">,
+  props: Pick<DeleteButtonProps, "projectId" | "scope">,
 ) {
   const utils = api.useUtils();
-  const {
-    projectId,
-    scope = "evalDefaultModel:CUD",
-    invalidateFunc = () => utils.defaultLlmModel.invalidate(),
-  } = props;
+  const { projectId, scope = "evalDefaultModel:CUD" } = props;
 
   const { mutateAsync: deleteDefaultModel, isPending } =
     api.defaultLlmModel.deleteDefaultModel.useMutation({
       onSuccess: () => {
         showSuccessToast({
+          operation: "evaluation_model.delete",
           title: "Default evaluation model deleted",
           description:
             "The default evaluation model has been deleted. Any running evaluations relying on the default model will be inactivated. Queued jobs will fail.",
@@ -382,7 +307,7 @@ export function DeleteEvaluationModelButton(
       {...props}
       variant="outline"
       scope={scope}
-      invalidateFunc={invalidateFunc}
+      invalidateFunc={() => utils.defaultLlmModel.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("eval_config:delete_form_open", {
           source: isTableAction ? "table-single-row" : "evaluator",

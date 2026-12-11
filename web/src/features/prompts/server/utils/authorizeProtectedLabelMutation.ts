@@ -1,22 +1,20 @@
-import { type Prisma, Role } from "@langfuse/shared/src/db";
 import { ForbiddenError, hasProjectAccessByRole } from "@langfuse/shared";
-import { type ApiAccessLevel } from "@langfuse/shared/src/server";
+import { type Prisma, type Role } from "@langfuse/shared/src/db";
+
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { shadowAuthorize } from "@/src/features/public-api/server";
+import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
 import { checkHasProtectedLabels } from "./checkHasProtectedLabels";
 
 export type ApiKeyProjectContext = {
   projectId: string;
   orgId: string;
   apiKeyId: string;
-  accessLevel: ApiAccessLevel;
 };
 
 /**
  * Resolve the in-app-agent key creator's project role the same way the worker
- * run executor does: user.admin bypasses membership; otherwise org membership
- * is required and a project membership override wins. Fail closed on missing
- * user, missing org membership, or NONE.
+ * run executor does: org membership is required and a project membership
+ * override wins. Fail closed on missing user, missing org membership, or NONE.
  */
 async function resolveApiKeyCreatorProjectAccess(params: {
   prisma: Prisma.TransactionClient;
@@ -24,20 +22,15 @@ async function resolveApiKeyCreatorProjectAccess(params: {
   projectId: string;
   orgId: string;
 }): Promise<{
-  projectRole?: Role;
-  isAdmin: boolean;
+  projectRole: Role;
 } | null> {
   const user = await params.prisma.user.findUnique({
     where: { id: params.userId },
-    select: { id: true, admin: true },
+    select: { id: true },
   });
 
   if (!user) {
     return null;
-  }
-
-  if (user.admin) {
-    return { isAdmin: true };
   }
 
   const orgMembership = await params.prisma.organizationMembership.findFirst({
@@ -58,14 +51,11 @@ async function resolveApiKeyCreatorProjectAccess(params: {
 
   const projectRole = projectMembership?.role ?? orgMembership.role;
 
-  if (projectRole === Role.NONE) {
+  if (!hasProjectAccessByRole({ role: projectRole, scope: "project:read" })) {
     return null;
   }
 
-  return {
-    projectRole,
-    isAdmin: false,
-  };
+  return { projectRole };
 }
 
 /**
@@ -103,8 +93,7 @@ async function assertInAppAgentMayMutateProtectedLabels(params: {
   const mayMutateProtectedLabels =
     access !== null &&
     hasProjectAccessByRole({
-      role: access.projectRole ?? Role.MEMBER,
-      admin: access.isAdmin,
+      role: access.projectRole,
       scope: "promptProtectedLabels:CUD",
     });
 
@@ -115,7 +104,7 @@ async function assertInAppAgentMayMutateProtectedLabels(params: {
   }
 }
 
-/** Authorize protected-label mutations for project API keys and their creators. */
+/** authorizeProtectedLabelMutation checks key and creator permissions for protected labels. */
 export async function authorizeProtectedLabelMutation(params: {
   prisma: Prisma.TransactionClient;
   context: ApiKeyProjectContext;
@@ -135,14 +124,11 @@ export async function authorizeProtectedLabelMutation(params: {
     return;
   }
 
-  const decision = shadowAuthorize({
+  assertAccess({
     ctx: params.ctx,
     action: "promptProtectedLabels:CUD",
-    resource: { projectId: params.context.projectId },
-    accessLevel: params.context.accessLevel,
+    projectId: params.context.projectId,
   });
-  if (!decision.success) throw decision.error;
-
   await assertInAppAgentMayMutateProtectedLabels({
     prisma: params.prisma,
     context: params.context,

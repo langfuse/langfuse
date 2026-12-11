@@ -1,38 +1,49 @@
-/* eslint-disable no-nested-ternary */
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
+import { visibleModelsWhere } from "../ingestion/modelVisibility";
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStreamRawText,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   upsertClickhouse,
 } from "./clickhouse";
 import { logger } from "../logger";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
-import {
-  InternalServerError,
-  LangfuseNotFoundError,
-  PayloadTooLargeError,
-} from "../../errors";
+import { InternalServerError } from "../../errors/InternalServerError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+import { PayloadTooLargeError } from "../../errors/PayloadTooLargeError";
 import { prisma } from "../../db";
 import { ObservationRecordReadType } from "./definitions";
 import { FilterState } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
-  FullObservations,
-  orderByToClickhouseSql,
-} from "../queries";
+} from "../queries/clickhouse-sql/clickhouse-filter";
+import { FullObservations } from "../queries/createGenerationsQuery";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
   observationsTableTraceUiColumnDefinitions,
   observationsTableUiColumnDefinitions,
-} from "../tableMappings";
+} from "../tableMappings/mapObservationsTable";
 import { OrderByState } from "../../interfaces/orderBy";
-import { matchesUiColumnMapping } from "../../tableDefinitions";
+import { matchesUiColumnMapping } from "../../tableDefinitions/types";
 import { getTracesByIds } from "./traces";
 import {
   convertDateToClickhouseDateTime,
@@ -42,6 +53,7 @@ import {
   convertObservation,
   enrichObservationWithModelData,
 } from "./observations_converters";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseSearchCondition } from "../queries/clickhouse-sql/search";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
@@ -52,7 +64,7 @@ import { TracingSearchType } from "../../interfaces/search";
 import { observationsTableCols } from "../../observationsTable";
 import { ClickHouseClientConfigOptions } from "@clickhouse/client";
 import type { AnalyticsGenerationEvent } from "../analytics-integrations/types";
-import { ObservationType } from "../../domain";
+import { ObservationType } from "../../domain/observations";
 import {
   LEGACY_OBSERVATION_EXPORT_FIELDS,
   OBSERVATION_FIELD_GROUPS_FULL,
@@ -60,42 +72,55 @@ import {
 } from "../../domain/observation-field-groups";
 import { recordDistribution } from "../instrumentation";
 import { DEFAULT_RENDERING_PROPS, RenderingProps } from "../utils/rendering";
-import { shouldSkipObservationsFinal } from "../queries/clickhouse-sql/query-options";
+import {
+  shouldSkipObservationsFinal,
+  shouldSkipScoresDedup,
+} from "../clickhouse/queryOptions";
 
 /**
- * Checks if observation exists in clickhouse.
+ * Whether the legacy `observations` table holds an observation with this id.
+ * Takes the lookup bounds of {@link getObservationByIdFromObservationsTable}.
  *
- * @param {string} projectId - Project ID for the observation
- * @param {string} id - ID of the observation
- * @param {Date} startTime - Timestamp for time-based filtering, uses event payload or job timestamp
- * @returns {Promise<boolean>} - True if observation exists
- *
- * Notes:
- * • Filters with two days lookback window subject to startTime
- * • Used for validating observation references before eval job creation
+ * Reads only the filter columns: ClickHouse loads the marks of every column a
+ * query reads for each part it selects, and an id lookup without a time bound
+ * selects every part that holds the project's data.
  */
-export const checkObservationExists = async (
-  projectId: string,
-  id: string,
-  startTime: Date | undefined,
-): Promise<boolean> => {
+export const checkObservationExists = async ({
+  projectId,
+  id,
+  startTime,
+  startTimeLowerBound,
+}: {
+  projectId: string;
+  id: string;
+  /** Matches the observation's start time at minute resolution. */
+  startTime?: Date;
+  /** Skips observations that start more than the trace skew before it. */
+  startTimeLowerBound?: Date;
+}): Promise<boolean> => {
   const query = `
-    SELECT id, project_id
-    FROM observations o
+    SELECT 1 AS one
+    FROM observations
     WHERE project_id = {projectId: String}
     AND id = {id: String}
-    ${startTime ? `AND start_time >= {startTime: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
-    ORDER BY event_ts DESC
-    LIMIT 1 BY id, project_id
+    ${startTime ? `AND toStartOfMinute(start_time) = toStartOfMinute({startTime: DateTime64(3)})` : ""}
+    ${startTimeLowerBound ? `AND start_time >= {startTimeLowerBound: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+    LIMIT 1
   `;
 
-  const rows = await queryClickhouse<{ id: string; project_id: string }>({
+  const rows = await queryClickhouse<{ one: number }>({
     query,
     params: {
       id,
       projectId,
       ...(startTime
         ? { startTime: convertDateToClickhouseDateTime(startTime) }
+        : {}),
+      ...(startTimeLowerBound
+        ? {
+            startTimeLowerBound:
+              convertDateToClickhouseDateTime(startTimeLowerBound),
+          }
         : {}),
     },
     tags: { projectId },
@@ -618,7 +643,7 @@ export const getObservationsTableWithModelData = async (
             id: {
               in: uniqueModels,
             },
-            OR: [{ projectId: opts.projectId }, { projectId: null }],
+            ...visibleModelsWhere(opts.projectId),
           },
           include: {
             Price: {
@@ -811,7 +836,7 @@ const getObservationsTableInternal = async <T>(
         data_type,
         comment
       FROM
-        scores FINAL
+        scores ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
       WHERE ${appliedScoresFilter.query}
       GROUP BY
         trace_id,
@@ -1444,8 +1469,8 @@ export const getObservationMetricsForPrompts = async (
           prompt_version,
           min(start_time) AS first_observation,
           max(start_time) AS last_observation,
-          medianExact(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, usage_details)))) AS median_input_usage,
-          medianExact(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details)))) AS median_output_usage,
+          medianExact(${sumMapValuesWhereKeyContainsSql("usage_details", "input")}) AS median_input_usage,
+          medianExact(${sumMapValuesWhereKeyContainsSql("usage_details", "output")}) AS median_output_usage,
           medianExact(cost_details['total']) AS median_total_cost,
           medianExact(latency_ms) AS median_latency_ms
       FROM latencies
@@ -1463,7 +1488,7 @@ export const getObservationMetricsForPrompts = async (
     median_input_usage: string;
     median_output_usage: string;
     median_total_cost: string;
-    median_latency_ms: string;
+    median_latency_ms: string | null;
   }>({
     query: query,
     params: {
@@ -1477,6 +1502,7 @@ export const getObservationMetricsForPrompts = async (
         : {}),
     },
     tags: { projectId },
+    preferredClickhouseService: "ReadOnly",
   });
 
   return rows.map((r) => ({
@@ -1488,7 +1514,8 @@ export const getObservationMetricsForPrompts = async (
     medianInputUsage: Number(r.median_input_usage),
     medianOutputUsage: Number(r.median_output_usage),
     medianTotalCost: Number(r.median_total_cost),
-    medianLatencyMs: Number(r.median_latency_ms),
+    medianLatencyMs:
+      r.median_latency_ms === null ? null : Number(r.median_latency_ms),
   }));
 };
 
@@ -1635,10 +1662,12 @@ export const getObservationCountsByProjectInCreationInterval = async ({
   start,
   end,
   projectId,
+  projectIds,
 }: {
   start: Date;
   end: Date;
   projectId?: string;
+  projectIds?: string[];
 }) => {
   const query = `
     SELECT
@@ -1648,6 +1677,7 @@ export const getObservationCountsByProjectInCreationInterval = async ({
     WHERE created_at >= {start: DateTime64(3)}
     AND created_at < {end: DateTime64(3)}
     ${projectId ? "AND project_id = {projectId: String}" : ""}
+    ${projectIds ? "AND project_id IN ({projectIds: Array(String)})" : ""}
     GROUP BY project_id
   `;
 
@@ -1657,6 +1687,7 @@ export const getObservationCountsByProjectInCreationInterval = async ({
       start: convertDateToClickhouseDateTime(start),
       end: convertDateToClickhouseDateTime(end),
       ...(projectId ? { projectId } : {}),
+      ...(projectIds ? { projectIds } : {}),
     },
     clickhouseConfigs: {
       request_timeout: 300000, // 5 minutes timeout
@@ -1969,65 +2000,6 @@ export const getGenerationsForAnalyticsIntegrations = async function* (
       mixpanel_session_id: record.mixpanel_session_id ?? null,
     } satisfies AnalyticsGenerationEvent;
   }
-};
-
-/**
- * Get observation counts grouped by project and day within a date range.
- *
- * Returns one row per project per day with the count of observations started on that day.
- * Uses half-open interval [startDate, endDate) for filtering based on start_time.
- *
- * @param startDate - Start of date range (inclusive)
- * @param endDate - End of date range (exclusive)
- * @returns Array of { count, projectId, date } objects
- *
- * @example
- * // Get observation counts for March 1-2, 2024
- * const counts = await getObservationCountsByProjectAndDay({
- *   startDate: new Date('2024-03-01T00:00:00Z'),
- *   endDate: new Date('2024-03-03T00:00:00Z')
- * });
- *
- * Note: Skips using FINAL (double counting risk) for faster and cheaper
- * queries against clickhouse. Generous 4x overcompensation before blocking allows
- * for usage aggregation to be meaningful.
- */
-export const getObservationCountsByProjectAndDay = async ({
-  startDate,
-  endDate,
-}: {
-  startDate: Date;
-  endDate: Date;
-}) => {
-  const query = `
-    SELECT
-      count(*) as count,
-      project_id,
-      toDate(start_time) as date
-    FROM observations
-    WHERE start_time >= {startDate: DateTime64(3)}
-    AND start_time < {endDate: DateTime64(3)}
-    GROUP BY project_id, toDate(start_time)
-  `;
-
-  const rows = await queryClickhouse<{
-    count: string;
-    project_id: string;
-    date: string;
-  }>({
-    query,
-    params: {
-      startDate: convertDateToClickhouseDateTime(startDate),
-      endDate: convertDateToClickhouseDateTime(endDate),
-    },
-    clickhouseConfigs: { request_timeout: 120_000 },
-  });
-
-  return rows.map((row) => ({
-    count: Number(row.count),
-    projectId: row.project_id,
-    date: row.date,
-  }));
 };
 
 const evaluatorCostFields = {

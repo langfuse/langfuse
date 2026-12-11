@@ -1,14 +1,20 @@
 /* eslint-disable no-nested-ternary */
-import { Badge } from "@/src/components/ui/badge";
+import { EvalTargetObject } from "@langfuse/shared";
+
 import { V4MigrationBadgeContent } from "@/src/features/v4-migration/V4MigrationBadgeContent";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 export function RuleNameCell({
   name,
   legacy,
+  targetObject,
   onUpgrade,
 }: {
   name: string;
   legacy: boolean;
+  /** A trace transcript rule evaluates whole traces; the badge tells it apart in the list. */
+  targetObject: EvalTargetObject;
   onUpgrade?: () => void;
 }) {
   return (
@@ -16,6 +22,9 @@ export function RuleNameCell({
       <span className="block truncate font-bold" title={name}>
         {name}
       </span>
+      {targetObject === EvalTargetObject.TRACE_TRANSCRIPT ? (
+        <Badge color="outline" size="sm" text="Trace" />
+      ) : null}
       {legacy ? (
         onUpgrade ? (
           <span onClick={(event) => event.stopPropagation()}>
@@ -27,7 +36,7 @@ export function RuleNameCell({
             />
           </span>
         ) : (
-          <Badge variant="warning">Legacy</Badge>
+          <FeatureReleaseStatus status="legacy" />
         )
       ) : null}
     </div>

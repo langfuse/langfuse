@@ -1,90 +1,163 @@
-import { useState } from "react";
-import { format } from "date-fns";
-import { type UseQueryResult } from "@tanstack/react-query";
+/* eslint-disable @repo/no-length-as-boolean */
+/* eslint-disable react/no-unstable-nested-components */
+import {
+  partitionTopicTraceFilters,
+  pickedTopicId,
+} from "./topic-trace-filters";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, Sparkles } from "@langfuse/icons";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { getQueryKey } from "@trpc/react-query";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
-import { TablePeekViewTraceDetail } from "@/src/components/table/peek/peek-trace-detail";
+import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
 import { useRouter } from "next/router";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
-import Page from "@/src/components/layouts/page";
-import { ErrorPage } from "@/src/components/error-page";
-import { Button } from "@/src/components/design-system/Button/Button";
-import { Button as PopoverButton } from "@/src/components/ui/button";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import useSessionStorage from "@/src/components/useSessionStorage";
+import Page from "@/src/components/layouts/Page";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetDescription,
 } from "@/src/components/ui/sheet";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { DateRangeInput } from "@/src/features/evals/v2/components/Evaluators/EvaluatorBackfillSettings/components/DateRangeInput/DateRangeInput";
-import { Textarea } from "@/src/components/ui/textarea";
-import { PopoverClose, PopoverController } from "@/src/components/ui/popover";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
 import {
+  orderByFacetIds,
+  TOPICS_MAX_RULES,
   type TopicFacet,
-  type TopicExecutionStatus,
-  type TopicFacetOutcome,
-  type TopicOperation,
 } from "@langfuse/shared/topics";
-import { useTopicPipelineForm } from "./TopicPipelineForm";
-import { CurrentTopics } from "./CurrentTopics";
+import { cn } from "@/src/utils/tailwind";
+import { useIsHandheld } from "@/src/hooks/use-mobile";
+import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
+import { TopicsMobileControls } from "./TopicsMobileControls";
+import { resolveTopicFacetId } from "./topic-facet-selection";
+import { Spinner } from "@/src/components/layouts/Spinner";
+import { TopicsHeaderActions } from "./TopicsHeaderActions";
 import {
-  isValidTopicTimeRange,
-  relativeTopicTimeRange,
-  topicCalendarDates,
-  topicCalendarRange,
-  topicTimeRangePresets,
-} from "./time-range";
+  TopicsResultsViewSelect,
+  useTopicsResultsView,
+} from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { useTopicSettings } from "./useTopicSettings";
+import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
+import { TopicSetupFlowController } from "./TopicSetupFlowController";
+import { TopicSetupNotice } from "./TopicSetupNotice";
+import {
+  topicRuleSetupProgress,
+  type TopicSetupStage,
+} from "./topic-setup-flow";
+import { TopicSetupProgressView } from "./TopicSetupProgressView";
+import { CurrentTopics, useCurrentTopics } from "./CurrentTopics";
+import { TopicsActionsMenu } from "./TopicsActionsMenu";
+import {
+  NO_WRITE_ACCESS,
+  prepareTopicsActions,
+  refreshMapDisabledReason,
+} from "./prepare-topics-actions";
+import { useOpenTopicsFeedback } from "./useOpenTopicsFeedback";
+import { TopicsWorkspaceGate } from "./TopicsWorkspaceGate";
+import { useTopicTraceFilters } from "./useTopicTraceFilters";
+import { TopicRunDetails } from "./TopicRunDetails";
+import { TopicRunHistoryList } from "./TopicRunHistoryList";
+import { TopicsErrorMessage } from "./TopicsErrorMessage";
+import {
+  busy,
+  createsSummaries,
+  formatTopicCost,
+  formatTopicRunCost,
+  runLabel,
+  type TopicRunCost,
+  type TopicRunWithCost,
+} from "./topic-run-labels";
+import {
+  nextQueryAfterTopicMapDelete,
+  resolveTopicMapSelection,
+  topicMapQuery,
+  type TopicAnalysisMap,
+  type TopicDeleteTarget,
+  type TopicMapSelection,
+} from "./topic-maps";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
+import {
+  TopicsMapPicker,
+  type UsePickerCost,
+  type UsePreviewTopics,
+} from "./TopicsMapPicker";
+import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import {
+  prepareTopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import {
+  prepareTopicGroups,
+  type TopicGroupControls,
+  useTopicGroupView,
+} from "./topic-groups";
+import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
+import { TopicsNoMapsState } from "./TopicsNoMapsState";
+import { TopicAnalysisState } from "./TopicAnalysisState";
+import { TopicSliceDialogController } from "./TopicSliceDialogController";
+import { type TopicsPageState } from "./topicsAnalytics";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
-const operationLabels: Record<TopicOperation, string> = {
-  process: "Process traces",
-  update: "Update topics",
+const COST_POLL_INTERVAL_MS = 30_000;
+const COST_STALE_TIME_MS = 5 * 60_000;
+
+const loadingPage = (
+  <Page headerProps={{ title: "Topics" }}>
+    <Spinner message="Loading topics" />
+  </Page>
+);
+
+/** One map's results for the picker preview, cached for a minute. */
+const usePreviewTopics: UsePreviewTopics = (projectId, map) => {
+  const rule = api.topics.currentResults.useQuery(
+    { projectId, ruleId: map?.kind === "rule" ? map.id : undefined },
+    { enabled: map?.kind === "rule", staleTime: 60_000 },
+  );
+  const analysis = api.topics.analysisResults.useQuery(
+    { projectId, executionId: map?.kind === "analysis" ? map.id : "" },
+    { enabled: map?.kind === "analysis", staleTime: 60_000 },
+  );
+  const query = map?.kind === "analysis" ? analysis : rule;
+  return { facets: query.data?.facets, loading: query.isLoading };
 };
-const busy = (status: string) => status === "queued" || status === "running";
-const executionLabels: Record<TopicExecutionStatus, string> = {
-  queued: "Run queued",
-  running: "Run in progress",
-  completed: "Run complete",
-  completed_with_errors: "Run finished with errors",
-  failed: "Run failed",
-};
-const executionPhaseLabels: Record<string, string> = {
-  queued: "Waiting for a worker",
-  summarizing: "Preparing summaries and embeddings",
-  clustering: "Clustering summaries",
-  naming: "Naming topics",
-  assigning: "Assigning traces to topics",
-  processing: "Processing facets",
-};
-const facetOutcomeLabels: Record<TopicFacetOutcome, string> = {
-  pending: "Waiting for results",
-  published: "Topics ready",
-  assigned: "Traces assigned",
-  awaiting_topics: "Awaiting topics",
-  insufficient_data: "More traces needed",
-  no_applicable_summaries: "No applicable traces",
-  no_topics: "No topics found",
-  failed: "Facet failed",
+
+const usePickerCost: UsePickerCost = (projectId, map) => {
+  const snapshot = map && "timeRange" in map ? map : undefined;
+  const liveCosts = api.topics.ruleMapCosts.useQuery(
+    { projectId },
+    {
+      enabled: Boolean(map && !snapshot),
+      staleTime: COST_STALE_TIME_MS,
+      refetchOnWindowFocus: false,
+    },
+  );
+  const costFor = useVisibleRunCosts(projectId, snapshot ? [snapshot] : []);
+  if (snapshot) return formatTopicRunCost(costFor(snapshot.id));
+  if (map && liveCosts.data)
+    return formatTopicCost(liveCosts.data[map.id] ?? null);
+  return formatTopicCost(liveCosts.isError ? null : undefined);
 };
 
 export default function TopicsPage() {
   const router = useRouter();
   const projectId =
     typeof router.query.projectId === "string" ? router.query.projectId : "";
-  const topicsEnabled = useIsFeatureEnabled("langfuseTopics", { projectId });
+  const topicsEnabled = useCanViewTopics(projectId);
   if (!topicsEnabled) {
     return (
       <ErrorPage title="Not found" message="This page is not available." />
@@ -93,67 +166,209 @@ export default function TopicsPage() {
   return projectId ? (
     <TopicsWorkspace key={projectId} projectId={projectId} />
   ) : (
-    <Page headerProps={{ title: "Topics" }} withPadding>
-      <p>Loading topics…</p>
-    </Page>
+    loadingPage
   );
 }
 
 function TopicsWorkspace({ projectId }: { projectId: string }) {
   const facets = api.topics.facets.useQuery({ projectId });
+  const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
+  const modelSettings = useTopicSettings({
+    projectId,
+    canWrite,
+    facets: facets.data ?? [],
+    facetsReady: facets.isSuccess,
+  });
+  // The workspace mounts while facets load so its requests start alongside
+  // them. It remounts when the project later gains or loses its facets, but
+  // not when the first facets response arrives.
+  const hasFacets = facets.data ? facets.data.length > 0 : undefined;
+  const [loadedWithFacets, setLoadedWithFacets] = useState(hasFacets);
+  if (loadedWithFacets === undefined && hasFacets !== undefined)
+    setLoadedWithFacets(hasFacets);
+  const facetsChanged =
+    hasFacets !== undefined && hasFacets !== (loadedWithFacets ?? hasFacets);
   return (
-    <TopicsWorkspaceView
-      key={facets.data?.length ? "configured" : "empty"}
+    <TopicSetupFlowController
       projectId={projectId}
-      facets={facets}
-    />
+      canWrite={canWrite}
+      settings={modelSettings.configure.settings}
+      onSaveSampling={modelSettings.automaticProcessing.save}
+    >
+      {({ openSetup }) => (
+        <TopicsWorkspaceView
+          key={facetsChanged ? "facets-changed" : "first-load"}
+          projectId={projectId}
+          facets={facets}
+          canWrite={canWrite}
+          modelSettings={modelSettings}
+          openSetup={openSetup}
+        />
+      )}
+    </TopicSetupFlowController>
   );
 }
 
+type TopicsWorkspaceViewProps = {
+  projectId: string;
+  facets: UseQueryResult<TopicFacet[], { message: string }>;
+  canWrite: boolean;
+  modelSettings: ReturnType<typeof useTopicSettings>;
+  openSetup: () => void;
+};
+
+/**
+ * Wraps the workspace in the dialog controllers whose dialogs open from more
+ * than one place, and hands their `openDialog` to the content.
+ */
 function TopicsWorkspaceView({
   projectId,
   facets,
-}: {
-  projectId: string;
-  facets: UseQueryResult<TopicFacet[], { message: string }>;
-}) {
+  canWrite,
+  modelSettings,
+  openSetup,
+}: TopicsWorkspaceViewProps) {
+  const router = useRouter();
+  const utils = api.useUtils();
+  const deleteRule = api.topics.deleteRule.useMutation();
+  const deleteAnalysis = api.topics.deleteAnalysis.useMutation();
+  async function confirmDeleteMap(target: TopicDeleteTarget) {
+    if (target.kind === "rule") {
+      await deleteRule.mutateAsync({ projectId, id: target.id });
+    } else {
+      await deleteAnalysis.mutateAsync({ projectId, id: target.id });
+    }
+    // Remove the deleted item before invalidating the rest so selection unmounts its queries first.
+    utils.topics.maps.setData({ projectId }, (prev) =>
+      prev
+        ? {
+            rules:
+              target.kind === "rule"
+                ? prev.rules.filter((rule) => rule.id !== target.id)
+                : prev.rules,
+            analyses:
+              target.kind === "analysis"
+                ? prev.analyses.filter((analysis) => analysis.id !== target.id)
+                : prev.analyses,
+          }
+        : prev,
+    );
+    const nextQuery = nextQueryAfterTopicMapDelete(router.query, target);
+    if (nextQuery) {
+      await router.replace(
+        { pathname: router.pathname, query: nextQuery },
+        undefined,
+        { shallow: true },
+      );
+    }
+    await utils.topics.maps.invalidate({ projectId });
+    await utils.topics.invalidate();
+  }
+  return (
+    <ConfigureTopicsDialogController
+      projectId={projectId}
+      settings={modelSettings.configure.settings}
+    >
+      {({ openDialog: openConfigure }) => (
+        <ConfirmationDialogController<TopicDeleteTarget>
+          title={(target) =>
+            target.kind === "rule" ? "Delete live map" : "Delete snapshot"
+          }
+          text={(target) =>
+            target.kind === "rule"
+              ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
+              : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
+          }
+          confirmationText={(target) => target.name}
+          confirmLabel="Delete"
+          variant="destructive"
+          error={(deleteRule.error ?? deleteAnalysis.error)?.message}
+          onAfterDismiss={() => {
+            deleteRule.reset();
+            deleteAnalysis.reset();
+          }}
+          onConfirm={confirmDeleteMap}
+        >
+          {({ openDialog: openDeleteDialog }) => (
+            <TopicsWorkspaceContent
+              projectId={projectId}
+              facets={facets}
+              canWrite={canWrite}
+              modelSettings={modelSettings}
+              openConfigure={openConfigure}
+              openSetup={openSetup}
+              openDeleteDialog={openDeleteDialog}
+            />
+          )}
+        </ConfirmationDialogController>
+      )}
+    </ConfigureTopicsDialogController>
+  );
+}
+
+type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
+  openConfigure: () => void;
+  openDeleteDialog: (target: TopicDeleteTarget) => void;
+};
+
+function TopicsWorkspaceContent({
+  projectId,
+  facets,
+  canWrite,
+  modelSettings,
+  openConfigure,
+  openSetup,
+  openDeleteDialog,
+}: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [timeWindow, setTimeWindow] = useState("7");
-  const [timeRange, setTimeRange] = useState(() => relativeTopicTimeRange(7));
-  const validTimeRange = isValidTopicTimeRange(timeRange);
+  const openFeedback = useOpenTopicsFeedback();
+  const [resultsView, setResultsView] = useTopicsResultsView();
+  const isHandheld = useIsHandheld();
+  const facetUpdates = useTopicFacetUpdates(projectId);
+  const [showUnassigned, setShowUnassigned] = useSessionStorage(
+    `topics-show-unassigned:${projectId}`,
+    true,
+  );
+  const [tracePanel, setTracePanel] = useState<HTMLElement | null>(null);
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
-    isV4: false,
+    isV4: true,
     queryParams: ["observation", "display", "timestamp", "traceId"],
     expandConfig: { basePath: `/project/${projectId}/traces`, reader: "trace" },
   });
   const router = useRouter();
   const utils = api.useUtils();
-  const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
   const executions = api.topics.executions.useQuery(
-    { projectId },
+    { projectId, includeCosts: false },
     {
       refetchInterval: (query) =>
-        query.state.data?.some((execution) => busy(execution.status))
+        (query.state.data ?? []).some((execution) => busy(execution.status))
           ? 3000
           : false,
     },
   );
-  const initialize = api.topics.initialize.useMutation({
-    onSuccess: () => utils.topics.facets.invalidate({ projectId }),
-  });
+  const [mountedAt] = useState(Date.now);
+  const facetName = (facetId: string) =>
+    facets.data?.find((item) => item.id === facetId)?.name ?? "Facet";
   const executionId =
     typeof router.query.executionId === "string"
       ? router.query.executionId
       : null;
   const selectedExecution = api.topics.execution.useQuery(
-    { projectId, executionId: executionId ?? "" },
+    { projectId, executionId: executionId ?? "", includeCosts: false },
     {
       enabled: executionId !== null,
+      meta: { silentHttpCodes: [404] },
+      // The list already has this run, so the panel renders without a loading flash.
+      placeholderData: () =>
+        executions.data?.find((execution) => execution.id === executionId),
       refetchInterval: (query) =>
         !query.state.data || busy(query.state.data.status) ? 1500 : false,
     },
   );
+  const selectedRunTitle = selectedExecution.data
+    ? runLabel(selectedExecution.data.input)
+    : "Run";
   const completedAt = Math.max(
     0,
     ...[...(executions.data ?? []), selectedExecution.data].flatMap(
@@ -163,18 +378,246 @@ function TopicsWorkspaceView({
           : [],
     ),
   );
-  const rangeEnd = Math.max(timeRange.to.getTime(), completedAt);
-  const currentTimeRange =
-    timeWindow === "custom" || !Number.isFinite(rangeEnd)
-      ? timeRange
-      : relativeTopicTimeRange(Number(timeWindow), new Date(rangeEnd));
-  const refreshResults = () => {
-    if (timeWindow !== "custom")
-      setTimeRange(relativeTopicTimeRange(Number(timeWindow)));
-    utils.topics.currentResults.invalidate({ projectId });
+  // Runs that finished before the run list first loaded are already in the
+  // first results request; only later completions start a new one.
+  const [listedCompletedAt, setListedCompletedAt] = useState<number | null>(
+    null,
+  );
+  if (executions.data && listedCompletedAt === null)
+    setListedCompletedAt(completedAt);
+  const refreshAfter =
+    listedCompletedAt === null || completedAt === listedCompletedAt
+      ? 0
+      : completedAt;
+  const running =
+    Boolean(executions.data?.some((execution) => busy(execution.status))) ||
+    busy(selectedExecution.data?.status ?? "");
+  const maps = api.topics.maps.useQuery(
+    { projectId },
+    {
+      // A rule whose setup built its map polls until the map's refit shows.
+      refetchInterval: (query) =>
+        query.state.data?.analyses.some((analysis) => busy(analysis.status)) ||
+        query.state.data?.rules.some(
+          (rule) =>
+            rule.refresh.running ||
+            (!rule.lastRefitAt &&
+              setupBuiltMap(
+                utils.topics.ruleSetupStatus.getData({
+                  projectId,
+                  ruleId: rule.id,
+                }),
+              )),
+        )
+          ? 3000
+          : false,
+    },
+  );
+
+  const mapSelection = resolveTopicMapSelection(
+    maps.data,
+    typeof router.query.map === "string" ? router.query.map : undefined,
+  );
+  const selectedRule =
+    mapSelection?.kind === "rule"
+      ? maps.data?.rules.find((rule) => rule.id === mapSelection.id)
+      : undefined;
+  // A refit (refresh or nightly) is no execution; its completion shows as a new lastRefitAt.
+  const lastRefitAt = selectedRule?.lastRefitAt
+    ? Date.parse(selectedRule.lastRefitAt)
+    : 0;
+  const [listedRefit, setListedRefit] = useState<{
+    ruleId: string;
+    at: number;
+  } | null>(null);
+  if (selectedRule && listedRefit?.ruleId !== selectedRule.id)
+    setListedRefit({ ruleId: selectedRule.id, at: lastRefitAt });
+  const refitAfter =
+    listedRefit?.ruleId === selectedRule?.id && listedRefit?.at !== lastRefitAt
+      ? lastRefitAt
+      : 0;
+  const refreshAvailableAt = selectedRule?.refresh.availableAt;
+  const [, setCooldownEnded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refreshAvailableAt) return;
+    const timer = setTimeout(
+      () => setCooldownEnded(refreshAvailableAt),
+      Math.max(0, Date.parse(refreshAvailableAt) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [refreshAvailableAt]);
+  const selectedAnalysis =
+    mapSelection?.kind === "analysis"
+      ? maps.data?.analyses.find((analysis) => analysis.id === mapSelection.id)
+      : undefined;
+  const analysisId = mapSelection?.kind === "analysis" ? mapSelection.id : null;
+  const historyRuns =
+    historyOpen && !executionId ? (executions.data ?? []) : [];
+  const costFor = useVisibleRunCosts(
+    projectId,
+    executionId && selectedExecution.data
+      ? [selectedExecution.data]
+      : historyRuns,
+  );
+  // Onboarding has no selection yet; the first rule is the one setup created.
+  const setupRuleId = analysisId
+    ? undefined
+    : (selectedRule?.id ?? maps.data?.rules[0]?.id);
+  const ruleSetup = api.topics.ruleSetupStatus.useQuery(
+    { projectId, ruleId: setupRuleId ?? "" },
+    {
+      enabled: setupRuleId !== undefined,
+      refetchInterval: (query) =>
+        query.state.data && topicRuleSetupProgress(query.state.data).active
+          ? 5000
+          : false,
+    },
+  );
+  const setup = ruleSetup.data ? topicRuleSetupProgress(ruleSetup.data) : null;
+  // A finished setup hands over to results; a failure from this visit stays until retried.
+  const showSetupProgress =
+    setup !== null &&
+    (setup.active ||
+      (setup.stage === "failed" &&
+        Date.parse(ruleSetup.data!.startedAt) > mountedAt));
+  const setupRetry = api.topics.startRuleSetup.useMutation({
+    onSuccess: () => utils.topics.ruleSetupStatus.invalidate({ projectId }),
+  });
+  const setupFacets = orderByFacetIds(
+    setup?.facets ?? [],
+    facets.data ?? [],
+  ).map((facet) => ({
+    key: facet.facetId,
+    name: facetName(facet.facetId),
+    complete: facet.complete,
+    requested: facet.requested,
+  }));
+  const analysisResults = api.topics.analysisResults.useQuery(
+    { projectId, executionId: analysisId ?? "" },
+    {
+      enabled: analysisId !== null,
+      // The results area already explains a run it can't find.
+      meta: { silentHttpCodes: [404] },
+      refetchInterval: (query) =>
+        query.state.data && busy(query.state.data.execution.status)
+          ? 3000
+          : false,
+    },
+  );
+  const selectMap = (selection: TopicMapSelection) => {
+    const query: Record<string, string | string[] | undefined> = {
+      ...router.query,
+      ...topicMapQuery(selection),
+    };
+    delete query.run;
+    delete query.executionId;
+    router.push({ pathname: router.pathname, query }, undefined, {
+      shallow: true,
+    });
+  };
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
+  const awaitingSetupMap =
+    selectedRule !== undefined &&
+    !selectedRule.lastRefitAt &&
+    setupBuiltMap(ruleSetup.data);
+  const results = useCurrentTopics({
+    projectId,
+    // Setup and refresh fits are no executions; poll through them until their map shows.
+    running:
+      running ||
+      Boolean(setup?.active) ||
+      Boolean(selectedRule?.refresh?.running) ||
+      awaitingSetupMap,
+    pollForSummaries: analyzingTraces,
+    refreshAfter: Math.max(refreshAfter, refitAfter),
+    ruleId: selectedRule?.id,
+    enabled: !analysisId,
+  });
+  const shownResults = analysisId
+    ? {
+        data: analysisResults.data,
+        isLoading: analysisResults.isLoading,
+        error: analysisResults.error,
+      }
+    : results;
+  const scope = analysisId ? { analysisId } : { ruleId: selectedRule?.id };
+  // Until the maps load, or while another map's results are still shown, filters
+  // stay unscoped so no click writes into a different map's filters. A refetch of
+  // the same map keeps them.
+  const showsOtherMap =
+    !analysisId &&
+    results.data !== undefined &&
+    results.data.fetchedForRuleId !== (selectedRule?.id ?? null);
+  const filterMapId =
+    !maps.data || showsOtherMap
+      ? undefined
+      : (analysisId ?? selectedRule?.id ?? null);
+  const traceFilters = useTopicTraceFilters(
+    projectId,
+    shownResults.data?.facets ?? [],
+    filterMapId,
+  );
+  const { selectedFacetId } = traceFilters;
+  const capture = useTopicsCapture();
+  const groupFacet = shownResults.data?.facets.find(
+    (facet) => facet.facetId === selectedFacetId,
+  );
+  const facetGroups = useMemo(() => {
+    // During a rolling deploy an older server sends no groups.
+    if (!groupFacet?.groups?.length)
+      return { groups: [], unassigned: undefined };
+    const { topics } = prepareTopicDisplay(groupFacet, "treemap");
+    return {
+      groups: prepareTopicGroups(groupFacet, topics),
+      unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
+    };
+  }, [groupFacet]);
+  const groupView = useTopicGroupView({
+    projectId,
+    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    groups: facetGroups.groups,
+  });
+  const groupKind = (groupId: string) =>
+    facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
+  const groupControls: TopicGroupControls = {
+    ...groupView,
+    openGroup: (groupId) => {
+      if (groupId)
+        capture("topics:group_opened", {
+          view: resultsView,
+          groupKind: groupKind(groupId),
+        });
+      groupView.openGroup(groupId);
+      // A topic picked in the scatter's search bar must not outlive a group switch.
+      const { activeFacetFilters, otherFacetFilters, traceFieldFilters } =
+        partitionTopicTraceFilters(
+          traceFilters.filters,
+          groupFacet,
+          shownResults.data?.facets,
+        );
+      if (
+        groupFacet &&
+        pickedTopicId(activeFacetFilters, groupFacet, traceFilters.searchQuery)
+      )
+        traceFilters.setFilters([...otherFacetFilters, ...traceFieldFilters]);
+    },
+    setGroupShown: (groupId, shown) => {
+      capture("topics:group_visibility_changed", {
+        shown,
+        groupKind: groupKind(groupId),
+      });
+      groupView.setGroupShown(groupId, shown);
+    },
+    setLayout: (layout) => {
+      capture("topics:group_layout_changed", { layout });
+      groupView.setLayout(layout);
+    },
   };
   const openExecution = (id: string) => {
-    setHistoryOpen(false);
     router.push(
       {
         pathname: router.pathname,
@@ -193,294 +636,605 @@ function TopicsWorkspaceView({
       shallow: true,
     });
   };
-  const { actions: pipelineActions, configuration } = useTopicPipelineForm({
-    projectId,
-    facets: facets.data ?? [],
-    canWrite,
-    onTriggered: openExecution,
-    timeRange: validTimeRange ? currentTimeRange : null,
-    facetEditor:
-      canWrite && facets.data?.length ? (
-        <FacetEditor projectId={projectId} facets={facets.data} />
-      ) : null,
+  function openHistory() {
+    setHistoryOpen(true);
+  }
+  const automaticProcessing = modelSettings.automaticProcessing;
+
+  const mapCount =
+    (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
+  const mapLimitReason =
+    (maps.data?.rules.length ?? 0) >= TOPICS_MAX_RULES
+      ? `A project can have at most ${TOPICS_MAX_RULES} maps.`
+      : undefined;
+  const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
+  const shownFacets = shownResults.data?.facets ?? [];
+  const showLanding =
+    !analysisId &&
+    results.data !== undefined &&
+    !results.isLoading &&
+    !results.error &&
+    !hasStoredSummaries;
+  // Without a tracked setup run, automatic processing still shows progress.
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
+  // A setup keeps the header while other maps exist, so they stay reachable.
+  const setupInline =
+    showSetupProgress &&
+    Boolean(
+      (maps.data?.analyses.length ?? 0) > 0 ||
+      maps.data?.rules.some(
+        (rule) => rule.id !== setupRuleId && rule.lastRefitAt,
+      ),
+    );
+  const showOnboarding = (showSetupProgress && !setupInline) || showLanding;
+  // Only once results loaded; loading and errors stay with CurrentTopics.
+  // Setup's outcome decides the copy, so it waits for the status.
+  const showBuilding =
+    shownResults.data !== undefined &&
+    ruleSetup.data !== undefined &&
+    !shownResults.error &&
+    !showOnboarding &&
+    !showSetupProgress &&
+    selectedRule !== undefined &&
+    selectedRule.enabled !== false &&
+    !selectedRule.lastRefitAt &&
+    !shownFacets.some((facet) => facet.map);
+  // Facets and summaries outlive their maps. Once no map is left to show, not
+  // even a run without a rule, the results area offers a new map instead.
+  const showNoMaps =
+    !showOnboarding &&
+    maps.data !== undefined &&
+    mapCount === 0 &&
+    hasStoredSummaries &&
+    !shownFacets.some((facet) => facet.map);
+  const landingShown = showLanding && !showSetupProgress && !waitingForTraces;
+  const pageResolved =
+    maps.data !== undefined &&
+    shownResults.data !== undefined &&
+    !ruleSetup.isLoading;
+  const setupStage = (showSetupProgress && setup?.stage) || null;
+  const pageState = pageResolved
+    ? topicsPageState({
+        snapshot: analysisId !== null,
+        setup: setupStage,
+        waitingForTraces,
+        landing: showLanding,
+        building: showBuilding,
+        noMaps: showNoMaps,
+      })
+    : null;
+  useViewCapture(pageState === null ? null : "page", () => {
+    if (pageState)
+      capture("topics:page_viewed", { pageState, canWrite, mapCount });
   });
-  const actions = (
-    <div className="ph-no-capture flex flex-wrap items-center justify-end gap-2">
-      {pipelineActions}
-      <Button
-        text="History"
-        variant="ghost"
-        size="sm"
-        onClick={() => setHistoryOpen(true)}
-      />
-      <Button
-        text="Refresh results"
-        variant="ghost"
-        size="sm"
-        onClick={refreshResults}
-      />
-    </div>
+  const workspace = (
+    <TopicSliceDialogController
+      projectId={projectId}
+      facets={facets.data ?? []}
+      mapDisabledReason={mapLimitReason}
+      onAnalysisStarted={(executionId) =>
+        selectMap({ kind: "analysis", id: executionId })
+      }
+      onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+    >
+      {({ openSliceDialog }) => {
+        const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const hasStrip =
+          (!showOnboarding && selectedRule !== undefined) ||
+          selectedAnalysis !== undefined;
+        // Below md only the page menu's Show unassigned row carries this setting.
+        const unassignedSwitch = (
+          <label className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+            <Switch
+              size="sm"
+              checked={showUnassigned}
+              onCheckedChange={setShowUnassigned}
+            />
+            Unassigned
+          </label>
+        );
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        const viewOptions =
+          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+            <TopicGroupsMenu
+              groups={facetGroups.groups}
+              total={groupFacet.counts.total}
+              controls={groupControls}
+              unassigned={facetGroups.unassigned}
+              showLayout={resultsView === "treemap"}
+            />
+          ) : (
+            unassignedSwitch
+          );
+        const viewControls = (
+          <>
+            {headerFacetId && (
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap">
+                Analyze
+                <TopicsFacetTabs
+                  facets={shownFacets}
+                  selectedFacet={headerFacetId}
+                  onSelectFacet={traceFilters.selectFacet}
+                />
+                {facetUpdates.backfillStatus && (
+                  <TopicFacetBackfillProgress
+                    {...facetUpdates.backfillStatus}
+                    now={Date.now()}
+                  />
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                  />
+                )}
+              </span>
+            )}
+            {/* Handheld results pick their visualization from their own Visualize tab. */}
+            {!isHandheld && (
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+                Visualize as
+                <TopicsResultsViewSelect
+                  value={resultsView}
+                  onValueChange={setResultsView}
+                />
+              </span>
+            )}
+          </>
+        );
+        // A scan's question without topics shows where the scan stands, not the live-map empty state;
+        // a no-topics result still has a completed map with no topics.
+        const analysisFacet = shownFacets.find(
+          (facet) => facet.facetId === headerFacetId,
+        );
+        const analysisState =
+          analysisId &&
+          analysisResults.data &&
+          !analysisResults.error &&
+          !analysisFacet?.map?.topics.length
+            ? {
+                status: analysisResults.data.execution.status,
+                outcome: analysisFacet?.outcome,
+              }
+            : null;
+        // Onboarding hides both picker placements.
+        const mapPickerShown =
+          !showOnboarding && Boolean(maps.data && mapSelection);
+        let selectedDeleteTarget: TopicDeleteTarget | null = null;
+        let selectedDeleteLabel = "";
+        if (selectedRule) {
+          selectedDeleteTarget = {
+            kind: "rule",
+            id: selectedRule.id,
+            name: selectedRule.name,
+          };
+          selectedDeleteLabel = "Delete live map";
+        } else if (selectedAnalysis) {
+          selectedDeleteTarget = {
+            kind: "analysis",
+            id: selectedAnalysis.id,
+            name: selectedAnalysis.label,
+          };
+          selectedDeleteLabel = "Delete snapshot";
+        }
+        const refreshMapEntry = (rule: NonNullable<typeof selectedRule>) => ({
+          onSelect: () => openSliceDialog({ kind: "refresh", rule }),
+          disabledReason: refreshMapDisabledReason({
+            canWrite,
+            state: automaticProcessing.state,
+            rule,
+            // Setup progress is only loaded for the selected map; another map without a fit is still building.
+            setupActive:
+              rule.id === setupRuleId
+                ? Boolean(setup?.active)
+                : !rule.lastRefitAt,
+            now: Date.now(),
+          }),
+        });
+        const actions = prepareTopicsActions({
+          automaticProcessing,
+          canWrite,
+          configureAvailable: modelSettings.configure.settings !== null,
+          // Settings only edits models and idle time; setup starts from onboarding.
+          onConfigure: openConfigure,
+          onHistory: openHistory,
+          onGiveFeedback: openFeedback,
+          onEditRun:
+            selectedRule && !showOnboarding
+              ? () => openSliceDialog({ kind: "rule", rule: selectedRule })
+              : undefined,
+          onRefreshSelected:
+            selectedRule && !showOnboarding
+              ? refreshMapEntry(selectedRule)
+              : undefined,
+          onDeleteSelected:
+            !showOnboarding && selectedDeleteTarget
+              ? {
+                  label: selectedDeleteLabel,
+                  onSelect: () => openDeleteDialog(selectedDeleteTarget),
+                }
+              : undefined,
+          refreshMap: refreshMapEntry,
+          onNewMap: () => openSliceDialog({ kind: "map" }),
+          onNewSnapshot: () => openSliceDialog({ kind: "snapshot" }),
+          mapDisabledReason: mapLimitReason,
+          mapPickerShown,
+          showUnassigned,
+          onShowUnassignedChange: setShowUnassigned,
+        });
+        const mapPicker =
+          maps.data && mapSelection && mapPickerShown ? (
+            <TopicsMapPicker
+              projectId={projectId}
+              overview={maps.data}
+              selection={mapSelection}
+              facetId={selectedFacetId}
+              onSelect={(selection) => {
+                capture("topics:map_selected", {
+                  mapKind: selection.kind,
+                  mapCount,
+                });
+                selectMap(selection);
+              }}
+              usePreviewTopics={usePreviewTopics}
+              usePickerCost={usePickerCost}
+              processingOn={automaticProcessing.state.status === "on"}
+              create={{
+                map: actions.newMap,
+                snapshot: actions.newSnapshot,
+              }}
+              refresh={actions.refreshMap}
+              editRule={(rule) => ({
+                onSelect: () => openSliceDialog({ kind: "rule", rule }),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
+              viewAnalysis={(analysis) => openExecution(analysis.id)}
+              deleteMap={(target) => ({
+                onSelect: () => openDeleteDialog(target),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
+            />
+          ) : null;
+        const now = Date.now();
+        const mapShown = shownFacets.some((facet) => facet.map);
+        const mapStatus =
+          !showOnboarding && selectedRule
+            ? topicRuleStatus(selectedRule, now, mapShown)
+            : "";
+        return (
+          <Page
+            headerProps={{
+              title: "Topics",
+              help: {
+                description:
+                  "Topics clusters your traces into named topics, so you can spot recurring patterns without reading every trace.",
+                href: "https://langfuse.com/topics",
+              },
+              className: "@container/topics-header",
+              mobileActionButtons: mapStatus ? (
+                <span
+                  title={mapStatus}
+                  className="ph-no-capture text-muted-foreground block max-w-[50vw] truncate text-sm"
+                >
+                  {mapStatus}
+                </span>
+              ) : undefined,
+              actionButtonsLeft:
+                showOnboarding || showNoMaps ? null : (
+                  <div className="flex items-center gap-3">
+                    {mapPicker}
+                    {!hasStrip && viewControls}
+                    {!hasStrip && viewOptions}
+                  </div>
+                ),
+              actionButtonsRight: <TopicsHeaderActions actions={actions} />,
+              actionButtonsMenu: ({ closeMenu }) => (
+                <TopicsActionsMenu actions={actions} closeMenu={closeMenu} />
+              ),
+            }}
+          >
+            <div className="ph-no-capture flex min-h-0 flex-1 flex-col overflow-hidden">
+              {!showOnboarding && selectedRule && (
+                <TopicMapStrip.Rule
+                  rule={selectedRule}
+                  now={now}
+                  mapShown={mapShown}
+                  controls={viewControls}
+                  options={viewOptions}
+                />
+              )}
+              <div
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden",
+                  showOnboarding && "p-2",
+                )}
+              >
+                {!showOnboarding &&
+                  !showNoMaps &&
+                  (mapPicker || headerFacetId) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
+                      {mapPicker}
+                      {headerFacetId && (
+                        <TopicsMobileControls
+                          facets={shownFacets}
+                          selectedFacet={headerFacetId}
+                          onSelectFacet={traceFilters.selectFacet}
+                        />
+                      )}
+                    </div>
+                  )}
+                {selectedAnalysis && (
+                  <TopicMapStrip.Analysis
+                    analysis={selectedAnalysis}
+                    onViewRun={() => openExecution(selectedAnalysis.id)}
+                    controls={viewControls}
+                    options={viewOptions}
+                  />
+                )}
+                <TopicSetupNotice
+                  notice={modelSettings.notice}
+                  canWrite={canWrite}
+                  canConfigure={modelSettings.configure.settings !== null}
+                  onStart={openSetup}
+                  startBlockedReason={setupBlockedReason}
+                  onKeepOff={automaticProcessing.clearPause}
+                  onTurnBackOn={openConfigure}
+                  showOnboarding={landingShown}
+                />
+                {waitingForTraces ? (
+                  <TopicSetupProgressView
+                    waiting
+                    stage="summarizing"
+                    facets={[]}
+                    retrying={false}
+                    canRetry={false}
+                  />
+                ) : null}
+                {showSetupProgress && setup && setupRuleId ? (
+                  <TopicSetupProgressView
+                    stage={setup.stage}
+                    facets={setupFacets}
+                    fits={setup.fits}
+                    retrying={setupRetry.isPending}
+                    canRetry
+                    onRetry={() =>
+                      setupRetry.mutate({ projectId, ruleId: setupRuleId })
+                    }
+                  />
+                ) : null}
+                <Sheet
+                  open={historyOpen || executionId !== null}
+                  onOpenChange={showExecutionList}
+                >
+                  <SheetContent
+                    className="ph-no-capture flex w-full flex-col gap-0 p-0 sm:max-w-lg"
+                    aria-describedby={undefined}
+                  >
+                    {executionId ? (
+                      <SheetTitle className="sr-only">
+                        {selectedRunTitle}
+                      </SheetTitle>
+                    ) : (
+                      <SheetHeader className="border-b px-5 py-4">
+                        <SheetTitle>Run history</SheetTitle>
+                      </SheetHeader>
+                    )}
+                    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                      {executionId ? (
+                        <ExecutionPanel
+                          key={executionId}
+                          projectId={projectId}
+                          executionId={executionId}
+                          query={selectedExecution}
+                          costBreakdown={costFor(executionId)}
+                          facets={facets.data ?? []}
+                          canWrite={canWrite}
+                          onBack={() => showExecutionList(true)}
+                        />
+                      ) : (
+                        <TopicRunHistoryList
+                          executions={historyRuns.map((run) => ({
+                            ...run,
+                            costBreakdown: costFor(run.id),
+                          }))}
+                          errorMessage={executions.error?.message}
+                          onOpen={openExecution}
+                          onRetry={() => executions.refetch()}
+                        />
+                      )}
+                    </div>
+                  </SheetContent>
+                </Sheet>
+                <div
+                  className={
+                    // Setup progress takes the space, so it stays centered.
+                    showOnboarding || setupInline
+                      ? "contents"
+                      : "flex min-h-0 w-full min-w-0 flex-1 flex-col gap-2 overflow-hidden"
+                  }
+                >
+                  <TablePeekViewTraceDetail
+                    {...peekNavigation}
+                    itemType="TRACE"
+                    projectId={projectId}
+                    defaultWidthTarget={tracePanel}
+                    // v2 drops widths saved before the peek matched the list, so it opens beside the map.
+                    widthStorageKey="topicsPeekViewWidthFraction-v2"
+                  />
+                  {showBuilding && selectedRule ? (
+                    <TopicRuleBuildingState
+                      rule={selectedRule}
+                      mapBuilt={awaitingSetupMap}
+                    />
+                  ) : null}
+                  {analysisState &&
+                  analysisId &&
+                  analysisResults.data &&
+                  busy(analysisState.status) ? (
+                    <TopicSetupProgressView
+                      variant="snapshot"
+                      {...snapshotProgress(
+                        analysisResults.data.execution,
+                        facets.data ?? [],
+                      )}
+                      retrying={false}
+                      canRetry={false}
+                      onViewDetails={() => openExecution(analysisId)}
+                    />
+                  ) : null}
+                  {analysisState &&
+                  analysisId &&
+                  !busy(analysisState.status) ? (
+                    <TopicAnalysisState
+                      status={analysisState.status}
+                      outcome={analysisState.outcome}
+                      traceCount={selectedAnalysis?.traceCount ?? 0}
+                      onViewRun={() => openExecution(analysisId)}
+                    />
+                  ) : null}
+                  {showNoMaps ? <TopicsNoMapsState actions={actions} /> : null}
+                  {!showOnboarding &&
+                    !showNoMaps &&
+                    !showBuilding &&
+                    !setupInline &&
+                    !analysisState && (
+                      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                        <CurrentTopics
+                          projectId={projectId}
+                          scope={scope}
+                          result={shownResults}
+                          selectedFacetId={selectedFacetId}
+                          view={resultsView}
+                          traceFilters={traceFilters}
+                          tracePanelRef={setTracePanel}
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          showUnassigned={
+                            (facetGroups.groups.length > 0 && !isHandheld) ||
+                            showUnassigned
+                          }
+                          groupControls={
+                            facetGroups.groups.length > 0
+                              ? groupControls
+                              : undefined
+                          }
+                          mapActions={actions}
+                        />
+                      </div>
+                    )}
+                  {facets.error && (
+                    <TopicsErrorMessage message={facets.error.message} />
+                  )}
+                </div>
+              </div>
+            </div>
+          </Page>
+        );
+      }}
+    </TopicSliceDialogController>
   );
   return (
-    <Page
-      headerProps={{
-        title: "Topics",
-        help: {
-          description:
-            "Explore recurring themes across traces, one facet at a time.",
-        },
-        actionButtonsRight: actions,
-        actionButtonsMenu: <PopoverClose asChild>{actions}</PopoverClose>,
-      }}
-      scrollable={Boolean(facets.data?.length)}
-      withPadding
-    >
-      <div className="ph-no-capture mb-6 flex flex-wrap items-end gap-3">
-        <label className="flex w-48 flex-col gap-1 text-sm">
-          Topics time range
-          <SelectInput
-            aria-label="Topics time range"
-            placeholder="Topics time range"
-            value={timeWindow}
-            options={topicTimeRangePresets}
-            onValueChange={(value) => {
-              setTimeWindow(value);
-              setTimeRange(
-                value === "custom"
-                  ? topicCalendarRange(topicCalendarDates(currentTimeRange))
-                  : relativeTopicTimeRange(Number(value)),
-              );
-            }}
-          />
-        </label>
-        {timeWindow === "custom" && (
-          <DateRangeInput
-            value={topicCalendarDates(timeRange)}
-            max={format(new Date(), "yyyy-MM-dd")}
-            fromAriaLabel="Topics start date"
-            toAriaLabel="Topics end date"
-            onValueChange={(value) => setTimeRange(topicCalendarRange(value))}
-          />
-        )}
-        <p className="text-muted-foreground text-sm">
-          Trace start time for results and Update topics.
-        </p>
-      </div>
-      {!validTimeRange && (
-        <ErrorMessage message="Select a time range of at most 93 days." />
-      )}
-      {configuration}
-      <Sheet
-        open={historyOpen || executionId !== null}
-        onOpenChange={showExecutionList}
-      >
-        <SheetContent className="ph-no-capture flex w-full flex-col gap-4 sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>
-              {executionId ? "Run status" : "Past executions"}
-            </SheetTitle>
-            <SheetDescription>
-              Review progress, errors, and retry interrupted runs.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-            {executionId ? (
-              <>
-                <div className="self-start">
-                  <Button
-                    text="All runs"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => showExecutionList(true)}
-                  />
-                </div>
-                <ExecutionPanel
-                  key={executionId}
-                  projectId={projectId}
-                  executionId={executionId}
-                  query={selectedExecution}
-                  facets={facets.data ?? []}
-                  canWrite={canWrite}
-                />
-              </>
-            ) : (
-              <>
-                <div className="self-end">
-                  <Button
-                    text="Refresh"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => executions.refetch()}
-                  />
-                </div>
-                {executions.error && (
-                  <ErrorMessage message={executions.error.message} />
-                )}
-                {!executions.data?.length && (
-                  <p className="text-muted-foreground text-sm">
-                    Your triggered batches will appear here.
-                  </p>
-                )}
-                {executions.data?.map((execution) => (
-                  <button
-                    key={execution.id}
-                    onClick={() => openExecution(execution.id)}
-                    className="hover:bg-muted/50 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-left text-sm"
-                  >
-                    <span className="capitalize">
-                      {operationLabels[execution.input.operation]} ·{" "}
-                      {new Date(execution.createdAt).toLocaleString()}
-                    </span>
-                    <span>{execution.facets.length} facets</span>
-                    <Badge text={executionLabels[execution.status]} />
-                  </button>
-                ))}
-              </>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-      <div className="ph-no-capture flex w-full min-w-0 flex-col gap-6 pb-12">
-        <TablePeekViewTraceDetail
-          {...peekNavigation}
-          itemType="TRACE"
-          projectId={projectId}
-        />
-        {validTimeRange && (
-          <CurrentTopics
-            projectId={projectId}
-            timeRange={currentTimeRange}
-            refreshAfter={completedAt}
-            running={
-              Boolean(
-                executions.data?.some((execution) => busy(execution.status)),
-              ) || busy(selectedExecution.data?.status ?? "")
-            }
-          />
-        )}
-        {facets.isLoading && <p>Loading facets…</p>}
-        {facets.error && <ErrorMessage message={facets.error.message} />}
-        {facets.data?.length === 0 && (
-          <section className="flex flex-col items-start gap-3">
-            <h2 className="font-bold">Start with a question</h2>
-            <p className="text-muted-foreground text-sm">
-              Create built-in facets for intent, outcome, and issues, then add
-              custom facets for your own questions.
-            </p>
-            <Button
-              text="Create starter facets"
-              disabled={!canWrite || initialize.isPending}
-              onClick={() => initialize.mutate({ projectId })}
-            />
-            {initialize.error && (
-              <ErrorMessage message={initialize.error.message} />
-            )}
-          </section>
-        )}
-      </div>
-    </Page>
+    <TopicsWorkspaceGate isLoading={facets.isLoading} fallback={loadingPage}>
+      {workspace}
+    </TopicsWorkspaceGate>
   );
 }
 
-function FacetEditor({
-  projectId,
-  facets,
-}: {
-  projectId: string;
-  facets: TopicFacet[];
-}) {
+/** Batch cost reads for visible runs and refresh active runs as they progress. */
+function useVisibleRunCosts(
+  projectId: string,
+  runs: (TopicRunWithCost | TopicAnalysisMap)[],
+) {
   const utils = api.useUtils();
-  const [facetId, setFacetId] = useState("new");
-  const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const isBuiltIn = facets.some(
-    (facet) => facet.id === facetId && facet.isBuiltIn,
+  const queryClient = useQueryClient();
+  const revisions = Object.fromEntries(
+    runs.map((run) => [run.id, busy(run.status) ? null : run.updatedAt]),
   );
-  const save = api.topics.saveFacet.useMutation({
-    onSuccess: () => utils.topics.facets.invalidate({ projectId }),
+  const executionIds = Object.keys(revisions).sort();
+  const summaryIds = new Set(
+    runs
+      .filter((run) =>
+        "input" in run ? createsSummaries(run.input) : run.summarize,
+      )
+      .map((run) => run.id),
+  );
+  const input = {
+    projectId,
+    executionIds,
+    includeSummaryCosts: summaryIds.size > 0,
+  };
+  const runKey = (id: string) =>
+    ["topics-run-cost-breakdown", projectId, id, revisions[id]] as const;
+  const { data, isError } = useQuery({
+    queryKey: [
+      ...getQueryKey(api.topics.executionCostBreakdown, input, "query"),
+      revisions,
+    ],
+    queryFn: async ({ signal }) => {
+      const estimates: Record<string, TopicRunCost | null> = {};
+      const due: string[] = [];
+      for (const id of executionIds) {
+        const cached = queryClient.getQueryState<TopicRunCost | null>(
+          runKey(id),
+        );
+        const maxAge =
+          revisions[id] === null ? COST_POLL_INTERVAL_MS : COST_STALE_TIME_MS;
+        if (
+          cached?.data !== undefined &&
+          Date.now() - cached.dataUpdatedAt < maxAge
+        ) {
+          estimates[id] = cached.data;
+        } else {
+          due.push(id);
+        }
+      }
+      if (due.length) {
+        const amounts = await utils.client.topics.executionCostBreakdown.query(
+          {
+            projectId,
+            executionIds: due,
+            includeSummaryCosts: due.some((id) => summaryIds.has(id)),
+          },
+          { signal },
+        );
+        signal.throwIfAborted();
+        for (const id of due) {
+          estimates[id] = amounts[id] ?? null;
+          queryClient.setQueryData(runKey(id), estimates[id]);
+        }
+      }
+      return { projectId, revisions, estimates };
+    },
+    enabled: executionIds.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: Object.values(revisions).includes(null)
+      ? COST_POLL_INTERVAL_MS
+      : COST_STALE_TIME_MS,
+    refetchInterval: Object.values(revisions).includes(null)
+      ? COST_POLL_INTERVAL_MS
+      : false,
+    meta: { silentAllErrors: true },
   });
-  return (
-    <details className="border-t pt-6">
-      <summary className="cursor-pointer font-bold">
-        Add a facet or revise a question
-      </summary>
-      <div className="mt-4 flex flex-col gap-3">
-        <Select
-          value={facetId}
-          onValueChange={(value) => {
-            setFacetId(value);
-            const facet = facets.find((f) => f.id === value);
-            setName(facet?.name ?? "");
-            setPrompt(facet?.versions[0]?.prompt ?? "");
-          }}
-        >
-          <SelectTrigger aria-label="Facet to edit">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="ph-no-capture">
-            <SelectItem value="new">New facet</SelectItem>
-            {facets.map((facet) => (
-              <SelectItem
-                key={facet.id}
-                value={facet.id}
-                disabled={facet.isBuiltIn}
-              >
-                {facet.name} · {facet.isBuiltIn ? "built-in" : "new version"}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Input
-          aria-label="Facet name"
-          placeholder="Facet name"
-          value={name}
-          disabled={facetId !== "new"}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <Textarea
-          aria-label="Facet question"
-          placeholder="What should each trace summary describe?"
-          value={prompt}
-          disabled={isBuiltIn}
-          onChange={(event) => setPrompt(event.target.value)}
-        />
-        <p className="text-muted-foreground text-xs">
-          Built-in questions are read-only. Revising a custom question creates
-          an immutable version; existing summaries and maps retain their
-          original question.
-        </p>
-        <div className="self-start">
-          <Button
-            text="Save facet"
-            disabled={
-              isBuiltIn ||
-              save.isPending ||
-              !name.trim() ||
-              prompt.trim().length < 10
-            }
-            onClick={() =>
-              save.mutate({
-                projectId,
-                ...(facetId === "new" ? {} : { facetId }),
-                name,
-                prompt,
-              })
-            }
-          />
-        </div>
-        {save.error && <ErrorMessage message={save.error.message} />}
-        {save.isSuccess && <p className="text-sm">Facet saved.</p>}
-      </div>
-    </details>
-  );
+  return (id: string) => {
+    const cost = queryClient.getQueryData<TopicRunCost | null>(runKey(id));
+    if (cost !== undefined) return cost;
+    // The last visible batch can still be on screen after the individual cache entries expire.
+    if (data?.projectId === projectId && data.revisions[id] === revisions[id])
+      return data.estimates[id];
+    return isError ? null : undefined;
+  };
 }
 
 function ExecutionPanel({
   projectId,
   executionId,
   query,
+  costBreakdown,
   facets,
   canWrite,
+  onBack,
 }: {
   projectId: string;
   executionId: string;
@@ -488,8 +1242,10 @@ function ExecutionPanel({
     RouterOutputs["topics"]["execution"],
     { message: string }
   >;
+  costBreakdown: TopicRunCost | null | undefined;
   facets: TopicFacet[];
   canWrite: boolean;
+  onBack: () => void;
 }) {
   const utils = api.useUtils();
   const retry = api.topics.retry.useMutation({
@@ -499,244 +1255,107 @@ function ExecutionPanel({
         utils.topics.executions.invalidate({ projectId }),
       ]),
   });
-  const [traceErrorsOpen, setTraceErrorsOpen] = useState(false);
-  const traceErrors = api.topics.traceErrors.useQuery(
-    { projectId, executionId },
-    { enabled: traceErrorsOpen },
-  );
   const execution = query.data;
-  if (query.error) return <ErrorMessage message={query.error.message} />;
-  if (!execution) return <p>Loading execution…</p>;
-  const isUpdate = execution.input.operation === "update";
-  const selectionDescription = isUpdate
-    ? `${execution.facets.reduce((count, facet) => count + facet.counts.requested, 0).toLocaleString()} stored facet summaries`
-    : `${Math.max(0, ...execution.facets.map((facet) => facet.counts.requested)).toLocaleString()} selected traces`;
-  const facetCount = execution.facets.length;
-  const operationLabel = operationLabels[execution.input.operation];
-  const modeLabel = (() => {
-    if (execution.input.operation !== "update")
-      return "Assign to current topics";
-    return execution.input.exploratory ? "Small sample" : "Standard";
-  })();
-  const selectionPrefix = (() => {
-    if (execution.status === "running") return "Running on ";
-    if (execution.status === "queued") return "Queued for ";
-    return "Run selection: ";
-  })();
-  return (
-    <section className="flex w-full min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge text={executionLabels[execution.status]} />
-          {execution.input.operation === "update" &&
-            execution.input.exploratory && (
-              <Badge text="Small sample · provisional" />
-            )}
-        </div>
-        <PopoverController
-          align="end"
-          contentClassName="w-80 max-w-[calc(100vw-2rem)]"
-          disabled={false}
-          modal={false}
-          renderContent={() => (
-            <div className="ph-no-capture flex flex-col gap-3 text-sm">
-              <h3 className="font-bold">Run details</h3>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-                <dt className="text-muted-foreground">Triggered</dt>
-                <dd>{new Date(execution.createdAt).toLocaleString()}</dd>
-                <dt className="text-muted-foreground">Operation</dt>
-                <dd>{operationLabel}</dd>
-                <dt className="text-muted-foreground">Mode</dt>
-                <dd>{modeLabel}</dd>
-                <dt className="text-muted-foreground">Last step</dt>
-                <dd className="capitalize">
-                  {execution.phase.replaceAll("_", " ")}
-                </dd>
-                <dt className="text-muted-foreground">Embedding dimensions</dt>
-                <dd>{execution.input.embeddingConfig.embeddingDimensions}</dd>
-                {execution.input.operation === "update" && (
-                  <>
-                    <dt className="text-muted-foreground">
-                      Minimum traces for clustering
-                    </dt>
-                    <dd>
-                      {execution.input.minimumTraceCount ??
-                        (execution.input.exploratory ? 10 : 100)}
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </div>
-          )}
-        >
-          {({ Trigger }) => (
-            <Trigger asChild>
-              <PopoverButton variant="ghost" size="sm">
-                Run details
-              </PopoverButton>
-            </Trigger>
-          )}
-        </PopoverController>
-      </div>
-      <div
-        className="flex flex-col gap-1"
-        role={busy(execution.status) ? "status" : undefined}
-      >
-        <p className="text-sm">
-          {operationLabel} · {selectionPrefix}
-          {selectionDescription} across {facetCount.toLocaleString()}{" "}
-          {facetCount === 1 ? "facet" : "facets"}.
-        </p>
-        {busy(execution.status) && (
-          <p className="text-muted-foreground text-sm">
-            {executionPhaseLabels[execution.phase] ??
-              execution.phase.replaceAll("_", " ")}
-            . Counts update after each processing batch. You can leave this page
-            and reopen the run.
-          </p>
-        )}
-      </div>
-      {execution.error && <ErrorMessage message={execution.error} />}
-      {execution.facets.some((facet) => facet.counts.failed > 0) && (
-        <details
-          className="ph-no-capture text-sm"
-          onToggle={(event) => setTraceErrorsOpen(event.currentTarget.open)}
-        >
-          <summary className="cursor-pointer">Trace errors</summary>
-          {traceErrorsOpen && (
-            <div className="flex flex-col gap-2 pt-2">
-              {traceErrors.isPending && <p>Loading trace errors…</p>}
-              {traceErrors.error && (
-                <ErrorMessage message={traceErrors.error.message} />
-              )}
-              {traceErrors.data?.expired && (
-                <p>
-                  Trace error details have expired. The run counts are still
-                  available.
-                </p>
-              )}
-              {traceErrors.data?.errors.map((item) => (
-                <p
-                  key={`${item.traceId}:${item.error}`}
-                  className="break-words"
-                >
-                  <TextLink
-                    path={`/project/${projectId}/traces/${encodeURIComponent(item.traceId)}`}
-                    value={item.traceId}
-                  />
-                  : {item.error}
-                </p>
-              ))}
-              {traceErrors.data &&
-                !traceErrors.data.expired &&
-                traceErrors.data.errors.length === 0 && (
-                  <p>No trace-level errors were recorded.</p>
-                )}
-            </div>
-          )}
-        </details>
-      )}
-      {canWrite &&
-        !busy(execution.status) &&
-        (execution.status === "failed" ||
-          (execution.status === "completed_with_errors" &&
-            execution.facets.some(
-              (facet) =>
-                facet.outcome === "pending" || facet.outcome === "failed",
-            ))) && (
-          <div className="self-start">
-            <Button
-              text="Resume interrupted stages"
-              disabled={retry.isPending}
-              onClick={() => retry.mutate({ projectId, executionId })}
-            />
-          </div>
-        )}
-      {retry.error && <ErrorMessage message={retry.error.message} />}
-      {execution.facets.map((progress) => {
-        const facet = facets.find((item) => item.id === progress.facetId);
-        return (
-          <div
-            key={`${progress.facetId}:${progress.facetVersion}`}
-            className="flex flex-col gap-3 border-t pt-4"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold">{facet?.name ?? "Facet"}</h3>
-              <Badge text={facetOutcomeLabels[progress.outcome]} />
-            </div>
-            <p className="text-muted-foreground text-sm">
-              {[
-                `${progress.counts.complete.toLocaleString()} / ${progress.counts.requested.toLocaleString()} traces have summaries and embeddings ready`,
-                ...(progress.runId
-                  ? [
-                      `${progress.counts.assigned.toLocaleString()} assigned`,
-                      `${progress.counts.outlier.toLocaleString()} outliers`,
-                    ]
-                  : []),
-                ...(progress.counts.nonApplicable
-                  ? [
-                      `${progress.counts.nonApplicable.toLocaleString()} not applicable`,
-                    ]
-                  : []),
-                ...(progress.counts.insufficientInput
-                  ? [
-                      `${progress.counts.insufficientInput.toLocaleString()} insufficient input`,
-                    ]
-                  : []),
-                `${progress.counts.failed.toLocaleString()} failed`,
-              ].join(" · ")}
-            </p>
-            {progress.outcome === "awaiting_topics" && (
-              <p className="text-sm">
-                {progress.counts.complete.toLocaleString()} summaries are ready.
-                Run Update topics to create topics for this facet and embedding
-                configuration.
-              </p>
-            )}
-            {progress.error && <ErrorMessage message={progress.error} />}
-            {progress.outcome === "insufficient_data" &&
-              execution.input.operation === "update" && (
-                <p className="text-sm">
-                  Clustering needs at least{" "}
-                  {execution.input.minimumTraceCount ??
-                    (execution.input.exploratory ? 10 : 100)}{" "}
-                  compatible stored summaries for this facet. Process more
-                  traces or lower the minimum when starting a new update.
-                </p>
-              )}
-            {progress.outcome === "no_topics" && (
-              <p className="text-sm">
-                No stable groups found. Inspect the summaries, adjust the facet,
-                or try a larger and more varied batch.
-              </p>
-            )}
-          </div>
-        );
-      })}
-      {!busy(execution.status) && (
-        <div className="self-start">
-          <Button
-            text="Refresh status"
+  if (query.error || !execution) {
+    return (
+      <>
+        <header className="flex items-center border-b py-3.5 pr-12 pl-3">
+          <IconButton
+            icon={ChevronLeft}
+            label="All runs"
             variant="ghost"
-            onClick={() => {
-              query.refetch();
-              utils.topics.currentResults.invalidate({ projectId });
-              utils.topics.executions.invalidate({ projectId });
-              utils.topics.summaryCounts.invalidate({ projectId });
-            }}
+            size="sm"
+            onClick={onBack}
           />
-        </div>
-      )}
-    </section>
+        </header>
+        {query.error ? (
+          <div className="p-4">
+            <TopicsErrorMessage message={query.error.message} />
+          </div>
+        ) : (
+          <p className="p-4 text-sm">Loading execution…</p>
+        )}
+      </>
+    );
+  }
+  return (
+    <TopicRunDetails
+      execution={{ ...execution, costBreakdown }}
+      facets={facets}
+      canWrite={canWrite}
+      retry={{
+        isPending: retry.isPending,
+        errorMessage: retry.error?.message,
+        onRetry: () => retry.mutate({ projectId, executionId }),
+      }}
+      onBack={onBack}
+    />
   );
 }
 
-function ErrorMessage({ message }: { message: string }) {
-  return (
-    <Alert variant="destructive">
-      <Alert.Description>
-        <p className="break-words">{message}</p>
-      </Alert.Description>
-    </Alert>
+function topicsPageState(shown: {
+  snapshot: boolean;
+  setup: TopicSetupStage | null;
+  waitingForTraces: boolean;
+  landing: boolean;
+  building: boolean;
+  noMaps: boolean;
+}): TopicsPageState {
+  if (shown.snapshot) return "snapshot";
+  if (shown.setup === "failed") return "setup_failed";
+  if (shown.setup) return "setup_running";
+  if (shown.waitingForTraces) return "waiting_for_traces";
+  if (shown.landing) return "landing";
+  if (shown.building) return "building";
+  if (shown.noMaps) return "no_maps";
+  return "results";
+}
+
+function startBlockedReason(running: boolean, automaticOn: boolean) {
+  if (running)
+    return "Snapshot is running. Topics appear here when it finishes.";
+  if (automaticOn)
+    return "Automatic processing is on. Topics appear here as traces are summarized.";
+  return null;
+}
+
+/** A busy snapshot's stage and per-facet counts for the progress view. */
+function snapshotProgress(
+  execution: {
+    phase: string;
+    progress: {
+      facetId: string;
+      outcome: string;
+      requested: number;
+      complete: number;
+    }[];
+  },
+  facets: { id: string; name: string }[],
+) {
+  // Clustering and naming read as one step, as in a map's setup.
+  const stage: TopicSetupStage =
+    execution.phase === "summarizing" ? "summarizing" : "grouping";
+  return {
+    stage,
+    facets: execution.progress.map((facet) => ({
+      key: facet.facetId,
+      name:
+        facets.find(({ id }) => id === facet.facetId)?.name ?? facet.facetId,
+      complete: facet.complete,
+      requested: facet.requested,
+    })),
+    fits: {
+      done: execution.progress.filter((facet) => facet.outcome !== "pending")
+        .length,
+      total: execution.progress.length,
+    },
+  };
+}
+
+function setupBuiltMap(
+  setup: RouterOutputs["topics"]["ruleSetupStatus"] | undefined,
+) {
+  return Boolean(
+    setup?.facets.some((facet) => facet.runStatus === "completed"),
   );
 }

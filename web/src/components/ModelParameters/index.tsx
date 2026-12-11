@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 /* eslint-disable @repo/no-null-render */
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/src/components/ui/button";
@@ -11,9 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/src/components/ui/select";
-import { Slider } from "@/src/components/ui/slider";
+import { Slider } from "@/src/components/ui/Slider";
 import { CreateLLMApiKeyDialog } from "@/src/features/public-api/components/CreateLLMApiKeyDialog";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -23,19 +23,15 @@ import {
   type supportedModels,
   type UIModelParams,
 } from "@langfuse/shared";
-import { InfoIcon, PlusIcon, Settings2 } from "lucide-react";
+import { InfoIcon, PlusIcon, Settings2 } from "@langfuse/icons";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { FormDescription } from "@/src/components/ui/form";
-import { CodeMirrorEditor } from "../editor";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { LLMApiKeyComponent } from "./LLMApiKeyComponent";
 
@@ -125,7 +121,7 @@ export const ModelParameters: React.FC<ModelParamsContext> = ({
           className="relative h-7 w-7"
           disabled={formDisabled}
         >
-          <Settings2 className="icon-base text-icon-foreground" />
+          <Settings2 size="base" color="default" />
           {modelSettingsUsed && (
             <div className="bg-primary absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full" />
           )}
@@ -262,7 +258,6 @@ export const ModelParameters: React.FC<ModelParamsContext> = ({
             value={modelParams.provider.value}
             options={availableProviders}
             updateModelParam={updateModelParamValue}
-            layout="vertical"
           />
           <ModelParamsSelect
             title="Model name"
@@ -272,7 +267,6 @@ export const ModelParameters: React.FC<ModelParamsContext> = ({
             options={[...new Set(availableModels)]}
             updateModelParam={updateModelParamValue}
             modelParamsDescription={modelParamsDescription}
-            layout="vertical"
           />
         </div>
       </div>
@@ -368,7 +362,6 @@ type ModelParamsSelectProps = {
   updateModelParam: ModelParamsContext["updateModelParamValue"];
   disabled?: boolean;
   modelParamsDescription?: string;
-  layout?: "vertical" | "compact";
 };
 const ModelParamsSelect = ({
   title,
@@ -378,7 +371,6 @@ const ModelParamsSelect = ({
   updateModelParam,
   disabled,
   modelParamsDescription,
-  layout = "vertical",
 }: ModelParamsSelectProps) => {
   const providerSelect = useAddLlmConnectionSelect();
 
@@ -400,42 +392,6 @@ const ModelParamsSelect = ({
     />
   );
 
-  // Compact layout - simplified, space-efficient (no individual labels)
-  if (layout === "compact") {
-    return (
-      <div className="space-y-1">
-        <Select
-          open={providerSelect.selectOpen}
-          onOpenChange={providerSelect.setSelectOpen}
-          disabled={disabled}
-          onValueChange={handleValueChange}
-          value={value}
-        >
-          <SelectTrigger className="h-8">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((option) => (
-              <SelectItem value={option} key={option}>
-                {option}
-              </SelectItem>
-            ))}
-            <AddLlmConnectionSelectAction
-              onOpen={providerSelect.openConnectionDialog}
-            />
-          </SelectContent>
-        </Select>
-        {connectionDialog}
-        {modelParamsDescription ? (
-          <FormDescription className="mt-1 text-xs">
-            {modelParamsDescription}
-          </FormDescription>
-        ) : undefined}
-      </div>
-    );
-  }
-
-  // Vertical layout (default) - existing behavior
   return (
     <div className="flex items-center gap-4">
       <div className="w-24 shrink-0">
@@ -592,14 +548,12 @@ const ProviderOptionsInput = ({
           >
             Additional options
           </span>
-          <Tooltip>
-            <TooltipTrigger>
-              <InfoIcon className="text-muted-foreground icon-sm" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-[200px] p-2">
-              Additional options to pass to the invocation. Please check your
-              provider&apos;s API reference for supported values.
-            </TooltipContent>
+          <Tooltip label="Additional options to pass to the invocation. Please check your provider's API reference for supported values.">
+            {({ getTriggerProps }) => (
+              <button type="button" {...getTriggerProps()}>
+                <InfoIcon size="sm" color="muted" />
+              </button>
+            )}
           </Tooltip>
         </div>
         <div className="flex flex-row space-x-3">
@@ -714,7 +668,11 @@ function AddLlmConnectionSelectAction({ onOpen }: { onOpen: () => void }) {
     <>
       <SelectSeparator />
       <Button type="button" variant="secondary" onClick={onOpen}>
-        <PlusIcon className="icon-base mr-1.5 -ml-0.5" aria-hidden="true" />
+        <PlusIcon
+          size="base"
+          __rawClassName="mr-1.5 -ml-0.5"
+          aria-hidden="true"
+        />
         Add LLM Connection
       </Button>
     </>

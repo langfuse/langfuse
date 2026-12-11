@@ -1,9 +1,8 @@
 import preview from "../../../../../.storybook/preview";
 
-import {
-  DataTable,
-  type AsyncTableData,
-} from "@/src/components/table/data-table";
+import { DataTable } from "@/src/components/table/data-table";
+import type { AsyncTableData } from "@/src/components/table/types";
+import { type RowHeight } from "@/src/components/table/data-table-row-height-switch";
 import { createTagsTableColumn } from "./createTagsTableColumn";
 
 type Row = {
@@ -26,6 +25,8 @@ function TagsTableColumnStory({
     }),
   ];
 
+  // Inside a data table the row height decides wrapping. Large wraps; Small does not.
+  const rowHeight: RowHeight = shouldWrap ? "l" : "s";
   return (
     <DataTable
       tableName="tags-column-story"
@@ -33,6 +34,7 @@ function TagsTableColumnStory({
       data={data}
       hidePagination
       cellPadding="comfortable"
+      rowHeight={rowHeight}
     />
   );
 }

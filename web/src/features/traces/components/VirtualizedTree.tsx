@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * Generic virtualized tree component using @tanstack/react-virtual.
  *
@@ -15,7 +14,6 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { flattenTree } from "../fns/flattenTree";
-import { cn } from "@/src/utils/tailwind";
 import { type TreeNodeMetadata } from "./VirtualizedTreeNodeWrapper";
 import { computeMaxVisualDepth, TREE_VISUAL_DEPTH } from "../fns/visualDepth";
 
@@ -23,6 +21,7 @@ interface VirtualizedTreeProps<T extends { id: string; children: T[] }> {
   roots: T[];
   collapsedNodes: Set<string>;
   selectedNodeId: string | null;
+  isScrollReady?: boolean;
   renderNode: (params: {
     node: T;
     treeMetadata: TreeNodeMetadata;
@@ -33,26 +32,19 @@ interface VirtualizedTreeProps<T extends { id: string; children: T[] }> {
   }) => ReactNode;
   onToggleCollapse: (nodeId: string) => void;
   onSelectNode: (nodeId: string | null) => void;
-  estimateSize?: (node: T, index: number) => number;
-  overscan?: number;
-  defaultRowHeight?: number;
-  className?: string;
+  /** Space above the first row, in px. */
+  paddingStart?: number;
 }
 
 export function VirtualizedTree<T extends { id: string; children: T[] }>({
   roots,
   collapsedNodes,
   selectedNodeId,
+  isScrollReady = true,
   renderNode,
   onToggleCollapse,
   onSelectNode,
-  estimateSize,
-  // overscan is a ROW COUNT, not pixels: keep it small so a long tree mounts
-  // only a few dozen extra rows per scroll step instead of ~1000 (the old "500"
-  // mistook it for pixels). ~16 rows ≈ half a viewport of headroom.
-  overscan = 16,
-  defaultRowHeight = 37,
-  className,
+  paddingStart = 8,
 }: VirtualizedTreeProps<T>) {
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -82,14 +74,10 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     [roots, collapsedNodes],
   );
 
-  const defaultEstimateSize = () => defaultRowHeight;
-
   const rowVirtualizer = useVirtualizer({
     count: flattenedItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: estimateSize
-      ? (index) => estimateSize(flattenedItems[index]!.node, index)
-      : defaultEstimateSize,
+    estimateSize: () => 37,
     // Key the measurement cache by node id, matching the React key on each row.
     // Rows have dynamic, wildly-varying heights (a node's score badges wrap into
     // several lines), and collapse/expand reorders the flattened list. Without
@@ -100,8 +88,9 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     // overlap (LFE-10591, worst right after "Collapse all"). Keying by id makes
     // each measurement travel with its node, so offsets stay correct.
     getItemKey: (index) => flattenedItems[index]!.node.id,
-    paddingStart: 8,
-    overscan,
+    paddingStart,
+    // Row count, not pixels: 16 rows is roughly half a viewport of headroom.
+    overscan: 16,
     measureElement:
       typeof window !== "undefined"
         ? (element) => element.getBoundingClientRect().height
@@ -114,8 +103,15 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
   // is a no-op when the row is already visible, so clicking a visible row never
   // jumps the list.
   const prevSelectedIdRef = useRef<string | null | undefined>(undefined);
+  const totalSize = rowVirtualizer.getTotalSize();
+  const viewportHeight = rowVirtualizer.scrollRect?.height ?? 0;
 
   useLayoutEffect(() => {
+    if (!isScrollReady) {
+      prevSelectedIdRef.current = undefined;
+      return;
+    }
+    if (viewportHeight === 0) return;
     if (!selectedNodeId || selectedNodeId === prevSelectedIdRef.current) {
       prevSelectedIdRef.current = selectedNodeId;
       return;
@@ -130,21 +126,45 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     if (index === -1) return;
 
     const isInitial = prevSelectedIdRef.current === undefined;
-    prevSelectedIdRef.current = selectedNodeId;
-
-    // Initial load: center it instantly (no post-paint animation). Later
-    // selection changes: minimal, smooth scroll only if it's off-screen.
-    rowVirtualizer.scrollToIndex(index, {
-      align: isInitial ? "center" : "auto",
-      behavior: isInitial ? "auto" : "smooth",
+    let completionFrame: number | undefined;
+    // A scroll mounts and measures new rows. Size changes restart this effect
+    // before completion, so an estimated offset is not treated as the final one.
+    const scrollFrame = requestAnimationFrame(() => {
+      rowVirtualizer.scrollToIndex(index, {
+        align: isInitial ? "center" : "auto",
+        behavior: "auto",
+      });
+      completionFrame = requestAnimationFrame(() => {
+        prevSelectedIdRef.current = selectedNodeId;
+      });
     });
-  }, [selectedNodeId, flattenedItems, rowVirtualizer]);
+    return () => {
+      cancelAnimationFrame(scrollFrame);
+      if (completionFrame !== undefined) cancelAnimationFrame(completionFrame);
+    };
+  }, [
+    selectedNodeId,
+    flattenedItems,
+    rowVirtualizer,
+    isScrollReady,
+    totalSize,
+    viewportHeight,
+  ]);
 
   return (
-    <div ref={parentRef} className={cn("h-full overflow-y-auto", className)}>
+    // `scrollbar-visible` is load-bearing, not decoration. Rows are `w-full`
+    // and carry their own background (selected, hover), so under an overlay
+    // scrollbar — which reserves no layout width, and is the default on macOS
+    // and in Chrome on macOS/Android/ChromeOS — they paint across the full
+    // scrollport width and chop the thumb into segments. Sizing
+    // `::-webkit-scrollbar` opts the scrollport out of overlay mode, so the
+    // bar takes layout width and rows stop short of it. There is no scrollbar
+    // DOM node to raise above instead, and `scrollbar-gutter: stable` is
+    // specified to do nothing for overlay scrollbars.
+    <div ref={parentRef} className="scrollbar-visible h-full overflow-y-auto">
       <div
         style={{
-          height: `${rowVirtualizer.getTotalSize()}px`,
+          height: `${totalSize}px`,
           width: "100%",
           position: "relative",
         }}

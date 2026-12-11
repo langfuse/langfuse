@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { EvaluatorVersionHistorySheet } from "./EvaluatorVersionHistorySheet";
 import type { EvaluatorVersion } from "./types";
 
@@ -37,7 +37,7 @@ describe("EvaluatorVersionHistorySheet", () => {
     const onVersionExpansionChange = vi.fn();
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <EvaluatorVersionHistorySheet
           open
           onOpenChange={onOpenChange}
@@ -52,11 +52,11 @@ describe("EvaluatorVersionHistorySheet", () => {
           isLoadingMore={false}
           onLoadMore={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByText("Version 1").parentElement).toHaveClass(
-      "items-baseline",
+      "items-center",
     );
     expect(
       screen.queryByRole("button", { name: "Restore version 2" }),

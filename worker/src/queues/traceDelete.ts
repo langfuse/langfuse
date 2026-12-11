@@ -27,7 +27,7 @@ export const traceDeleteProcessor: Processor = async (
   const actor =
     "actor" in job.data.payload ? job.data.payload.actor : undefined;
 
-  if (actor && sharedEnv.LANGFUSE_LOG_DELETION_ACTORS === "true") {
+  if (actor && sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
     // The job may also pick up pending deletions requested by other actors;
     // the actor applies to the trace ids from this event only.
     logger.info(

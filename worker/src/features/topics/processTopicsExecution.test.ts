@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
   TopicAssignment,
   TopicEmbeddingConfig,
@@ -6,59 +8,102 @@ import type {
   TopicFacetVersion,
   TopicFacetRef,
   TopicRun,
-  TopicProcessBatchState,
   TopicSummary,
   TopicTimeRange,
 } from "@langfuse/shared/topics";
 import {
-  TOPICS_TRANSCRIPT_VERSION,
-  type TopicEmbeddingBatch,
-  type TopicEmbeddingRef,
+  getTopicClusteringSummaries,
+  TOPICS_TEXT_VERSION,
 } from "@langfuse/shared/topics/server";
-import {
-  assembleTranscript,
-  type Transcript,
-} from "@langfuse/shared/src/server";
+import { recordIncrement } from "@langfuse/shared/src/server";
 import {
   topicExecutionInputSchema,
-  topicSourceKey,
+  topicFacetLabels,
 } from "@langfuse/shared/topics";
-import { topicProviderError } from "./provider-error";
-
+import { env } from "../../env";
+import { TopicsProviderUnavailable } from "./provider-error";
+const { topicSourceKey } = vi.hoisted(() => ({
+  topicSourceKey: (
+    row: Pick<
+      TopicSummary,
+      "projectId" | "facetId" | "facetVersion" | "traceId" | "sessionId"
+    >,
+  ) =>
+    JSON.stringify([
+      row.projectId,
+      row.facetId,
+      row.facetVersion,
+      row.traceId ?? row.sessionId,
+    ]),
+}));
 const state = vi.hoisted(() => ({
-  batches: new Map<string, TopicProcessBatchState>(),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
-  staged: new Map<
-    string,
-    { summary: TopicSummary; embeddingConfig: TopicEmbeddingConfig }
-  >(),
-  embeddingBatches: new Map<string, TopicEmbeddingBatch>(),
-  completedBatches: new Set<string>(),
-  deferEmbeddings: false,
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
   visible: true,
+  hiddenSources: 0,
   resultReads: vi.fn(),
   assignmentWrites: vi.fn(),
-  saveBatch: vi.fn(),
   saveExecution: vi.fn(),
-  loadTranscript: vi.fn(),
-  summarize: vi.fn(),
-  embed: vi.fn(),
   name: vi.fn(),
+  sampleNaming: false,
   numeric: vi.fn(),
+  ruleDeleted: false,
+  ruleLookupError: null as Error | null,
 }));
-vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
-  const { assembleTranscript } =
-    await importOriginal<typeof import("@langfuse/shared/src/server")>();
-  return {
-    assembleTranscript,
-    recordIncrement: vi.fn(),
-    recordDistribution: vi.fn(),
-  };
-});
+// Replayed refits fail their run with a conditional update on the run row.
+vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@langfuse/shared/src/db")>()),
+  prisma: {
+    topicClusteringRun: {
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string; status: string };
+          data: { status: TopicRun["status"]; error: string; finishedAt: Date };
+        }) => {
+          const run = state.runs.get(where.id);
+          if (run?.status !== where.status) return { count: 0 };
+          state.runs.set(where.id, {
+            ...run,
+            ...data,
+            finishedAt: data.finishedAt.toISOString(),
+          });
+          return { count: 1 };
+        },
+      ),
+      deleteMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { projectId: string; batchActionId?: string };
+        }) => {
+          let count = 0;
+          for (const [id, run] of state.runs.entries()) {
+            if (
+              run.projectId === where.projectId &&
+              (where.batchActionId === undefined ||
+                run.batchActionId === where.batchActionId)
+            ) {
+              state.runs.delete(id);
+              count += 1;
+            }
+          }
+          return { count };
+        },
+      ),
+    },
+  },
+}));
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
+  recordIncrement: vi.fn(),
+  recordDistribution: vi.fn(),
+}));
 const facet: TopicFacetVersion = {
   projectId: "project",
   facetId: "facet",
@@ -68,96 +113,53 @@ const facet: TopicFacetVersion = {
 };
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
-  const { TOPICS_TRANSCRIPT_VERSION, TOPIC_EMBEDDING_EXPIRED_ERROR } =
-    await importOriginal<typeof import("@langfuse/shared/topics/server")>();
+  // The Topics text render is real code, not a dependency to stub.
+  const {
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
+  } = await importOriginal<typeof import("@langfuse/shared/topics/server")>();
   return {
-    isTopicsEnabled: () => true,
-    getTopicsModelConfig: () => ({
-      summaryModel: "gpt-4.1-nano",
-      embeddingModel: "eu.cohere.embed-v4:0",
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
+    topicAnalysisCohort: async () => ({
+      traces: { query: "SELECT '' AS id LIMIT 0", params: {} },
+      sample: { seed: "seed", limit: 20_000 },
     }),
-    TOPICS_TRANSCRIPT_VERSION,
-    TOPIC_EMBEDDING_EXPIRED_ERROR,
-    stageTopicSummary: async (
-      scope: { projectId: string; executionId: string },
-      summary: TopicSummary,
-      embeddingConfig: TopicEmbeddingConfig,
-    ) => {
-      const key = `${scope.executionId}/${topicSourceKey(summary)}`;
-      const accepted = state.staged.get(key);
-      if (accepted) return accepted.summary;
-      state.staged.set(key, structuredClone({ summary, embeddingConfig }));
-      return summary;
+    getTopicTextResponseMetadata: () => undefined,
+    // A refit's rule selects every trace unless the test marks it deleted.
+    getTopicRule: async () => {
+      if (state.ruleLookupError) throw state.ruleLookupError;
+      return state.ruleDeleted ? null : { filter: [] };
     },
-    readStagedTopicSummaries: async (
-      projectId: string,
-      executionId: string,
-      facetId: string,
-      facetVersion: number,
-      traceIds: string[],
-    ) =>
-      [...state.staged.entries()]
-        .filter(([key]) => key.startsWith(`${executionId}/`))
-        .map(([, row]) => row.summary)
-        .filter(
-          (row) =>
-            row.projectId === projectId &&
-            row.facetId === facetId &&
-            row.facetVersion === facetVersion &&
-            row.traceId !== null &&
-            traceIds.includes(row.traceId),
-        ),
-    readStagedTopicSummary: async (
-      scope: { projectId: string; executionId: string },
-      ref: TopicEmbeddingRef,
-    ) =>
-      state.staged.get(
-        `${scope.executionId}/${topicSourceKey({ ...scope, ...ref, sessionId: null })}`,
-      ) ?? null,
-    updateStagedTopicSummary: async (
-      scope: { projectId: string; executionId: string },
-      ref: TopicEmbeddingRef,
-      summary: TopicSummary,
-    ) => {
-      const key = `${scope.executionId}/${topicSourceKey({ ...scope, ...ref, sessionId: null })}`;
-      const row = state.staged.get(key);
-      if (!row) return null;
-      if (row.summary.state !== "summarized") return row.summary;
-      state.staged.set(key, { ...row, summary });
-      return summary;
-    },
-    deleteStagedTopicSummary: async (
-      scope: { projectId: string; executionId: string },
-      ref: TopicEmbeddingRef,
-    ) => {
-      state.staged.delete(
-        `${scope.executionId}/${topicSourceKey({ ...scope, ...ref, sessionId: null })}`,
-      );
-    },
-    enqueueTopicEmbeddingBatch: async (batch: TopicEmbeddingBatch) => {
-      const key = `${batch.projectId}/${batch.executionId}/${batch.batchId}`;
-      if (state.completedBatches.has(key)) return "complete";
-      state.embeddingBatches.set(key, batch);
-      if (state.deferEmbeddings) return "pending";
-      await processTopicEmbeddingBatch(batch);
-      state.completedBatches.add(key);
-      return "complete";
-    },
-    loadTopicTranscript: state.loadTranscript,
-    readTopicExecutionSummary: async (_project: string, id: string) => {
-      const execution = state.executions.get(id);
-      if (!execution) return null;
-      const { traceErrors: _errors, ...result } = execution;
-      const input = { ...result.input };
-      if (input.operation === "process")
-        Reflect.deleteProperty(input, "traceIds");
-      return structuredClone({
-        ...result,
-        input,
+    getTopicsModels: async () => {
+      const slot = (name: string, model: string) => ({
+        slot: name,
+        provider: "openai",
+        adapter: "openai",
+        model,
+        connection: { secretKey: "encrypted" },
       });
+      return {
+        projectId: "project",
+        enabled: true,
+        summary: slot("summary", "gpt-4.1-nano"),
+        embedding: {
+          ...slot("embedding", "eu.cohere.embed-v4:0"),
+          dimensions: 256,
+        },
+        clustering: slot("clustering", "gpt-5.6-terra"),
+      };
+    },
+    readTopicExecution: async (_project: string, id: string) => {
+      const execution = state.executions.get(id);
+      return execution ? structuredClone(execution) : null;
     },
     writeTopicExecution: async (execution: TopicExecution) => {
       await state.saveExecution(execution);
+      if (!state.executions.has(execution.id))
+        throw new LangfuseNotFoundError("Topics execution does not exist.");
       state.executions.set(execution.id, structuredClone(execution));
     },
     getTopicFacetVersion: async (
@@ -165,36 +167,28 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       facetId: string,
       version: number,
     ) => state.facets.get(`${facetId}/${version}`) ?? null,
-    listTopicSummaries: async (
-      projectId: string,
-      filter: {
-        traceIds: string[];
-        facetId: string;
-        facetVersion: number;
-      },
-      timeRange: TopicTimeRange,
-    ) => {
-      state.resultReads("historical");
-      return [...state.summaries.values()].filter(
-        (row) =>
-          row.projectId === projectId &&
-          row.facetId === filter.facetId &&
-          row.facetVersion === filter.facetVersion &&
-          row.traceId !== null &&
-          filter.traceIds.includes(row.traceId) &&
-          inTimeRange(row, timeRange),
-      );
-    },
-    writeTopicSummaries: async (rows: TopicSummary[]) =>
-      rows.forEach((row) => {
-        const key = topicSourceKey(row);
-        if ((state.summaries.get(key)?.processedAt ?? "") <= row.processedAt)
-          state.summaries.set(key, row);
-      }),
+    listTopicFacets: async () =>
+      [...state.facets.values()].map((version) => ({
+        id: version.facetId,
+        projectId: version.projectId,
+        name: version.facetId,
+        description: "",
+        isBuiltIn: false,
+        versions: [version],
+        outputConfig: {
+          clustering: { mode: "per_label" },
+          display: { hiddenLabels: [] },
+        },
+      })),
     createTopicRun: async (
       input: Pick<
         TopicRun,
-        "projectId" | "facetId" | "facetVersion" | "config"
+        | "projectId"
+        | "facetId"
+        | "facetVersion"
+        | "config"
+        | "ruleId"
+        | "batchActionId"
       >,
     ) => pendingRun({ ...input, id: `generated-run-${state.runs.size}` }),
     getPublishedTopicRun: async (_project: string, facetId: string) =>
@@ -206,28 +200,67 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
             a.createdAt.localeCompare(b.createdAt),
         )
         .at(-1) ?? null,
-    getTopicClusteringSummaries: async (
-      projectId: string,
+    // Maps written before rules belong to the rule.
+    getTopicRuleMap: async (
+      _project: string,
+      ruleId: string,
       facetId: string,
-      facetVersion: number,
+    ) =>
+      [...state.runs.values()]
+        .filter(
+          (run) =>
+            run.status === "completed" &&
+            run.facetId === facetId &&
+            !run.batchActionId &&
+            (run.ruleId ?? ruleId) === ruleId,
+        )
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .at(-1) ?? null,
+    getTopicClusteringSummaries: vi.fn(
+      async (
+        projectId: string,
+        facetId: string,
+        facetVersion: number,
+        embeddingConfig: TopicEmbeddingConfig,
+        timeRange: TopicTimeRange,
+      ) =>
+        [...state.summaries.values()]
+          .filter(
+            (row) =>
+              row.projectId === projectId &&
+              row.facetId === facetId &&
+              row.facetVersion === facetVersion &&
+              row.traceId !== null &&
+              row.state === "complete" &&
+              row.embeddingModel === embeddingConfig.embeddingModel &&
+              row.embedding.length === embeddingConfig.embeddingDimensions &&
+              inTimeRange(row, timeRange),
+          )
+          .sort((a, b) =>
+            a.traceId < b.traceId ? -1 : a.traceId > b.traceId ? 1 : 0,
+          ),
+    ),
+    getSampledTopicClusteringSummaries: async (
+      projectId: string,
+      facet: TopicFacetRef,
       embeddingConfig: TopicEmbeddingConfig,
       timeRange: TopicTimeRange,
-    ) =>
-      [...state.summaries.values()]
+    ) => ({
+      timeRange,
+      summaries: [...state.summaries.values()]
         .filter(
           (row) =>
             row.projectId === projectId &&
-            row.facetId === facetId &&
-            row.facetVersion === facetVersion &&
+            row.facetId === facet.facetId &&
+            row.facetVersion === facet.version &&
             row.traceId !== null &&
             row.state === "complete" &&
             row.embeddingModel === embeddingConfig.embeddingModel &&
             row.embedding.length === embeddingConfig.embeddingDimensions &&
             inTimeRange(row, timeRange),
         )
-        .sort((a, b) =>
-          a.traceId < b.traceId ? -1 : a.traceId > b.traceId ? 1 : 0,
-        ),
+        .sort((a, b) => b.unitStartTime.localeCompare(a.unitStartTime)),
+    }),
     getTopicRun: async (_project: string, id: string) =>
       state.runs.get(id) ?? null,
     readTopicRunTraceIds: async (
@@ -264,6 +297,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
           inTimeRange(row, timeRange),
       ),
     saveTopicRun: async (run: TopicRun) => {
+      if (!state.runs.has(run.id))
+        throw new LangfuseNotFoundError(
+          "Run not found or facet version mismatch.",
+        );
       state.runs.set(run.id, structuredClone(run));
       return structuredClone(run);
     },
@@ -275,6 +312,36 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
           row,
         ),
       );
+    },
+    readUntilVisible: <T>(
+      _check: string,
+      _context: unknown,
+      read: () => Promise<T>,
+    ) => read(),
+    TopicAssignmentVisibilityError: class extends Error {
+      readonly name = "TopicAssignmentVisibilityError";
+    },
+    countTopicAssignmentSources: async (
+      projectId: string,
+      facet: TopicFacetRef,
+      runId: string,
+      timeRange: TopicTimeRange,
+    ) => {
+      if (!state.visible) return 0;
+      const sources = new Set(
+        [...state.assignments.values()]
+          .filter(
+            (row) =>
+              row.projectId === projectId &&
+              row.facetId === facet.facetId &&
+              row.facetVersion === facet.version &&
+              row.runId === runId &&
+              row.origin === "initial" &&
+              inTimeRange(row, timeRange),
+          )
+          .map(topicSourceKey),
+      );
+      return Math.max(0, sources.size - state.hiddenSources);
     },
     readTopicAssignments: async (
       projectId: string,
@@ -297,23 +364,42 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     },
   };
 });
-vi.mock("./models", () => ({
-  TOPICS_NAMING_MODEL: "us.openai.gpt-5.6-terra",
-  requireTopicsModelConfig: () => ({
-    summaryModel: "gpt-4.1-nano",
-    embeddingModel: "eu.cohere.embed-v4:0",
-  }),
-  summarizeTopicTrace: (...args: unknown[]) => state.summarize(...args),
-  embedTopicSummary: (...args: unknown[]) => state.embed(...args),
-  nameTopicGroup: (...args: unknown[]) => state.name(...args),
+vi.mock("./llm/models", () => ({
+  prepareTopicNamingGroup: async (group: {
+    members: { summary: string }[];
+    contrasts: { id: string; summary: string }[];
+  }) => {
+    const members = state.sampleNaming
+      ? group.members
+          .toReversed()
+          .filter((_, index) => index === 2 || index === 4)
+      : group.members;
+    return {
+      // Citation IDs are opaque to the caller; packing can skip candidates.
+      members: members.map((source, index) => ({
+        id: state.sampleNaming ? `selected-${index}` : `m${index + 1}`,
+        summary: source.summary,
+        source,
+      })),
+      totalMemberCount: group.members.length,
+      sampled: state.sampleNaming,
+    };
+  },
+  nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
-  runTopicClustering: (...args: unknown[]) => state.numeric(...args),
+  // Stubs return only the fit; the profile is the runner's concern.
+  runTopicClustering: async (...args: unknown[]) => ({
+    profile: { steps: {}, wallMs: 0, cpuMs: null, cpuModel: null, cores: 1 },
+    ...(await state.numeric(...args)),
+  }),
 }));
 
-import { processTopicsExecution as processTopicsExecutionAttempt } from "./processTopicsExecution";
-import { processTopicEmbeddingBatch } from "./processTopicEmbeddingBatch";
+import {
+  processTopicRuleRefit,
+  processTopicUpdateExecution,
+} from "./processTopicsExecution";
 
 function inTimeRange(
   row: Pick<TopicSummary, "unitStartTime">,
@@ -323,56 +409,58 @@ function inTimeRange(
   return timestamp >= timeRange.from && timestamp < timeRange.to;
 }
 
-function traceInput(traceId: string, input: string | null = traceId) {
-  return {
-    unitStartTime: "2026-01-01T00:00:00.000Z",
-    environment: "production",
-    traceName: "Customer support",
-    sessionId: "session",
-    transcript: assembleTranscript([
-      {
-        id: `${traceId}-generation`,
-        traceId,
-        parentObservationId: null,
-        type: "GENERATION",
-        name: "chat",
-        startTime: new Date("2026-01-01T00:00:00.000Z"),
-        endTime: new Date("2026-01-01T00:00:01.000Z"),
-        nestingLevel: 0,
-        input,
-        output: null,
-        metadata: {},
-      },
-    ]),
-  };
-}
-
-async function processTopicsExecution(
-  scope: Parameters<typeof processTopicsExecutionAttempt>[0],
+/** Stores complete summaries; trace `i` embeds into group 0 below 50 (and at 100), else group 1. */
+function seedSummaries(
+  count: number,
+  traceIds = Array.from({ length: count }, (_, i) => `trace${i}`),
+  facets = [facet],
 ) {
-  const selected = state.executions.get(scope.executionId)!;
-  const traceIds =
-    selected.input.operation === "process"
-      ? selected.input.traceIds
-      : undefined;
-  return processTopicsExecutionAttempt({
-    ...scope,
-    traceIds,
-    batchId: "batch-0",
-    batchState: state.batches.get(scope.executionId),
-    saveBatchState: async (value) => {
-      await state.saveBatch(value);
-      state.batches.set(scope.executionId, structuredClone(value));
-      state.executions.set(scope.executionId, structuredClone(value.execution));
-    },
-  });
+  for (const selected of facets)
+    for (const traceId of traceIds) {
+      const i = Number(traceId.replace("trace", ""));
+      const embedding = Array.from({ length: 256 }, () => 0);
+      if (i === 101) embedding[2] = 1;
+      else {
+        embedding[i < 50 || i === 100 ? 0 : 1] = 1;
+        embedding[3] = Math.sin(i) * 0.03;
+      }
+      const summary: TopicSummary = {
+        projectId: "project",
+        facetId: selected.facetId,
+        facetVersion: selected.version,
+        traceId,
+        sessionId: "session",
+        triggerType: "rule",
+        ruleIds: [],
+        executionId: null,
+        unitStartTime: "2026-01-01T00:00:00.000Z",
+        environment: "production",
+        traceName: "Customer support",
+        state: "complete",
+        summary: traceId,
+        embedding,
+        transcriptId: "revision",
+        transcriptVersion: TOPICS_TEXT_VERSION,
+        transcriptBytes: 0,
+        summaryModel: "gpt-4.1-nano",
+        embeddingModel: "eu.cohere.embed-v4:0",
+        providedUsageDetails: {},
+        usageDetails: {},
+        providedCostDetails: {},
+        costDetails: {},
+        createdAt: new Date().toISOString(),
+        metadata: {},
+      };
+      state.summaries.set(topicSourceKey(summary), summary);
+    }
 }
 
 function pendingRun(
   input: Pick<
     TopicRun,
     "id" | "projectId" | "facetId" | "facetVersion" | "config"
-  >,
+  > &
+    Partial<Pick<TopicRun, "ruleId" | "batchActionId">>,
 ): TopicRun {
   const run: TopicRun = {
     ...input,
@@ -387,38 +475,28 @@ function pendingRun(
   return run;
 }
 
-function execution<T extends "process" | "update" = "process">(
+function execution(
   id: string,
   count: number,
-  operation: T = "process" as T,
   facets = [facet],
-  embeddingDimensions = 256,
-): TopicExecution & {
-  input: Extract<TopicExecution["input"], { operation: T }>;
-} {
+): TopicExecution {
   facets.forEach((selected) =>
     state.facets.set(`${selected.facetId}/${selected.version}`, selected),
   );
   const input = topicExecutionInputSchema.parse({
     projectId: "project",
     requestId: id,
-    operation,
+    operation: "update",
     facets: facets.map(({ facetId, version }) => ({ facetId, version })),
     embeddingConfig: {
       embeddingModel: "eu.cohere.embed-v4:0",
-      embeddingDimensions,
+      embeddingDimensions: 256,
     },
-    ...(operation === "process"
-      ? {
-          traceIds: Array.from({ length: count }, (_, i) => `trace${i}`),
-          processingConfig: { summaryModel: "gpt-4.1-nano" },
-        }
-      : {
-          timeRange: {
-            from: new Date("2026-01-01T00:00:00.000Z"),
-            to: new Date("2026-01-08T00:00:00.000Z"),
-          },
-        }),
+    timeRange: {
+      from: new Date("2026-01-01T00:00:00.000Z"),
+      to: new Date("2026-01-08T00:00:00.000Z"),
+    },
+    analysis: { label: "Snapshot", filter: [], seed: "seed" },
   });
   return {
     id,
@@ -432,24 +510,13 @@ function execution<T extends "process" | "update" = "process">(
       facetId: selected.facetId,
       facetVersion: selected.version,
       outcome: "pending",
-      runId:
-        operation === "process"
-          ? ([...state.runs.values()]
-              .filter(
-                (run) =>
-                  run.status === "completed" &&
-                  run.facetId === selected.facetId &&
-                  run.facetVersion === selected.version &&
-                  run.config.dimensions === embeddingDimensions,
-              )
-              .at(-1)?.id ?? null)
-          : pendingRun({
-              id: `run-${id}-${selected.facetId}-${selected.version}`,
-              projectId: "project",
-              facetId: selected.facetId,
-              facetVersion: selected.version,
-              config: {},
-            }).id,
+      runId: pendingRun({
+        id: `run-${id}-${selected.facetId}-${selected.version}`,
+        projectId: "project",
+        facetId: selected.facetId,
+        facetVersion: selected.version,
+        config: {},
+      }).id,
       error: null,
       counts: {
         requested: count,
@@ -461,81 +528,55 @@ function execution<T extends "process" | "update" = "process">(
         outlier: 0,
       },
     })),
-    traceErrors: [],
     error: null,
-  } as TopicExecution & {
-    input: Extract<TopicExecution["input"], { operation: T }>;
   };
 }
 
-async function processSelection(
-  id: string,
-  count: number,
-  traceIds?: string[],
-  reuseExistingSummaries = false,
-) {
-  const pending = execution(id, count);
-  pending.input.reuseExistingSummaries = reuseExistingSummaries;
-  if (traceIds) pending.input.traceIds = traceIds;
-  state.executions.set(id, pending);
-  return processTopicsExecution({ projectId: "project", executionId: id });
+async function updateSelection(id: string) {
+  state.executions.set(id, execution(id, 0));
+  await processTopicUpdateExecution({ projectId: "project", executionId: id });
 }
 
-async function updateSelection(id: string) {
-  state.executions.set(id, execution(id, 0, "update"));
-  await processTopicsExecution({ projectId: "project", executionId: id });
+// Only a rule refit continues a map: hand the published maps to the rule, then refit each facet.
+async function refitContinuing(id: string, facets = [facet]) {
+  for (const run of state.runs.values())
+    if (run.status === "completed")
+      Object.assign(run, { ruleId: "rule", batchActionId: null });
+  for (const selected of facets) {
+    const runId = facets.length > 1 ? `${id}-${selected.facetId}` : id;
+    state.runs.set(runId, {
+      ...pendingRun({
+        id: runId,
+        projectId: "project",
+        facetId: selected.facetId,
+        facetVersion: selected.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    await processTopicRuleRefit({ projectId: "project", runId });
+  }
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  state.batches.clear();
   state.executions.clear();
   state.summaries.clear();
-  state.staged.clear();
-  state.embeddingBatches.clear();
-  state.completedBatches.clear();
-  state.deferEmbeddings = false;
   state.runs.clear();
   state.assignments.clear();
   state.facets.clear();
   state.visible = true;
-  state.loadTranscript.mockImplementation(async ({ traceId }) =>
-    traceInput(traceId),
-  );
-  state.summarize.mockImplementation(async (_facet, text: string) => {
-    const transcript: Transcript = JSON.parse(text);
-    const input = transcript.threads[0].currentTurn.messages[0].parts.find(
-      (part) => part.type === "text",
-    );
-    return {
-      output: {
-        status: "applicable",
-        summary: input!.text,
-      },
-      providedUsageDetails: { summary_input: 1 },
-      usageDetails: { summary_input: 1 },
-      providedCostDetails: {},
-      costDetails: {},
-    };
-  });
-  state.embed.mockImplementation(
-    async (summary: string, dimensions: number) => {
-      const i = Number(summary.replace("trace", ""));
-      const embedding = Array.from({ length: dimensions }, () => 0);
-      if (i === 101) embedding[2] = 1;
-      else {
-        embedding[i < 50 || i === 100 ? 0 : 1] = 1;
-        embedding[3] = Math.sin(i) * 0.03;
-      }
-      return {
-        embedding,
-        providedUsageDetails: { embedding_input: 1 },
-        usageDetails: { embedding_input: 1 },
-        providedCostDetails: {},
-        costDetails: {},
-      };
-    },
-  );
+  state.hiddenSources = 0;
+  state.sampleNaming = false;
+  state.ruleDeleted = false;
+  state.ruleLookupError = null;
   state.numeric.mockImplementation(async (vectors: number[][]) => ({
     status: "complete",
     labels: vectors.map((vector) =>
@@ -555,367 +596,200 @@ beforeEach(() => {
 });
 
 describe("Topics execution", () => {
-  it("records null transcripts as insufficient input without inference", async () => {
-    state.loadTranscript.mockResolvedValueOnce(traceInput("trace0", null));
-    await processSelection("empty-transcript", 1);
-    expect(state.executions.get("empty-transcript")).toMatchObject({
-      status: "completed",
-      facets: [{ counts: { insufficientInput: 1, failed: 0 } }],
-    });
-    expect([...state.summaries.values()]).toMatchObject([
-      { state: "insufficient_input", summary: "", embedding: [] },
-    ]);
-    expect(state.summarize).not.toHaveBeenCalled();
-    expect(state.embed).not.toHaveBeenCalled();
-  });
-
-  it("processes fresh summaries without a topic map or implicit historical reuse", async () => {
-    await processSelection("first", 10);
-    expect(state.executions.get("first")?.status).toBe("completed");
-    expect(state.executions.get("first")?.facets[0].outcome).toBe(
-      "awaiting_topics",
+  it("fails the pending discovery run when loading its cohort fails, preserving the published map", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    const published = [...state.runs.values()].at(-1)!;
+    state.numeric.mockClear();
+    state.name.mockClear();
+    vi.mocked(getTopicClusteringSummaries).mockRejectedValueOnce(
+      new Error("Clustering cohort exceeds capacity"),
     );
-    expect(state.summaries.size).toBe(10);
-    expect(state.assignments.size).toBe(0);
-    expect([...state.summaries.values()][0]).toMatchObject({
-      traceId: "trace0",
-      sessionId: "session",
-      environment: "production",
-      traceName: "Customer support",
-      unitStartTime: "2026-01-01T00:00:00.000Z",
-    });
-    expect(state.numeric).not.toHaveBeenCalled();
-    expect(state.saveExecution).not.toHaveBeenCalled();
-    await processSelection("second", 10);
-    expect(state.executions.get("second")?.status).toBe("completed");
-    expect(state.summaries.size).toBe(10);
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: "first",
-    });
-    expect(state.summarize).toHaveBeenCalledTimes(20);
-    expect(state.resultReads).not.toHaveBeenCalled();
-  });
 
-  it.each([
-    { facetId: "issues", version: 1 },
-    { facetId: "facet", version: 2 },
-  ])(
-    "resumes only unfinished facet $facetId version $version after completed payloads expire",
-    async (reference) => {
-      const issues = { ...facet, ...reference };
-      state.executions.set(
-        "source",
-        execution("source", 100, "process", [facet, issues]),
-      );
-      await processTopicsExecution({
-        projectId: "project",
-        executionId: "source",
-      });
-      expect(state.loadTranscript).toHaveBeenCalledTimes(100);
-      expect(state.summarize).toHaveBeenCalledTimes(200);
-      expect(state.summaries.size).toBe(200);
-      state.executions.set(
-        "maps",
-        execution("maps", 0, "update", [facet, issues]),
-      );
-      await processTopicsExecution({
-        projectId: "project",
-        executionId: "maps",
-      });
-      state.summarize.mockClear();
-      state.embed.mockClear();
-      state.resultReads.mockReset().mockImplementation(() => {
-        throw new Error("Unexpected ClickHouse result read");
-      });
-      state.assignments.clear();
-      state.executions.set(
-        "partial-assignment",
-        execution("partial-assignment", 1, "process", [facet, issues]),
-      );
-      state.assignmentWrites
-        .mockReset()
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error("Insert failed"));
-      await processTopicsExecution({
-        projectId: "project",
-        executionId: "partial-assignment",
-      });
-      expect(
-        state.executions
-          .get("partial-assignment")
-          ?.facets.map((f) => f.outcome),
-      ).toEqual(["assigned", "failed"]);
-      expect(state.executions.get("partial-assignment")?.status).toBe(
-        "completed_with_errors",
-      );
-      expect(state.staged.size).toBe(2);
-      const failedWrite = structuredClone(
-        state.assignmentWrites.mock.calls[1][0],
-      );
-      for (const [id, row] of state.staged) {
-        if (
-          row.summary.facetId === facet.facetId &&
-          row.summary.facetVersion === facet.version
-        )
-          state.staged.delete(id);
-      }
-      state.embeddingBatches.clear();
-      state.completedBatches.clear();
-      await processTopicsExecution({
-        projectId: "project",
-        executionId: "partial-assignment",
-      });
-      expect(state.executions.get("partial-assignment")?.status).toBe(
-        "completed",
-      );
-      expect(state.assignments.size).toBe(2);
-      expect(state.assignmentWrites.mock.calls[2][0]).toEqual(failedWrite);
-      expect(state.staged.size).toBe(0);
-      expect(state.summarize).toHaveBeenCalledTimes(2);
-      expect(state.embed).toHaveBeenCalledTimes(2);
-      expect(state.resultReads).not.toHaveBeenCalled();
-    },
-  );
+    await updateSelection("capacity-failure");
 
-  it("retains Redis payloads until the terminal batch receipt is saved", async () => {
-    state.saveBatch
-      .mockImplementationOnce(async () => {})
-      .mockImplementation(async (batch: TopicProcessBatchState) => {
-        if (batch.execution.status === "completed")
-          throw new Error("Redis receipt unavailable");
-      });
-    await processSelection("receipt", 1);
-    expect(state.executions.get("receipt")?.status).toBe("failed");
-    expect(state.staged.size).toBe(1);
-    state.staged.clear();
-    state.embeddingBatches.clear();
-    state.completedBatches.clear();
-    state.saveBatch.mockReset();
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: "receipt",
-    });
-    expect(state.executions.get("receipt")?.status).toBe("completed");
-    expect(state.staged.size).toBe(0);
-    expect(state.summarize).toHaveBeenCalledOnce();
-    expect(state.embed).toHaveBeenCalledOnce();
-  });
-
-  it.each([false, true])(
-    "does not regenerate expired payloads (embedding persisted: %s)",
-    async (persisted) => {
-      state.deferEmbeddings = true;
-      await processSelection("expired", 1);
-      if (persisted) {
-        for (const [key, batch] of state.embeddingBatches) {
-          await processTopicEmbeddingBatch(batch);
-          state.completedBatches.add(key);
-        }
-      }
-      expect(state.summaries.size).toBe(persisted ? 1 : 0);
-      state.staged.clear();
-      state.deferEmbeddings = false;
-      await processTopicsExecution({
-        projectId: "project",
-        executionId: "expired",
-      });
-      expect(state.executions.get("expired")).toMatchObject({
-        status: "failed",
-        error: expect.stringContaining("expired"),
-      });
-      expect(state.resultReads).not.toHaveBeenCalled();
-      expect(state.summarize).toHaveBeenCalledOnce();
-    },
-  );
-
-  it.each([
-    { version: TOPICS_TRANSCRIPT_VERSION, calls: 1, usageDetails: {} },
-    {
-      version: "older-transcript",
-      calls: 2,
-      usageDetails: { summary_input: 1, embedding_input: 1, total: 2 },
-    },
-  ])(
-    "reuses only compatible historical summaries ($version)",
-    async ({ version, calls, usageDetails }) => {
-      await processSelection("first", 1);
-      for (const summary of state.summaries.values())
-        summary.transcriptVersion = version;
-      state.loadTranscript.mockImplementation(async ({ traceId }) => ({
-        ...traceInput(traceId),
-        environment: "staging",
-        traceName: "Updated support",
-      }));
-      await processSelection("second", 1, undefined, true);
-      expect(state.summarize).toHaveBeenCalledTimes(calls);
-      expect(state.embed).toHaveBeenCalledTimes(calls);
-      expect([...state.summaries.values()]).toMatchObject([
-        {
-          environment: "staging",
-          traceName: "Updated support",
-          transcriptVersion: TOPICS_TRANSCRIPT_VERSION,
-        },
-      ]);
-      expect([...state.summaries.values()][0].usageDetails).toEqual(
-        usageDetails,
-      );
-    },
-  );
-
-  it("rejects frozen legacy summary models before reusing or relabeling results", async () => {
-    await processSelection("source", 1);
-    const summary = [...state.summaries.values()][0];
-    summary.summaryModel = "legacy-summary-model";
-    const original = structuredClone(summary);
-    const legacy = execution("legacy", 1);
-    legacy.input.reuseExistingSummaries = true;
-    Object.assign(legacy.input.processingConfig, {
-      summaryModel: "legacy-summary-model",
-    });
-    state.executions.set(legacy.id, legacy);
-    vi.clearAllMocks();
-
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: legacy.id,
-    });
-
-    expect(state.executions.get(legacy.id)).toMatchObject({
+    const failed = state.executions.get("capacity-failure")!;
+    expect(failed.status).toBe("completed_with_errors");
+    expect(failed.facets[0].outcome).toBe("failed");
+    expect(state.runs.get(failed.facets[0].runId!)).toMatchObject({
       status: "failed",
-      error: expect.stringContaining("start a new Topics execution"),
+      error: "Clustering cohort exceeds capacity",
+      finishedAt: expect.any(String),
     });
-    expect([...state.summaries.values()]).toEqual([original]);
-    expect(state.resultReads).not.toHaveBeenCalled();
-    expect(state.loadTranscript).not.toHaveBeenCalled();
-    expect(state.summarize).not.toHaveBeenCalled();
-    expect(state.embed).not.toHaveBeenCalled();
+    expect(state.runs.get(published.id)).toEqual(published);
+    expect(state.numeric).not.toHaveBeenCalled();
     expect(state.name).not.toHaveBeenCalled();
   });
 
-  it("resumes accepted summaries after a provider interruption without regenerating paid work", async () => {
-    const original = state.summarize.getMockImplementation()!;
-    state.summarize
-      .mockImplementationOnce(original)
-      .mockRejectedValueOnce(topicProviderError({ statusCode: 503 }));
-    await processSelection("partial", 3);
-    expect(state.batches.get("partial")?.summaries).toHaveLength(1);
-    expect(state.executions.get("partial")?.status).toBe("failed");
-    const accepted = [...state.staged.values()][0].summary;
-    accepted.transcriptVersion = "older-transcript";
-    state.loadTranscript.mockClear();
-    await processTopicsExecution({
+  it("publishes filtered naming groups and later retries their labels without changing membership", async () => {
+    const facets = [facet, { ...facet, facetId: "sibling" }];
+    seedSummaries(100, undefined, facets);
+    state.name.mockImplementationOnce(
+      async (_group, _metadata, _conflict, onCost) => {
+        onCost?.({ naming_input: 0.001, total: 0.001 });
+        throw new TopicsProviderUnavailable(
+          "The model filtered this response.",
+          "content_filter",
+        );
+      },
+    );
+    state.executions.set("filtered", execution("filtered", 0, facets));
+
+    await processTopicUpdateExecution({
       projectId: "project",
-      executionId: "partial",
+      executionId: "filtered",
     });
-    expect(state.executions.get("partial")?.status).toBe("completed");
-    expect(state.summarize).toHaveBeenCalledTimes(4);
-    expect(state.summaries.size).toBe(3);
-    expect(state.loadTranscript).not.toHaveBeenCalledWith({
-      projectId: "project",
-      traceId: accepted.traceId,
+
+    const completed = state.executions.get("filtered")!;
+    expect(completed).toMatchObject({
+      status: "completed_with_errors",
+      facets: [
+        {
+          outcome: "published",
+          error: expect.any(String),
+          counts: { assigned: 100, outlier: 0, failed: 0 },
+        },
+        {
+          outcome: "published",
+          error: null,
+          counts: { assigned: 100, outlier: 0, failed: 0 },
+        },
+      ],
     });
-    expect(
-      state.summaries.get(topicSourceKey(accepted))?.transcriptVersion,
-    ).toBe("older-transcript");
+    expect(state.name).toHaveBeenCalledTimes(4);
+    const published = state.runs.get(completed.facets[0].runId!)!;
+    expect(published.status).toBe("completed");
+    expect(published.topics).toHaveLength(2);
+    const placeholder = published.topics.find(
+      (topic) => topic.metadata.namingFailure === "content_filter",
+    )!;
+    const named = published.topics.find((topic) => topic !== placeholder)!;
+    expect(placeholder).toMatchObject({
+      costDetails: { naming_input: 0.001, total: 0.001 },
+      name: expect.any(String),
+      description: expect.stringMatching(/filter/i),
+    });
+    expect(placeholder.name).not.toBe(named.name);
+    // Definition readback must match after metadata passes through JSON storage.
+    expect(JSON.parse(JSON.stringify(placeholder))).toStrictEqual(placeholder);
+    const assignments = [...state.assignments.values()].filter(
+      (row) => row.runId === published.id,
+    );
+    expect(assignments).toHaveLength(100);
+    for (const topic of published.topics)
+      expect(
+        assignments.filter((row) => row.topicId === topic.topicId),
+      ).toHaveLength(50);
+
+    state.name.mockClear();
+    await refitContinuing("retry-label", facets);
+
+    expect(state.name).toHaveBeenCalledOnce();
+    const retried = state.runs.get(`retry-label-${facet.facetId}`)!;
+    expect(retried.status).toBe("completed");
+    expect(retried.topics).toContainEqual(named);
+    const relabeled = retried.topics.find(
+      (topic) => topic.topicId === placeholder.topicId,
+    )!;
+    expect(relabeled.metadata.namingFailure).toBeUndefined();
+    expect(relabeled.topicVersionId).not.toBe(placeholder.topicVersionId);
+    // Same members; the refit recomputes the geometry up to float roundoff.
+    relabeled.centroid.forEach((value, index) =>
+      expect(value).toBeCloseTo(placeholder.centroid[index], 9),
+    );
+    expect(relabeled.radius).toBeCloseTo(placeholder.radius, 9);
+    const membership = (runId: string) =>
+      [...state.assignments.values()]
+        .filter((row) => row.runId === runId)
+        .map(({ traceId, topicId }) => `${traceId}:${topicId}`)
+        .sort();
+    expect(membership(retried.id)).toEqual(membership(published.id));
   });
 
-  it("resumes pending embeddings with the pinned map and no source or result reads", async () => {
-    await processSelection("source", 100);
-    await updateSelection("first-map");
-    const first = [...state.runs.values()].at(-1)!;
-    state.deferEmbeddings = true;
-    await processSelection("incoming", 1, ["trace100"]);
-    expect(state.batches.get("incoming")?.summarized).toBe(true);
-    expect(state.executions.get("incoming")?.phase).toBe("embedding");
-    await updateSelection("second-map");
-    for (const [key, batch] of state.embeddingBatches) {
-      if (!state.completedBatches.has(key))
-        await processTopicEmbeddingBatch(batch);
-      state.completedBatches.add(key);
+  it("tolerates isolated naming timeouts only in a continued map, where the topic keeps its previous name", async () => {
+    // Twelve separate groups, so one failure stays below the outage bound.
+    seedSummaries(120);
+    for (const [i, summary] of [...state.summaries.values()].entries()) {
+      summary.embedding.fill(0);
+      summary.embedding[i % 12] = 1;
+      summary.embedding[20] = Math.sin(i) * 0.03;
     }
-    state.loadTranscript.mockRejectedValue(
-      new Error("Source trace unavailable"),
-    );
-    state.resultReads.mockClear();
-    state.deferEmbeddings = false;
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: "incoming",
-    });
-    expect(state.executions.get("incoming")?.status).toBe("completed");
-    expect(state.summarize).toHaveBeenCalledTimes(101);
-    expect(state.resultReads).not.toHaveBeenCalled();
-    expect(
-      [...state.assignments.values()].find(
-        (row) => row.traceId === "trace100" && row.origin === "online",
-      )?.runId,
-    ).toBe(first.id);
-  });
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => vector.findIndex((value) => value > 0.5)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    const timeout = () =>
+      new TopicsProviderUnavailable("Naming timed out", "timeout");
+    const shift = () => {
+      for (const summary of state.summaries.values())
+        summary.embedding[20] += 0.001;
+    };
 
-  it("reuses summary inference when embedding dimensions change", async () => {
-    await processSelection("source", 4);
-    const reprocess = execution("dimensions", 4, "process", [facet], 512);
-    reprocess.input.reuseExistingSummaries = true;
-    state.executions.set("dimensions", reprocess);
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: "dimensions",
-    });
-    expect(state.summarize).toHaveBeenCalledTimes(4);
-    expect(state.embed).toHaveBeenCalledTimes(8);
-    expect(
-      [...state.summaries.values()].filter(
-        (row) => row.embedding.length === 512,
-      ),
-    ).toHaveLength(4);
-  });
-
-  it("regenerates a stored summary when late observations move the source start", async () => {
-    await processSelection("source", 1);
-    state.loadTranscript.mockResolvedValue({
-      ...traceInput("trace0"),
-      unitStartTime: "2025-12-31T23:59:00.000Z",
+    // A snapshot is never named again, so one timeout fails it and it stays resumable.
+    state.name.mockRejectedValueOnce(timeout());
+    await updateSelection("snapshot");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
     });
 
-    await processSelection("earlier-start", 1, undefined, true);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(first.topics).toHaveLength(12);
 
-    expect(state.summarize).toHaveBeenCalledTimes(2);
-    expect([...state.summaries.values()]).toMatchObject([
-      { unitStartTime: "2025-12-31T23:59:00.000Z" },
-    ]);
-  });
-
-  it("records source failures while processing the remaining traces", async () => {
-    state.loadTranscript.mockRejectedValueOnce(
-      new Error("Source trace unavailable"),
+    shift();
+    state.name.mockRejectedValueOnce(timeout());
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.error).toBe(
+      "Naming failed for 1 topic, which kept the previous name.",
     );
-    await processSelection("source-failure", 3);
-    expect(state.executions.get("source-failure")?.status).toBe(
-      "completed_with_errors",
-    );
+    expect(second.topics).toHaveLength(12);
     expect(
-      state.executions.get("source-failure")?.facets[0].counts,
-    ).toMatchObject({ complete: 2, failed: 1 });
-    expect(state.summarize).toHaveBeenCalledTimes(2);
+      second.topics.filter(
+        (topic) =>
+          topic.createdByRunId === second.id &&
+          first.topics.some(
+            (old) => old.topicId === topic.topicId && old.name === topic.name,
+          ),
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(second.topics.map((topic) => topic.name)).not.toContainEqual(
+      expect.stringMatching(/^Unnamed topic/),
+    );
+
+    // More failures than the bound mean the model is down: the published map stays.
+    shift();
+    state.name
+      .mockRejectedValueOnce(timeout())
+      .mockRejectedValueOnce(timeout());
+    await refitContinuing("third");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+    expect(state.runs.get(second.id)?.status).toBe("completed");
   });
 
   it("restarts a failed update with fresh membership and naming while preserving the published map", async () => {
-    await processSelection("source", 100);
+    seedSummaries(100);
     await updateSelection("published");
     const published = [...state.runs.values()].at(-1)!;
-    for (const summary of state.summaries.values())
-      summary.embedding[3] += 0.001;
+    for (const summary of state.summaries.values()) summary.embedding[4] = 0.75;
     const naming = state.name.getMockImplementation()!;
     state.name
       .mockImplementationOnce(naming)
-      .mockRejectedValueOnce(new Error("Naming unavailable"));
+      .mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Naming unavailable", "configuration"),
+      );
     await updateSelection("retry");
     const failed = [...state.runs.values()].at(-1)!;
     expect(failed.status).toBe("failed");
     expect(state.runs.get(published.id)?.status).toBe("completed");
-    await processSelection("additional", 1, ["trace100"]);
-    await processTopicsExecution({
+    seedSummaries(1, ["trace100"]);
+    await processTopicUpdateExecution({
       projectId: "project",
       executionId: "retry",
     });
@@ -932,21 +806,21 @@ describe("Topics execution", () => {
   });
 
   it("keeps discovery and retry membership inside the frozen source-time window", async () => {
-    await processSelection("source", 100);
+    seedSummaries(100);
     const summaries = [...state.summaries.values()];
     summaries[0].unitStartTime = "2025-12-31T23:59:59.999Z";
     summaries[1].unitStartTime = "2026-01-08T00:00:00.000Z";
-    const pending = execution("bounded", 0, "update");
+    const pending = execution("bounded", 0);
     pending.input.minimumTraceCount = 3;
     state.executions.set(pending.id, pending);
     state.assignmentWrites.mockRejectedValueOnce(new Error("Insert failed"));
 
-    await processTopicsExecution({
+    await processTopicUpdateExecution({
       projectId: "project",
       executionId: pending.id,
     });
     expect(state.runs.get(pending.facets[0].runId!)?.status).toBe("failed");
-    await processTopicsExecution({
+    await processTopicUpdateExecution({
       projectId: "project",
       executionId: pending.id,
     });
@@ -976,10 +850,7 @@ describe("Topics execution", () => {
   it.each([false, true])(
     "recovers completed maps after a lost acknowledgement (all outliers: %s)",
     async (outliers) => {
-      await processSelection("source", 100);
-      state.loadTranscript.mockRejectedValue(
-        new Error("Source trace unavailable"),
-      );
+      seedSummaries(100);
       if (outliers)
         state.numeric.mockImplementation(async (vectors: number[][]) => ({
           status: "no_topics",
@@ -998,29 +869,10 @@ describe("Topics execution", () => {
       const interrupted = state.executions.get("published")!.facets[0];
       expect(interrupted.outcome).toBe("pending");
       expect(state.runs.get(interrupted.runId!)?.status).toBe("completed");
-      expect(state.summarize).toHaveBeenCalledTimes(100);
-      expect(state.embed).toHaveBeenCalledTimes(100);
       expect(state.assignments.size).toBe(100);
       expect([...state.assignments.values()][0].coordinates).toHaveLength(2);
       state.saveExecution.mockReset();
-      state.loadTranscript.mockImplementation(async ({ traceId }) => ({
-        ...traceInput(traceId),
-        environment: "staging",
-        traceName: "New support requests",
-      }));
-      await processSelection("online", 2, ["trace100", "trace101"]);
-      expect(state.executions.get("online")?.facets[0]).toMatchObject({
-        outcome: "assigned",
-        counts: { assigned: outliers ? 0 : 1, outlier: outliers ? 2 : 1 },
-      });
-      for (const assignment of state.assignments.values()) {
-        const summary = state.summaries.get(topicSourceKey(assignment))!;
-        expect(assignment).toMatchObject({
-          environment: summary.environment,
-          traceName: summary.traceName,
-        });
-      }
-      await processTopicsExecution({
+      await processTopicUpdateExecution({
         projectId: "project",
         executionId: "published",
       });
@@ -1040,7 +892,7 @@ describe("Topics execution", () => {
   );
 
   it("does not fit or name when persisting the attempt fails", async () => {
-    await processSelection("source", 100);
+    seedSummaries(100);
     state.saveExecution.mockImplementation(
       async (execution: TopicExecution) => {
         if (execution.phase === "clustering")
@@ -1057,25 +909,21 @@ describe("Topics execution", () => {
     expect(state.name).not.toHaveBeenCalled();
   });
 
-  it("maps local naming citations back to their scoped source references", async () => {
-    await processSelection("source", 100);
+  it("maps sampled naming citations back to their scoped source references", async () => {
+    state.sampleNaming = true;
+    seedSummaries(100);
     await updateSelection("named");
     const topics = [...state.runs.values()].at(-1)!.topics;
     expect(topics).toHaveLength(2);
     for (const [index, [group]] of state.name.mock.calls.entries()) {
-      for (const member of group.members)
-        expect(member).toEqual({
-          id: expect.stringMatching(/^m\d+$/),
-          summary: expect.any(String),
-        });
-      for (const contrast of group.contrasts)
-        expect(contrast).toEqual({
-          id: expect.stringMatching(/^c\d+$/),
-          summary: expect.any(String),
-        });
       const source = [...state.summaries.values()].find(
         (summary) => summary.summary === group.members[0].summary,
       )!;
+      expect(topics[index].metadata).toMatchObject({
+        effectiveMemberCount: 50,
+        selectedMemberCount: 2,
+        namingSampled: true,
+      });
       expect(topics[index].representativeSummaries).toEqual([
         {
           facetId: source.facetId,
@@ -1087,10 +935,189 @@ describe("Topics execution", () => {
     }
   });
 
+  it("fits each label on its own only while facet labels are enabled", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const labelOf = (traceId: string) =>
+      Number(traceId.replace("trace", "")) % 2 ? "Negative" : "Positive";
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [labelOf(summary.traceId!)];
+
+    // Off: one fit across all summaries, as today.
+    state.executions.set("off", execution("off", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "off",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    const global = [...state.runs.values()].at(-1)!;
+    expect(global.config).not.toHaveProperty("clusteringMode");
+    expect(global.topics.every((topic) => topic.labels.length === 0)).toBe(
+      true,
+    );
+
+    topicFacetLabels.enabled = true;
+    try {
+      state.numeric.mockClear();
+      state.assignments.clear();
+      state.executions.set("on", execution("on", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "on",
+      });
+      expect(state.numeric).toHaveBeenCalledTimes(2);
+      const run = [...state.runs.values()].at(-1)!;
+      expect(run.config.clusteringMode).toBe("per_label");
+      expect(new Set(run.topics.map((topic) => topic.labels[0]))).toEqual(
+        new Set(["Negative", "Positive"]),
+      );
+      // Every trace lands on a topic of its own label.
+      const labelOfTopic = new Map(
+        run.topics.map((topic) => [topic.topicVersionId, topic.labels[0]]),
+      );
+      const placed = [...state.assignments.values()].filter(
+        (row) => row.runId === run.id && row.topicVersionId,
+      );
+      expect(placed.length).toBeGreaterThan(0);
+      for (const row of placed)
+        expect(labelOfTopic.get(row.topicVersionId!)).toBe(
+          labelOf(row.traceId!),
+        );
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("continues a small label's topics on a per-label refit", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Negative is a small label: 16 traces, two topics of 8 members each.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values()) {
+      const i = Number(summary.traceId!.replace("trace", ""));
+      summary.labels = [i < 8 || (i >= 50 && i < 58) ? "Negative" : "Positive"];
+    }
+    const byLabel = (run: TopicRun, label: string) =>
+      run.topics
+        .filter((topic) => topic.labels[0] === label)
+        .map(({ topicId, name }) => ({ topicId, name }))
+        .sort((a, b) => a.topicId.localeCompare(b.topicId));
+    topicFacetLabels.enabled = true;
+    try {
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      const first = [...state.runs.values()].at(-1)!;
+      expect(byLabel(first, "Negative")).toHaveLength(2);
+      expect(byLabel(first, "Positive")).toHaveLength(2);
+      state.name.mockClear();
+      await refitContinuing("refit", [labeled]);
+      const refit = state.runs.get("refit")!;
+      expect(refit.status).toBe("completed");
+      expect(byLabel(refit, "Negative")).toEqual(byLabel(first, "Negative"));
+      expect(byLabel(refit, "Positive")).toEqual(byLabel(first, "Positive"));
+      expect(state.name).not.toHaveBeenCalled();
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("starts a refit from scratch when the clustering mode changed", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Labels follow the seeded clusters, so both modes find the same members.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.replace("trace", "")) < 50
+          ? "Negative"
+          : "Positive",
+      ];
+    state.executions.set("global", execution("global", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "global",
+    });
+    const topicIds = (id: string) =>
+      [...state.runs.values()]
+        .filter((run) => run.id === id || (id === "global" && !run.ruleId))
+        .at(-1)!
+        .topics.map((topic) => topic.topicId);
+    const global = topicIds("global");
+
+    topicFacetLabels.enabled = true;
+    try {
+      await refitContinuing("per-label", [labeled]);
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+    const perLabel = state.runs.get("per-label")!;
+    expect(perLabel.status).toBe("completed");
+    expect(perLabel.config.clusteringMode).toBe("per_label");
+    expect(topicIds("per-label").filter((id) => global.includes(id))).toEqual(
+      [],
+    );
+    expect(
+      perLabel.topics.every(
+        (topic) => topic.metadata.clusteringMode === "per_label",
+      ),
+    ).toBe(true);
+
+    await refitContinuing("global-again", [labeled]);
+    expect(state.runs.get("global-again")!.status).toBe("completed");
+    expect(
+      topicIds("global-again").filter((id) =>
+        topicIds("per-label").includes(id),
+      ),
+    ).toEqual([]);
+  });
+
+  it("fits a snapshot below the standard minimum as a small sample", async () => {
+    seedSummaries(40);
+    const snapshot = execution("snapshot", 0);
+    snapshot.input.analysis = { label: "Snapshot", filter: [], seed: "seed" };
+    state.executions.set("snapshot", snapshot);
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "snapshot",
+    });
+
+    expect(state.numeric).toHaveBeenCalled();
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "completed",
+      config: { exploratory: true, minimumCount: 10, analysis: true },
+    });
+  });
+
   it.each([0, 3])(
     "recovers a skipped cohort of %s after a lost progress acknowledgement",
     async (count) => {
-      if (count) await processSelection("source", count);
+      seedSummaries(count);
       state.saveExecution.mockImplementation(
         async (execution: TopicExecution) => {
           if (execution.facets[0].outcome !== "pending")
@@ -1106,7 +1133,7 @@ describe("Topics execution", () => {
         "skipped",
       );
       state.saveExecution.mockReset();
-      await processTopicsExecution({
+      await processTopicUpdateExecution({
         projectId: "project",
         executionId: "skipped",
       });
@@ -1120,7 +1147,7 @@ describe("Topics execution", () => {
   );
 
   it("reuses stored definitions despite roundoff as membership grows and updates retry", async () => {
-    await processSelection("source", 100);
+    seedSummaries(100);
     for (const summary of state.summaries.values()) summary.embedding[3] = 0;
     await updateSelection("first");
     for (const topic of [...state.runs.values()].at(-1)!.topics) {
@@ -1128,17 +1155,14 @@ describe("Topics execution", () => {
       topic.radius += Number.EPSILON;
     }
     const first = structuredClone([...state.runs.values()].at(-1)!);
-    await processSelection("additional", 1, ["trace100"]);
+    seedSummaries(1, ["trace100"]);
     for (const summary of state.summaries.values()) summary.embedding[3] = 0;
     state.assignmentWrites.mockRejectedValueOnce(
       new Error("Temporary failure"),
     );
-    await updateSelection("second");
+    await refitContinuing("second");
     expect([...state.runs.values()].at(-1)?.status).toBe("failed");
-    await processTopicsExecution({
-      projectId: "project",
-      executionId: "second",
-    });
+    await refitContinuing("second-retry");
     const second = [...state.runs.values()].at(-1)!;
     expect(second.status).toBe("completed");
     expect(second.topics).toEqual(first.topics);
@@ -1153,11 +1177,15 @@ describe("Topics execution", () => {
     ).toBe(
       first.topics.find((topic) => topic.centroid[0] > 0.5)?.topicVersionId,
     );
-    expect(state.runs.get(first.id)).toEqual(first);
+    expect(state.runs.get(first.id)).toEqual({
+      ...first,
+      ruleId: "rule",
+      batchActionId: null,
+    });
   });
 
   it("retains only populations served by stored geometry when near-tied definitions are reused", async () => {
-    await processSelection("source", 100);
+    seedSummaries(100);
     for (const summary of state.summaries.values()) {
       const second = summary.embedding[1] > 0.5;
       summary.embedding.fill(0);
@@ -1175,7 +1203,7 @@ describe("Topics execution", () => {
     first.topics.find((topic) => topic.centroid[1] === 0)!.centroid[0] -=
       4 * Number.EPSILON;
     const retained = first.topics.find((topic) => topic.centroid[1] > 0)!;
-    await updateSelection("second");
+    await refitContinuing("second");
     const second = [...state.runs.values()].at(-1)!;
     expect(second.topics).toEqual([retained]);
     expect(state.name).toHaveBeenCalledTimes(2);
@@ -1191,9 +1219,9 @@ describe("Topics execution", () => {
   });
 
   it.each(["centroid", "radius"] as const)(
-    "creates a new version with the same stable identity when its %s changes",
+    "creates a new version with the same stable identity, named with its previous name as context, when its %s changes",
     async (changed) => {
-      await processSelection("source", 100);
+      seedSummaries(100);
       const members = [...state.summaries.values()].filter(
         (summary) => Number(summary.traceId?.replace("trace", "")) < 50,
       );
@@ -1207,7 +1235,7 @@ describe("Topics execution", () => {
           summary.embedding[3] = index % 2 ? 0.04 : -0.04;
         else summary.embedding[3] += 0.001;
       });
-      await updateSelection("second");
+      await refitContinuing("second");
       const second = [...state.runs.values()].at(-1)!;
       const old = first.topics.find((topic) => topic.centroid[0] > 0.5)!;
       const updated = second.topics.find(
@@ -1221,43 +1249,705 @@ describe("Topics execution", () => {
         first.topics.find((topic) => topic.centroid[1] > 0.5),
       );
       expect(state.name).toHaveBeenCalledTimes(3);
-      expect(state.runs.get(first.id)).toEqual(first);
+      expect(state.name.mock.calls[2][0]).toMatchObject({
+        previousTopic: { name: old.name, description: old.description },
+      });
+      expect(state.runs.get(first.id)).toEqual({
+        ...first,
+        ruleId: "rule",
+        batchActionId: null,
+      });
     },
   );
 
-  it("reserves reused names before naming changed definitions", async () => {
-    await processSelection("source", 100);
-    await updateSelection("first");
-    const first = [...state.runs.values()].at(-1)!;
-    const unchanged = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
-    for (const summary of state.summaries.values()) {
-      if (summary.embedding[0] > 0.5) summary.embedding[3] += 0.001;
+  it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+
+      // The refit splits the first group in two and finds a new, separate group.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[2] = 1;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(3);
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[2]).toBeGreaterThan(0.9);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
     }
-    state.name.mockResolvedValueOnce({
-      output: {
-        name: unchanged.name,
-        description: "A colliding name.",
-        evidenceSummaryIds: ["m1"],
-      },
-    });
-    await updateSelection("second");
-    expect([...state.runs.values()].at(-1)).toMatchObject({
-      status: "failed",
-      error: "Topic names must be concise, non-empty, and distinct.",
-    });
   });
 
-  it("defers publication when assignments are not visible", async () => {
-    await processSelection("source", 100);
-    state.visible = false;
-    await updateSelection("hidden");
-    expect([...state.runs.values()][0].status).toBe("failed");
-    state.visible = true;
-    await processTopicsExecution({
+  it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+
+      // The second group moves outside its frozen radius but stays at least 0.9 similar.
+      for (const summary of state.summaries.values())
+        if (summary.embedding[1] > 0.5) summary.embedding[5] = 0.4;
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(2);
+      expect(second.topics).toContainEqual(
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      );
+      const successor = second.topics.find(
+        (topic) => topic.topicId === drifted.topicId,
+      )!;
+      expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+      expect(state.name.mock.calls[2][0]).toMatchObject({
+        previousTopic: { name: drifted.name },
+      });
+      const assignments = [...state.assignments.values()].filter(
+        (row) => row.runId === second.id,
+      );
+      expect(assignments.filter((row) => row.topicVersionId === null)).toEqual(
+        [],
+      );
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, retires a topic after three refits whose fit no longer finds its pattern and whose share halved", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+      // Carried topics track their peak share from the first refit under the rule.
+      await refitContinuing("peak");
+
+      // The second pattern stops: its traces move to the first, except three stray rows too few for the fit.
+      const second = [...state.summaries.values()].filter(
+        (summary) => summary.embedding[1] > 0.5,
+      );
+      for (const summary of second.slice(3)) {
+        summary.embedding[1] = 0;
+        summary.embedding[0] = 1;
+      }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : -1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // One fit can miss a pattern, so the topic survives two misses and is retired on the third.
+      for (const id of ["second", "third"]) {
+        await refitContinuing(id);
+        expect([...state.runs.values()].at(-1)!.topics).toEqual(first.topics);
+      }
+      await refitContinuing("fourth");
+
+      const refit = [...state.runs.values()].at(-1)!;
+      expect(refit.topics).toEqual([
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      ]);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a collapsed map", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 2 topics, one holding 91%: a collapsed fit.
+      seedSummaries(600);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.topics).toHaveLength(2);
+      expect(first.config.collapsed).toBe(true);
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(3);
+      expect(second.config.claimState).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, keeps the carried map and its state through a collapsed fit and an empty fit", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 6 topics: not collapsed.
+      seedSummaries(600);
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector, index) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 + (index % 5) : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.config.collapsed).toBe(false);
+
+      // A collapsed fit (2 topics, 91%) publishes the carried map, which is not collapsed.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("collapsed");
+      const collapsed = [...state.runs.values()].at(-1)!;
+      expect(collapsed.topics).toEqual(first.topics);
+      expect(collapsed.config.collapsed).toBe(false);
+
+      // An empty fit counts as a miss for every carried topic instead of publishing an empty map.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("empty");
+      const empty = [...state.runs.values()].at(-1)!;
+      expect(empty.topics).toEqual(first.topics);
+      expect(
+        Object.values(
+          empty.config.claimState as Record<string, { misses: number }>,
+        ).every(({ misses }) => misses >= 1),
+      ).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a map saved without the collapse marker", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      delete first.config.collapsed;
+      await refitContinuing("second");
+      expect(
+        [...state.runs.values()].at(-1)!.config.claimState,
+      ).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, publishes when one of a few newly named topics times out", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // Twelve topics, then a thirteenth group appears: the only topic the refit names.
+      seedSummaries(130);
+      for (const [i, summary] of [...state.summaries.values()].entries()) {
+        summary.embedding.fill(0);
+        summary.embedding[i < 120 ? i % 12 : 12] = 1;
+        summary.embedding[20] = Math.sin(i) * 0.03;
+      }
+      const byDimension = async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector.findIndex((value) => value > 0.5),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      });
+      state.numeric.mockImplementation(async (vectors: number[][]) =>
+        byDimension(vectors.filter((vector) => vector[12] < 0.5)),
+      );
+      const newGroup = [...state.summaries.entries()].filter(
+        ([, summary]) => summary.embedding[12] > 0.5,
+      );
+      for (const [key] of newGroup) state.summaries.delete(key);
+      await updateSelection("first");
+      for (const [key, summary] of newGroup) state.summaries.set(key, summary);
+      state.numeric.mockImplementation(byDimension);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Naming timed out", "timeout"),
+      );
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(13);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, adds an outlying group next to a topic the fit still finds and tracks its share", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      // An outlying group at least 0.9 similar to the second topic, outside its radius; the topic itself stays.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[1] = 1;
+          summary.embedding[5] = 0.4;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[5] > 0.2 ? 2 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[5]).toBeGreaterThan(0.3);
+      expect(
+        (second.config.claimState as Record<string, { peakShare: number }>)[
+          added.topicId
+        ].peakShare,
+      ).toBeGreaterThan(0);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered.", "content_filter"),
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const failed = first.topics.find(
+        (topic) => topic.metadata.namingFailure === "content_filter",
+      )!;
+
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      const renamed = second.topics.find(
+        (topic) => topic.topicId === failed.topicId,
+      )!;
+      expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
+      expect(renamed.metadata.namingFailure).toBeUndefined();
+      expect(renamed.name).not.toBe(failed.name);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it.each(["renamed", "repeated", "failed"] as const)(
+    "publishes a changed definition whose name repeats a reused topic (retry %s)",
+    async (retry) => {
+      const persists = retry !== "renamed";
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      const unchanged = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+      for (const summary of state.summaries.values()) {
+        if (summary.embedding[0] > 0.5) summary.embedding[4] = 0.75;
+      }
+      const colliding = {
+        output: {
+          name: unchanged.name,
+          description: "A colliding name.",
+          evidenceSummaryIds: ["m1"],
+        },
+      };
+      state.name.mockImplementationOnce(
+        async (_group, _metadata, _conflict, onCost) => {
+          onCost?.({ naming_input: 0.1, naming_output: 0.02, total: 0.09 });
+          return colliding;
+        },
+      );
+      state.name.mockImplementationOnce(
+        async (_group, _metadata, _conflict, onCost) => {
+          onCost?.({ naming_input: 0.2, naming_cache_read: 0.01, total: 0.25 });
+          if (retry === "failed") throw new Error("Invalid naming response");
+          return retry === "repeated"
+            ? colliding
+            : { output: { ...colliding.output, name: "Distinct topic" } };
+        },
+      );
+      const calls = state.name.mock.calls.length;
+      await refitContinuing("second");
+      const [, conflictCall] = state.name.mock.calls.slice(calls);
+      expect(conflictCall[2]).toMatchObject({
+        name: unchanged.name,
+        description: unchanged.description,
+      });
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toContainEqual(unchanged);
+      expect(
+        second.topics.find((topic) => topic.createdByRunId === second.id)
+          ?.costDetails,
+      ).toEqual({
+        naming_input: 0.3,
+        naming_output: 0.02,
+        naming_cache_read: 0.01,
+        total: 0.34,
+      });
+      expect(second.status).toBe("completed");
+      expect(
+        second.topics.filter((topic) => topic.name === unchanged.name),
+      ).toHaveLength(persists ? 2 : 1);
+    },
+  );
+
+  it("fits a rule's first map from its scheduled run without continuing another rule's map", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    const published = {
+      ...[...state.runs.values()].at(-1)!,
+      batchActionId: null,
+      ruleId: "other-rule",
+    };
+    state.runs.set(published.id, published);
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.name.mockClear();
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    const refit = state.runs.get("refit")!;
+    expect(refit).toMatchObject({ status: "completed", ruleId: "rule" });
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "published", trigger: "automatic" },
+    );
+    const sameTopics = refit.topics.some((topic) =>
+      published.topics.some((other) => other.topicId === topic.topicId),
+    );
+    expect(sameTopics).toBe(false);
+    expect(
+      [...state.assignments.values()].filter(
+        (row) => row.runId === "refit" && row.origin === "initial",
+      ),
+    ).toHaveLength(100);
+  });
+
+  it("fails a manual refresh replayed after its fit started and counts it as an interrupted manual fit", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+          refresh: true,
+        },
+      }),
+      ruleId: "rule",
+    });
+    // The worker dies during the numerical fit, leaving the row as it was then.
+    const fit = state.numeric.getMockImplementation()!;
+    let midFit: TopicRun | undefined;
+    state.numeric.mockImplementationOnce(async (...args) => {
+      midFit = structuredClone(state.runs.get("refit"));
+      return fit(...args);
+    });
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+    state.runs.set("refit", midFit!);
+    vi.mocked(recordIncrement).mockClear();
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("failed");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "interrupted", trigger: "manual", owner: "platform" },
+    );
+  });
+
+  it("counts a refit whose naming output fails validation as a customer failure", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    // Another rule's map is not continued, so the refit names its topics.
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    // The model's naming response fails our local schema check.
+    state.name.mockImplementation(async () =>
+      z.object({ name: z.string() }).parse({}),
+    );
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("failed");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "failed", trigger: "automatic", owner: "customer" },
+    );
+  });
+
+  it("publishes a map once 99% of its sources are readable and retries publication below that", async () => {
+    seedSummaries(1);
+    const template = [...state.summaries.values()][0];
+    for (let index = 1; index < 2001; index++) {
+      const summary = { ...template, traceId: `trace${index}` };
+      state.summaries.set(topicSourceKey(summary), summary);
+    }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "no_topics",
+      labels: vectors.map(() => -1),
+      coordinates: vectors.map(() => [0, 0]),
+    }));
+    // 21 of 2,001 sources unreadable is below 99% coverage, so the map is not published.
+    state.hiddenSources = 21;
+    await updateSelection("batched");
+    expect(
+      state.assignmentWrites.mock.calls.map(([rows]) => rows.length),
+    ).toEqual([2001]);
+    expect([...state.runs.values()].at(-1)?.status).toBe("failed");
+    expect(state.executions.get("batched")?.facets[0].error).toContain(
+      "not fully visible",
+    );
+    // 20 unreadable is exactly 99%: published, the rest appear as they become readable.
+    state.hiddenSources = 20;
+    await processTopicUpdateExecution({
       projectId: "project",
-      executionId: "hidden",
+      executionId: "batched",
     });
     expect([...state.runs.values()].at(-1)?.status).toBe("completed");
     expect(state.numeric).toHaveBeenCalledTimes(2);
+  });
+
+  it("exits cleanly when a live map rule or snapshot was deleted before processing", async () => {
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "deleted-snapshot",
+      }),
+    ).resolves.toBeUndefined();
+
+    state.runs.set("refit-deleted-rule", {
+      ...pendingRun({
+        id: "refit-deleted-rule",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleDeleted = true;
+    try {
+      await expect(
+        processTopicRuleRefit({
+          projectId: "project",
+          runId: "refit-deleted-rule",
+        }),
+      ).resolves.toBeUndefined();
+      expect(state.numeric).not.toHaveBeenCalled();
+    } finally {
+      state.ruleDeleted = false;
+    }
+  });
+
+  it("marks a pending refit run failed when rule lookup throws", async () => {
+    state.runs.set("refit-lookup-error", {
+      ...pendingRun({
+        id: "refit-lookup-error",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleLookupError = new Error("transient prisma error");
+    await processTopicRuleRefit({
+      projectId: "project",
+      runId: "refit-lookup-error",
+    });
+    expect(state.runs.get("refit-lookup-error")?.status).toBe("failed");
+    expect(state.runs.get("refit-lookup-error")?.error).toBe(
+      "transient prisma error",
+    );
+  });
+
+  it("exits cleanly when a live map or snapshot is deleted mid-flight", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    state.runs.set("refit-mid-delete", {
+      ...pendingRun({
+        id: "refit-mid-delete",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async (vectors: number[][]) => {
+      // Simulate deleting the live map while clustering is in flight.
+      state.ruleDeleted = true;
+      state.runs.delete("refit-mid-delete");
+      return {
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      };
+    });
+    await expect(
+      processTopicRuleRefit({
+        projectId: "project",
+        runId: "refit-mid-delete",
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.name).not.toHaveBeenCalled();
+    expect(state.assignmentWrites).not.toHaveBeenCalled();
+
+    // Simulate deleting a snapshot after createTopicRun runs, before clustering saves.
+    const snap = execution("snap-mid-delete", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "clustering") {
+        state.executions.delete(exec.id);
+      }
+    });
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: snap.id,
+      }),
+    ).resolves.toBeUndefined();
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toEqual([]);
+  });
+
+  it("fails the execution without deleting runs on an unrelated LangfuseNotFoundError", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    const snap = execution("snap-unrelated-404", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "completed") {
+        throw new LangfuseNotFoundError("unrelated resource missing");
+      }
+    });
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: snap.id,
+    });
+
+    expect(state.executions.get(snap.id)?.status).toBe("failed");
+    expect(state.executions.get(snap.id)?.error).toBe(
+      "unrelated resource missing",
+    );
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toHaveLength(1);
   });
 });

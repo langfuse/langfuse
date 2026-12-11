@@ -1,10 +1,13 @@
 /* eslint-disable no-nested-ternary */
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useSession } from "next-auth/react";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useReadPath, V4_PREVIEW_LABEL } from "@/src/features/events";
-import { featurePreviewLabels } from "@/src/features/feature-flags";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
+import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
 import { api } from "@/src/utils/api";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 import {
   FeaturePreviewModal,
@@ -28,17 +31,23 @@ export function ControlledFeaturePreviewModal({
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
         });
         showSuccessToast({
+          operation: "user_feature_preview.update",
           title: "Feature preview updated",
           description: `${featurePreviewLabels[variables.flag]} preview has been ${variables.enabled ? "enabled" : "disabled"}.`,
         });
       },
       onError: (error) => {
-        showErrorToast("Failed to update feature preview", error.message);
+        showErrorToast(
+          "Failed to update feature preview",
+          error.message,
+          classifyTrpcToastError(error, "user_feature_preview.update"),
+        );
       },
     });
 
@@ -46,48 +55,63 @@ export function ControlledFeaturePreviewModal({
     setFeaturePreviewEnabled.mutate({ flag, enabled });
 
   const isModernSessionEnabled =
-    authSession.data?.user?.featureFlags.modernSession === true ||
+    isV4 &&
+    (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
+      authSession.data?.environment.enableExperimentalFeatures === true);
+
+  const enableExperimentalFeatures =
     authSession.data?.environment.enableExperimentalFeatures === true;
+  const unifiedViewWarningReason = (() => {
+    if (!isV4) {
+      return `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`;
+    }
+    if (enableExperimentalFeatures) {
+      return "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it.";
+    }
+    return undefined;
+  })();
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
-    ...(authSession.data?.user?.admin === true
-      ? {
-          langfuseTopics: {
-            enabled: authSession.data.user.featureFlags.langfuseTopics === true,
-            onToggle: onToggle("langfuseTopics"),
-            isToggling: setFeaturePreviewEnabled.isPending,
-          },
-        }
-      : {}),
-    modernSession: {
+    unifiedTraceSessionView: {
+      enabled:
+        isV4 &&
+        (authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
+          true ||
+          enableExperimentalFeatures),
+      disabled: !isV4 || enableExperimentalFeatures,
+      warningReason: unifiedViewWarningReason,
+      onToggle: onToggle("unifiedTraceSessionView"),
+      isToggling: setFeaturePreviewEnabled.isPending,
+    },
+    sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:
         !isV4 ||
         authSession.data?.environment.enableExperimentalFeatures === true,
       warningReason: !isV4
-        ? `Compact Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
+        ? `Redesigned Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
         : authSession.data?.environment.enableExperimentalFeatures === true
           ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
           : undefined,
-      onToggle: onToggle("modernSession"),
+      onToggle: onToggle("sessionViewV2"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
-    sessionTimeline: {
+    sessionViewV2Timeline: {
       enabled:
-        authSession.data?.user?.featureFlags.sessionTimeline === true ||
-        authSession.data?.environment.enableExperimentalFeatures === true,
+        isModernSessionEnabled &&
+        (authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
+          authSession.data?.environment.enableExperimentalFeatures === true),
       disabled:
-        !isV4 ||
         !isModernSessionEnabled ||
         authSession.data?.environment.enableExperimentalFeatures === true,
       warningReason: !isV4
-        ? `Compact Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
+        ? `Redesigned Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
         : !isModernSessionEnabled
-          ? "Enable Compact Session View before enabling the Session Timeline."
+          ? "Enable Redesigned Session View before enabling the Session Timeline."
           : authSession.data?.environment.enableExperimentalFeatures === true
             ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
             : undefined,
-      onToggle: onToggle("sessionTimeline"),
+      onToggle: onToggle("sessionViewV2Timeline"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
   };

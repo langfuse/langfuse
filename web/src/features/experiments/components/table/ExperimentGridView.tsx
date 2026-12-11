@@ -1,14 +1,13 @@
+/* eslint-disable react/no-unstable-nested-components */
 import { ExperimentInputCell } from "./ExperimentInputCell";
-import { ExperimentGridSummaryValues } from "./ExperimentGridSummary";
+import { ExperimentGridSummaryValues } from "./ExperimentGridSummaryValues";
 import { DataTable } from "@/src/components/table/data-table";
 import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreRowClickTarget";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
-import { Badge } from "@/src/components/ui/badge";
-import {
-  ExperimentGridCell,
-  ExperimentGridCellEmpty,
-} from "./ExperimentGridCell";
+import { ExperimentRunBadge } from "../ExperimentRunBadge";
+import { ExperimentGridCell } from "./ExperimentGridCell";
+import { ExperimentGridCellEmpty } from "./ExperimentGridCellEmpty";
 import {
   type ExperimentItemsTableRow,
   getExperimentColorStyles,
@@ -25,11 +24,11 @@ import { useExperimentNames } from "@/src/features/experiments/hooks/useExperime
 import { cn } from "@/src/utils/tailwind";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 // Grid view row heights (matching DatasetCompareRunsTable)
-const GRID_VIEW_ROW_HEIGHTS = {
+export const GRID_VIEW_ROW_HEIGHTS = {
   s: "h-48", // 192px
   m: "h-64", // 256px
   l: "h-96", // 384px
@@ -42,8 +41,6 @@ type ExperimentGridViewProps = {
   useExperimentColors?: boolean;
   /** Whether cells carry a delta against the baseline (the diff mode). */
   showDiff: boolean;
-  /** Render I/O cells as single-line text (true) or JSON tree (false). */
-  singleLine: boolean;
   rows: ExperimentItemsTableRow[];
   isLoading: boolean;
   /**
@@ -53,6 +50,12 @@ type ExperimentGridViewProps = {
    */
   ioLoading: boolean;
   rowHeight: RowHeight;
+  /** Free height in pixels. Null while a preset is active. */
+  customRowHeightPx?: number | null;
+  /** Dragging a row edge sets one height for every run column. */
+  onCustomRowHeightChange?: (heightPx: number) => void;
+  /** Selects a preset when a drag lands on that preset's height. */
+  onSelectRowHeight?: (rowHeight: RowHeight) => void;
   /** Whether any item in view has an expected output worth a column. */
   showExpectedOutput: boolean;
   observationScoreOrder: string[];
@@ -83,11 +86,13 @@ export const ExperimentGridView = ({
   comparisonExperimentIds,
   useExperimentColors = true,
   showDiff,
-  singleLine,
   rows,
   isLoading,
   ioLoading,
   rowHeight,
+  customRowHeightPx,
+  onCustomRowHeightChange,
+  onSelectRowHeight,
   showExpectedOutput,
   observationScoreOrder,
   traceScoreOrder,
@@ -101,7 +106,7 @@ export const ExperimentGridView = ({
   setRowSelection,
   highlightAllRows,
 }: ExperimentGridViewProps) => {
-  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:CUD" });
+  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
   const capture = usePostHogClientCapture();
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   // Keep the explicit baseline separate from the comparison list. A baseline
@@ -156,12 +161,9 @@ export const ExperimentGridView = ({
                 {expName}
               </span>
               {useExperimentColors && (
-                <Badge
-                  variant="outline"
-                  className={cn("shrink-0 font-bold", colorStyles?.badgeClass)}
-                >
+                <ExperimentRunBadge colorClass={colorStyles?.badgeClass}>
                   {isBaseline ? "Baseline" : "Comp"}
-                </Badge>
+                </ExperimentRunBadge>
               )}
             </div>
             <ExperimentGridSummaryValues
@@ -216,7 +218,6 @@ export const ExperimentGridView = ({
               baselineLatencyMs={baselineData?.latencyMs}
               observationId={expData.observationId}
               traceId={expData.traceId}
-              singleLine={singleLine}
               scores={expData.observationScores ?? {}}
               traceScores={expData.traceScores ?? {}}
               observationScoreOrder={observationScoreOrder}
@@ -232,7 +233,7 @@ export const ExperimentGridView = ({
                 )?.experimentName
               }
               columnVisibility={columnVisibility}
-              markerClassName={colorStyles?.markerClass}
+              markerColor={colorStyles?.markerColor}
               onAnnotate={
                 canAnnotate &&
                 peekView?.openPeek &&
@@ -286,7 +287,6 @@ export const ExperimentGridView = ({
     columnVisibility,
     useExperimentColors,
     showDiff,
-    singleLine,
     peekView,
     canAnnotate,
     capture,
@@ -318,7 +318,6 @@ export const ExperimentGridView = ({
             itemId={row.original.itemId}
             input={row.original.input}
             isLoading={ioLoading}
-            singleLine={singleLine}
           />
         ),
       },
@@ -333,7 +332,9 @@ export const ExperimentGridView = ({
               size: 200,
               getCell: (value) =>
                 ioLoading ? { type: "loading" } : value || undefined,
-              singleLine,
+              // JSON tree. Row height does not collapse this cell to one line.
+              followRowHeight: false,
+              singleLine: false,
               variant: "output",
             }),
           ]
@@ -347,7 +348,6 @@ export const ExperimentGridView = ({
       ioLoading,
       selectActionColumn,
       showExpectedOutput,
-      singleLine,
     ],
   );
 
@@ -364,6 +364,9 @@ export const ExperimentGridView = ({
       pagination={pagination}
       rowHeight={rowHeight}
       customRowHeights={GRID_VIEW_ROW_HEIGHTS}
+      customRowHeightPx={customRowHeightPx}
+      onCustomRowHeightChange={onCustomRowHeightChange}
+      onSelectRowHeight={onSelectRowHeight}
       topAlignCells
       peekView={peekView}
       columnVisibility={columnVisibility}

@@ -1,7 +1,8 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 // This structure is maintained to relate the frontend table definitions with the clickhouse table definitions.
 // The frontend only sends the column names to the backend. This needs to be changed in the future to send column IDs.
 
-import { UiColumnMappings } from "../../tableDefinitions";
+import { UiColumnMappings } from "../../tableDefinitions/types";
 import { tokenCountFilterClickhouseType } from "./tokenCountFilterType";
 
 export const observationsTableTraceUiColumnDefinitions: UiColumnMappings = [
@@ -125,22 +126,19 @@ export const observationsTableUiColumnDefinitions: UiColumnMappings = [
     uiTableName: "Tokens per second",
     uiTableId: "tokensPerSecond",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details))) / (date_diff('millisecond', start_time, end_time) / 1000))",
+    clickhouseSelect: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
   },
   {
     uiTableName: "Input Cost ($)",
     uiTableId: "inputCost",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, cost_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql("cost_details", "input"),
   },
   {
     uiTableName: "Output Cost ($)",
     uiTableId: "outputCost",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, cost_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql("cost_details", "output"),
   },
   {
     uiTableName: "Total Cost ($)",
@@ -179,16 +177,17 @@ export const observationsTableUiColumnDefinitions: UiColumnMappings = [
     uiTableName: "Input Tokens",
     uiTableId: "inputTokens",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, usage_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql("usage_details", "input"),
     clickhouseTypeOverwrite: tokenCountFilterClickhouseType,
   },
   {
     uiTableName: "Output Tokens",
     uiTableId: "outputTokens",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql(
+      "usage_details",
+      "output",
+    ),
     clickhouseTypeOverwrite: tokenCountFilterClickhouseType,
   },
   {

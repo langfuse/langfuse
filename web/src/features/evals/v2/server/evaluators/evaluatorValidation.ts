@@ -1,14 +1,20 @@
 import {
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
+  evalVariableMappingListSchema,
+  getEvalVariableColumnIds,
   InvalidRequestError,
-  observationVariableMappingList,
+  type ObservationVariableMapping,
 } from "@langfuse/shared";
 import {
+  DECISION_MODEL_CONNECTIONS_HINT,
   DefaultEvalModelService,
   getClientInitiatedNonStreamingLlmTimeoutMs,
   getLLMErrorInfo,
+  isAllowedDecisionModel,
   isDecisionModelAdapter,
+  unsupportedDecisionModelMessage,
 } from "@langfuse/shared/src/server";
 import { getEvaluatorDefinitionPreflightError } from "@/src/features/evals/server/evaluator-preflight";
 import { getPromptMessagesValidationError } from "@/src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage";
@@ -33,7 +39,7 @@ export function extractEvaluatorPromptVariables(
   ];
 }
 
-export function assertEvaluatorVariablesMatchPrompt(params: {
+function assertEvaluatorVariablesMatchPrompt(params: {
   promptVariables: string[];
   variables: string[];
 }) {
@@ -49,15 +55,30 @@ export function assertEvaluatorVariablesMatchPrompt(params: {
   }
 }
 
+/**
+ * Pass `targetObject` when the mapping runs against a known target (a rule or
+ * an observation); omit it for target-agnostic evaluator definitions, which
+ * must still read from a single target.
+ */
 export function assertCompleteEvaluatorVariableMapping(params: {
   promptVariables: string[];
   variableMapping: unknown;
+  targetObject?: string;
 }) {
-  const parsed = observationVariableMappingList.safeParse(
+  const parsed = evalVariableMappingListSchema(params.targetObject).safeParse(
     params.variableMapping,
   );
   if (!parsed.success) {
-    throw new InvalidRequestError("Evaluator variable mapping is invalid");
+    const unknownColumnIssue = parsed.error.issues.find(
+      ({ code }) => code === "custom",
+    );
+    throw new InvalidRequestError(
+      unknownColumnIssue?.message ?? "Evaluator variable mapping is invalid",
+    );
+  }
+
+  if (params.targetObject === undefined) {
+    assertSingleTargetVariableMapping(parsed.data);
   }
 
   for (const mapping of parsed.data) {
@@ -96,6 +117,24 @@ export function assertCompleteEvaluatorVariableMapping(params: {
   if (missingVariables.length > 0) {
     throw new InvalidRequestError(
       `Missing mappings for evaluator variables: ${missingVariables.join(", ")}`,
+    );
+  }
+}
+
+function assertSingleTargetVariableMapping(
+  variableMapping: ObservationVariableMapping[],
+) {
+  const variablesReadableBy = (targetObject: string) => {
+    const columnIds = getEvalVariableColumnIds(targetObject);
+    return variableMapping
+      .filter(({ selectedColumnId }) => columnIds.includes(selectedColumnId))
+      .map(({ templateVariable }) => `"${templateVariable}"`);
+  };
+  const traceVariables = variablesReadableBy(EvalTargetObject.TRACE_TRANSCRIPT);
+  const observationVariables = variablesReadableBy(EvalTargetObject.EVENT);
+  if (traceVariables.length > 0 && observationVariables.length > 0) {
+    throw new InvalidRequestError(
+      `Variable mapping mixes trace (${traceVariables.join(", ")}) with observation columns (${observationVariables.join(", ")}). Map every variable to threads for trace rules, or to observation columns for observation rules.`,
     );
   }
 }
@@ -212,7 +251,7 @@ export async function getDecisionModelConfigurationError(params: {
   name: string;
   definition: Pick<
     Extract<EvaluatorDefinition, { type: "DECISION_MODEL" }>,
-    "provider" | "model"
+    "provider" | "model" | "questions"
   >;
 }): Promise<string | null> {
   const modelConfig = await DefaultEvalModelService.fetchValidModelConfig(
@@ -221,10 +260,21 @@ export async function getDecisionModelConfigurationError(params: {
     params.definition.model,
   );
   if (!modelConfig.valid) {
-    return `No decision-model connection found for evaluator "${params.name}". ${modelConfig.error}. Add a TypeSafe connection under Settings → LLM Connections (/project/${params.projectId}/settings/llm-connections) first.`;
+    return `No decision-model connection found for evaluator "${params.name}". ${modelConfig.error}. Add ${DECISION_MODEL_CONNECTIONS_HINT} under Settings → LLM Connections (/project/${params.projectId}/settings/llm-connections) first.`;
   }
-  if (!isDecisionModelAdapter(modelConfig.config.apiKey.adapter)) {
-    return `Connection "${params.definition.provider}" is not a decision-model connection. Decision-model evaluators need a TypeSafe connection.`;
+  if (
+    !isAllowedDecisionModel(
+      modelConfig.config.apiKey.adapter,
+      modelConfig.config.model,
+    )
+  ) {
+    return (
+      unsupportedDecisionModelMessage(
+        modelConfig.config.apiKey.adapter,
+        modelConfig.config.model,
+      ) ??
+      `Connection "${params.definition.provider}" is not a decision-model connection. Decision-model evaluators need ${DECISION_MODEL_CONNECTIONS_HINT}.`
+    );
   }
   return null;
 }

@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useStore } from "zustand";
@@ -7,6 +7,7 @@ import {
   type BatchEvalSourceTable,
   BatchEvalSourceTable as SourceTable,
   extractVariables,
+  getEvalTargetObjectFromSourceTable,
   observationVariableMappingList,
 } from "@langfuse/shared";
 import { api, sendAsPostOption } from "@/src/utils/api";
@@ -20,10 +21,11 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
-import { ChevronLeft, ExternalLink, Plus } from "lucide-react";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { ChevronLeft, SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import {
   EvaluatorSelectionStep,
   type BatchEvaluator,
@@ -37,14 +39,17 @@ import {
   hasCompleteBatchEvalMappings,
 } from "./utils";
 import { BATCH_EVAL_EVALUATOR_LIMIT } from "@/src/features/batch-actions/validation";
+import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
 import {
-  buildSelectedSampleObject,
   createRuleSetupStore,
-} from "@/src/features/evals";
+  findUnreadableAssignments,
+} from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/coverEvaluatorPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 
 type RunEvaluationDialogProps = {
   projectId: string;
@@ -75,7 +80,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     sourceTable = SourceTable.EVENTS,
   } = props;
 
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [step, setStep] = useState<DialogStep>("select-evaluator");
   const [selectedEvaluators, setSelectedEvaluators] = useState<
     BatchEvaluator[]
@@ -96,6 +101,15 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     ruleSetupStore,
     (state) => state.assignments,
   );
+  const unreadableEvaluator = useStore(
+    ruleSetupStore,
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
+  );
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "batch_run",
+    targetObject: getEvalTargetObjectFromSourceTable(sourceTable),
+  });
 
   const forceV3Query = api.v4Transition.forceV3Experience.useQuery(
     { projectId },
@@ -126,7 +140,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   const runEvaluationMutation =
     api.batchAction.runEvaluation.create.useMutation({
       onError: (error) => {
-        showErrorToast("Failed to schedule evaluation", error.message);
+        showErrorToast(
+          "Failed to schedule evaluation",
+          error.message,
+          classifyTrpcToastError(error, "evaluation.queue"),
+        );
       },
     });
 
@@ -167,17 +185,15 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     () =>
       (evaluatorsQuery.data ?? [])
         .filter((evaluator) => evaluator.blockedAt === null)
-        .map(
-          (evaluator): BatchEvaluator => ({
-            id: evaluator.id,
-            scoreName: evaluator.name,
-            variableMapping:
-              observationVariableMappingList.safeParse(
-                evaluator.latestVersion?.variableMapping,
-              ).data ?? [],
-            prompt: evaluator.latestVersion?.prompt ?? null,
-          }),
-        ),
+        .map((evaluator): BatchEvaluator => ({
+          id: evaluator.id,
+          scoreName: evaluator.name,
+          variableMapping:
+            observationVariableMappingList.safeParse(
+              evaluator.latestVersion?.variableMapping,
+            ).data ?? [],
+          prompt: evaluator.latestVersion?.prompt ?? null,
+        })),
     [evaluatorsQuery.data],
   );
 
@@ -234,6 +250,9 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     if (selectedCount === 0) {
       return "Select at least one evaluator.";
     }
+    if (unreadableEvaluator !== null) {
+      return `Map every variable of ${unreadableEvaluator} to observation fields before running.`;
+    }
     if (mappingsComplete) {
       return null;
     }
@@ -256,7 +275,10 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     if (selectedCount === 0) {
       return;
     }
-    if (showMappingEditor && !mappingsComplete) {
+    if (
+      showMappingEditor &&
+      (unreadableEvaluator !== null || !mappingsComplete)
+    ) {
       return;
     }
 
@@ -300,6 +322,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     });
 
     showSuccessToast({
+      operation: "evaluation.queue",
       title: "Evaluation queued",
       description: isExperimentsSource
         ? `Scheduled evaluation for items from ${displayCount} selected experiment${displayCount === 1 ? "" : "s"} with ${evaluatorIds.length} ${evaluatorIds.length === 1 ? "evaluator" : "evaluators"}.`
@@ -322,7 +345,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   });
 
   return (
-    <>
+    <RuleSetupStoreProvider store={ruleSetupStore}>
       <Dialog
         open
         onOpenChange={(open) =>
@@ -362,12 +385,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
             }
           >
             {isExperiencePending ? (
-              <Skeleton className="h-20 w-full" />
+              <div className="bg-skeleton h-20 w-full rounded-md" />
             ) : step === "select-evaluator" ? (
               showMappingEditor ? (
                 <EvaluatorMappingStep
                   projectId={projectId}
-                  store={ruleSetupStore}
                   evaluatorOptions={evaluatorOptions}
                   isQueryLoading={evaluatorsQuery.isLoading}
                   isQueryError={evaluatorsQuery.isError}
@@ -416,7 +438,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
                 onClick={() => setStep("select-evaluator")}
                 disabled={runEvaluationMutation.isPending}
               >
-                <ChevronLeft className="icon-base text-icon-foreground mr-1" />
+                <ChevronLeft
+                  size="base"
+                  color="default"
+                  __rawClassName="mr-1"
+                />
                 Back
               </Button>
             ) : (
@@ -465,7 +491,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </RuleSetupStoreProvider>
   );
 }
 
@@ -485,9 +511,9 @@ function CreateEvaluatorButton({
         rel="noreferrer"
         aria-label="Create new Evaluator (opens in a new tab)"
       >
-        <Plus className="icon-base shrink-0" aria-hidden="true" />
+        <Plus size="base" aria-hidden="true" />
         Create new Evaluator
-        <ExternalLink className="icon-base shrink-0" aria-hidden="true" />
+        <SquareArrowOutUpRight size="base" aria-hidden="true" />
       </Link>
     </Button>
   );

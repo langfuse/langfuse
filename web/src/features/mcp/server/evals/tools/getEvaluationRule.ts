@@ -6,7 +6,7 @@ import { createMcpRuleService, toMcpEvaluationRule } from "../rule-service";
 export const [getEvaluationRuleTool, handleGetEvaluationRule] = defineTool({
   name: "getEvaluationRule",
   description:
-    "Fetch an observation evaluation rule by ID, including all evaluator assignments, filters, sampling, and status.",
+    "Fetch an evaluation rule by ID, including its target, all evaluator assignments, filters, sampling, and status.",
   action: "evaluationRule:read",
   baseSchema: EvaluationRuleIdInputSchema,
   inputSchema: EvaluationRuleIdInputSchema,
@@ -23,5 +23,5 @@ export const [getEvaluationRuleTool, handleGetEvaluationRule] = defineTool({
           ),
         ),
     }),
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
 });

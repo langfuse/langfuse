@@ -1,10 +1,17 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Prisma } from "@prisma/client";
-import { ColumnDefinition, type TableNames } from "../tableDefinitions";
+import {
+  ColumnDefinition,
+  type PostgresEnum,
+  type TableNames,
+} from "../tableDefinitions/types";
+
 import { FilterState } from "../types";
 import { filterOperators, timeFilter } from "../interfaces/filters";
 import { z } from "zod";
 import { logger } from "./index";
-import { InvalidRequestError } from "../errors";
+import { InvalidRequestError } from "../errors/InvalidRequestError";
+import { escapeSqlLikePattern } from "./utils/sqlLike";
 
 const operatorReplacements = {
   "any of": "IN",
@@ -14,6 +21,13 @@ const operatorReplacements = {
   "starts with": "ILIKE",
   "ends with": "ILIKE",
 };
+
+const likeOperators = [
+  "contains",
+  "does not contain",
+  "starts with",
+  "ends with",
+];
 
 const arrayOperatorReplacements = {
   "any of": "&&",
@@ -56,17 +70,39 @@ export function tableColumnsToSqlFilter(
       logger.error("Invalid filter column", filter.column);
       throw new InvalidRequestError("Invalid filter column: " + filter.column);
     }
-    const colPrisma = Prisma.raw(col.internal);
+    const postgresEnum =
+      col.type === "stringOptions" ? col.postgresEnum : undefined;
+    // Only option lists compare as the enum; other filter types keep text semantics.
+    const colPrisma = Prisma.raw(
+      postgresEnum && filter.type !== "stringOptions"
+        ? `${col.internal}::text`
+        : col.internal,
+    );
     return {
       condition: filter,
       internalColumn: colPrisma,
       column: col,
       table: table,
+      postgresEnum,
     };
   });
 
-  const statements = internalFilters.map((filterAndColumn) => {
+  // An empty `all of` / `none of` array selection is a facet waiting for a
+  // selection (see `arrayOptionsFilter`); it constrains nothing.
+  const activeFilters = internalFilters.filter(
+    ({ condition }) =>
+      condition.type !== "arrayOptions" || condition.value.length > 0,
+  );
+
+  const statements = activeFilters.map((filterAndColumn) => {
     const filter = filterAndColumn.condition;
+    if (filter.type === "stringOptions" && filterAndColumn.postgresEnum) {
+      return enumOptionsFilterToSql(
+        filterAndColumn.internalColumn,
+        filter,
+        filterAndColumn.postgresEnum,
+      );
+    }
     const operatorPrisma = (() => {
       if (filter.type === "arrayOptions") {
         return Prisma.raw(
@@ -97,7 +133,10 @@ export function tableColumnsToSqlFilter(
         break;
       case "string":
       case "stringObject":
-        valuePrisma = Prisma.sql`${filter.value}`;
+        // ILIKE treats `_`, `%` and `\` in the value as pattern characters
+        valuePrisma = likeOperators.includes(filter.operator)
+          ? Prisma.sql`${escapeSqlLikePattern(filter.value)}`
+          : Prisma.sql`${filter.value}`;
         break;
       case "stringOptions":
         valuePrisma = Prisma.sql`(${Prisma.join(
@@ -195,6 +234,27 @@ const castValueToPostgresTypes = (
     : Prisma.empty;
 };
 
+/**
+ * Compares an enum column with each option cast to the enum. Prisma binds
+ * values as text, and Postgres has no `enum = text` operator.
+ */
+const enumOptionsFilterToSql = (
+  column: Prisma.Sql,
+  filter: Extract<FilterState[number], { type: "stringOptions" }>,
+  postgresEnum: PostgresEnum,
+): Prisma.Sql => {
+  // Unknown values match no row, and Postgres rejects them as enum literals.
+  const known = filter.value.filter((v) => postgresEnum.values.includes(v));
+  if (known.length === 0) {
+    return Prisma.raw(filter.operator === "none of" ? "TRUE" : "FALSE");
+  }
+  const enumType = Prisma.raw(`"${postgresEnum.typeName}"`);
+  const operator = Prisma.raw(filter.operator === "none of" ? "NOT IN" : "IN");
+  return Prisma.sql`${column} ${operator} (${Prisma.join(
+    known.map((v) => Prisma.sql`${v}::${enumType}`),
+  )})`;
+};
+
 const dateOperators = filterOperators["datetime"];
 
 export const datetimeFilterToPrismaSql = (
@@ -206,7 +266,7 @@ export const datetimeFilterToPrismaSql = (
     throw new Error("Invalid operator: " + operator);
   }
   if (isNaN(value.getTime())) {
-    throw new Error("Invalid date: " + value.toString());
+    throw new TypeError("Invalid date: " + value.toString());
   }
 
   return Prisma.sql`AND ${Prisma.raw(safeColumn)} ${Prisma.raw(

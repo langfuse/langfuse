@@ -1,31 +1,35 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 "use client";
 import {
   ArrowRight,
   Ban,
   Check,
-  ChevronDown,
+  ChevronRight,
   CircleX,
   Copy,
   BookOpenText,
   Loader2,
   ThumbsDown,
   ThumbsUp,
-} from "lucide-react";
+} from "@langfuse/icons";
 import Link from "next/link";
-import { useRouter } from "next/router";
+import type { ExtraProps } from "react-markdown";
 import { Streamdown } from "streamdown";
 import { Button } from "@/src/components/ui/button";
-import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
 import { getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { stripBasePath } from "@/src/utils/redirect";
 import { cn } from "@/src/utils/tailwind";
 import {
+  Children,
+  createContext,
   forwardRef,
+  isValidElement,
+  useContext,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import type {
@@ -61,12 +65,6 @@ import {
 
 export type InAppAgentMessageRole = "assistant" | "user";
 
-type InAppAgentRedirectActionContent = {
-  type: "redirectAction";
-  label: string;
-  href: string;
-};
-
 export type InAppAgentMessageContent =
   | { type: "loading"; label?: string }
   | { type: "reasoning"; text: string; isStreaming: boolean }
@@ -75,10 +73,8 @@ export type InAppAgentMessageContent =
       text: string;
       feedback?: InAppAgentMessageFeedback;
       isStreaming?: boolean;
-      redirectAction?: InAppAgentRedirectActionContent;
       sources?: InAppAgentMessageSource[];
     }
-  | InAppAgentRedirectActionContent
   | {
       type: "toolGroup";
       tools: InAppAgentToolCallContent[];
@@ -92,22 +88,14 @@ const parseAbsoluteUrl = (href: string): URL | null => {
   }
 };
 
-// Uses client-side navigation for links within the current project
-// and opens all other links in a new tab.
-function SmartLink({
-  children,
-  className,
-  href,
-}: {
-  children: ReactNode;
-  className?: string;
-  href?: string;
-}) {
+// The in-app path of a link into the current project, otherwise null.
+function getCurrentProjectPath(
+  href: string | undefined,
+  currentProjectId: string | null | undefined,
+): string | null {
   const safeHref = getSafeLinkUrl(href);
-  const currentProjectId = useProjectIdFromURL();
-
-  if (!safeHref) {
-    return <span className="text-muted-foreground underline">{children}</span>;
+  if (!safeHref || !currentProjectId) {
+    return null;
   }
 
   try {
@@ -119,7 +107,6 @@ function SmartLink({
     const [, projectSegment, linkProjectId] = pathname.split("/");
 
     if (
-      currentProjectId &&
       projectSegment === "project" &&
       decodeURIComponent(linkProjectId ?? "") === currentProjectId &&
       (!absoluteUrl ||
@@ -127,29 +114,134 @@ function SmartLink({
           currentOrigin &&
           parsedUrl.origin === currentOrigin))
     ) {
-      return (
-        <Link
-          href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
+      return `${pathname}${parsedUrl.search}${parsedUrl.hash}`;
     }
   } catch {
-    // Fall through to opening sanitized but non-routable URLs in a new tab.
+    // Non-routable URLs are not in-app paths.
+  }
+
+  return null;
+}
+
+// Uses client-side navigation for links within the current project
+// and opens all other links in a new tab.
+function SmartLink({
+  children,
+  href,
+}: {
+  children?: ReactNode;
+  href?: string;
+} & ExtraProps) {
+  const safeHref = getSafeLinkUrl(href);
+  const currentProjectPath = getCurrentProjectPath(href, useProjectIdFromURL());
+
+  if (!safeHref) {
+    return <span className="text-muted-foreground underline">{children}</span>;
+  }
+
+  if (currentProjectPath) {
+    return <Link href={currentProjectPath}>{children}</Link>;
   }
 
   return (
-    <a
-      href={safeHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={className}
-    >
+    <a href={safeHref} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
+}
+
+// A line that starts a link but has not closed it yet, e.g. `[Open da` or `[Open](/proj`.
+const PENDING_LINK_LINE = /(^|\n)[ \t]*\[[^\]\n]*(\](\([^)\n]*)?)?$/;
+
+// List items and blockquotes wrap loose text in <p>; their links stay inline.
+const NestedBlockContext = createContext(false);
+
+// Each line of a top-level paragraph that holds only a link into the current
+// project is a call to action. Markdown keeps "text\n[link](url)" in one paragraph.
+function MarkdownParagraph({
+  children,
+}: {
+  children?: ReactNode;
+} & ExtraProps) {
+  const isNested = useContext(NestedBlockContext);
+  const currentProjectId = useProjectIdFromURL();
+  if (isNested) {
+    return <p>{children}</p>;
+  }
+
+  const lines: ReactNode[][] = [[]];
+  for (const part of Children.toArray(children)) {
+    if (typeof part !== "string") {
+      lines.at(-1)?.push(part);
+      continue;
+    }
+    part.split("\n").forEach((segment, index) => {
+      if (index > 0) {
+        lines.push([]);
+      }
+      lines.at(-1)?.push(segment);
+    });
+  }
+
+  const blocks = lines.map((line) => {
+    const parts = line.filter(
+      (part) => typeof part !== "string" || part.trim() !== "",
+    );
+    const [link] = parts;
+    if (
+      parts.length === 1 &&
+      isValidElement<ComponentProps<typeof SmartLink>>(link) &&
+      link.type === SmartLink
+    ) {
+      const path = getCurrentProjectPath(link.props.href, currentProjectId);
+      if (path) {
+        return { type: "cta" as const, path, label: link.props.children };
+      }
+    }
+    return { type: "text" as const, line };
+  });
+
+  if (blocks.every((block) => block.type === "text")) {
+    return <p>{children}</p>;
+  }
+
+  const rendered: ReactNode[] = [];
+  let textLines: ReactNode[][] = [];
+  const flushText = () => {
+    const hasText = textLines.some((line) =>
+      line.some((part) => typeof part !== "string" || part.trim() !== ""),
+    );
+    if (hasText) {
+      rendered.push(
+        <p key={rendered.length}>
+          {textLines.flatMap((line, index) =>
+            index === 0 ? line : ["\n", ...line],
+          )}
+        </p>,
+      );
+    }
+    textLines = [];
+  };
+  for (const block of blocks) {
+    if (block.type === "text") {
+      textLines.push(block.line);
+      continue;
+    }
+    flushText();
+    rendered.push(
+      <p key={rendered.length}>
+        <Button asChild size="sm" variant="outline">
+          <Link href={block.path} data-in-app-agent-cta>
+            {block.label}
+            <ArrowRight size="base" color="default" __rawClassName="ml-1" />
+          </Link>
+        </Button>
+      </p>,
+    );
+  }
+  flushText();
+
+  return rendered;
 }
 
 export type InAppAgentMessageProps = {
@@ -176,10 +268,6 @@ export function InAppAgentMessage({
   timestamp,
   onSubmitFeedback,
 }: InAppAgentMessageProps) {
-  if (content.type === "redirectAction") {
-    return <RedirectActionButton content={content} isCompact={isCompact} />;
-  }
-
   if (content.type === "toolGroup") {
     return <ToolCallGroup tools={content.tools} isCompact={isCompact} />;
   }
@@ -216,7 +304,7 @@ const MessageCard = forwardRef<
     role: InAppAgentMessageRole;
     content: Exclude<
       InAppAgentMessageContent,
-      { type: "toolGroup" | "redirectAction" | "reasoning" }
+      { type: "toolGroup" | "reasoning" }
     >;
     isCompact: boolean;
   }
@@ -227,30 +315,25 @@ const MessageCard = forwardRef<
     <div
       ref={ref}
       className={cn(
-        "max-w-full overflow-hidden wrap-break-word",
-        isCompact ? "text-[0.775rem]" : "text-sm",
+        "max-w-full overflow-hidden text-base wrap-break-word",
         isUser
-          ? cn(
-              "bg-muted text-foreground rounded-2xl",
-              isCompact ? "px-2.5 py-1" : "px-3 py-1.5",
-            )
+          ? "bg-muted text-foreground rounded-2xl rounded-br-sm px-3.5 py-2.5"
           : "text-foreground",
       )}
     >
       {content.type === "loading" ? (
         <ThinkingIndicator label={content.label} isCompact={isCompact} />
       ) : (
-        <>
-          <MessageText role={role} text={content.text} isCompact={isCompact} />
-          {content.redirectAction ? (
-            <div className={cn(isCompact ? "mt-3 mb-1" : "mt-2.5 mb-0.5")}>
-              <RedirectActionButton
-                content={content.redirectAction}
-                isCompact={isCompact}
-              />
-            </div>
-          ) : null}
-        </>
+        <MessageText
+          role={role}
+          // Hold back a half-streamed link line so its button appears once, complete.
+          text={
+            content.isStreaming
+              ? content.text.replace(PENDING_LINK_LINE, "")
+              : content.text
+          }
+          isCompact={isCompact}
+        />
       )}
     </div>
   );
@@ -316,9 +399,9 @@ function TextMessageWithActions({
         onClick={handleCopy}
       >
         {isCopied ? (
-          <Check className={isCompact ? "icon-sm" : "icon-base"} />
+          <Check size={isCompact ? "sm" : "base"} />
         ) : (
-          <Copy className={isCompact ? "icon-sm" : "icon-base"} />
+          <Copy size={isCompact ? "sm" : "base"} />
         )}
       </button>
       {canSubmitFeedback ? (
@@ -340,21 +423,13 @@ function TextMessageWithActions({
       <MessageCard
         ref={messageCardRef}
         role="assistant"
-        content={
-          // The turn's redirect belongs to the answer. Leaving it on the block
-          // that happened to carry it would offer the same action twice once
-          // the activity drawer is open.
-          isFinalAnswer ? content : { ...content, redirectAction: undefined }
-        }
+        content={content}
         isCompact={isCompact}
       />
       {hasActions ? (
         <div
           data-testid="in-app-agent-message-actions"
-          className={cn(
-            "flex min-h-6 max-w-full items-center gap-0.5",
-            isCompact ? "mt-0.5" : "mt-1",
-          )}
+          className="mt-2 flex min-h-6 max-w-full items-center gap-0.5"
         >
           <div className="flex items-center gap-0.5">{actions}</div>
           {formattedTimestamp ? (
@@ -418,38 +493,30 @@ function InAppAgentReasoningBlock({
           setUserToggled(event.currentTarget.open);
         }
       }}
-      className={cn(
-        "text-muted-foreground max-w-full",
-        isCompact ? "text-[0.775rem]" : "text-sm",
-      )}
+      className="max-w-full text-sm"
     >
-      <summary className="hover:text-foreground focus-visible:ring-ring flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-0.5 text-xs leading-none font-bold outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
-        <span
-          className={cn(
-            "min-w-0 flex-1",
-            content.isStreaming && textShimmerStyles.textShimmer,
-          )}
-        >
+      <summary
+        className={cn(
+          "hover:text-foreground focus-visible:ring-ring flex w-fit cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
+          content.isStreaming ? "text-foreground" : "text-foreground-secondary",
+        )}
+      >
+        <StepIcon status={content.isStreaming ? "running" : "succeeded"} />
+        <span className="min-w-0 flex-1">
           {content.isStreaming ? "Thinking" : "Thought"}
         </span>
-        <ChevronDown
-          className={cn(
-            "text-foreground-tertiary icon-base shrink-0 translate-y-px transition-transform",
-            !isOpen && "-rotate-90",
-          )}
-        />
       </summary>
       {isOpen ? (
         // The block grows with its content instead of scrolling internally;
         // the drawer's auto-follow keeps the newest text visible while
         // streaming, and the block collapses when streaming ends.
         <div
-          aria-label="Assistant reasoning"
+          aria-label="Halo reasoning"
           data-testid="in-app-agent-reasoning-content"
           className={cn(
             // Vertical spacing is margin, not padding, so the left border
             // hugs the text instead of extending past it.
-            "border-border/70 mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
+            "border-border/70 text-muted-foreground mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
             isCompact && "px-2.5 leading-4",
           )}
         >
@@ -576,10 +643,8 @@ function MessageFeedbackControls({
           }}
         >
           <ThumbsUp
-            className={cn(
-              isCompact ? "icon-sm" : "icon-base",
-              selectedValue === "thumbs_up" && "text-foreground",
-            )}
+            color={selectedValue === "thumbs_up" ? "foreground" : "inherit"}
+            size={isCompact ? "sm" : "base"}
           />
         </FeedbackButton>
       </PopoverAnchor>
@@ -592,10 +657,8 @@ function MessageFeedbackControls({
         }}
       >
         <ThumbsDown
-          className={cn(
-            isCompact ? "icon-sm" : "icon-base",
-            selectedValue === "thumbs_down" && "text-foreground",
-          )}
+          color={selectedValue === "thumbs_down" ? "foreground" : "inherit"}
+          size={isCompact ? "sm" : "base"}
         />
       </FeedbackButton>
       {committedComment ? (
@@ -628,7 +691,7 @@ function MessageFeedbackControls({
               rows={3}
               maxLength={500}
               className={cn(
-                "border-input bg-background text-foreground placeholder:text-foreground-tertiary w-full resize-none rounded-md border px-2 py-1",
+                "border-input bg-background text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md border px-2 py-1",
                 isCompact ? "text-xs" : "text-sm",
               )}
             />
@@ -665,7 +728,7 @@ function SourcesPopover({
             isCompact && "py-0.5",
           )}
         >
-          <BookOpenText className={isCompact ? "icon-sm" : "icon-base"} />
+          <BookOpenText size={isCompact ? "sm" : "base"} />
           Sources
         </button>
       </PopoverTrigger>
@@ -744,31 +807,6 @@ function FeedbackButton({
   );
 }
 
-function RedirectActionButton({
-  content,
-  isCompact,
-}: {
-  content: InAppAgentRedirectActionContent;
-  isCompact: boolean;
-}) {
-  const router = useRouter();
-
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className={cn("shrink-0", isCompact ? "h-6 px-2 text-xs" : "h-7")}
-      onClick={() => {
-        router.push(content.href).catch(() => undefined);
-      }}
-    >
-      {content.label}
-      <ArrowRight className="icon-base text-icon-foreground ml-1" />
-    </Button>
-  );
-}
-
 function ToolCallGroup({
   tools,
   isCompact = false,
@@ -777,12 +815,7 @@ function ToolCallGroup({
   isCompact?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        "text-muted-foreground flex max-w-full flex-col gap-0",
-        isCompact ? "text-[0.775rem]" : "text-sm",
-      )}
-    >
+    <div className="flex max-w-full flex-col gap-2.5 text-sm">
       {tools.map((tool, index) => (
         <ToolCallDisclosure
           key={`${tool.name}-${index}`}
@@ -809,14 +842,16 @@ function ToolCallDisclosure({
       <summary
         aria-label={`${toolName}: ${status}`}
         className={cn(
-          "hover:text-foreground focus-visible:ring-ring flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
-          isCompact && "px-0.5",
+          "hover:text-foreground focus-visible:ring-ring flex cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden",
+          status === "running"
+            ? "text-foreground"
+            : "text-foreground-secondary",
         )}
       >
-        <ToolCallStatusIcon status={status} />
+        <StepIcon status={status} />
         <span
           className={cn(
-            "min-w-0 flex-1 truncate py-0.5",
+            "min-w-0 flex-1 truncate",
             status === "failed" && "text-destructive",
             status === "denied" && "text-dark-yellow",
           )}
@@ -825,31 +860,33 @@ function ToolCallDisclosure({
           {toolName}
         </span>
       </summary>
-      <div className={cn("mt-1.5 mb-1 ml-3 px-3", isCompact && "px-2.5")}>
+      <div
+        className={cn(
+          "text-muted-foreground mt-1.5 mb-1 ml-1.5 px-3",
+          isCompact && "px-2.5",
+        )}
+      >
         <InAppAgentToolCallDetails tool={tool} />
       </div>
     </details>
   );
 }
 
-function ToolCallStatusIcon({
-  status,
-}: {
-  status: InAppAgentToolCallContent["status"];
-}) {
+/** Leading mark of a step row: a check once done, a chevron while it runs. */
+function StepIcon({ status }: { status: InAppAgentToolCallContent["status"] }) {
   if (status === "running") {
-    return <Loader2 className="icon-base shrink-0 animate-spin" />;
+    return <ChevronRight size="sm" color="default" aria-hidden />;
   }
 
   if (status === "succeeded") {
-    return <Check className="text-dark-green icon-base shrink-0" />;
+    return <Check size="sm" color="muted" aria-hidden />;
   }
 
   if (status === "failed") {
-    return <CircleX className="text-destructive icon-base shrink-0" />;
+    return <CircleX size="sm" color="destructive" aria-hidden />;
   }
 
-  return <Ban className="text-dark-yellow icon-base shrink-0" />;
+  return <Ban size="sm" __rawClassName="text-dark-yellow" aria-hidden />;
 }
 
 function MessageText({
@@ -865,10 +902,7 @@ function MessageText({
     return (
       <p
         data-in-app-agent-message-content
-        className={cn(
-          "whitespace-pre-wrap",
-          isCompact ? "leading-4" : "leading-4.5",
-        )}
+        className="leading-normal whitespace-pre-wrap"
       >
         {text}
       </p>
@@ -897,11 +931,37 @@ function MessageText({
         event.clipboardData.setData("text/plain", result.markdown);
         event.clipboardData.setData("text/html", result.html);
       }}
-      className={cn(styles.Streamdown, isCompact && styles.compact)}
+      className={styles.Streamdown}
     >
       <Streamdown
+        disallowedElements={[
+          "source",
+          "iframe",
+          "video",
+          "audio",
+          "object",
+          "embed",
+          "svg",
+        ]}
         // Remove all default classNames so that tailwind's prose styling can be applied without conflicts
         components={{
+          img: ({ src, alt, title }) => {
+            // Never forward srcSet or other model-controlled fetching attributes.
+            if (typeof src !== "string") {
+              return alt ?? null;
+            }
+            const isRasterDataUrl =
+              /^data:image\/(?:png|jpeg|gif|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/i.test(
+                src,
+              );
+            const isBlobUrl =
+              /^blob:(?:https?:\/\/[^/]+|null)\/[0-9a-f-]{36}$/i.test(src) &&
+              URL.canParse(src);
+            if (!isRasterDataUrl && !isBlobUrl) {
+              return alt ?? null;
+            }
+            return <img src={src} alt={alt ?? ""} title={title} />;
+          },
           h1: ({ children }) => <h1>{children}</h1>,
           h2: ({ children }) => <h2>{children}</h2>,
           h3: ({ children }) => <h3>{children}</h3>,
@@ -909,14 +969,21 @@ function MessageText({
           h5: ({ children }) => <h5>{children}</h5>,
           h6: ({ children }) => <h6>{children}</h6>,
 
-          p: ({ children }) => <p>{children}</p>,
-          a: ({ children, href }) => (
-            <SmartLink href={href}>{children}</SmartLink>
-          ),
+          p: MarkdownParagraph,
+          a: SmartLink,
           hr: ({ children }) => <hr>{children}</hr>,
           ul: ({ children }) => <ul>{children}</ul>,
           ol: ({ children }) => <ol>{children}</ol>,
-          li: ({ children }) => <li>{children}</li>,
+          li: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <li>{children}</li>
+            </NestedBlockContext.Provider>
+          ),
+          blockquote: ({ children }) => (
+            <NestedBlockContext.Provider value>
+              <blockquote>{children}</blockquote>
+            </NestedBlockContext.Provider>
+          ),
           b: ({ children }) => <b>{children}</b>,
           strong: ({ children }) => <strong>{children}</strong>,
           i: ({ children }) => <i>{children}</i>,
@@ -1078,7 +1145,7 @@ const codeCopyVisibilityClass =
   "pointer-events-none opacity-0 transition-opacity group-hover/code-block:pointer-events-auto group-hover/code-block:opacity-100 group-focus-within/code-block:pointer-events-auto group-focus-within/code-block:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=copied]:pointer-events-auto data-[state=copied]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
 
 const tableCopyRowClass =
-  "flex h-0 justify-end overflow-hidden group-hover/table:h-8 group-focus-within/table:h-8 data-[state=copied]:h-8 [@media(hover:none)]:h-8";
+  "pointer-events-none absolute right-0 bottom-full z-10 flex h-8 justify-end group-hover/table:pointer-events-auto group-focus-within/table:pointer-events-auto data-[state=copied]:pointer-events-auto [@media(hover:none)]:pointer-events-auto";
 
 const tableCopyVisibilityClass =
   "pointer-events-none mb-1 opacity-0 transition-opacity group-hover/table:pointer-events-auto group-hover/table:opacity-100 group-focus-within/table:pointer-events-auto group-focus-within/table:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=copied]:pointer-events-auto data-[state=copied]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
@@ -1122,11 +1189,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
           codeCopyVisibilityClass,
         )}
       >
-        {isCopied ? (
-          <Check className="icon-base" />
-        ) : (
-          <Copy className="icon-base" />
-        )}
+        {isCopied ? <Check size="base" /> : <Copy size="base" />}
       </button>
       {children}
     </pre>
@@ -1164,7 +1227,7 @@ function TableBlock({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="group/table max-w-full">
+    <div className="group/table relative max-w-full">
       <div
         data-state={isCopied ? "copied" : undefined}
         className={tableCopyRowClass}
@@ -1194,7 +1257,7 @@ function TableBlock({ children }: { children: ReactNode }) {
           />
         </div>
       </div>
-      <div className="overflow-x-auto rounded">
+      <div className="overflow-x-auto rounded-lg">
         <table ref={tableRef}>{children}</table>
       </div>
     </div>
@@ -1230,22 +1293,16 @@ function TableCopyButton({
         isInteractive && "pointer-events-auto",
       )}
     >
-      {isCopied ? (
-        <Check className="icon-base" />
-      ) : (
-        <Copy className="icon-base" />
-      )}
+      {isCopied ? <Check size="base" /> : <Copy size="base" />}
       <span>{caption}</span>
     </button>
   );
 }
 
 function ThinkingIndicator({
-  className,
   label = "Thinking...",
   isCompact = false,
 }: {
-  className?: string;
   label?: string;
   isCompact?: boolean;
 }) {
@@ -1254,12 +1311,9 @@ function ThinkingIndicator({
       className={cn(
         "flex items-center",
         isCompact ? "gap-1.5 text-[0.775rem]" : "gap-2 text-sm",
-        className,
       )}
     >
-      <Loader2
-        className={cn("animate-spin", isCompact ? "icon-sm" : "icon-base")}
-      />
+      <Loader2 size={isCompact ? "sm" : "base"} __rawClassName="animate-spin" />
       <span>{label}</span>
     </div>
   );

@@ -2,11 +2,8 @@ import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
 
-import {
-  DataTable,
-  type AsyncTableData,
-} from "@/src/components/table/data-table";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
+import { DataTable } from "@/src/components/table/data-table";
+import type { AsyncTableData } from "@/src/components/table/types";
 import { createDropdownTableColumn } from "./createDropdownTableColumn";
 
 type Row = {
@@ -26,12 +23,17 @@ function DropdownTableColumnStory({
       accessorFn: (row) => row.id,
       header: "Actions",
       size: 70,
-      renderMenu: (id) =>
-        id ? (
-          <DropdownMenuItem onClick={() => onDelete(id)}>
-            Delete
-          </DropdownMenuItem>
-        ) : null,
+      getMenuItems: (id) =>
+        id
+          ? [
+              {
+                type: "item",
+                id: "delete",
+                title: "Delete",
+                onClick: () => onDelete(id),
+              },
+            ]
+          : [],
     }),
   ];
 
@@ -101,7 +103,11 @@ export const TestOpensMenu = meta.story({
     const trigger = canvas.getByRole("button", { name: "Open menu" });
 
     await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
+    await userEvent.click(trigger);
     const menu = await within(canvasElement.ownerDocument.body).findByRole(
       "menu",
     );

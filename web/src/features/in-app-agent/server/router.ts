@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { haloAutomationRouter } from "./automationRouter";
 
 import {
+  ForbiddenError,
   InvalidRequestError,
   resolveInAppAgentRootRunId,
   ScoreDataTypeEnum,
@@ -17,6 +19,7 @@ import {
   getInAppAgentInstrumentationObservationId,
   getInAppAgentInstrumentationTraceId,
   IN_APP_AGENT_PRODUCT_ENVIRONMENT,
+  InAppAgentToolInputsSchema,
 } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
 import {
@@ -38,6 +41,8 @@ import {
   getInAppAgentApiAccessScope,
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
+import { hasInternalAccess } from "@/src/features/feature-flags/utils";
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   cancelBackgroundRun,
   decideBackgroundApproval,
@@ -83,10 +88,17 @@ const DecideToolApprovalInput = ConversationIdInput.extend({
   approved: z.boolean(),
   // "conversation" also approves this call; it never means approve-without-run.
   approvalScope: z.enum(["once", "conversation"]).default("once"),
-}).refine((input) => input.approved || input.approvalScope === "once", {
-  message: "A rejection cannot grant a tool",
-  path: ["approvalScope"],
-});
+  /** Validated against the persisted tool call in the service. */
+  toolInputs: InAppAgentToolInputsSchema.optional(),
+})
+  .refine((input) => input.approved || input.approvalScope === "once", {
+    message: "A rejection cannot grant a tool",
+    path: ["approvalScope"],
+  })
+  .refine((input) => input.approved || input.toolInputs === undefined, {
+    message: "A rejection cannot carry tool inputs",
+    path: ["toolInputs"],
+  });
 
 const SubmitFeedbackInput = ConversationIdInput.extend({
   messageId: z.string(),
@@ -99,6 +111,7 @@ const IN_APP_AGENT_FEEDBACK_SCORE_NAME = "in_app_agent_feedback";
 const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
+  automations: haloAutomationRouter,
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that
@@ -218,7 +231,6 @@ export const inAppAgentRouter = createTRPCRouter({
       const rateLimitScope = getInAppAgentApiAccessScope(
         ctx.session.user,
         input.projectId,
-        projectAvailability,
       );
 
       await assertInAppAgentRateLimit(rateLimitScope, "in-app-agent-run");
@@ -235,6 +247,7 @@ export const inAppAgentRouter = createTRPCRouter({
         message: input.message,
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
+        topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
       });
@@ -268,7 +281,7 @@ export const inAppAgentRouter = createTRPCRouter({
   decideToolApproval: protectedProjectProcedureWithoutTracing
     .input(DecideToolApprovalInput)
     .mutation(async ({ ctx, input }) => {
-      const projectAvailability = await assertInAppAgentAvailable({
+      await assertInAppAgentAvailable({
         prisma: ctx.prisma,
         projectId: input.projectId,
         user: ctx.session.user,
@@ -278,7 +291,6 @@ export const inAppAgentRouter = createTRPCRouter({
       const rateLimitScope = getInAppAgentApiAccessScope(
         ctx.session.user,
         input.projectId,
-        projectAvailability,
       );
 
       await assertInAppAgentRateLimit(rateLimitScope, "in-app-agent-run");
@@ -300,6 +312,7 @@ export const inAppAgentRouter = createTRPCRouter({
         toolCallId: input.toolCallId,
         approved: input.approved,
         approvalScope: input.approvalScope,
+        toolInputs: input.toolInputs,
         userId: ctx.session.user.id,
         model: modelConfig.modelId,
       });
@@ -448,5 +461,38 @@ export const inAppAgentRouter = createTRPCRouter({
       }
 
       return { feedback: { value: input.value, comment } };
+    }),
+
+  /**
+   * The project this instance traces assistant turns into, where each
+   * conversation is a session. Internal surface only: null when the
+   * organization opted out of AI telemetry or tracing is not configured.
+   * Access to the session itself is enforced by the telemetry project.
+   */
+  telemetryProject: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      if (
+        !hasInternalAccess({
+          email: ctx.session.user.email,
+          isExperimentalFeaturesEnabled:
+            env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
+        })
+      ) {
+        throw new ForbiddenError(
+          "The assistant telemetry project is an internal surface.",
+        );
+      }
+
+      const projectAvailability = await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      return {
+        projectId: projectAvailability.aiTelemetryEnabled
+          ? (env.LANGFUSE_AI_FEATURES_PROJECT_ID ?? null)
+          : null,
+      };
     }),
 });

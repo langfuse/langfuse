@@ -49,7 +49,7 @@ export function isIngestionMaskingEnabled(envOverride?: SharedEnv): boolean {
 
   if (!isEnterpriseLicenseAvailable(envOverride)) {
     logger.warn(
-      "Ingestion masking callback URL is configured but enterprise license is not available. Masking will be disabled. Ingestion masking requires Langfuse Cloud or a self-hosted enterprise license (langfuse_ee_*).",
+      "Ingestion masking callback URL is configured but enterprise license is not available. Masking will be disabled. Ingestion masking requires Langfuse Cloud or a self-hosted enterprise or government license (langfuse_ee_* or lf_gov_*).",
     );
     return false;
   }
@@ -197,7 +197,7 @@ export async function applyIngestionMasking<T>(
     // Don't retry if this was the last attempt
     if (attempt <= config.maxRetries) {
       // Small delay before retry (exponential backoff capped at 1 second)
-      const delay = Math.min(100 * Math.pow(2, attempt - 1), 1000);
+      const delay = Math.min(100 * 2 ** (attempt - 1), 1000);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

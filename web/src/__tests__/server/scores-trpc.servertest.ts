@@ -26,8 +26,6 @@ vi.mock("@langfuse/shared/src/server", async () => {
       mockGetEventsExactFilterOptionsForColumns,
   };
 });
-
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
@@ -53,6 +51,7 @@ import { observationScopeFilter } from "@/src/features/filters/config/scores-con
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import { planCommit } from "@/src/features/search-bar/lib/commit";
 import { randomUUID } from "crypto";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const maybeEvents =
   env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"
@@ -72,41 +71,16 @@ describe("scores trpc", () => {
     mockAddBatchAction.mockClear();
     mockGetEventsExactFilterOptionsForColumns.mockClear();
 
-    const session: Session = {
-      expires: "1",
-      user: {
-        id: "user-1",
-        canCreateOrganizations: true,
-        name: "Demo User",
-        organizations: [
-          {
-            id: orgId,
-            name: "Test Organization",
-            role: "OWNER",
-            plan: "cloud:hobby",
-            cloudConfig: undefined,
-            metadata: {},
-            aiFeaturesEnabled: false,
-            aiTelemetryEnabled: true,
-            projects: [
-              {
-                id: projectId,
-                role: "ADMIN",
-                retentionDays: 30,
-                deletedAt: null,
-                name: "Test Project",
-                hasTraces: false,
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          },
-        ],
-        featureFlags: testFeatureFlags(),
-        admin: true,
-      },
-      environment: {} as any,
-    };
+    const session: Session = createSession({
+      organizations: [
+        {
+          id: orgId,
+          role: "OWNER",
+          aiTelemetryEnabled: true,
+          projects: [{ id: projectId, role: "ADMIN" }],
+        },
+      ],
+    });
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
     caller = appRouter.createCaller({ ...ctx, prisma });
@@ -184,6 +158,35 @@ describe("scores trpc", () => {
         );
         expect(count.totalCount).toBe(expectedIds.length);
         expect(eventCount.totalCount).toBe(expectedIds.length);
+      }
+    });
+
+    it("pages through scores with identical timestamps without duplicates or gaps on both read paths", async () => {
+      const timestamp = new Date();
+      const scores = Array.from({ length: 8 }, () =>
+        createTraceScore({ project_id: projectId, name: "batch", timestamp }),
+      );
+      await createScoresCh(scores);
+
+      for (const procedure of [
+        caller.scores.all,
+        caller.scores.allFromEvents,
+      ]) {
+        const pages = await Promise.all(
+          scores.map((_, page) =>
+            procedure({
+              projectId,
+              filter: [],
+              orderBy: { column: "timestamp", order: "DESC" },
+              page,
+              limit: 1,
+            }),
+          ),
+        );
+        const pagedIds = pages.flatMap((p) => p.scores.map(({ id }) => id));
+
+        expect(pagedIds).toHaveLength(scores.length);
+        expect(new Set(pagedIds)).toEqual(new Set(scores.map(({ id }) => id)));
       }
     });
 
@@ -740,6 +743,100 @@ describe("scores trpc", () => {
 
       expect(result.scores.map(({ id }) => id)).toContain(score.id);
     });
+
+    it("matches the name of a trace older than the score window", async () => {
+      const traceId = randomUUID();
+      const score = createTraceScore({
+        project_id: projectId,
+        trace_id: traceId,
+        name: "late-annotation-score",
+        value: 1,
+      });
+
+      await createEventsCh([
+        createEvent({
+          trace_id: traceId,
+          project_id: projectId,
+          parent_span_id: "",
+          name: "month-old-trace",
+          trace_name: "month-old-trace",
+          start_time: (Date.now() - 30 * 24 * 60 * 60 * 1000) * 1000,
+        }),
+      ]);
+      await createScoresCh([score]);
+
+      const result = await caller.scores.allFromEvents({
+        projectId,
+        filter: [
+          {
+            column: "timestamp",
+            operator: ">=",
+            value: new Date(Date.now() - 24 * 60 * 60 * 1000),
+            type: "datetime",
+          },
+          {
+            column: "traceName",
+            operator: "=",
+            value: "month-old-trace",
+            type: "string",
+          },
+        ],
+        orderBy: { column: "timestamp", order: "DESC" },
+        page: 0,
+        limit: 50,
+      });
+
+      expect(result.scores.map(({ id }) => id)).toEqual([score.id]);
+    });
+
+    it("returns every score of a trace, not one per trace", async () => {
+      const traceName = `multi-score-trace-${randomUUID()}`;
+      const traceIds = [randomUUID(), randomUUID()];
+      const scores = traceIds.flatMap((traceId) =>
+        ["a", "b", "c"].map((name) =>
+          createTraceScore({ project_id: projectId, trace_id: traceId, name }),
+        ),
+      );
+
+      await createEventsCh(
+        traceIds.map((traceId) =>
+          createEvent({
+            trace_id: traceId,
+            project_id: projectId,
+            parent_span_id: "",
+            name: traceName,
+            trace_name: traceName,
+          }),
+        ),
+      );
+      await createScoresCh(scores);
+
+      const payload = {
+        projectId,
+        filter: [
+          {
+            column: "traceName",
+            operator: "=" as const,
+            value: traceName,
+            type: "string" as const,
+          },
+        ],
+        page: 0,
+        limit: 50,
+      };
+      const [result, count] = await Promise.all([
+        caller.scores.allFromEvents({
+          ...payload,
+          orderBy: { column: "timestamp", order: "DESC" },
+        }),
+        caller.scores.countAllFromEvents({ ...payload, orderBy: null }),
+      ]);
+
+      expect(result.scores.map(({ id }) => id).sort()).toEqual(
+        scores.map(({ id }) => id).sort(),
+      );
+      expect(count.totalCount).toBe(scores.length);
+    });
   });
 
   describe("scores.createAnnotationScore", () => {
@@ -797,6 +894,55 @@ describe("scores trpc", () => {
       });
 
       expect(score.stringValue).toBe("True");
+    });
+  });
+
+  describe("scores.updateAnnotationScore", () => {
+    it("bumps updated_at and keeps created_at when editing an existing score", async () => {
+      const originalTime = new Date(Date.now() - 60 * 60 * 1000);
+      const configId = randomUUID();
+      const scoreName = `numeric-annotation-score-${configId.slice(0, 8)}`;
+      await prisma.scoreConfig.create({
+        data: {
+          id: configId,
+          projectId,
+          name: scoreName,
+          dataType: ScoreConfigDataType.NUMERIC,
+        },
+      });
+      const existing = createTraceScore({
+        project_id: projectId,
+        source: "ANNOTATION",
+        name: scoreName,
+        config_id: configId,
+        value: 1,
+        timestamp: originalTime.getTime(),
+        created_at: originalTime.getTime(),
+        updated_at: originalTime.getTime(),
+      });
+      await createScoresCh([existing]);
+
+      await caller.scores.updateAnnotationScore({
+        id: existing.id,
+        projectId,
+        name: scoreName,
+        value: 2,
+        stringValue: null,
+        dataType: "NUMERIC",
+        scoreTarget: { type: "trace", traceId: existing.trace_id! },
+        configId,
+        environment: "default",
+      });
+
+      const updated = await getScoreById({
+        projectId,
+        scoreId: existing.id,
+      });
+      expect(updated?.value).toBe(2);
+      expect(updated?.createdAt.getTime()).toBe(originalTime.getTime());
+      expect(updated?.updatedAt.getTime()).toBeGreaterThan(
+        originalTime.getTime(),
+      );
     });
   });
 

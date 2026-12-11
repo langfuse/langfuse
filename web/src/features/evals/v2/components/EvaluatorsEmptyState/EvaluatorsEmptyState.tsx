@@ -1,27 +1,21 @@
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import {
-  useIsInAppAgentLauncherVisible,
-  useInAppAiAgent,
-} from "@/src/features/in-app-agent";
-import { DETECT_TOPICS_ASSISTANT_PROMPT } from "@/src/features/evals/v2/constants/evaluatorEmptyState";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { EvaluatorsEmptyStateView } from "./components/EvaluatorsEmptyStateView/EvaluatorsEmptyStateView";
 import { prepareEvaluatorEmptyState } from "@/src/features/evals/v2/fns/templateGallery/prepareEvaluatorEmptyState";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { getTemplateSelectionAnalyticsProperties } from "@/src/features/evals/v2/fns/templateGallery/getTemplateSelectionAnalyticsProperties";
 
 export function EvaluatorsEmptyState({
+  projectId,
   onSelectTemplate,
   onBrowseLibrary,
 }: {
+  projectId: string;
   onSelectTemplate: (template: GalleryTemplate) => void;
   onBrowseLibrary: () => void;
 }) {
-  const capture = usePostHogClientCapture();
-  // Launcher visibility, not `useCanUseInAppAgent`: with org AI features off
-  // the action still shows and `openAssistant` opens the dialog that turns
-  // them on, exactly like every other assistant entry point.
-  const isAssistantLauncherVisible = useIsInAppAgentLauncherVisible();
-  const { openAssistant, submit } = useInAppAiAgent();
+  const capture = useEvalCapture();
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const emptyState = prepareEvaluatorEmptyState();
 
   const handleSelectTemplate = (template: GalleryTemplate) => {
@@ -42,34 +36,13 @@ export function EvaluatorsEmptyState({
     onSelectTemplate(template);
   };
 
-  const handleDetectTopics = () => {
-    const openedAssistant = openAssistant("evaluators_empty_state");
-    capture("evaluators:empty_state_detect_topics", {
-      openedAssistant,
-    });
-
-    // False means the enable-AI-features dialog took over; the prompt would be
-    // submitted into an assistant the user cannot reach yet.
-    if (!openedAssistant) {
-      return;
-    }
-
-    submit(DETECT_TOPICS_ASSISTANT_PROMPT, {
-      newConversation: true,
-      entryPoint: "evaluators-empty-state",
-    }).catch(() => undefined);
-  };
-
   return (
     <div className="max-h-full overflow-y-auto">
       <EvaluatorsEmptyStateView
         startingPoints={emptyState.startingPoints}
-        templateCount={emptyState.templateCount}
         docsHref={emptyState.docsHref}
+        showTarget={traceEvalsAvailable}
         onSelectTemplate={handleSelectTemplate}
-        onDetectTopics={
-          isAssistantLauncherVisible ? handleDetectTopics : undefined
-        }
         onBrowseLibrary={() => {
           capture("evaluators:empty_state_browse_library");
           capture("eval:onboarding_started", {

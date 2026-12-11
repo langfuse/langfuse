@@ -1,15 +1,15 @@
 import { singleFilterList } from "../../interfaces/filters";
-import type { ColumnDefinition } from "../../tableDefinitions";
+import type { ColumnDefinition } from "../../tableDefinitions/types";
 import {
   evalDatasetFormFilterCols,
   evalTraceTableCols,
 } from "../../tableDefinitions/tracesTable";
 import type { FilterCondition, FilterState } from "../../types";
-import {
-  eventsEvalFilterColumns,
-  experimentEvalFilterColumns,
-} from "./observationForEval";
-import { COMPATIBLE_FILTER_TYPES } from "../../server/queries/clickhouse-sql/filterTypeCompatibility";
+import type { EvalFilterDefinition } from "./filterFields";
+import { eventFilterDefinition } from "./spanFilters";
+import { experimentEvalFilterColumns } from "./experimentFilters";
+import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
+import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
   type EvalTargetObject as EvalTargetObjectType,
@@ -37,18 +37,28 @@ export type EvaluatorFilterValidationResult = {
 
 const parsedFilterSchema = singleFilterList.nullable();
 
-const getSupportedColumnsForTarget = (
+const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "experiment",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.TRACE]: "legacy trace",
+  [EvalTargetObject.DATASET]: "legacy dataset",
+};
+
+const getFilterDefinitionForTarget = (
   targetObject: EvalTargetObjectType,
-): ColumnDefinition[] => {
+): EvalFilterDefinition => {
   switch (targetObject) {
     case EvalTargetObject.TRACE:
-      return evalTraceTableCols;
+      return { columns: evalTraceTableCols };
     case EvalTargetObject.DATASET:
-      return evalDatasetFormFilterCols;
+      return { columns: evalDatasetFormFilterCols };
+    case EvalTargetObject.TRACE_TRANSCRIPT:
+      return traceTranscriptFilterDefinition;
     case EvalTargetObject.EVENT:
-      return eventsEvalFilterColumns;
+      return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:
-      return experimentEvalFilterColumns;
+      return { columns: experimentEvalFilterColumns };
   }
 };
 
@@ -67,7 +77,7 @@ export function validateEvaluatorFiltersForTarget(params: {
   targetObject: EvalTargetObjectType;
   filter: unknown;
 }): EvaluatorFilterValidationResult {
-  const columns = getSupportedColumnsForTarget(params.targetObject);
+  const definition = getFilterDefinitionForTarget(params.targetObject);
   const parsedFilter = parsedFilterSchema.safeParse(params.filter);
 
   if (!parsedFilter.success) {
@@ -91,13 +101,31 @@ export function validateEvaluatorFiltersForTarget(params: {
 
   const issues: EvaluatorFilterValidationIssue[] = filters.flatMap(
     (filter, index): EvaluatorFilterValidationIssue[] => {
-      const column = findMatchingColumnDefinition(filter.column, columns);
+      const column = findMatchingColumnDefinition(
+        filter.column,
+        definition.columns,
+      );
 
       if (!column) {
         return [
           {
             code: "unsupported_column" as const,
-            message: `Filter column "${filter.column}" is not supported for target "${params.targetObject}".`,
+            message: `Filter column "${filter.column}" is not supported on ${TARGET_LABELS[params.targetObject]} rules.`,
+            index,
+            column: filter.column,
+            filterType: filter.type,
+          },
+        ];
+      }
+
+      if (
+        definition.operators &&
+        !definition.operators[filter.type]?.includes(filter.operator)
+      ) {
+        return [
+          {
+            code: "invalid_filter_shape",
+            message: `Filter operator "${filter.operator}" is not supported on ${TARGET_LABELS[params.targetObject]} rules.`,
             index,
             column: filter.column,
             filterType: filter.type,

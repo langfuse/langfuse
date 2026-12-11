@@ -1,24 +1,30 @@
+import { cn } from "@/src/utils/tailwind";
 import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
+  EvalTargetObject,
 } from "@langfuse/shared";
-import { Plus, Sparkles } from "lucide-react";
+import { Sparkles } from "@langfuse/icons";
 
+import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Label } from "@/src/components/ui/label";
-import { SortableList } from "@/src/features/evals/v2/components/SortableList/SortableList";
+import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { DecisionModelQuestionCard } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelQuestionCard/DecisionModelQuestionCard";
 import { QUESTION_TYPE_COPY } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionTypeSelector/QuestionTypeSelector";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,
 } from "@/src/features/evals/v2/types/decisionModel";
 
-export const QUESTION_EXAMPLES: Record<
+type QuestionExamples = Record<
   DecisionModelQuestionType,
   Omit<DecisionModelQuestionDraft, "id">
-> = {
+>;
+
+const OBSERVATION_QUESTION_EXAMPLES: QuestionExamples = {
   [DecisionModelQuestionType.CHOICE]: {
     type: DecisionModelQuestionType.CHOICE,
     scoreName: "send_readiness",
@@ -48,7 +54,9 @@ export const QUESTION_EXAMPLES: Record<
     levels: [
       { description: "Calm, just stating facts" },
       { description: "Frustrated but civil" },
-      { description: "Very angry, strong language or threatening to leave" },
+      {
+        description: "Very angry, strong language or threatening to leave",
+      },
     ],
     criteria: { true: "", false: "" },
   },
@@ -59,6 +67,28 @@ export const QUESTION_EXAMPLES: Record<
     options: [],
     levels: [],
     criteria: { true: "", false: "" },
+  },
+};
+
+/** Examples only reference the starter state keys of their test target. */
+export const QUESTION_EXAMPLES: Record<
+  EvaluatorTargetObject,
+  QuestionExamples
+> = {
+  [EvalTargetObject.EVENT]: OBSERVATION_QUESTION_EXAMPLES,
+  [EvalTargetObject.TRACE_TRANSCRIPT]: {
+    [DecisionModelQuestionType.CHOICE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      instructions: "Is the last reply in `messages` ready to send?",
+    },
+    [DecisionModelQuestionType.SCORE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+      instructions: "How frustrated is the customer in `messages`?",
+    },
+    [DecisionModelQuestionType.NOUL]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
+      instructions: "Does the customer request a refund in `messages`?",
+    },
   },
 };
 
@@ -78,6 +108,7 @@ export function DecisionModelQuestionList({
   onAddExample,
   onRemove,
   onReorder,
+  examples = QUESTION_EXAMPLES[EvalTargetObject.EVENT],
 }: {
   questions: DecisionModelQuestionDraft[];
   expandedId: string | null;
@@ -89,20 +120,22 @@ export function DecisionModelQuestionList({
   onAddExample: (type: DecisionModelQuestionType) => void;
   onRemove: (id: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  examples?: QuestionExamples;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <Label className="flex items-center gap-1.5">
-        Questions
-        <InfoTooltip label="About questions">
-          Each question is one snap judgment about the state and writes one
-          score. All questions are answered in a single model call, so a second
-          or tenth question costs only its own tokens.
-        </InfoTooltip>
-        <span className="text-muted-foreground text-xs font-normal">
-          {questions.length} of {DECISION_MODEL_LIMITS.maxQuestions}
-        </span>
-      </Label>
+      <div className="text-muted-foreground flex items-baseline gap-1.5 text-sm font-bold">
+        <Label>Questions</Label>
+        <InfoHint
+          label="About questions"
+          content="Each question is one snap judgment about the state and writes one score. All questions are answered in a single model call, so a second or tenth question costs only its own tokens."
+        />
+        {questions.length > 40 ? (
+          <span className="text-xs leading-none font-normal">
+            {questions.length} of {DECISION_MODEL_LIMITS.maxQuestions}
+          </span>
+        ) : null}
+      </div>
 
       {questions.length === 0 ? (
         <div className="text-muted-foreground flex flex-col items-start gap-3 rounded-md border border-dashed p-4 text-sm">
@@ -121,9 +154,8 @@ export function DecisionModelQuestionList({
                   size="sm"
                   onClick={() => onAddExample(type)}
                 >
-                  <Sparkles className="icon-base text-icon-foreground mr-1" />
-                  {copy.label}: “
-                  {QUESTION_EXAMPLES[type].instructions.replace(/`/g, "")}”
+                  <Sparkles size="base" color="default" __rawClassName="mr-1" />
+                  {copy.label}: “{examples[type].instructions}”
                 </Button>
               );
             })}
@@ -138,10 +170,9 @@ export function DecisionModelQuestionList({
           }
           onReorder={onReorder}
           gap="md"
-          renderItem={(question, index) => (
+          renderItem={(question) => (
             <DecisionModelQuestionCard
               question={question}
-              index={index}
               stateKeys={stateKeys}
               expanded={expandedId === question.id}
               onExpandedChange={(expanded) =>
@@ -157,15 +188,14 @@ export function DecisionModelQuestionList({
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant="outline" size="sm" onClick={onAdd}>
-          <Plus className="icon-base text-icon-foreground mr-1" />
-          Add question
-        </Button>
-        <span className="text-muted-foreground text-xs">
-          Answered together in one call; extra questions add only their own
-          tokens.
-        </span>
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1.5",
+          // Flush with the question cards, which sit after the drag handle.
+          questions.length > 0 && "pl-6",
+        )}
+      >
+        <TextActionButton text="Add question" onClick={onAdd} />
       </div>
     </div>
   );

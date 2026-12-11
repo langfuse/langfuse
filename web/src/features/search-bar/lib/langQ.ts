@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 // Search-bar query language: tolerant hand-rolled lexer + recursive-descent
 // parser and the canonical serializer.
 //
@@ -7,7 +6,8 @@
 //   orExpr    := andExpr (OR andExpr)*
 //   andExpr   := unary ((AND)? unary)*            -- implicit AND on adjacency
 //   unary     := NOT unary | '-'term | '(' expr ')' | term
-//   term      := key ':' valueExpr | freeText
+//   term      := (target '.')? key ':' valueExpr | freeText
+//   target    := quotedName | hostKeyword        -- registry capability only
 //   valueExpr := ('>'|'<'|'>='|'<=') scalar | '=' scalar | globValue | '(' value (OR value)* ')'
 //   globValue := value with optional leading/trailing '*' wildcards:
 //                'v*' starts-with, '*v' ends-with, '*v*' contains, 'v' default
@@ -18,6 +18,7 @@
 // Langfuse filter contract can represent (e.g. cross-field OR) — those forms
 // are rejected with targeted messages in validate.ts, not here.
 
+import { readTargetPrefix, serializeTarget } from "./targeting";
 import type { ASTNode, CompareOp, FilterNode, Span, TextNode } from "./ast";
 import {
   canonicalKey,
@@ -25,6 +26,10 @@ import {
   operatorIssue,
   type FieldRegistry,
 } from "./fields";
+import {
+  isNumericMetadataLiteral,
+  metadataNumberLiteral,
+} from "./number-literal";
 import { NEEDS_QUOTES, quote, unquote } from "./quoting";
 
 // Re-exported for back-compat: quoting primitives now live in the shared
@@ -34,6 +39,7 @@ export type Diagnostic = {
   to: number;
   severity: "error" | "warning";
   message: string;
+  code?: "unknown-field";
 };
 
 export type ParseResult = {
@@ -51,6 +57,7 @@ export type LexToken =
   | { type: "term"; raw: string; span: Span };
 
 type Token = LexToken;
+export const MAX_QUERY_TOKENS = 1024;
 
 /**
  * The raw token stream for `input` (diagnostics discarded). The composer's
@@ -239,7 +246,14 @@ export function parseGlob(
   if (leading) core = core.slice(1);
   if (trailing) core = core.slice(0, -1);
   if (core.length === 0) return null; // lone `*` / `**` → treat as literal
-  const op: CompareOp = leading && trailing ? "~" : trailing ? "^" : "$";
+  let op: CompareOp;
+  if (leading && trailing) {
+    op = "~";
+  } else if (trailing) {
+    op = "^";
+  } else {
+    op = "$";
+  }
   return { op, core };
 }
 
@@ -262,6 +276,48 @@ function reservedTokenIssue(raw: string): string | null {
 }
 
 function parseTermNode(
+  raw: string,
+  span: Span,
+  diagnostics: Diagnostic[],
+  registry: FieldRegistry,
+): FilterNode | TextNode {
+  const prefix = readTargetPrefix(raw, registry);
+  if (!prefix) return parseUnscopedTermNode(raw, span, diagnostics, registry);
+  const fieldRaw = raw.slice(prefix.length);
+  const fieldSpan = { from: span.from + prefix.length, to: span.to };
+  const node = parseUnscopedTermNode(
+    fieldRaw,
+    fieldSpan,
+    diagnostics,
+    registry,
+  );
+  if (node.kind !== "filter") {
+    diagnostics.push({
+      ...span,
+      severity: "error",
+      message: "Incomplete targeted filter — choose a field and value",
+    });
+    return {
+      kind: "filter",
+      key: fieldRaw,
+      rawKey: fieldRaw,
+      values: [],
+      op: "=",
+      target: {
+        ...prefix.target,
+        span: { from: span.from, to: fieldSpan.from },
+      },
+      span,
+    };
+  }
+  return {
+    ...node,
+    target: { ...prefix.target, span: { from: span.from, to: fieldSpan.from } },
+    span,
+  };
+}
+
+function parseUnscopedTermNode(
   raw: string,
   span: Span,
   diagnostics: Diagnostic[],
@@ -295,6 +351,7 @@ function parseTermNode(
       to: span.from + Math.max(colon, 1),
       severity: "error",
       message: `Unknown field "${keyRaw}"`,
+      code: "unknown-field",
     });
   }
   // A dot-path key segment with grammar chars (`scores."Rouge Score"`,
@@ -304,6 +361,11 @@ function parseTermNode(
   // out as "Unknown field" above.
 
   const key = ref === null ? keyRaw : canonicalKey(ref);
+  // Quotes on a metadata equality value pick text over number matching, on
+  // views that compare metadata numbers, and only for a value that would
+  // otherwise read as a number (`:="2"`); everywhere else they only delimit.
+  const quotesMatter = (quoted: boolean, value: string | undefined) =>
+    quoted && value !== undefined && isNumericMetadataLiteral(ref, value);
 
   // Op×field validity comes from the shared table so parser, validator, and
   // adapter agree (fields.operatorIssue).
@@ -352,6 +414,26 @@ function parseTermNode(
         message: `Missing grouped value after "${keyRaw}:("`,
       });
     }
+    // A single grouped metadata value (`metadata.k:(2)`) is the same strict
+    // equality as `metadata.k:=2`, so it parses and serializes as one.
+    if (
+      ref?.type === "metadata" &&
+      group.values.length === 1 &&
+      group.valueOp === "or"
+    ) {
+      pushOpIssue("exact");
+      return {
+        kind: "filter",
+        key,
+        rawKey: keyRaw,
+        op: "exact",
+        values: group.values,
+        ...(quotesMatter(group.quoted, group.values[0])
+          ? { quoted: true }
+          : {}),
+        span,
+      };
+    }
     pushOpIssue("=", group.valueOp);
     return {
       kind: "filter",
@@ -387,6 +469,7 @@ function parseTermNode(
         rawKey: keyRaw,
         op,
         values: value.length > 0 || quoted ? [value] : [],
+        ...(op === "exact" && quotesMatter(quoted, value) ? { quoted } : {}),
         span,
       };
     }
@@ -424,6 +507,7 @@ function parseTermNode(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   for (const seg of segments) {
     const { value, quoted } = unquote(seg.text);
     // A quoted empty string ("") is an intentional empty value (e.g. a filter
@@ -437,17 +521,38 @@ function parseTermNode(
       });
       continue;
     }
+    if (quoted) anyQuoted = true;
     values.push(value);
   }
-  pushOpIssue("=");
-  return { kind: "filter", key, rawKey: keyRaw, op: "=", values, span };
+  // Metadata has no contains default: a single bare value is the same strict
+  // equality as `:=`, so it parses (and serializes) as `metadata.k:=v`.
+  const metadataEquality =
+    ref?.type === "metadata" && segments.length === 1 && values.length === 1;
+  const op: CompareOp = metadataEquality ? "exact" : "=";
+  pushOpIssue(op);
+  return {
+    kind: "filter",
+    key,
+    rawKey: keyRaw,
+    op,
+    values,
+    ...(metadataEquality && quotesMatter(anyQuoted, values[0])
+      ? { quoted: true }
+      : {}),
+    span,
+  };
 }
 
+/**
+ * The values of a `key:(a OR b)` group, how they combine, and whether any was
+ * quoted. Malformed groups (nested parens, commas, a dangling or missing
+ * separator) push a diagnostic and keep the values they could read.
+ */
 function parseGroupedValues(
   raw: string,
   offset: number,
   diagnostics: Diagnostic[],
-): { values: string[]; valueOp: "or" | "and" } {
+): { values: string[]; valueOp: "or" | "and"; quoted: boolean } {
   const innerEnd = raw.endsWith(")") ? raw.length - 1 : raw.length;
   const inner = raw.slice(1, innerEnd);
   const localDiagnostics: Diagnostic[] = [];
@@ -461,6 +566,7 @@ function parseGroupedValues(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   let valueOp: "or" | "and" = "or";
   let sawSeparator: "or" | "and" | null = null;
   let expectValue = true;
@@ -541,6 +647,7 @@ function parseGroupedValues(
             "Separate grouped values with uppercase OR or AND, not commas",
         });
       }
+      if (quoted) anyQuoted = true;
       values.push(value);
     }
     expectValue = false;
@@ -560,10 +667,12 @@ function parseGroupedValues(
     });
   }
 
-  return { values, valueOp };
+  return { values, valueOp, quoted: anyQuoted };
 }
 
 // ---- parser ----
+
+const MAX_NESTING_DEPTH = 128;
 
 export function parse(
   input: string,
@@ -571,18 +680,32 @@ export function parse(
 ): ParseResult {
   const diagnostics: Diagnostic[] = [];
   const tokens = lex(input, diagnostics);
+  if (tokens.length > MAX_QUERY_TOKENS)
+    return {
+      ast: null,
+      valid: false,
+      diagnostics: [
+        {
+          from: 0,
+          to: input.length,
+          severity: "error",
+          message: `Query has too many terms (max ${MAX_QUERY_TOKENS})`,
+        },
+      ],
+    };
   let pos = 0;
+  let nestingError: Diagnostic | undefined;
 
   const peek = (): Token | null => tokens[pos] ?? null;
   const next = (): Token | null => tokens[pos++] ?? null;
 
-  function parseOr(): ASTNode | null {
-    let left = parseAnd();
+  function parseOr(depth = 0): ASTNode | null {
+    let left = parseAnd(depth);
     while (true) {
       const t = peek();
       if (t?.type === "term" && isKeyword(t.raw) === "or") {
         next();
-        const right = parseAnd();
+        const right = parseAnd(depth);
         if (right === null) {
           diagnostics.push({
             from: t.span.from,
@@ -613,7 +736,7 @@ export function parse(
     }
   }
 
-  function parseAnd(): ASTNode | null {
+  function parseAnd(depth: number): ASTNode | null {
     const children: ASTNode[] = [];
     while (true) {
       const t = peek();
@@ -652,7 +775,46 @@ export function parse(
           continue;
         }
       }
-      const node = parseUnary();
+      const node = parseUnary(depth);
+      const suffix = peek();
+      if (
+        registry.targeting &&
+        suffix?.type === "term" &&
+        suffix.raw.startsWith("@")
+      ) {
+        let filter: FilterNode | null = null;
+        if (node?.kind === "filter") {
+          filter = node;
+        } else if (node?.kind === "not" && node.child.kind === "filter") {
+          filter = node.child;
+        }
+
+        if (filter && !node?.parenSpan && !filter.parenSpan) {
+          next();
+          if (filter.target) {
+            diagnostics.push({
+              ...suffix.span,
+              severity: "error",
+              message: "A filter can only have one experiment target",
+            });
+          }
+          const raw = suffix.raw.slice(1);
+          const decoded = unquote(raw);
+          filter.target = {
+            kind: decoded.quoted ? "name" : "keyword",
+            value: decoded.value,
+            span: suffix.span,
+          };
+          if (!decoded.value)
+            diagnostics.push({
+              ...suffix.span,
+              severity: "error",
+              message: "Missing target after @",
+            });
+          if (filter.span) filter.span.to = suffix.span.to;
+          if (node?.kind === "not" && node.span) node.span.to = suffix.span.to;
+        }
+      }
       if (node !== null) children.push(node);
     }
     if (children.length === 0) return null;
@@ -660,9 +822,18 @@ export function parse(
     return { kind: "and", children };
   }
 
-  function parseUnary(): ASTNode | null {
+  function parseUnary(depth: number): ASTNode | null {
     const t = peek();
     if (t === null) return null;
+    if (depth > MAX_NESTING_DEPTH) {
+      nestingError = {
+        ...t.span,
+        severity: "error",
+        message: `Query nesting is too deep (max ${MAX_NESTING_DEPTH} levels)`,
+      };
+      pos = tokens.length;
+      return null;
+    }
 
     if (t.type === "rparen") {
       next();
@@ -677,7 +848,7 @@ export function parse(
 
     if (t.type === "lparen") {
       next();
-      const inner = parseOr();
+      const inner = parseOr(depth + 1);
       const close = peek();
       let closedTo: number | null = null;
       if (close?.type === "rparen") {
@@ -711,7 +882,7 @@ export function parse(
     const kw = isKeyword(t.raw);
     if (kw === "not") {
       next();
-      const child = parseUnary();
+      const child = parseUnary(depth + 1);
       if (child === null) {
         diagnostics.push({
           from: t.span.from,
@@ -785,6 +956,9 @@ export function parse(
       else ast = { kind: "and", children: [ast, more] };
     }
   }
+
+  if (nestingError !== undefined)
+    return { ast: null, diagnostics: [nestingError], valid: false };
 
   // Tolerant recovery can flag the same span from more than one path (e.g. an
   // unclosed "(" caught by both the lexer and parseTermNode). Drop exact
@@ -880,6 +1054,16 @@ const OP_SYMBOL: Partial<Record<CompareOp, string>> = {
 };
 
 function serializeFilter(node: FilterNode): string {
+  const text = serializeBareFilter(node);
+  return node.target ? `${serializeTarget(node.target)}${text}` : text;
+}
+
+/**
+ * A filter without its target prefix: a grouped list `key:(a OR b)`, a glob
+ * `key:*v*`, a single value after its operator prefix `key:>=v`, or a bare
+ * comma list `key:a,b`.
+ */
+function serializeBareFilter(node: FilterNode): string {
   // Prefer the user's typed key (alias/casing) — surgery fallbacks shouldn't
   // canonicalize untouched filters.
   const key = node.rawKey ?? node.key;
@@ -901,13 +1085,36 @@ function serializeFilter(node: FilterNode): string {
     })();
     return `${key}:${wrapped}`;
   }
-  return `${key}:${OP_SYMBOL[node.op] ?? ""}${node.values.map(serializeValue).join(",")}`;
+  const prefix = OP_SYMBOL[node.op] ?? "";
+  const [only, ...rest] = node.values;
+  if (prefix !== "" && only !== undefined && rest.length === 0) {
+    return `${key}:${prefix}${serializeOperand(only, node.quoted === true)}`;
+  }
+  return `${key}:${prefix}${node.values.map(serializeValue).join(",")}`;
+}
+
+/**
+ * A single value after an operator prefix (`:=`, `:>`, …), for any field.
+ * Quoted stays quoted (`metadata.k:="2"` matches text); an unquoted number
+ * literal stays bare, `-` included.
+ */
+export function serializeOperand(value: string, quoted: boolean): string {
+  return quoted ? quote(value) : serializeMetadataValue(value);
+}
+
+/**
+ * A metadata value after `key:` or an operator prefix. A number literal stays
+ * bare even with a leading `-`: the colon or prefix already ends the operator,
+ * and quoting `-1` would turn a numeric metadata equality into a text one.
+ */
+function serializeMetadataValue(value: string): string {
+  return metadataNumberLiteral(value) !== null ? value : serializeValue(value);
 }
 
 function sameFieldOrGroup(node: ASTNode): FilterNode[] | null {
   if (node.kind !== "or") return null;
   const filters = node.children.filter(
-    (c): c is FilterNode => c.kind === "filter",
+    (c): c is FilterNode => c.kind === "filter" && !c.target,
   );
   if (filters.length !== node.children.length || filters.length < 2)
     return null;

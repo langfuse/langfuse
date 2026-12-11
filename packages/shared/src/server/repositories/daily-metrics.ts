@@ -1,4 +1,11 @@
-import { type DateTimeFilter, FilterList } from "../queries";
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
+import {
+  type DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+} from "../queries/clickhouse-sql/clickhouse-filter";
+
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { TRACE_TO_OBSERVATIONS_INTERVAL } from "./constants";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
@@ -34,8 +41,8 @@ export const generateDailyMetrics = async ({
         o.provided_model_name as model,
         count(o.id) as countObservations,
         count(distinct o.trace_id) as countTraces,
-        sum(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, o.usage_details)))) as inputUsage,
-        sum(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, o.usage_details)))) as outputUsage,
+        sum(${sumMapValuesWhereKeyContainsSql("o.usage_details", "input")}) as inputUsage,
+        sum(${sumMapValuesWhereKeyContainsSql("o.usage_details", "output")}) as outputUsage,
         sumMap(o.usage_details)['total'] as totalUsage,
         sum(coalesce(o.total_cost, 0)) as totalCost
       FROM observations o FINAL ${hasNonTimestampsFilter ? " LEFT JOIN __TRACE_TABLE__ t FINAL on o.trace_id = t.id AND o.project_id = t.project_id" : ""}

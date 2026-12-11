@@ -1,4 +1,6 @@
-import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { type FilterState } from "@langfuse/shared";
+import { type FilterBuilderColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
@@ -9,7 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import { InlineFilterBuilder } from "@/src/features/filters";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type ModernSessionFilterDialogViewActions =
   | { type: "none" }
@@ -27,8 +30,7 @@ export type ModernSessionFilterDialogViewActions =
 
 type ModernSessionFilterDialogContentProps = {
   initialFilters: FilterState;
-  filterColumns: ColumnDefinition[];
-  filterColumnsWithCustomSelect: string[];
+  filterColumns: FilterBuilderColumn[];
   viewActions: ModernSessionFilterDialogViewActions;
   onCancel: () => void;
   onApplyFilters: (filters: FilterState) => void;
@@ -37,7 +39,6 @@ type ModernSessionFilterDialogContentProps = {
 export function ModernSessionFilterDialogContent({
   initialFilters,
   filterColumns,
-  filterColumnsWithCustomSelect,
   viewActions,
   onCancel,
   onApplyFilters,
@@ -50,12 +51,13 @@ export function ModernSessionFilterDialogContent({
         <DialogTitle>Filter observations</DialogTitle>
       </DialogHeader>
       <DialogBody className="overflow-y-auto">
-        <InlineFilterBuilder
-          columns={filterColumns}
-          filterState={filters}
-          onChange={setFilters}
-          columnsWithCustomSelect={filterColumnsWithCustomSelect}
-        />
+        <ScopedPopoverLayer>
+          <FilterBuilderEditor
+            columns={filterColumns}
+            value={filters}
+            onChange={setFilters}
+          />
+        </ScopedPopoverLayer>
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>

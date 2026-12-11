@@ -1,8 +1,7 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { numberFormatter } from "@/src/utils/numbers";
 import {
   createTableColumn,
@@ -32,7 +31,7 @@ export function createNumberTableColumn<
     context: CellContext<TData, TValue | null | undefined>,
   ) => TValue | { type: "loading" } | undefined;
 }) {
-  const loadingCell = <Skeleton className="h-4 w-1/2" />;
+  const loadingCell = <SkeletonText length={8} />;
 
   return createTableColumn<TData, TValue>({
     ...options,

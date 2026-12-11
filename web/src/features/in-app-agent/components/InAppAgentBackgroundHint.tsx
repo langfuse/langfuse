@@ -1,6 +1,6 @@
-import { BotMessageSquare, Minus } from "lucide-react";
+import { Minus } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 
-import { Button } from "@/src/components/ui/button";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
 
@@ -17,30 +17,17 @@ export function InAppAgentBackgroundHint({
 }) {
   return (
     <InAppAgentNotice
-      icon={
-        <BotMessageSquare aria-hidden="true" className="icon-sm shrink-0" />
-      }
+      icon={HaloMark}
       isExpanded={isExpanded}
       role="status"
       tone="neutral"
-      action={
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label="Minimize assistant"
-          className="-my-0.5 h-5 shrink-0 gap-1 px-1"
-          onClick={onMinimize}
-        >
-          <Minus className="icon-base text-icon-foreground" />
-          <span className="hidden md:inline-flex">
-            <KeyboardShortcut variant="subtle" keys={["Mod", "I"]} />
-          </span>
-        </Button>
-      }
+      actions={[{ text: "Minimize", icon: Minus, onClick: onMinimize }]}
     >
       I keep running in the background. Feel free to minimize, I&apos;ll notify
-      you when I&apos;m done or need you.
+      you when I&apos;m done or need you.{" "}
+      <span className="hidden align-middle md:inline-flex">
+        <KeyboardShortcut variant="subtle" keys={["Mod", "I"]} />
+      </span>
     </InAppAgentNotice>
   );
 }

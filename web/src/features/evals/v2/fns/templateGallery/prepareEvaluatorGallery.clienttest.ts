@@ -18,13 +18,12 @@ describe("prepareEvaluatorGallery", () => {
       search: "",
     });
 
-    expect(gallery.navigationItems[0]).toMatchObject({
+    expect(gallery.navigationItems.at(-1)).toMatchObject({
       key: "custom",
       count: 12,
     });
-    expect(gallery.sections[0]?.totalCount).toBe(12);
+    expect(gallery.sections.at(-1)?.totalCount).toBe(12);
     expect(gallery.sections.map(({ key }) => key)).toEqual([
-      "custom",
       "recommended",
       "conversation",
       "quality",
@@ -32,6 +31,7 @@ describe("prepareEvaluatorGallery", () => {
       "retrieval",
       "safety",
       "coding-agents",
+      "custom",
     ]);
 
     const recommendedSection = gallery.sections.find(
@@ -43,7 +43,7 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "topic-decision-model",
-      "out-of-scope-request",
+      "conversation-signals",
       "quality-criterion",
     ]);
     const conversationSection = gallery.sections.find(
@@ -55,13 +55,51 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "chat-intent",
+      "conversation-signals",
       "out-of-scope-request",
       "user-disagreement",
       "all-caps",
       "user-distress",
-      "out-of-scope-decision-model",
       "frustration-decision-model",
-      "conversation-signals",
+    ]);
+    const qualitySection = gallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      qualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+    ]);
+
+    const traceGallery = prepareEvaluatorGallery({
+      customTemplates: [customTemplate],
+      customTemplateCount: 12,
+      search: "",
+      traceEvalsAvailable: true,
+    });
+    const traceQualitySection = traceGallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      traceQualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+      "required-tools",
+      "tool-call-order",
     ]);
   });
 
@@ -69,13 +107,13 @@ describe("prepareEvaluatorGallery", () => {
     const gallery = prepareEvaluatorGallery({
       customTemplates: [customTemplate],
       customTemplateCount: 0,
+      hasCustomTemplates: true,
       search: "grounded",
     });
 
     expect(
       gallery.navigationItems.map(({ key, count }) => ({ key, count })),
     ).toEqual([
-      { key: "custom", count: 0 },
       { key: "recommended", count: 0 },
       { key: "conversation", count: 0 },
       { key: "quality", count: 0 },
@@ -83,13 +121,18 @@ describe("prepareEvaluatorGallery", () => {
       { key: "retrieval", count: 1 },
       { key: "safety", count: 0 },
       { key: "coding-agents", count: 0 },
+      { key: "custom", count: 0 },
     ]);
-    expect(gallery.sections).toHaveLength(1);
-    expect(gallery.sections[0]?.templates).toEqual([
-      expect.objectContaining({
-        source: "managed",
-        key: "answer-groundedness",
-      }),
+    expect(
+      gallery.sections.map(({ key, templates }) => ({
+        key,
+        templates: templates.map((template) =>
+          template.source === "managed" ? template.key : template.id,
+        ),
+      })),
+    ).toEqual([
+      { key: "retrieval", templates: ["groundedness"] },
+      { key: "custom", templates: [] },
     ]);
   });
 });

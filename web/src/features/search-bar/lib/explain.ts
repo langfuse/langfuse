@@ -21,6 +21,7 @@ import {
   type FieldRegistry,
 } from "./fields";
 import { parse } from "./langQ";
+import { numericMetadataEquality } from "./number-literal";
 
 export type TokenExplanation = {
   /** Bold lead-in: the field this token filters on. */
@@ -71,6 +72,8 @@ function subjectOf(ref: FieldRef): string {
       return ref.field.label;
     case "metadata":
       return `Metadata ${quote(ref.key)}`;
+    case "keyedOptions":
+      return `${ref.namespace[0]!.toUpperCase()}${ref.namespace.slice(1)} ${quote(ref.key)}`;
     case "scores":
       return ref.level === "trace"
         ? `Trace score ${quote(ref.key)}`
@@ -120,7 +123,7 @@ function defaultOpPredicate(ref: FieldRef, seg: FilterSegment): string {
       ? `is not exactly ${joinValues(values, "or")}`
       : `is exactly ${joinValues(values, "or")}`;
   }
-  if (ref.type === "scores") {
+  if (ref.type === "scores" || ref.type === "keyedOptions") {
     if (negated)
       return many
         ? `is none of ${commaList(values)}`
@@ -153,6 +156,11 @@ function defaultOpPredicate(ref: FieldRef, seg: FilterSegment): string {
   return `is ${exactly}${joinValues(values, "or")}`;
 }
 
+/**
+ * The predicate half of a token's explanation: a comparison, number
+ * equality (a number field or numeric metadata), a string operator, or the
+ * `=` default of the field's sync mode.
+ */
 function predicateOf(ref: FieldRef, seg: FilterSegment): string {
   const { op, values, negated } = seg;
 
@@ -164,6 +172,15 @@ function predicateOf(ref: FieldRef, seg: FilterSegment): string {
   if (ref.type === "field" && ref.field.kind === "number") {
     const value = amount(values[0] ?? "", ref.field);
     return negated ? `is not ${value}` : `is ${value}`;
+  }
+
+  // Metadata equality the adapter lowers to a number (see lowerMetadata):
+  // an unquoted literal reads as a number, so `:=2` and `:="2"` differ.
+  if (numericMetadataEquality(ref, seg) !== null) {
+    const value = values[0] ?? "";
+    return negated
+      ? `does not equal ${value} (number)`
+      : `equals ${value} (number)`;
   }
 
   switch (op) {

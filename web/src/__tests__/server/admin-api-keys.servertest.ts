@@ -5,8 +5,8 @@ import { createMocks } from "node-mocks-http";
 import { env } from "@/src/env.mjs";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import {
-  API_KEY_CACHE_PATTERN,
-  createApiKeyCacheKey,
+  AUTHZ_CONTEXT_CACHE_PATTERN,
+  createAuthzContextCacheKey,
   redis,
 } from "@langfuse/shared/src/server";
 import handler from "../../pages/api/admin/api-keys";
@@ -51,13 +51,19 @@ describe("Admin API keys route", () => {
   beforeEach(async () => {
     const redisClient = getRedisClient();
     await ensureRedisReady(redisClient);
-    await clearRedisKeysByPatternSafely(redisClient, API_KEY_CACHE_PATTERN);
+    await clearRedisKeysByPatternSafely(
+      redisClient,
+      AUTHZ_CONTEXT_CACHE_PATTERN,
+    );
     await clearRedisKeysByPatternSafely(redisClient, "other-cache:*");
   });
 
   afterEach(async () => {
     const redisClient = getRedisClient();
-    await clearRedisKeysByPatternSafely(redisClient, API_KEY_CACHE_PATTERN);
+    await clearRedisKeysByPatternSafely(
+      redisClient,
+      AUTHZ_CONTEXT_CACHE_PATTERN,
+    );
     await clearRedisKeysByPatternSafely(redisClient, "other-cache:*");
   });
 
@@ -73,15 +79,17 @@ describe("Admin API keys route", () => {
 
   it("invalidates all cached API keys without deleting other redis entries", async () => {
     const redisClient = getRedisClient();
-    const existingApiKeyCacheKey = createApiKeyCacheKey("existing-key");
-    const missingApiKeyCacheKey = createApiKeyCacheKey("missing-key");
-
-    await setRedisValue(redisClient, existingApiKeyCacheKey, "cached-api-key");
-    await setRedisValue(
-      redisClient,
-      missingApiKeyCacheKey,
-      '"api-key-non-existent"',
+    const basicApiKeyCacheKey = createAuthzContextCacheKey(
+      "basic",
+      "existing-key",
     );
+    const bearerApiKeyCacheKey = createAuthzContextCacheKey(
+      "bearer",
+      "existing-key",
+    );
+
+    await setRedisValue(redisClient, basicApiKeyCacheKey, "cached-context");
+    await setRedisValue(redisClient, bearerApiKeyCacheKey, "cached-context");
     await setRedisValue(redisClient, "other-cache:existing-key", "untouched");
 
     const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
@@ -95,7 +103,7 @@ describe("Admin API keys route", () => {
     });
 
     const otherClient = createRedisTestClient({ keyPrefix: "" });
-    const otherApiKey = createApiKeyCacheKey(randomUUID());
+    const otherApiKey = createAuthzContextCacheKey("basic", randomUUID());
     try {
       await setRedisValue(otherClient, otherApiKey, "other-suite");
       await handler(req, res);
@@ -108,12 +116,8 @@ describe("Admin API keys route", () => {
         invalidatedCount: expect.any(Number),
       });
       expect(responseBody.invalidatedCount).toBeGreaterThanOrEqual(2);
-      expect(
-        await getRedisValue(redisClient, existingApiKeyCacheKey),
-      ).toBeNull();
-      expect(
-        await getRedisValue(redisClient, missingApiKeyCacheKey),
-      ).toBeNull();
+      expect(await getRedisValue(redisClient, basicApiKeyCacheKey)).toBeNull();
+      expect(await getRedisValue(redisClient, bearerApiKeyCacheKey)).toBeNull();
       expect(await getRedisValue(redisClient, "other-cache:existing-key")).toBe(
         "untouched",
       );

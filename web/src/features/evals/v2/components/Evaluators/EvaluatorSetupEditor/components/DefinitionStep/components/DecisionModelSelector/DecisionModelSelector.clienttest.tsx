@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { DecisionModelSelector } from "./DecisionModelSelector";
 
 const connection = vi.hoisted(() => ({
@@ -14,7 +15,7 @@ const connection = vi.hoisted(() => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     llmApiKey: {
-      all: {
+      effective: {
         useQuery: () => ({ isSuccess: true, data: { data: [connection] } }),
       },
     },
@@ -34,6 +35,8 @@ describe("DecisionModelSelector", () => {
   });
 
   beforeEach(() => {
+    connection.provider = "jev";
+    connection.adapter = "typesafe";
     connection.withDefaultModels = true;
     connection.customModels = [];
   });
@@ -47,16 +50,40 @@ describe("DecisionModelSelector", () => {
     store.getState().actions.selectModel({ provider: "jev", model });
 
     render(
-      <DecisionModelSelector
-        projectId="project"
-        store={store}
-        onConfigureProviders={vi.fn()}
-      />,
+      <EvaluatorSetupStoreProvider store={store}>
+        <DecisionModelSelector
+          projectId="project"
+          onConfigureProviders={vi.fn()}
+        />
+      </EvaluatorSetupStoreProvider>,
       { wrapper: LayerProvider },
     );
 
-    return screen.getByRole("combobox", { name: "Decision model" });
+    return screen.getByRole("button");
   };
+
+  it("selects gpt-6-luna when nothing is selected and the connection offers it", () => {
+    connection.provider = "openai";
+    connection.adapter = "openai";
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+
+    render(
+      <EvaluatorSetupStoreProvider store={store}>
+        <DecisionModelSelector
+          projectId="project"
+          onConfigureProviders={vi.fn()}
+        />
+      </EvaluatorSetupStoreProvider>,
+      { wrapper: LayerProvider },
+    );
+
+    expect(screen.getByRole("button")).toHaveTextContent("openai / gpt-6-luna");
+    expect(store.getState().selectedModel).toBeNull();
+  });
 
   it.each([
     ["lists only default models", true],
@@ -67,7 +94,7 @@ describe("DecisionModelSelector", () => {
       connection.withDefaultModels = withDefaultModels;
 
       expect(renderWithSelectedModel("jev-1.13.0")).toHaveTextContent(
-        "jev: jev-1.13.0",
+        "jev / jev-1.13.0",
       );
     },
   );
@@ -84,8 +111,18 @@ describe("DecisionModelSelector", () => {
       connection.customModels = customModels;
 
       expect(renderWithSelectedModel("jev-latest").textContent).toBe(
-        "jev: jev-latest",
+        "jev / jev-latest",
       );
     },
   );
+
+  it("explains when the evaluator's connection cannot run decision models", () => {
+    connection.adapter = "anthropic";
+
+    renderWithSelectedModel("claude-sonnet-5");
+
+    expect(
+      screen.getByText(/"jev" is not a decision-model connection/),
+    ).toBeInTheDocument();
+  });
 });

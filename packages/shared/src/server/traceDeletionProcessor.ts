@@ -39,16 +39,15 @@ export async function traceDeletionProcessor(
     return;
   }
 
-  const logActor = env.LANGFUSE_LOG_DELETION_ACTORS === "true" && actor;
   logger.info(
     `Processing trace deletion for ${traceIds.length} traces in project ${projectId}${
-      logActor ? ` requested by ${formatActor(logActor)}` : ""
+      actor ? ` requested by ${formatActor(actor)}` : ""
     }`,
     {
       projectId,
       traceIds,
       delayMs,
-      actor: logActor ? getActorLogMetadata(logActor) : undefined,
+      actor: getActorLogMetadata(actor),
     },
   );
 

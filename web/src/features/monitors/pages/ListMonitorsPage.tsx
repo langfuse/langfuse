@@ -1,17 +1,16 @@
-/* eslint-disable no-nested-ternary */
-import { PlusIcon } from "lucide-react";
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
+import { PlusIcon } from "@langfuse/icons";
 
-import { ActionButton } from "@/src/components/ActionButton";
-import Page from "@/src/components/layouts/page";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
+import Page from "@/src/components/layouts/Page";
 import { DataTableControlsProvider } from "@/src/components/table/data-table-controls";
 import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
-import { AutomationButton } from "@/src/features/automations";
-import { useEntitlementLimit } from "@/src/features/entitlements";
-import { monitorFilterConfig } from "@/src/features/filters";
+import { AutomationButton } from "@/src/features/automations/components/AutomationButton";
+import { monitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
 import { MonitorsOnboarding } from "@/src/features/monitors/components/MonitorsOnboarding";
 import { MonitorsTable } from "@/src/features/monitors/components/MonitorsTable";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api } from "@/src/utils/api";
 
@@ -76,9 +75,6 @@ const MainPage = ({ projectId }: { projectId: string }) => {
     scope: "alerts:CUD",
   });
 
-  /** monitorEntitlementLimit is the limit of the number of monitors that can be created for this org  */
-  const monitorEntitlementLimit = useEntitlementLimit("monitor-count");
-
   /** monitorCountQuery returns the total number of monitors created for this org */
   const monitorCountQuery = api.monitors.count.useQuery(
     { projectId: projectId },
@@ -100,27 +96,19 @@ const MainPage = ({ projectId }: { projectId: string }) => {
                   layout. */}
               <FilterToggleButton className="md:hidden" />
               <AutomationButton projectId={projectId} />
-              <ActionButton
+              <LockedActionButton
+                lock="alerts"
+                showUsage
                 icon={
-                  <PlusIcon
-                    className="icon-base text-icon-foreground"
-                    aria-hidden="true"
-                  />
+                  <PlusIcon size="base" color="default" aria-hidden="true" />
                 }
                 hasAccess={hasCUDAccess}
-                usageLimit={
-                  typeof monitorEntitlementLimit === "number"
-                    ? {
-                        current: monitorCountQuery.data?.count,
-                        max: monitorEntitlementLimit,
-                      }
-                    : undefined
-                }
+                used={monitorCountQuery.data?.count}
                 href={`/project/${projectId}/alerts/new`}
                 variant="default"
               >
                 New Alert
-              </ActionButton>
+              </LockedActionButton>
             </>
           ),
         }}

@@ -1,14 +1,16 @@
 /* eslint-disable no-nested-ternary */
+import type { Session } from "next-auth";
+import { hasInternalAccess } from "@langfuse/shared";
 import {
   availableFlags,
-  featurePreviewFlags,
+  defaultOnFeaturePreviewFlags,
   filterFeaturePreviewFlags,
   isRestrictedFlag,
   isInternalFlag,
   isFeaturePreviewFlag,
-  isOrganizationOnlyFeaturePreviewFlag,
   isFeaturePreviewAvailable,
-  isAdminOnlyFeaturePreviewFlag,
+  isInternalFeaturePreviewFlag,
+  INTERNAL_FEATURE_FLAG,
   type FeaturePreviewAvailabilityContext,
   type UserFeatureFlag,
 } from "./available-flags";
@@ -17,37 +19,22 @@ import { type Flags } from "./types";
 export const getFeaturePreviewOptOutFlag = (flag: UserFeatureFlag) =>
   `feature-preview:${flag}:disabled`;
 
-/**
- * Langfuse admins and deployments with experimental features enabled see
- * internal surfaces. Client and server gates share this rule.
- */
-export const hasInternalAccess = ({
-  isAdmin,
-  isExperimentalFeaturesEnabled,
-}: {
-  isAdmin: boolean;
-  isExperimentalFeaturesEnabled: boolean;
-}) => isExperimentalFeaturesEnabled || isAdmin;
+export { hasInternalAccess };
 
-const receivesFeaturePreviewsByDefault = (email: string | null | undefined) => {
-  const normalizedEmail = email?.toLowerCase();
-  return (
-    normalizedEmail?.endsWith("@langfuse.com") === true ||
-    normalizedEmail?.endsWith("@clickhouse.com") === true
-  );
-};
+export const isInternalViewEnabled = (session: Session | null | undefined) =>
+  hasInternalAccess({
+    email: session?.user?.email,
+    isExperimentalFeaturesEnabled:
+      session?.environment?.enableExperimentalFeatures === true,
+  }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
 export const parseFlags = (
   dbFlags: string[],
   context: FeaturePreviewAvailabilityContext & {
-    email: string | null | undefined;
     aiGatewayEnabled?: boolean;
   },
 ): Flags => {
   const parsedFlags = {} as Flags;
-  const enableFeaturePreviewsByDefault = receivesFeaturePreviewsByDefault(
-    context.email,
-  );
 
   availableFlags.forEach((flag) => {
     if (isRestrictedFlag(flag)) {
@@ -62,15 +49,7 @@ export const parseFlags = (
     }
 
     if (
-      isFeaturePreviewFlag(flag) &&
-      isOrganizationOnlyFeaturePreviewFlag(flag)
-    ) {
-      parsedFlags[flag] = false;
-      return;
-    }
-
-    if (
-      (isFeaturePreviewFlag(flag) || isAdminOnlyFeaturePreviewFlag(flag)) &&
+      (isFeaturePreviewFlag(flag) || isInternalFeaturePreviewFlag(flag)) &&
       dbFlags.includes(getFeaturePreviewOptOutFlag(flag))
     ) {
       parsedFlags[flag] = false;
@@ -78,9 +57,13 @@ export const parseFlags = (
     }
 
     if (
-      enableFeaturePreviewsByDefault &&
+      defaultOnFeaturePreviewFlags.some(
+        (defaultFlag) => defaultFlag === flag,
+      ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context)
+      isFeaturePreviewAvailable(flag, context) &&
+      (flag !== "unifiedTraceSessionView" ||
+        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
     ) {
       parsedFlags[flag] = true;
       return;
@@ -89,8 +72,8 @@ export const parseFlags = (
     parsedFlags[flag] = dbFlags.includes(flag);
   });
 
-  if (!parsedFlags.modernSession) {
-    parsedFlags.sessionTimeline = false;
+  if (!parsedFlags.sessionViewV2) {
+    parsedFlags.sessionViewV2Timeline = false;
   }
 
   return parsedFlags;
@@ -100,19 +83,19 @@ export const parseFlagsWithOrganizationDefaults = (
   dbFlags: string[],
   organizationDefaults: string[],
   context: FeaturePreviewAvailabilityContext & {
-    email: string | null | undefined;
     aiGatewayEnabled?: boolean;
   },
 ): Flags => {
   const featurePreviewDefaults =
     filterFeaturePreviewFlags(organizationDefaults);
 
-  const flags = parseFlags(dbFlags.concat(featurePreviewDefaults), context);
-  for (const flag of featurePreviewFlags) {
-    if (isOrganizationOnlyFeaturePreviewFlag(flag)) {
-      flags[flag] = featurePreviewDefaults.includes(flag);
-    }
-  }
+  const organizationOptOuts = defaultOnFeaturePreviewFlags
+    .map(getFeaturePreviewOptOutFlag)
+    .filter((flag) => organizationDefaults.includes(flag));
+  const flags = parseFlags(
+    dbFlags.concat(featurePreviewDefaults, organizationOptOuts),
+    context,
+  );
   return flags;
 };
 

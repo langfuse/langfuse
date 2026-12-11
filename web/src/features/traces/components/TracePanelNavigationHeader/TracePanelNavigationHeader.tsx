@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 /**
  * NavigationHeader - Responsive search and controls for the navigation panel
  *
@@ -11,16 +11,12 @@
  * input so focus and the current query survive panel resizing.
  */
 
-import { useSearch } from "@/src/features/traces/contexts/SearchContext";
-import { useSelection } from "@/src/features/traces/contexts/SelectionContext";
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
-import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataContext";
+import { useSearch } from "@/src/features/traces/contexts/SearchProvider";
+import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
+import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
 import { type GraphUnavailableReason } from "@/src/features/traces/fns/graphAvailability";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Command, CommandInput } from "@/src/components/ui/command";
 import { Button } from "@/src/components/ui/button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -29,7 +25,7 @@ import {
   FoldVertical,
   UnfoldVertical,
   MoreVertical,
-} from "lucide-react";
+} from "@langfuse/icons";
 import {
   DropdownMenu,
   DropdownMenuController,
@@ -49,7 +45,7 @@ import {
 } from "../TraceSettingsDropdown";
 import { TracePanelNavigationButton } from "./components/TracePanelNavigationButton";
 import { useDesktopLayoutContextOptional } from "../TraceLayoutDesktop";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 import { useElementSize } from "@/src/hooks/useElementSize";
 
@@ -58,13 +54,54 @@ interface TracePanelNavigationHeaderProps {
   onTogglePanel: () => void;
 }
 
-export function TracePanelNavigationHeader(
-  props: TracePanelNavigationHeaderProps,
-) {
+export function TracePanelNavigationHeader({
+  isLoading = false,
+  ...props
+}: TracePanelNavigationHeaderProps & { isLoading?: boolean }) {
   if (props.isPanelCollapsed) {
     return <TracePanelNavigationHeaderCollapsed {...props} />;
   }
+  if (isLoading) {
+    return <TracePanelNavigationHeaderLoading {...props} />;
+  }
   return <TracePanelNavigationHeaderExpanded {...props} />;
+}
+
+const frameClassName =
+  "h-auto shrink-0 overflow-hidden rounded-none border-b bg-transparent";
+const gridClassName =
+  "grid min-h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center py-1 pr-3 pl-1 @max-[299px]/navheader:min-h-0 @max-[299px]/navheader:gap-y-1 @max-[299px]/navheader:pt-1 @max-[299px]/navheader:pb-1.5";
+const toggleSlotClassName =
+  "col-start-1 row-start-1 flex flex-row items-center p-0.5";
+const toolsSlotClassName =
+  "col-start-3 row-start-1 flex shrink-0 flex-row items-center gap-0.5";
+
+/** Same frame and toggle; search, tools and the view switch as placeholders. */
+function TracePanelNavigationHeaderLoading({
+  isPanelCollapsed,
+  onTogglePanel,
+}: TracePanelNavigationHeaderProps) {
+  return (
+    <Command className={frameClassName}>
+      <div className="@container/navheader">
+        <div className={gridClassName}>
+          <div className={toggleSlotClassName}>
+            <TracePanelNavigationButton
+              isPanelCollapsed={isPanelCollapsed}
+              onTogglePanel={onTogglePanel}
+            />
+          </div>
+          <div className="col-start-2 row-start-1 flex h-7 min-w-0 items-center px-2">
+            <div className="bg-skeleton h-3 w-16 rounded-md" />
+          </div>
+          <div className={toolsSlotClassName}>
+            <div className="bg-skeleton size-7 rounded-md" />
+            <div className="bg-skeleton ml-2 h-7 w-56 rounded-md" />
+          </div>
+        </div>
+      </div>
+    </Command>
+  );
 }
 
 function TracePanelNavigationHeaderCollapsed({
@@ -176,9 +213,9 @@ function TracePanelNavigationHeaderExpanded({
     <>
       <DropdownMenuItem onSelect={handleToggleTreeNodes}>
         {isEverythingCollapsed ? (
-          <UnfoldVertical className="icon-base text-icon-foreground mr-2" />
+          <UnfoldVertical size="base" color="default" __rawClassName="mr-2" />
         ) : (
-          <FoldVertical className="icon-base text-icon-foreground mr-2" />
+          <FoldVertical size="base" color="default" __rawClassName="mr-2" />
         )}
         {isEverythingCollapsed ? "Expand all" : "Collapse all"}
       </DropdownMenuItem>
@@ -190,14 +227,15 @@ function TracePanelNavigationHeaderExpanded({
     <div
       key="search"
       className={cn(
-        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-ring @max-[299px]/navheader:focus-within:ring-ring/30 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-2 @max-[299px]/navheader:[&>div]:p-0",
+        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-foreground/40 @max-[299px]/navheader:focus-within:ring-foreground/10 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-3 @max-[299px]/navheader:[&>div]:p-0",
         isDetailPanelCollapsed && "pl-1",
       )}
     >
       <CommandInput
         showBorder={false}
+        variant="toolbar"
         placeholder="Search"
-        className="@max-[299px]/navheader:placeholder:text-muted-foreground placeholder:text-muted-foreground h-7 min-w-0 border-0 pr-0 text-xs placeholder:font-mono focus:ring-0 @max-[299px]/navheader:h-[1.625rem]"
+        className="@max-[299px]/navheader:placeholder:text-muted-foreground min-w-0 border-0 pr-0 focus:ring-0 @max-[299px]/navheader:h-[1.625rem]"
         value={searchInputValue}
         onValueChange={setSearchInputValue}
         onKeyDown={handleSearchKeyDown}
@@ -206,20 +244,17 @@ function TracePanelNavigationHeaderExpanded({
   );
 
   return (
-    <Command className="h-auto shrink-0 overflow-hidden rounded-none border-b bg-transparent">
+    <Command className={frameClassName}>
       {/* Container queries keep the primary view switch visible for as long as
           it fits. Search moves below the controls before that switch collapses,
           and remains the same input across every layout. */}
       <div ref={headerContainerRef} className="@container/navheader">
-        <div className="grid min-h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center py-1 pr-3 pl-1 @max-[299px]/navheader:min-h-0 @max-[299px]/navheader:gap-y-1 @max-[299px]/navheader:pt-1 @max-[299px]/navheader:pb-1.5">
+        <div className={gridClassName}>
           {/* Panel Toggle Button; special p-0.5 offset to pixel align with closed
               version. Hidden while the detail panel is closed (nothing useful to
               collapse the full-width tree/timeline into). */}
           {!isDetailPanelCollapsed && (
-            <div
-              key="toggle"
-              className="col-start-1 row-start-1 flex flex-row items-center p-0.5"
-            >
+            <div key="toggle" className={toggleSlotClassName}>
               <TracePanelNavigationButton
                 isPanelCollapsed={isPanelCollapsed}
                 onTogglePanel={onTogglePanel}
@@ -230,10 +265,7 @@ function TracePanelNavigationHeaderExpanded({
               The keyed element is moved rather than duplicated, preserving its
               value and focus across panel resizing. */}
           {!isSearchWrapped ? searchControl : null}
-          <div
-            key="tools"
-            className="col-start-3 row-start-1 flex shrink-0 flex-row items-center gap-0.5"
-          >
+          <div key="tools" className={toolsSlotClassName}>
             {/* Minor tools — inline when the panel is wide enough. */}
             <div className="hidden flex-row items-center gap-0.5 @min-[510px]/navheader:flex">
               <Button
@@ -244,9 +276,9 @@ function TracePanelNavigationHeaderExpanded({
                 className="h-7 w-7"
               >
                 {isEverythingCollapsed ? (
-                  <UnfoldVertical className="icon-base text-icon-foreground" />
+                  <UnfoldVertical size="base" color="default" />
                 ) : (
-                  <FoldVertical className="icon-base text-icon-foreground" />
+                  <FoldVertical size="base" color="default" />
                 )}
               </Button>
 
@@ -263,7 +295,7 @@ function TracePanelNavigationHeaderExpanded({
                     aria-label="More options"
                     className="h-7 w-7"
                   >
-                    <MoreVertical className="icon-base text-icon-foreground" />
+                    <MoreVertical size="base" color="default" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="center" className="w-64">
@@ -321,8 +353,10 @@ function TracePanelNavigationHeaderExpanded({
                     >
                       {TRACE_VIEW_LABELS[activeView]}
                       <ChevronDown
-                        className={cn(
-                          "text-foreground-tertiary icon-base transition-transform",
+                        size="base"
+                        color="tertiary"
+                        __rawClassName={cn(
+                          "transition-transform",
                           isOpen && "rotate-180",
                         )}
                       />
@@ -372,23 +406,23 @@ function ViewModeSwitch({
       value={activeView}
       onValueChange={(value) => onSelect(value as TraceViewMode)}
     >
-      <Tabs.List size="md" aria-label="Trace view">
+      <Tabs.List variant="inset" size="md" aria-label="Trace view">
         <Tabs.Trigger value="tree" label="Tree" />
         {/* One Timeline. What it IS depends on the Compact Timeline feature
             preview — see TracePanelNavigation — rather than on a third segment
             the user has to understand. */}
         <Tabs.Trigger value="timeline" label="Timeline" />
         {graphDisabledReason ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <Tooltip label={graphDisabledReason}>
+            {({ getTriggerProps }) => (
               <span
+                {...getTriggerProps()}
                 tabIndex={0}
                 className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <Tabs.Trigger value="graph" disabled label="Graph" />
               </span>
-            </TooltipTrigger>
-            <TooltipContent>{graphDisabledReason}</TooltipContent>
+            )}
           </Tooltip>
         ) : (
           <Tabs.Trigger value="graph" label="Graph" />

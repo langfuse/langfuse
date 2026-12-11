@@ -21,6 +21,7 @@ import {
   EvalTemplateType,
   JobConfigState,
   normalizeEvaluationRuleTarget,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import Decimal from "decimal.js";
 import {
@@ -134,7 +135,7 @@ async function processActionChunk(
         break;
 
       case "score-delete":
-        if (sharedEnv.LANGFUSE_LOG_DELETION_ACTORS === "true") {
+        if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
           logger.info(
             `Batch deleting ${chunkIds.length} scores in project ${projectId} requested by user ${userId ?? "unknown"}`,
             { projectId, scoreIds: chunkIds, actorType: "USER", userId },
@@ -144,7 +145,7 @@ async function processActionChunk(
         break;
 
       case "dataset-delete":
-        if (sharedEnv.LANGFUSE_LOG_DELETION_ACTORS === "true") {
+        if (sharedEnv.LANGFUSE_LOG_AUDIT_EVENTS === "true") {
           logger.info(
             `Batch deleting ${chunkIds.length} datasets in project ${projectId} requested by user ${userId ?? "unknown"}`,
             { projectId, datasetIds: chunkIds, actorType: "USER", userId },
@@ -614,9 +615,7 @@ export const handleBatchActionJob = async (
           ...rule,
           ruleId: rule.id,
           ...normalizeEvaluationRuleTarget({
-            targetObject: rule.targetObject as
-              | typeof EvalTargetObject.EVENT
-              | typeof EvalTargetObject.EXPERIMENT,
+            targetObject: rule.targetObject as ObservationEvalTargetObject,
             filter: [],
           }),
           sampling: new Decimal(sampling),
@@ -624,7 +623,7 @@ export const handleBatchActionJob = async (
       }
     } catch (error) {
       await prisma.batchAction.update({
-        where: { id: batchActionId },
+        where: { id: batchActionId, projectId },
         data: {
           status: BatchActionStatus.Failed,
           finishedAt: new Date(),
@@ -646,24 +645,24 @@ export const handleBatchActionJob = async (
       filter: convertDatesInFiltersFromStrings(query.filter ?? []),
     });
 
-    const dbReadStream = await getEventsStreamForEval({
-      projectId,
-      cutoffCreatedAt: new Date(cutoffCreatedAt),
-      filter,
-      searchQuery: query.searchQuery ?? undefined,
-      searchType: query.searchType ?? ["id", "content"],
-      rowLimit: Math.min(
-        rowLimit,
-        env.LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT,
-      ),
-    });
-
     await processBatchedObservationEval({
       projectId,
       batchActionId,
       evaluators,
       evaluatorLabels,
-      observationStream: dbReadStream,
+      rowLimit: Math.min(
+        rowLimit,
+        env.LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT,
+      ),
+      openObservationStream: (resume) =>
+        getEventsStreamForEval({
+          projectId,
+          cutoffCreatedAt: new Date(cutoffCreatedAt),
+          filter,
+          searchQuery: query.searchQuery ?? undefined,
+          searchType: query.searchType ?? ["id", "content"],
+          ...resume,
+        }),
     });
   }
 

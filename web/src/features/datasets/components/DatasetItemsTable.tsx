@@ -5,13 +5,9 @@ import { createLinkTableColumn } from "@/src/components/design-system/table/colu
 import { api } from "@/src/utils/api";
 import { safeExtract } from "@/src/utils/map-utils";
 import { type RouterOutput } from "@/src/utils/types";
-import {
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from "@/src/components/ui/dropdown-menu";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { useMediaQuery } from "react-responsive";
-import { Archive, Edit, ListTree, Trash2 } from "lucide-react";
+import { Archive, Edit, ListTree, Trash2 } from "@langfuse/icons";
 import {
   datasetItemFilterColumns,
   DatasetStatus,
@@ -19,24 +15,27 @@ import {
   BatchExportTableName,
 } from "@langfuse/shared";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useEffect, useState } from "react";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import {
-  useColumnOrder,
-  useColumnVisibility,
-} from "@/src/features/column-visibility";
-import { useRowHeightLocalStorage } from "@/src/components/table/data-table-row-height-switch";
+  customRowHeightMenu,
+  isCompactRowHeight,
+  useRowHeightLocalStorage,
+} from "@/src/components/table/data-table-row-height-switch";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { createStatusTableColumn } from "@/src/components/design-system/table/columns/createStatusTableColumn";
 import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { useQueryFilterState } from "@/src/features/filters";
+import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { useFullTextSearch, TableSearchBar } from "@/src/features/search-bar";
+import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { DATASET_ITEMS_FIELD_REGISTRY } from "../constants/datasetItemsSearchRegistry";
 import { useDatasetVersion } from "../hooks/useDatasetVersion";
 import { EditDatasetItemDialog } from "./EditDatasetItemDialog";
@@ -59,14 +58,25 @@ const datasetStatusToStatus = {
   [DatasetStatus.ARCHIVED]: "archived",
 } satisfies Record<DatasetStatus, Status>;
 
+function getItemActionsDisabled(
+  isHistoricalVersion: boolean,
+  hasAccess: boolean,
+) {
+  if (isHistoricalVersion) {
+    return { reason: "Historical versions cannot be modified." };
+  }
+  if (!hasAccess) {
+    return { reason: "You do not have permission to modify this item." };
+  }
+  return undefined;
+}
+
 export function DatasetItemsTable({
   projectId,
   datasetId,
-  menuItems,
 }: {
   projectId: string;
   datasetId: string;
-  menuItems?: React.ReactNode;
 }) {
   const { setDetailPageList } = useDetailPageLists();
   const utils = api.useUtils();
@@ -76,9 +86,14 @@ export function DatasetItemsTable({
     pageSize: withDefault(NumberParam, 50),
   });
 
-  const [rowHeight, setRowHeight] = useRowHeightLocalStorage(
+  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "datasetItems",
     "m",
+  );
+  const compactRows = isCompactRowHeight(
+    rowHeight,
+    rowHeights.mode,
+    rowHeights.activeHeightPx,
   );
 
   const [filterState, setFilterState] = useQueryFilterState(
@@ -223,14 +238,14 @@ export function DatasetItemsTable({
       header: "Input",
       size: 200,
       enableHiding: true,
-      singleLine: rowHeight === "s",
+      singleLine: compactRows,
     }),
     createIOTableColumn<RowData>({
       accessorKey: "expectedOutput",
       header: "Expected Output",
       size: 200,
       enableHiding: true,
-      singleLine: rowHeight === "s",
+      singleLine: compactRows,
       variant: "output",
     }),
     createIOTableColumn<RowData>({
@@ -238,75 +253,78 @@ export function DatasetItemsTable({
       header: "Metadata",
       size: 200,
       enableHiding: true,
-      singleLine: rowHeight === "s",
+      singleLine: compactRows,
     }),
     createDropdownTableColumn<RowData, string>({
       id: "actions",
       accessorFn: (row) => row.id,
       header: "Actions",
       size: 70,
-      renderMenu: (id, { row }) => {
-        if (!id) return null;
+      menuTitle: "Actions",
+      getMenuItems: (id, { row }) => {
+        if (!id) return [];
         const status = row.original.status;
-        return (
-          <>
-            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              onClick={() => {
-                setSelectedItemForEdit(id);
-                setEditDialogOpen(true);
-              }}
-            >
-              <Edit className="icon-base text-icon-foreground mr-2" />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              onClick={() => {
-                capture("dataset_item:archive_toggle", {
-                  status:
-                    status === DatasetStatus.ARCHIVED
-                      ? "unarchived"
-                      : "archived",
-                });
-                mutUpdate.mutate({
+        const disabled = getItemActionsDisabled(
+          Boolean(selectedVersion),
+          hasAccess,
+        );
+        return [
+          {
+            type: "item",
+            id: "edit",
+            title: "Edit",
+            icon: Edit,
+            disabled,
+            onClick: () => {
+              setSelectedItemForEdit(id);
+              setEditDialogOpen(true);
+            },
+          },
+          {
+            type: "item",
+            id: "archive",
+            title: status === DatasetStatus.ARCHIVED ? "Unarchive" : "Archive",
+            icon: Archive,
+            disabled,
+            onClick: () => {
+              capture("dataset_item:archive_toggle", {
+                status:
+                  status === DatasetStatus.ARCHIVED ? "unarchived" : "archived",
+              });
+              mutUpdate.mutate({
+                projectId: projectId,
+                datasetId: datasetId,
+                datasetItemId: id,
+                status:
+                  status === DatasetStatus.ARCHIVED
+                    ? DatasetStatus.ACTIVE
+                    : DatasetStatus.ARCHIVED,
+              });
+            },
+          },
+          {
+            type: "item",
+            id: "delete",
+            title: "Delete",
+            icon: Trash2,
+            disabled,
+            variant: "destructive",
+            onClick: () => {
+              if (
+                window.confirm(
+                  "Are you sure you want to delete this item? This will also delete all run items that belong to this item.",
+                )
+              ) {
+                capture("dataset_item:delete");
+                mutDelete.mutate({
                   projectId: projectId,
                   datasetId: datasetId,
                   datasetItemId: id,
-                  status:
-                    status === DatasetStatus.ARCHIVED
-                      ? DatasetStatus.ACTIVE
-                      : DatasetStatus.ARCHIVED,
                 });
-              }}
-            >
-              <Archive className="icon-base text-icon-foreground mr-2" />
-              {status === DatasetStatus.ARCHIVED ? "Unarchive" : "Archive"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              className="text-destructive"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Are you sure you want to delete this item? This will also delete all run items that belong to this item.",
-                  )
-                ) {
-                  capture("dataset_item:delete");
-                  mutDelete.mutate({
-                    projectId: projectId,
-                    datasetId: datasetId,
-                    datasetItemId: id,
-                  });
-                }
-              }}
-            >
-              <Trash2 className="icon-base mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </>
-        );
+              }
+            },
+          },
+        ];
       },
     }),
   ];
@@ -363,6 +381,7 @@ export function DatasetItemsTable({
   const isMobile = useMediaQuery({ query: "(max-width: 767.98px)" });
   const searchBar = (
     <TableSearchBar
+      size="large"
       key={`${projectId}:${datasetId}:${selectedVersion?.toISOString() ?? "latest"}`}
       projectId={projectId}
       tableName="dataset-items"
@@ -396,8 +415,9 @@ export function DatasetItemsTable({
         setColumnOrder={setColumnOrder}
         rowHeight={rowHeight}
         setRowHeight={setRowHeight}
+        customRowHeight={customRowHeightMenu(rowHeights)}
         mobileSearch={searchBar}
-        actionButtons={[menuItems, batchExportButton].filter(Boolean)}
+        actionButtons={[batchExportButton].filter(Boolean)}
       />
       <DataTable
         tableName="datasetItems"
@@ -429,6 +449,9 @@ export function DatasetItemsTable({
         columnOrder={columnOrder}
         onColumnOrderChange={setColumnOrder}
         rowHeight={rowHeight}
+        customRowHeightPx={rowHeights.activeHeightPx}
+        onCustomRowHeightChange={rowHeights.setCustomPx}
+        onSelectRowHeight={setRowHeight}
       />
       <EditDatasetItemDialog
         open={editDialogOpen}

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import type {
   MessageEnvelopeContext,
   PartHandlerContext,
@@ -178,6 +179,7 @@ export function normalizeMessage(
 
   const envelopeContext: MessageEnvelopeContext = {
     source,
+    normalizePartList: (parts) => normalizePartList(parts, parserContext),
     normalizeMessage: (nestedValue, nestedFallbackRole) =>
       normalizeMessage(nestedValue, nestedFallbackRole, parserContext),
     isMessageLike,

@@ -11,6 +11,7 @@ vi.mock("../../db", () => ({
 }));
 vi.mock("../s3", () => ({
   getS3MediaStorageClient: () => ({
+    canOverrideResponseHeaders: true,
     getSignedUrl: mediaStorageMocks.getSignedUrl,
     downloadBytes: mediaStorageMocks.downloadBytes,
   }),
@@ -573,6 +574,7 @@ describe("resolveProjectMedia", () => {
       "project-1/image-1.jpeg",
       120,
       false,
+      "image/jpeg",
     );
   });
 });

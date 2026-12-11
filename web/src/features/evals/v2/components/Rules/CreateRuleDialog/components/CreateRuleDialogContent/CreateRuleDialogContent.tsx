@@ -1,7 +1,12 @@
-/* eslint-disable no-nested-ternary */
-import { showSuccessToast } from "@/src/features/notifications";
-import type { EvalTargetObject, FilterState } from "@langfuse/shared";
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import {
+  EvalTargetObject,
+  type FilterState,
+  type ObservationEvalTargetObject,
+} from "@langfuse/shared";
 import { useRef, useState } from "react";
+import { useStore } from "zustand";
 import {
   Dialog,
   DialogBody,
@@ -11,19 +16,24 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/RuleSetup";
+import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
 import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleDialogFooter/RuleDialogFooter";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type {
   RuleDraft,
   RuleEvaluatorOption,
 } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
-import { useLangfuseCloudRegion } from "@/src/features/organizations";
-import { useProject } from "@/src/features/projects";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { useProject } from "@/src/features/projects/hooks";
 import { prepareNameForSave } from "@/src/features/evals/v2/fns/prepareNameForSave";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
+import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { resolveInitialRuleFilters } from "./resolveInitialRuleFilters";
 
 export function CreateRuleDialogContent({
@@ -34,7 +44,9 @@ export function CreateRuleDialogContent({
   initialEvaluator,
   initialDraft,
   initialFilter,
+  initialTargetObject,
   targetObject,
+  lockScope,
   evaluatorSearch,
   successNotification,
   onCreated,
@@ -47,41 +59,82 @@ export function CreateRuleDialogContent({
   initialEvaluator: RuleEvaluatorOption | undefined;
   initialDraft: RuleDraft | undefined;
   initialFilter: FilterState | undefined;
-  targetObject?: Extract<EvalTargetObject, "event" | "experiment">;
+  initialTargetObject?: EvalTargetObject;
+  targetObject?:
+    | ObservationEvalTargetObject
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+  lockScope?: boolean;
   evaluatorSearch: string;
   successNotification: "toast" | "none";
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
-  const [ruleSetupStore] = useState(() =>
-    createRuleSetupStore({
-      name: initialDraft?.name ?? "",
-      filter: initialDraft?.filter ?? resolveInitialRuleFilters(initialFilter),
-      sampling: initialDraft?.sampling ?? 1,
-      assignments:
-        initialDraft?.assignments ??
-        (initialEvaluator
-          ? [
-              {
-                evaluatorId: initialEvaluator.id,
-                evaluatorName: initialEvaluator.name,
-                evaluatorType: initialEvaluator.type,
-                defaultVariableMapping: initialEvaluator.defaultVariableMapping,
-                variableMapping: initialEvaluator.initialVariableMapping,
-              },
-            ]
-          : []),
-    }),
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const observationTargetObject =
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? undefined
+      : targetObject;
+  const [ruleSetupStore] = useState(() => {
+    const ruleTargetObject =
+      traceEvalsAvailable &&
+      (initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
+        targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
+        ? EvalTargetObject.TRACE_TRANSCRIPT
+        : (observationTargetObject ?? EvalTargetObject.EVENT);
+    const defaultFilterFor = (target: EvalTargetObject): FilterState =>
+      resolveInitialRuleFilters(
+        target === EvalTargetObject.TRACE_TRANSCRIPT &&
+          ruleTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT
+          ? undefined
+          : initialFilter,
+        target,
+      );
+    return createRuleSetupStore(
+      {
+        name: initialDraft?.name ?? "",
+        filter: initialDraft?.filter ?? defaultFilterFor(ruleTargetObject),
+        sampling: initialDraft?.sampling ?? 1,
+        assignments:
+          initialDraft?.assignments ??
+          (initialEvaluator
+            ? [
+                {
+                  evaluatorId: initialEvaluator.id,
+                  evaluatorName: initialEvaluator.name,
+                  evaluatorType: initialEvaluator.type,
+                  defaultVariableMapping:
+                    initialEvaluator.defaultVariableMapping,
+                  variableMapping: initialEvaluator.initialVariableMapping,
+                },
+              ]
+            : []),
+      },
+      {
+        targetObject: ruleTargetObject,
+        defaultFilterFor: initialDraft ? undefined : defaultFilterFor,
+      },
+    );
+  });
+  const currentTargetObject = useStore(
+    ruleSetupStore,
+    (state) => state.targetObject,
   );
+  const isTraceTranscript =
+    currentTargetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "create_rule",
+    targetObject: currentTargetObject,
+  });
   const hasRequestedName = useRef(false);
   const suggestName = api.evalsV2.rules.suggestName.useMutation({
-    onError: trpcErrorToast,
+    onError: (error) => trpcErrorToast(error, "evaluator_rule_name.generate"),
   });
 
   const requestNameSuggestion = async () => {
@@ -92,38 +145,64 @@ export function CreateRuleDialogContent({
       projectId,
       filter: state.filter,
       sampling: state.sampling,
+      targetObject:
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+          ? EvalTargetObject.TRACE_TRANSCRIPT
+          : EvalTargetObject.EVENT,
     });
     const name = suggested?.trim() || null;
     if (name) state.actions.setName(name);
     return name;
   };
   const createRule = api.evalsV2.rules.create.useMutation({
-    onError: trpcErrorToast,
+    onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
   });
+  const createTraceTranscriptRule =
+    api.evalsV2.rules.createTraceTranscriptRule.useMutation({
+      onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
+    });
 
   const create = async () => {
     const draft = ruleSetupStore.getState();
-    const rule = await createRule.mutateAsync({
-      projectId,
-      name: draft.name.trim(),
-      filter: draft.filter,
-      sampling: draft.sampling,
-      enabled: true,
-      ...(targetObject ? { targetObject } : {}),
-      evaluatorAssignments: draft.assignments.map((assignment) => ({
-        evaluatorId: assignment.evaluatorId,
-        variableMapping: assignment.variableMapping,
-      })),
-    });
+    const rule =
+      draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+        ? await createTraceTranscriptRule.mutateAsync({
+            projectId,
+            name: draft.name.trim(),
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+            filter: draft.filter,
+            sampling: draft.sampling,
+            enabled: true,
+            evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
+          })
+        : await createRule.mutateAsync({
+            projectId,
+            name: draft.name.trim(),
+            filter: draft.filter,
+            sampling: draft.sampling,
+            enabled: true,
+            ...(observationTargetObject
+              ? { targetObject: observationTargetObject }
+              : {}),
+            evaluatorAssignments: draft.assignments.map((assignment) => ({
+              evaluatorId: assignment.evaluatorId,
+              variableMapping: assignment.variableMapping,
+            })),
+          });
     capture("evaluation_rules:create", {
       assignmentCount: draft.assignments.length,
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: true,
+      targetObject: draft.targetObject,
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
     onCreated?.();
     if (successNotification === "toast") {
       showSuccessToast({
+        operation: "evaluation_rule.create",
         title: "Rule created",
         description: `${rule.name} is active.`,
       });
@@ -154,56 +233,71 @@ export function CreateRuleDialogContent({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-w-6xl" closeOnInteractionOutside>
-        <DialogHeader>
-          <DialogTitle>New rule</DialogTitle>
-          <DialogDescription>
-            Select which incoming observations should trigger evaluators.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <RuleSetup
-            projectId={projectId}
-            evaluatorOptions={evaluatorOptions}
-            evaluatorSearch={evaluatorSearch}
-            onEvaluatorSearchChange={onEvaluatorSearchChange}
-            store={ruleSetupStore}
-            nameAIAssistance={
-              !nameAIAssistanceAvailable
-                ? { state: "unavailable" }
-                : suggestName.isPending
-                  ? { state: "generating" }
-                  : {
-                      state: "idle",
-                      onGenerate: () =>
-                        requestNameSuggestion().catch(() => undefined),
-                    }
-            }
-            onNameStepOpenChange={(stepOpen) => {
-              const state = ruleSetupStore.getState();
-              if (
-                nameAIAssistanceAvailable &&
-                stepOpen &&
-                !state.name &&
-                !hasRequestedName.current
-              ) {
-                requestNameSuggestion().catch(() => undefined);
+    <RuleSetupStoreProvider store={ruleSetupStore}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          size="xl"
+          className="max-w-6xl"
+          closeOnInteractionOutside
+        >
+          <DialogHeader>
+            <DialogTitle>New rule</DialogTitle>
+            <DialogDescription>
+              {isTraceTranscript
+                ? "Select which traces should trigger this evaluator."
+                : "Select which incoming tracing data should trigger evaluators."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <RuleSetup
+              filterStep={
+                <RuleFilterStep
+                  projectId={projectId}
+                  mode="create"
+                  lockScope={lockScope}
+                />
               }
-            }}
+              projectId={projectId}
+              evaluatorOptions={evaluatorOptions}
+              evaluatorSearch={evaluatorSearch}
+              onEvaluatorSearchChange={onEvaluatorSearchChange}
+              nameAIAssistance={
+                !nameAIAssistanceAvailable
+                  ? { state: "unavailable" }
+                  : suggestName.isPending
+                    ? { state: "generating" }
+                    : {
+                        state: "idle",
+                        onGenerate: () =>
+                          requestNameSuggestion().catch(() => undefined),
+                      }
+              }
+              onNameStepOpenChange={(stepOpen) => {
+                const state = ruleSetupStore.getState();
+                if (
+                  nameAIAssistanceAvailable &&
+                  stepOpen &&
+                  !state.name &&
+                  !hasRequestedName.current
+                ) {
+                  requestNameSuggestion().catch(() => undefined);
+                }
+              }}
+            />
+          </DialogBody>
+          <RuleDialogFooter
+            mutationPending={
+              createRule.isPending || createTraceTranscriptRule.isPending
+            }
+            nameGenerationPending={suggestName.isPending}
+            isEditing={false}
+            canEdit
+            nameAIAssistanceAvailable={nameAIAssistanceAvailable}
+            onCancel={() => onOpenChange(false)}
+            onSave={() => requestCreate().catch(() => undefined)}
           />
-        </DialogBody>
-        <RuleDialogFooter
-          ruleSetupStore={ruleSetupStore}
-          mutationPending={createRule.isPending}
-          nameGenerationPending={suggestName.isPending}
-          isEditing={false}
-          canEdit
-          nameAIAssistanceAvailable={nameAIAssistanceAvailable}
-          onCancel={() => onOpenChange(false)}
-          onSave={() => requestCreate().catch(() => undefined)}
-        />
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </RuleSetupStoreProvider>
   );
 }

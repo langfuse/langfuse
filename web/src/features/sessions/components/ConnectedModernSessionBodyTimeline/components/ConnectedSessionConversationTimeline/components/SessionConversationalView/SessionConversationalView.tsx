@@ -1,14 +1,26 @@
-import { type ComponentProps, useLayoutEffect, useId, useRef } from "react";
+import {
+  type ComponentProps,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { SessionViewLayout } from "@/src/features/sessions/components/SessionViewLayout/SessionViewLayout";
 import {
   SessionConversationSidebar,
   type SessionConversationSidebarTrace,
 } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationSidebar/SessionConversationSidebar";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { type SessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import { getSessionTranscriptRows } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptRows";
+import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
 import { getSessionTranscriptThreads } from "../../fns/getSessionTranscriptThreads";
 import { getSessionConversationEntries } from "../../fns/getSessionConversationEntries";
 import { computeIdleGapSeconds } from "@/src/features/sessions/sessionIdleGap";
+import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
 
 export function SessionConversationalView(
   props: (
@@ -18,17 +30,29 @@ export function SessionConversationalView(
           ComponentProps<typeof SessionConversationSidebar>,
           { state: "loaded" }
         >,
-        "traces" | "activeTraceId"
+        "traces" | "activeTraceId" | "sidebarToggle"
       > & {
         searchQuery: string;
         isSearchPending: boolean;
       })
   ) & {
-    traces: ComponentProps<typeof SessionConversationTimeline>["traces"];
+    customization?: ComponentProps<
+      typeof SessionConversationSidebar
+    >["customization"];
+    traces: readonly (SessionConversationTimelineTraceItem & {
+      trace: EventSessionTrace;
+    })[];
     controller: SessionConversationTimelineController;
+    initialTraceId?: string;
+    sidebarMode: "fixed" | "collapsible";
   },
 ) {
+  const { customization } = props;
+  const sidebarPlacedRef = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const [collapsedTraceIds, setCollapsedTraceIds] = useState<Set<string>>(
+    new Set(),
+  );
   const highlightName = `session-transcript-${useId().replace(/[^a-z0-9_-]/gi, "")}`;
   const searchQuery = props.state === "loaded" ? props.search.trim() : "";
   useLayoutEffect(() => {
@@ -76,7 +100,7 @@ export function SessionConversationalView(
           range.setStart(node, offsets[index] ?? index);
           range.setEnd(
             node,
-            offsets.length
+            offsets.length > 0
               ? offsets[index + query.length - 1]! + 1
               : index + query.length,
           );
@@ -114,6 +138,15 @@ export function SessionConversationalView(
     return {
       ...item,
       ...entry,
+      isCollapsed: collapsedTraceIds.has(item.trace.id),
+      onToggleCollapsed: () => {
+        setCollapsedTraceIds((current) => {
+          const next = new Set(current);
+          if (next.has(item.trace.id)) next.delete(item.trace.id);
+          else next.add(item.trace.id);
+          return next;
+        });
+      },
       scrollTarget:
         item.scrollTarget?.itemId && item.scrollTarget.itemId !== entry.itemId
           ? null
@@ -122,6 +155,7 @@ export function SessionConversationalView(
   });
   if (props.state === "loaded" && !props.isSearchPending) {
     for (const [itemIndex, item] of timelineItems.entries()) {
+      let emptyTranscriptReason: "reasoning-only" | undefined;
       const transcriptRows = (() => {
         if (item.state.type === "error") return null;
         if (item.state.type === "loading") return undefined;
@@ -129,9 +163,17 @@ export function SessionConversationalView(
         let toolGroupId: string | undefined;
         return getSessionTranscriptRows(item.state.result.transcript)
           .filter((row) => row.threadIndex === item.threadIndex)
-          .map(({ id, threadIndex, row }) => {
+          .flatMap(({ id, threadIndex, row }) => {
             if (row.type !== "tool") toolGroupId = undefined;
             else if (toolGroupId === undefined) toolGroupId = id;
+            if (
+              row.type !== "tool" &&
+              row.message.parts.length > 0 &&
+              row.message.parts.every((part) => part.type === "reasoning")
+            ) {
+              emptyTranscriptReason = "reasoning-only";
+              return [];
+            }
             const label =
               row.type === "tool"
                 ? (row.call?.toolName ?? row.result?.toolName ?? "Tool")
@@ -145,28 +187,28 @@ export function SessionConversationalView(
                     .join(" ") ||
                   row.message.senderName ||
                   row.message.role;
-            return {
-              id,
-              threadIndex,
-              toolGroupId:
-                row.type === "tool"
-                  ? `${id.split(":")[0]}:${toolGroupId}`
-                  : undefined,
-              observationId: row.message.observationId,
-              label,
-              role: row.type === "tool" ? ("tool" as const) : row.message.role,
-            };
+            return [
+              {
+                id,
+                threadIndex,
+                toolGroupId:
+                  row.type === "tool"
+                    ? `${id.split(":")[0]}:${toolGroupId}`
+                    : undefined,
+                observationId: row.message.observationId,
+                label,
+                ...getSessionToolStatus({
+                  level: row.message.level,
+                  statusMessage: row.message.statusMessage,
+                  isError:
+                    row.type === "tool" ? row.result?.isError : undefined,
+                }),
+                role:
+                  row.type === "tool" ? ("tool" as const) : row.message.role,
+              },
+            ];
           });
       })();
-      const matchingRows =
-        props.searchQuery && transcriptRows
-          ? transcriptRows.filter((row) =>
-              `${row.role} ${row.label}`
-                .toLowerCase()
-                .includes(props.searchQuery.toLowerCase()),
-            )
-          : transcriptRows;
-      if (props.searchQuery && matchingRows?.length === 0) continue;
       const threadVisibility =
         item.state.type === "transcript"
           ? getSessionTranscriptThreads(item.state.result.transcript)
@@ -185,34 +227,93 @@ export function SessionConversationalView(
                 props.traces[item.traceIndex - 1]!.trace,
                 item.trace,
               ),
-        transcriptRows: matchingRows,
+        transcriptRows,
+        emptyTranscriptReason:
+          transcriptRows?.length === 0 ? emptyTranscriptReason : undefined,
         threadCount: threadVisibility?.visibleThreads.length,
         hiddenThreadCount: threadVisibility?.hiddenThreadCount,
       });
     }
   }
+  const sidebarProps =
+    props.state === "loading"
+      ? { state: "loading" as const }
+      : {
+          ...props,
+          traces: sidebarTraces,
+          initialTraceId: props.initialTraceId,
+          activeTraceId:
+            !props.controller.entrySettled && props.initialTraceId
+              ? props.initialTraceId
+              : (props.controller.activeItemId ?? undefined),
+          onSelect: (...args: Parameters<typeof props.onSelect>) => {
+            const item = timelineItems[args[0]];
+            if (item) {
+              setCollapsedTraceIds((current) => {
+                if (!current.has(item.trace.id)) return current;
+                const next = new Set(current);
+                next.delete(item.trace.id);
+                return next;
+              });
+            }
+            props.onSelect(...args);
+          },
+        };
   return (
-    <div className="bg-background session-review-stack:grid-rows-[minmax(7rem,9rem)_minmax(0,1fr)] session-review-stack:gap-x-0 relative grid min-h-0 flex-1 grid-rows-[minmax(10rem,13rem)_minmax(0,1fr)] gap-x-4 overflow-hidden @3xl/session-workspace:grid-cols-[clamp(200px,24cqw,296px)_minmax(0,1fr)] @3xl/session-workspace:grid-rows-1">
-      {props.state === "loading" ? (
-        <SessionConversationSidebar state="loading" />
-      ) : (
-        <SessionConversationSidebar
-          {...props}
-          traces={sidebarTraces}
-          activeTraceId={props.controller.activeItemId ?? undefined}
-        />
-      )}
+    <SessionViewLayout
+      sidebarMode={props.sidebarMode}
+      search={props.state === "loaded" ? props.search : ""}
+      isLoading={props.state === "loading"}
+      renderSidebar={(onNavigate, sidebarToggle) =>
+        sidebarProps.state === "loading" ? (
+          <SessionConversationSidebar
+            state="loading"
+            customization={customization}
+            sidebarToggle={sidebarToggle}
+          />
+        ) : (
+          <SessionConversationSidebar
+            {...sidebarProps}
+            initialTraceId={
+              sidebarPlacedRef.current ? undefined : props.initialTraceId
+            }
+            onInitialPlacement={() => {
+              sidebarPlacedRef.current = true;
+            }}
+            customization={customization}
+            sidebarToggle={sidebarToggle}
+            onSelect={(...args) => {
+              sidebarProps.onSelect(...args);
+              onNavigate();
+            }}
+          />
+        )
+      }
+    >
       <div
         ref={transcriptRef}
-        className="bg-card dark:bg-background session-review-stack:min-w-0 relative min-h-0 min-w-[320px]"
+        className="bg-card dark:bg-background relative h-full min-h-0 min-w-0"
       >
         <style>{`::highlight(${highlightName}) { background-color: ${searchQuery ? "hsl(var(--find-match-background))" : "transparent"}; color: ${searchQuery ? "hsl(var(--foreground))" : "inherit"}; }`}</style>
-        <SessionConversationTimeline
-          traces={timelineItems}
-          controller={props.controller}
-          filterMeasurementKey="transcript"
-        />
+        <div
+          className={
+            props.controller.entrySettled
+              ? "h-full min-h-0"
+              : "invisible h-full min-h-0"
+          }
+        >
+          <SessionConversationTimeline
+            variant="ready"
+            traces={timelineItems}
+            controller={props.controller}
+          />
+        </div>
+        {props.controller.entrySettled ? null : (
+          <div className="absolute inset-0 overflow-auto">
+            <SessionConversationTimeline variant="loading" />
+          </div>
+        )}
       </div>
-    </div>
+    </SessionViewLayout>
   );
 }

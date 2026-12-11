@@ -16,14 +16,10 @@ import {
   Check,
   IndentIncrease,
   Timer,
-} from "lucide-react";
+} from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Command, CommandInput } from "@/src/components/ui/command";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
@@ -97,6 +93,17 @@ export const LogViewToolbar = memo(function LogViewToolbar({
     setTimeout(() => setIsCopied(false), 1000);
   };
 
+  const expandLabel = (() => {
+    if (isVirtualized) return "Disabled for large traces";
+    if (allRowsExpanded) return "Collapse all";
+    return "Expand all";
+  })();
+  const copyLabel = (() => {
+    if (isCopyOrDownloadLoading) return "Loading data...";
+    if (isCopyOrDownloadCacheOnly) return "Copy as JSON (cache only)";
+    return "Copy as JSON";
+  })();
+
   return (
     <div className="bg-background flex h-9 shrink-0 items-center gap-1.5 border-b px-2">
       {/* Large Trace indicator - only shown for virtualized mode */}
@@ -139,8 +146,9 @@ export const LogViewToolbar = memo(function LogViewToolbar({
         <Command className="flex-1 rounded-none border-0 bg-transparent">
           <CommandInput
             showBorder={false}
+            variant="toolbar"
             placeholder="Search observations..."
-            className="placeholder:text-muted-foreground h-7 border-0 text-xs placeholder:font-mono focus:ring-0"
+            className="border-0 focus:ring-0"
             value={searchQuery}
             onValueChange={onSearchChange}
             onFocus={onSearchFocus}
@@ -188,7 +196,7 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                         : "Show indentation"
                   }
                 >
-                  <IndentIncrease className="icon-base" />
+                  <IndentIncrease size="base" />
                 </Button>
               </span>
             )}
@@ -207,18 +215,26 @@ export const LogViewToolbar = memo(function LogViewToolbar({
             onClick={onToggleMilliseconds}
             title={showMilliseconds ? "Hide milliseconds" : "Show milliseconds"}
           >
-            <Timer className="icon-base" />
+            <Timer size="base" />
           </Button>
         )}
 
         {/* Expand/Collapse All - show disabled with tooltip when virtualized */}
         {currentView !== "json" && onToggleExpandAll && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span>
+          <Tooltip label={expandLabel}>
+            {({ getTriggerProps }) => (
+              <span
+                {...getTriggerProps()}
+                tabIndex={isVirtualized ? 0 : undefined}
+                role={isVirtualized ? "button" : undefined}
+                aria-disabled={isVirtualized ? true : undefined}
+                aria-label={isVirtualized ? expandLabel : undefined}
+              >
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={expandLabel}
+                  aria-hidden={isVirtualized ? true : undefined}
                   className={cn(
                     "h-7 w-7",
                     isVirtualized && "cursor-not-allowed opacity-50",
@@ -227,20 +243,13 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                   disabled={isVirtualized}
                 >
                   {allRowsExpanded && !isVirtualized ? (
-                    <FoldVertical className="icon-base text-icon-foreground" />
+                    <FoldVertical size="base" color="default" />
                   ) : (
-                    <UnfoldVertical className="icon-base text-icon-foreground" />
+                    <UnfoldVertical size="base" color="default" />
                   )}
                 </Button>
               </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {isVirtualized
-                ? "Disabled for large traces"
-                : allRowsExpanded
-                  ? "Collapse all"
-                  : "Expand all"}
-            </TooltipContent>
+            )}
           </Tooltip>
         )}
 
@@ -269,36 +278,32 @@ export const LogViewToolbar = memo(function LogViewToolbar({
               </div>
             }
           >
-            {({ getTriggerProps }) => (
-              <Tooltip>
-                <TooltipTrigger asChild>
+            {({ getTriggerProps: getHoverCardTriggerProps }) => (
+              <Tooltip label={copyLabel}>
+                {({ getTriggerProps }) => (
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={copyLabel}
                     className="h-7 w-7"
-                    {...getTriggerProps({
-                      onClick: isCopyOrDownloadLoading
-                        ? undefined
-                        : handleCopyClick,
-                    })}
+                    {...getTriggerProps(
+                      getHoverCardTriggerProps({
+                        onClick: isCopyOrDownloadLoading
+                          ? undefined
+                          : handleCopyClick,
+                      }),
+                    )}
                     disabled={isCopyOrDownloadLoading}
                   >
                     {isCopyOrDownloadLoading ? (
                       <Spinner size="xs" />
                     ) : isCopied ? (
-                      <Check className="icon-base text-icon-foreground" />
+                      <Check size="base" color="default" />
                     ) : (
-                      <Copy className="icon-base text-icon-foreground" />
+                      <Copy size="base" color="default" />
                     )}
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {isCopyOrDownloadLoading
-                    ? "Loading data..."
-                    : isCopyOrDownloadCacheOnly
-                      ? "Copy as JSON (cache only)"
-                      : "Copy as JSON"}
-                </TooltipContent>
+                )}
               </Tooltip>
             )}
           </HoverCard>

@@ -1,13 +1,21 @@
 import { z } from "zod";
 
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import {
   assertPersistedExportSourceAllowed,
   resolveExportSource,
+} from "@/src/features/analytics-integrations/server/exportSource";
+import {
   isPrismaRecordNotFoundError,
-  getDisplayCredential,
-} from "@/src/features/analytics-integrations/server";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
+  validateWebhookURL,
+} from "@langfuse/shared/src/server";
+import { getDisplayCredential } from "@/src/features/analytics-integrations/server/displayCredential";
+import {
+  POSTHOG_INTEGRATION_AUDIT_SELECT,
+  toPosthogIntegrationAuditSnapshot,
+} from "@/src/features/analytics-integrations/server/auditSnapshot";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -16,7 +24,8 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { posthogIntegrationFormSchema } from "@/src/features/posthog-integration/types";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
-import { validateWebhookURL } from "@langfuse/shared/src/server";
+
+import { areDestinationUrlsEquivalent } from "@/src/features/automations/destinationUrl";
 import {
   AnalyticsIntegrationExportSource,
   LangfuseNotFoundError,
@@ -112,12 +121,27 @@ export const posthogIntegrationRouter = createTRPCRouter({
         await ctx.prisma.posthogIntegration.findUnique({
           where: { projectId: input.projectId },
           select: {
-            exportSource: true,
+            ...POSTHOG_INTEGRATION_AUDIT_SELECT,
             createdAt: true,
-            enabled: true,
             encryptedPosthogApiKey: true,
           },
         });
+
+      // A stored key is only sent to the hostname it was entered for.
+      if (
+        existingIntegration &&
+        !input.posthogProjectApiKey &&
+        !areDestinationUrlsEquivalent(
+          input.posthogHostname,
+          existingIntegration.posthogHostName,
+        )
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "PostHog Project API Key is required when changing the hostname",
+        });
+      }
 
       // Write-only credential: blank/omitted keeps the persisted encrypted
       // value (write-only credential).
@@ -138,12 +162,6 @@ export const posthogIntegrationRouter = createTRPCRouter({
         exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
       });
 
-      await auditLog({
-        session: ctx.session,
-        action: "update",
-        resourceType: "posthogIntegration",
-        resourceId: input.projectId,
-      });
       const { posthogProjectApiKey: _posthogProjectApiKey, ...config } = input;
 
       await ctx.prisma.$transaction(async (tx) => {
@@ -181,6 +199,24 @@ export const posthogIntegrationRouter = createTRPCRouter({
           result,
           exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
         });
+
+        await auditLog(
+          {
+            session: ctx.session,
+            action: "update",
+            resourceType: "posthogIntegration",
+            resourceId: input.projectId,
+            before: existingIntegration
+              ? toPosthogIntegrationAuditSnapshot(existingIntegration)
+              : undefined,
+            after: {
+              ...toPosthogIntegrationAuditSnapshot(result),
+              request: { apiKeyProvided: !!input.posthogProjectApiKey },
+            },
+            request: getAuditRequestContext(ctx.headers),
+          },
+          tx,
+        );
       });
     }),
   delete: protectedProjectProcedure
@@ -191,18 +227,24 @@ export const posthogIntegrationRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "integrations:CRUD",
       });
-      await auditLog({
-        session: ctx.session,
-        action: "delete",
-        resourceType: "posthogIntegration",
-        resourceId: input.projectId,
-      });
-
       try {
-        await ctx.prisma.posthogIntegration.delete({
-          where: {
-            projectId: input.projectId,
-          },
+        await ctx.prisma.$transaction(async (tx) => {
+          const deleted = await tx.posthogIntegration.delete({
+            where: {
+              projectId: input.projectId,
+            },
+          });
+          await auditLog(
+            {
+              session: ctx.session,
+              action: "delete",
+              resourceType: "posthogIntegration",
+              resourceId: input.projectId,
+              before: toPosthogIntegrationAuditSnapshot(deleted),
+              request: getAuditRequestContext(ctx.headers),
+            },
+            tx,
+          );
         });
       } catch (error) {
         if (isPrismaRecordNotFoundError(error)) {

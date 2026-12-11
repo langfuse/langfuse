@@ -5,19 +5,21 @@ import {
 
 export type Flag = (typeof availableFlags)[number];
 export type Flags = {
-  [key in Exclude<
-    Flag,
-    | "externalMediaStorage"
-    | "modernSession"
-    | "aiGateway"
-    | "sessionTimeline"
-    | typeof INTERNAL_FEATURE_FLAG
-  >]: boolean;
+  [
+    key in Exclude<
+      Flag,
+      | "sessionViewV2"
+      | "aiGateway"
+      | "unifiedTraceSessionView"
+      | "sessionViewV2Timeline"
+      | typeof INTERNAL_FEATURE_FLAG
+    >
+  ]: boolean;
 } & {
   // Optional while older sessions and test fixtures roll across new flags.
-  externalMediaStorage?: boolean;
-  modernSession?: boolean;
+  sessionViewV2?: boolean;
   aiGateway?: boolean;
-  sessionTimeline?: boolean;
+  unifiedTraceSessionView?: boolean;
+  sessionViewV2Timeline?: boolean;
   [INTERNAL_FEATURE_FLAG]?: boolean;
 };

@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { signHmacSha256 } from "@/src/server/utils/hmac";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/provider/registry";
+
 import {
   contextWithGatewayRequestId,
   withGatewayModelsSignatureVerification,
@@ -18,6 +20,8 @@ vi.mock("@/src/env.mjs", () => ({
   env: {
     LANGFUSE_AI_GATEWAY_SERVICE_KEY: "current-service-secret",
     LANGFUSE_AI_GATEWAY_SERVICE_KEY_PREVIOUS: "previous-service-secret",
+    LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    LANGFUSE_AI_GATEWAY_ENABLED: "false",
     LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST: ["org-1"],
     SALT: "test-salt",
   },
@@ -44,6 +48,7 @@ function response() {
 function request(input: {
   authorization?: string;
   gatewayAuthorization?: string;
+  resolveVersion?: string | string[];
   body?: string;
   method?: string;
   query?: NextApiRequest["query"];
@@ -53,6 +58,9 @@ function request(input: {
     headers: {
       authorization: input.authorization,
       "langfuse-gateway-authorization": input.gatewayAuthorization,
+      ...(input.resolveVersion !== undefined
+        ? { "langfuse-gateway-resolve-version": input.resolveVersion }
+        : {}),
     },
     body: undefined,
     query: input.query ?? {},
@@ -108,7 +116,8 @@ describe("withGatewayResolveSignatureVerification", () => {
     async (secret) => {
       vi.useFakeTimers();
       vi.setSystemTime(now);
-      const body = '{ "apiFormat": "openai.responses" }\n';
+      const body =
+        '{ "apiFormat": "openai.responses", "model": "gpt-5", "requestBytes": 512 }\n';
       const req = request({
         authorization: "  Bearer   sk-gateway  ",
         gatewayAuthorization: gatewayAuthorization({ secret }),
@@ -124,7 +133,67 @@ describe("withGatewayResolveSignatureVerification", () => {
         res,
         fastHashedSecretKey: createShaHash("sk-gateway", "test-salt"),
         apiFormat: "openai.responses",
+        model: "gpt-5",
+        requestBytes: 512,
+        resolveVersion: 1,
       });
+    },
+  );
+
+  it.each([
+    ["explicit v1", "1", 1],
+    ["explicit v2", "2", MAX_GATEWAY_RESOLVE_VERSION],
+    [
+      "newer version clamped to max supported",
+      String(MAX_GATEWAY_RESOLVE_VERSION + 1),
+      MAX_GATEWAY_RESOLVE_VERSION,
+    ],
+    ["malformed header falls back to v1", "v2", 1],
+  ])(
+    "negotiates langfuse-gateway-resolve-version for %s",
+    async (_, resolveVersionHeader, expected) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const handler = vi.fn().mockResolvedValue(undefined);
+      const req = request({
+        authorization: "Bearer sk-gateway",
+        gatewayAuthorization: gatewayAuthorization({
+          secret: "current-service-secret",
+        }),
+        resolveVersion: resolveVersionHeader,
+        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+      });
+      const res = response();
+
+      await withGatewayResolveSignatureVerification(handler)(req, res);
+
+      expect(handler).toHaveBeenCalledWith(
+        expect.objectContaining({ resolveVersion: expected }),
+      );
+    },
+  );
+
+  it.each(["production: ", "production:\t"])(
+    "rejects a whitespace-only provider model in %j",
+    async (model) => {
+      const handler = vi.fn();
+      const res = response();
+
+      await withGatewayResolveSignatureVerification(handler)(
+        request({
+          authorization: "Bearer sk-gateway",
+          body: JSON.stringify({
+            apiFormat: "openai.responses",
+            model,
+            requestBytes: 0,
+          }),
+        }),
+        res,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Invalid request" });
+      expect(handler).not.toHaveBeenCalled();
     },
   );
 
@@ -179,19 +248,24 @@ describe("withGatewayResolveSignatureVerification", () => {
           secret: "current-service-secret",
           key: "sk-other-gateway",
         }),
-        body: '{"apiFormat":"openai.responses"}',
+        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
       }),
       res,
     );
 
     expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      "langfuse-gateway-error-code",
+      "invalid_gateway_authorization",
+    );
     expect(handler).not.toHaveBeenCalled();
   });
 
   it("rejects stale signatures and headers containing a key id", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
-    const body = '{"apiFormat":"openai.responses"}';
+    const body =
+      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
     const staleHeader = gatewayAuthorization({
       secret: "current-service-secret",
       timestamp: Math.floor(now.getTime() / 1000) - 301,

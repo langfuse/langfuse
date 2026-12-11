@@ -1,28 +1,33 @@
 /* eslint-disable no-nested-ternary */
 import { DataTable } from "@/src/components/table/data-table";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
-import { FilteredRunPills } from "@/src/components/table/filtered-run-pills";
+import { FilteredRunPills } from "@/src/components/table/FilteredRunPills";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
-import { useColumnVisibility } from "@/src/features/column-visibility";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { getDatasetRunAggregateColumnProps } from "@/src/features/datasets/components/DatasetRunAggregateColumnHelpers";
 import { useDatasetRunAggregateColumns } from "@/src/features/datasets/hooks/useDatasetRunAggregateColumns";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { api } from "@/src/utils/api";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { useRowHeightLocalStorage } from "@/src/components/table/data-table-row-height-switch";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
+import {
+  customRowHeightMenu,
+  useRowHeightLocalStorage,
+} from "@/src/components/table/data-table-row-height-switch";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import {
   DatasetCompareFieldsProvider,
   useDatasetCompareFields,
-} from "@/src/features/datasets/contexts/DatasetCompareFieldsContext";
-import { useColumnFilterState } from "@/src/features/filters";
+} from "@/src/features/datasets/contexts/DatasetCompareFieldsProvider";
+import { useColumnFilterState } from "@/src/features/filters/hooks/useColumnFilterState";
 import { type Prisma } from "@langfuse/shared";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
-import { TablePeekViewTraceDetail } from "@/src/components/table/peek/peek-trace-detail";
+import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
+
+const RUN_FILTER_QUERY_DEBOUNCE_MS = 500;
 
 export type DatasetCompareRunRowData = {
   id: string;
@@ -43,36 +48,42 @@ function DatasetCompareRunsTableInternal(props: {
   const {
     updateColumnFilters: updateRunFilters,
     getFiltersForColumnById: getFiltersForRun,
-    convertToColumnFilterList,
+    columnFilterList: activeRunFilters,
   } = useColumnFilterState();
   const { setDetailPageList } = useDetailPageLists();
-  const [rowHeight, setRowHeight] = useRowHeightLocalStorage(
+  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "datasetCompareRuns",
     "m",
   );
 
   useEffect(() => {
-    const allFilters = convertToColumnFilterList();
-    allFilters.forEach((filter) => {
+    activeRunFilters.forEach((filter) => {
       if (!props.runIds.includes(filter.runId)) {
         updateRunFilters(filter.runId, []);
       }
     });
-  }, [props.runIds, convertToColumnFilterList, updateRunFilters]);
+  }, [props.runIds, activeRunFilters, updateRunFilters]);
 
   const [paginationState, setPaginationState] = usePaginationState(0, 50, {
     page: "pageIndex",
     limit: "pageSize",
   });
-  const activeRunFilters = convertToColumnFilterList();
   const hasActiveRunFilters = activeRunFilters.length > 0;
+  const [queryRunFilters, setQueryRunFilters] = useState(activeRunFilters);
+  useEffect(() => {
+    const timeout = setTimeout(
+      () => setQueryRunFilters(activeRunFilters),
+      RUN_FILTER_QUERY_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timeout);
+  }, [activeRunFilters]);
 
   const datasetItemsWithRunData = api.datasets.datasetItemsWithRunData.useQuery(
     {
       projectId: props.projectId,
       datasetId: props.datasetId,
       runIds: props.runIds,
-      filterByRun: activeRunFilters,
+      filterByRun: queryRunFilters,
       page: paginationState.pageIndex,
       limit: paginationState.pageSize,
     },
@@ -82,7 +93,7 @@ function DatasetCompareRunsTableInternal(props: {
     projectId: props.projectId,
     datasetId: props.datasetId,
     runIds: props.runIds,
-    filterByRun: activeRunFilters,
+    filterByRun: queryRunFilters,
   });
 
   const totalCount = totalCountQuery.data?.totalCount ?? null;
@@ -198,6 +209,7 @@ function DatasetCompareRunsTableInternal(props: {
         setColumnVisibility={setColumnVisibility}
         rowHeight={rowHeight}
         setRowHeight={setRowHeight}
+        customRowHeight={customRowHeightMenu(rowHeights)}
         additionalColumnSettings={{
           isDefault:
             isFieldSelected("output") &&
@@ -239,7 +251,6 @@ function DatasetCompareRunsTableInternal(props: {
           projectId={props.projectId}
           datasetId={props.datasetId}
           filteredRuns={activeRunFilters}
-          className="px-2 pb-2"
         />
       )}
       <DataTable
@@ -268,6 +279,9 @@ function DatasetCompareRunsTableInternal(props: {
           state: paginationState,
         }}
         rowHeight={rowHeight}
+        customRowHeightPx={rowHeights.activeHeightPx}
+        onCustomRowHeightChange={rowHeights.setCustomPx}
+        onSelectRowHeight={setRowHeight}
         customRowHeights={{
           s: "h-48",
           m: "h-64",

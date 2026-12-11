@@ -1,5 +1,11 @@
 import { randomUUID } from "crypto";
-import { getCodeEvalVariableMapping, LLMAdapter } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  EvalTemplateType,
+  getCodeEvalVariableMapping,
+  LLMAdapter,
+  type FilterState,
+} from "@langfuse/shared";
 import { encrypt } from "@langfuse/shared/encryption";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -259,6 +265,84 @@ describe("evaluator v2 repository", () => {
       });
     });
 
+    it("matches LIKE wildcards literally in evaluator search", async () => {
+      await Promise.all([
+        createEvaluator({ name: "gpt_4-evaluator" }),
+        createEvaluator({ name: "gpt-4-evaluator" }),
+        createEvaluator({ name: "save 100% now" }),
+        createEvaluator({ name: "save 1000 now" }),
+      ]);
+
+      const searchNames = async (search: string) => {
+        const res = await evaluatorRepository.listEvaluators({
+          prisma,
+          projectId,
+          page: 1,
+          limit: 50,
+          search,
+        });
+        return res.evaluators.map((e) => e.name);
+      };
+
+      expect(await searchNames("gpt_4")).toEqual(["gpt_4-evaluator"]);
+      expect(await searchNames("100%")).toEqual(["save 100% now"]);
+    });
+
+    it("matches LIKE wildcards literally in exact creator filters", async () => {
+      const [literalCreator, wildcardMatch] = await Promise.all([
+        prisma.user.create({
+          data: { name: "creator_1", email: `${randomUUID()}@example.com` },
+        }),
+        prisma.user.create({
+          data: { name: "creator-1", email: `${randomUUID()}@example.com` },
+        }),
+      ]);
+
+      try {
+        const matching = await createEvaluator({
+          createdByUserId: literalCreator.id,
+        });
+        await createEvaluator({ createdByUserId: wildcardMatch.id });
+
+        const listIds = async (filter: FilterState) => {
+          const res = await evaluatorRepository.listEvaluators({
+            prisma,
+            projectId,
+            page: 1,
+            limit: 50,
+            filter,
+          });
+          return res.evaluators.map((e) => e.id);
+        };
+
+        expect(
+          await listIds([
+            {
+              column: "creator",
+              type: "string",
+              operator: "=",
+              value: "creator_1",
+            },
+          ]),
+        ).toEqual([matching.id]);
+        expect(
+          await listIds([
+            {
+              column: "creator",
+              type: "stringOptions",
+              operator: "any of",
+              value: ["creator_1"],
+            },
+          ]),
+        ).toEqual([matching.id]);
+      } finally {
+        await prisma.evaluator.deleteMany({ where: { projectId } });
+        await prisma.user.deleteMany({
+          where: { id: { in: [literalCreator.id, wildcardMatch.id] } },
+        });
+      }
+    });
+
     it("preserves default update order and supports explicit creation order", async () => {
       const [recentlyUpdated, newerButUnchanged] = await Promise.all([
         createEvaluator(),
@@ -416,6 +500,62 @@ describe("evaluator v2 repository", () => {
 
       expect(result).toEqual({
         evaluators: [expect.objectContaining({ id: matching.id })],
+        totalItems: 1,
+      });
+    });
+
+    it("ignores an active Topics rule in the status filter, as in the row", async () => {
+      const evaluator = await createEvaluator();
+      const facet = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: `facet-${randomUUID()}`,
+          type: EvalTemplateType.FACET,
+          versions: { create: { version: 1 } },
+        },
+      });
+      await prisma.evaluationRule.create({
+        data: {
+          projectId,
+          name: `topics-rule-${randomUUID()}`,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+          status: "ACTIVE",
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          assignments: {
+            create: [
+              { projectId, evaluatorId: facet.id },
+              { projectId, evaluatorId: evaluator.id },
+            ],
+          },
+        },
+      });
+      const listByStatus = (status: "ACTIVE" | "INACTIVE") =>
+        evaluatorRepository.listEvaluators({
+          prisma,
+          projectId,
+          page: 1,
+          limit: 50,
+          includeTraceTranscriptAssignments: true,
+          filter: [
+            {
+              column: "status",
+              type: "stringOptions",
+              operator: "any of",
+              value: [status],
+            },
+          ],
+        });
+
+      await expect(listByStatus("ACTIVE")).resolves.toEqual({
+        evaluators: [],
+        totalItems: 0,
+      });
+      await expect(listByStatus("INACTIVE")).resolves.toEqual({
+        evaluators: [
+          expect.objectContaining({ id: evaluator.id, hasActiveRules: false }),
+        ],
         totalItems: 1,
       });
     });

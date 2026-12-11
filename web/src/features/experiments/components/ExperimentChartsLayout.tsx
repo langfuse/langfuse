@@ -1,6 +1,6 @@
 import { MAX_EXPERIMENT_CHARTS } from "../constants/charts";
 import { type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { Plus } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
@@ -18,7 +18,7 @@ import {
   type MetricOption,
   type ScoreCoverageByLevel,
 } from "@/src/features/experiments/types/charts";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { chartMetricChangedProps } from "@/src/features/experiments/lib/analytics";
 
 const PANEL_IDS = ["charts", "table"];
@@ -37,7 +37,7 @@ type Props = {
 };
 
 export function ExperimentChartsLayout(props: Props) {
-  if (!props.fromTimestamp || !props.toTimestamp) return <>{props.children}</>;
+  if (!props.fromTimestamp || !props.toTimestamp) return props.children;
   return (
     <ChartsLayout
       key={props.projectId}
@@ -150,7 +150,10 @@ function ChartsLayout({
         <div className="grid min-w-0 flex-1 auto-cols-[minmax(260px,1fr)] grid-flow-col divide-x overflow-x-auto overflow-y-hidden">
           {charts.map(renderChart)}
         </div>
-        <div className="shrink-0 border-l pt-1" title={addChartTitle}>
+        <div
+          className="flex shrink-0 items-start border-l p-1"
+          title={addChartTitle}
+        >
           <IconButton
             icon={Plus}
             label="Add chart"
