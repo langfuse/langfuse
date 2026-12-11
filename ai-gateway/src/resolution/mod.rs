@@ -2,6 +2,7 @@
 mod alibaba_cloud;
 pub(crate) mod bedrock;
 mod contracts;
+mod mcp_contracts;
 pub(crate) mod signing;
 mod vertex;
 
@@ -11,12 +12,12 @@ pub use contracts::{
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext, UserGroup,
 };
 pub(crate) use contracts::{
-    McpAuthType, McpCapability, McpResolvedContext, McpServerTarget, ModelPricing, ReasoningLevel,
-    ReasoningLevelCap, RequestPolicyLimits, RoutingPlan, RoutingStrategy, SpendLimit, string_enum,
-    valid_extra_header,
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
+    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
 };
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
+pub(crate) use mcp_contracts::{McpAuthType, McpCapability, McpResolvedContext, McpServerTarget};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -397,7 +398,7 @@ impl ControlPlaneClient {
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)
             .await?;
-        contracts::decode_mcp(&body, timestamp.saturating_add(started.elapsed()).as_secs())
+        mcp_contracts::decode_mcp(&body, timestamp.saturating_add(started.elapsed()).as_secs())
     }
 
     async fn resolve_at(

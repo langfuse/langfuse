@@ -2,6 +2,7 @@
 mod batch;
 mod context;
 mod mapping;
+mod mcp_mapping;
 mod otlp;
 mod retry;
 mod worker;
@@ -35,7 +36,7 @@ pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
 pub(crate) use context::{agent_client_metadata, session_id_from_request};
-pub(crate) use mapping::{McpCallFacts, McpObservationKind};
+pub(crate) use mcp_mapping::{McpCallFacts, McpObservationKind};
 use otlp::Uploader;
 use retry::RetryPolicy;
 use secrecy::{ExposeSecret, SecretString};
@@ -243,7 +244,7 @@ impl Telemetry {
     }
 
     pub(crate) fn record_mcp(&self, context: DeliveryContext, facts: McpCallFacts) {
-        let span = mapping::mcp_span(facts, &context.generation);
+        let span = mcp_mapping::mcp_span(facts, &context.generation);
         self.enqueue_span(context.grant, span);
     }
 
