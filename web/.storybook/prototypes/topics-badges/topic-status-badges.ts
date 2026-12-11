@@ -7,7 +7,6 @@ import {
   Ban,
   Bot,
   CircleAlert,
-  Clock,
   Info,
   TriangleAlert,
   type IconComponent,
@@ -25,15 +24,16 @@ export type TopicCategoryHue =
   | "teal";
 
 /**
- * Every non-complete trace state that can appear in Topics surfaces:
+ * Badgeable non-complete trace states in Topics surfaces:
  * - Persisted `TopicSummaryState` values (`not_applicable`, `insufficient_input`,
  *   `empty_input`, `input_too_large`),
- * - Clustering assignment states on `complete` rows (`awaiting_map`, `outlier`),
- * - Pipeline error states (`invalid_output`, `failed`) included for catalog completeness.
+ * - Clustering outlier state (`outlier`),
+ * - Transient pipeline error states (`invalid_output`, `failed`) for catalog completeness.
+ *
+ * `awaiting_map` is intentionally excluded from row badge slots.
  */
 export type TopicNonCompleteStatus =
   | Exclude<TopicSummaryState, "complete">
-  | "awaiting_map"
   | "outlier"
   | "invalid_output"
   | "failed";
@@ -45,11 +45,8 @@ export type TopicStatusMeta = {
   label: string;
   origin: TopicBadgeOrigin;
   originLabel: string;
-  originTag: string;
   color: BadgeColor;
   icon: IconComponent;
-  persistedInSummaries: boolean;
-  makesModelCall: boolean;
   description: string;
   codeNote: string;
 };
@@ -63,13 +60,9 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Not applicable",
     origin: "model",
     originLabel: "Model decision",
-    originTag: "LLM evaluated",
     color: "outline",
     icon: Bot,
-    persistedInSummaries: true,
-    makesModelCall: true,
-    description:
-      "The summary model read this trace and decided this facet has nothing to describe (for example, an automated run with no end-user text for Sentiment, or a clean run with no issues).",
+    description: "Model found nothing applicable for this facet.",
     codeNote:
       "Model returned status='not_applicable' via buildTopicSummaryRequest.",
   },
@@ -78,13 +71,9 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Insufficient input",
     origin: "model",
     originLabel: "Model decision",
-    originTag: "LLM evaluated · empty-output fallback",
     color: "outline",
     icon: Bot,
-    persistedInSummaries: true,
-    makesModelCall: true,
-    description:
-      "The summary model judged that missing or unreadable trace content prevented a decision. Langfuse also stores this state if the model marks a facet applicable without returning usable summary text.",
+    description: "Not enough readable trace content to summarize.",
     codeNote:
       "Model returned status='insufficient_input', or worker downgraded empty applicable output.",
   },
@@ -93,13 +82,9 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Input too large",
     origin: "system",
     originLabel: "Langfuse system",
-    originTag: "No model call · unbilled",
     color: "warning",
     icon: TriangleAlert,
-    persistedInSummaries: true,
-    makesModelCall: false,
-    description:
-      "Langfuse skipped summarization because the rendered trace transcript exceeded the 800,000-character input limit. No model call was made and no summary tokens were billed.",
+    description: "Trace exceeded the 800k-char limit. Skipped (unbilled).",
     codeNote:
       "Worker threw TopicInputTooLarge before calling the model (LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS).",
   },
@@ -108,43 +93,20 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Empty input",
     origin: "system",
     originLabel: "Langfuse system",
-    originTag: "No model call · unbilled",
     color: "filled",
     icon: Ban,
-    persistedInSummaries: true,
-    makesModelCall: false,
-    description:
-      "Langfuse skipped summarization because the trace transcript contained no readable content for this run. No model call was made and no summary tokens were billed.",
+    description: "Trace had no readable content. Skipped (unbilled).",
     codeNote:
       "prepareAssembledTopicTranscript(transcript).hasContent was false.",
-  },
-  awaiting_map: {
-    key: "awaiting_map",
-    label: "Awaiting update",
-    origin: "system",
-    originLabel: "Langfuse system",
-    originTag: "Clustering pipeline",
-    color: "filled",
-    icon: Clock,
-    persistedInSummaries: false,
-    makesModelCall: true,
-    description:
-      "A complete summary exists, but it has not been assigned to the published topic map yet. It will be placed on the next map update.",
-    codeNote:
-      "Derived in currentResultsSql when processing_state='complete' and no matching assignment exists.",
   },
   outlier: {
     key: "outlier",
     label: "Unassigned",
     origin: "system",
     originLabel: "Langfuse system",
-    originTag: "Clustering pipeline",
     color: "filled",
     icon: Info,
-    persistedInSummaries: false,
-    makesModelCall: true,
-    description:
-      "A complete summary was evaluated by the topic map, but it did not fit closely enough into any discovered topic cluster.",
+    description: "Summary did not fit closely into any topic cluster.",
     codeNote:
       "Derived in currentResultsSql when matched=true and topic_stable_id=''.",
   },
@@ -153,13 +115,9 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Invalid output",
     origin: "system",
     originLabel: "Langfuse system",
-    originTag: "Output validation · not stored",
     color: "error",
     icon: CircleAlert,
-    persistedInSummaries: false,
-    makesModelCall: true,
-    description:
-      "Langfuse rejected the summary model's output because it failed schema validation, exceeded 2,000 characters, or omitted a required category label. Valid sibling facets still persist.",
+    description: "Model output failed validation and was dropped.",
     codeNote:
       "topicSummaryOutputError / ZodError in summarizeAssembledTrace (transient metric, not a ClickHouse enum).",
   },
@@ -168,13 +126,9 @@ export const TOPIC_STATUS_METADATA: Record<
     label: "Failed",
     origin: "system",
     originLabel: "Langfuse system",
-    originTag: "Processing error · not stored",
     color: "error",
     icon: CircleAlert,
-    persistedInSummaries: false,
-    makesModelCall: true,
-    description:
-      "Summarization or embedding failed due to a provider error (rate limit, timeout, authentication, or service outage). Retryable errors are requeued automatically.",
+    description: "Summarization or embedding failed due to a provider error.",
     codeNote:
       "TopicsProviderUnavailable in processTopicsTrace (transient outcome, not a ClickHouse summary enum).",
   },
@@ -191,7 +145,6 @@ export const SYSTEM_PERSISTED_STATUSES: readonly TopicNonCompleteStatus[] = [
 ];
 
 export const SYSTEM_PIPELINE_STATUSES: readonly TopicNonCompleteStatus[] = [
-  "awaiting_map",
   "outlier",
   "invalid_output",
   "failed",
@@ -285,8 +238,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Negative",
           color: "violet",
-          description:
-            "Dissatisfied with the assistant, even calmly: says it is wrong, corrects it, repeats a request.",
+          description: "User expressed dissatisfaction or corrected the model.",
         },
         summary:
           "Negative: user reported that a suggested SQL fix failed again.",
@@ -300,7 +252,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Positive",
           color: "blue",
-          description: "Approves the result or thanks the assistant.",
+          description: "User approved the result or thanked the assistant.",
         },
         summary:
           "user praised the concise migration checklist and confirmed it worked.",
@@ -315,7 +267,7 @@ export const PROTOTYPE_DATASETS: Record<
           text: "Neutral",
           color: "pink",
           description:
-            "Requests, answers and questions without a reaction to the assistant.",
+            "Requests or questions without sentiment toward the model.",
         },
         summary:
           "user gave a procedural request to filter rows by environment.",
@@ -329,8 +281,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Mixed",
           color: "amber",
-          description:
-            "Both positive approval and negative dissatisfaction matter.",
+          description: "Contains both approval and dissatisfaction.",
         },
         summary:
           "user approved the chart layout but corrected a wrong date grouping.",
@@ -384,8 +335,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Completed",
           color: "green",
-          description:
-            "The answer was given or a tool result confirms the action.",
+          description: "Answer given or tool result confirmed the action.",
         },
         summary:
           "returned a parameterized query filtering orders by signup month with verified syntax.",
@@ -399,7 +349,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Partial",
           color: "blue",
-          description: "Part of the request was delivered.",
+          description: "Part of the user request was delivered.",
         },
         summary:
           "exported trace metadata to CSV but skipped nested score breakdown columns.",
@@ -413,8 +363,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Needs input",
           color: "amber",
-          description:
-            "The run waits on the user for a clarification or approval.",
+          description: "Run paused waiting on user clarification or approval.",
         },
         summary:
           "asked which of two production workspaces should receive the new webhook rule.",
@@ -428,8 +377,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Not supported",
           color: "violet",
-          description:
-            "The request needs a capability the assistant, its tools or the application lacks.",
+          description: "Request required a capability the app lacks.",
         },
         summary:
           "explained that scheduled Parquet exports are not available and offered JSONL instead.",
@@ -443,8 +391,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Unconfirmed",
           color: "pink",
-          description:
-            "The assistant says an action happened, but no result confirms it.",
+          description: "Assistant claimed an action with no confirming result.",
         },
         summary:
           "claimed the alert threshold was updated, but no API tool result confirms the write.",
@@ -458,8 +405,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "Not completed",
           color: "teal",
-          description:
-            "The run stopped, was blocked or declined a possible request.",
+          description: "Run stopped, failed, or declined a possible request.",
         },
         summary:
           "stopped after two upstream search timeouts without delivering an answer.",
@@ -487,7 +433,7 @@ export const PROTOTYPE_DATASETS: Record<
     title: "Mixed very-short & very-long custom labels + status badges",
     facetName: "Support Triage",
     subtitle:
-      "Stress test comparing 2-character tags (P0, OK) against 35-45 character custom category labels and system/model statuses.",
+      "Stress test comparing 2-3 character tags (P0, SDK) against long custom category labels, status badges, and an unlabeled complete row (max 1 badge per row).",
     rows: [
       {
         traceId: "tr-a104f92c",
@@ -498,8 +444,7 @@ export const PROTOTYPE_DATASETS: Record<
         categoryLabel: {
           text: "P0",
           color: "violet",
-          description:
-            "Immediate outage or data-loss impact requiring on-call escalation.",
+          description: "Immediate outage or data-loss impact.",
         },
         summary:
           "Reported webhook ingestion failing across EU workers after certificate rotation.",
@@ -514,7 +459,7 @@ export const PROTOTYPE_DATASETS: Record<
           text: "Customer Requested Refund After Escalation",
           color: "pink",
           description:
-            "Escalated billing dispute where the customer explicitly requested a credit or refund.",
+            "Escalated billing dispute requesting a credit or refund.",
         },
         summary:
           "Customer requested a prorated refund after double-billed seats remained unresolved across two tickets.",
@@ -526,9 +471,9 @@ export const PROTOTYPE_DATASETS: Record<
         timestampLabel: "15m ago",
         state: "complete",
         categoryLabel: {
-          text: "OK",
+          text: "SDK",
           color: "green",
-          description: "Self-served cleanly without follow-up action.",
+          description: "SDK installation or client configuration question.",
         },
         summary:
           "Answered how to configure OpenTelemetry batch flush intervals in Python SDK.",
@@ -543,7 +488,7 @@ export const PROTOTYPE_DATASETS: Record<
           text: "Billing & Subscription Mismatch",
           color: "amber",
           description:
-            "Plan entitlements, seat counts, or invoice line items disagree with workspace usage.",
+            "Plan entitlements or invoice seats disagree with usage.",
         },
         summary:
           "Flagged that annual invoice seat count did not reflect three removed members.",
@@ -574,16 +519,10 @@ export const PROTOTYPE_DATASETS: Record<
       },
       {
         traceId: "tr-187b829d",
-        topicName: null,
-        topicSwatchClass: "bg-category-neutral-highlight",
+        topicName: "Quota & alert thresholds",
+        topicSwatchClass: "bg-category-teal-highlight",
         timestampLabel: "2h ago",
-        state: "awaiting_map",
-        categoryLabel: {
-          text: "Billing & Subscription Mismatch",
-          color: "amber",
-          description:
-            "Plan entitlements, seat counts, or invoice line items disagree with workspace usage.",
-        },
+        state: "complete",
         summary:
           "Asked why usage alerts triggered before the monthly quota reset date.",
       },
@@ -593,8 +532,17 @@ export const PROTOTYPE_DATASETS: Record<
     title: "Non-complete states: with real summary vs. sentinel-only",
     facetName: "Issues",
     subtitle:
-      "Rows with a non-complete state AND real non-sentinel prose render both the status badge and the summary; sentinel-only rows render only the badge.",
+      "Unlabeled complete rows stay badge-free; non-complete rows with real prose show both status badge and summary; sentinel-only rows show only the badge.",
     rows: [
+      {
+        traceId: "tr-900f1a2b",
+        topicName: "Timeout during tool retry",
+        topicSwatchClass: "bg-category-blue-highlight",
+        timestampLabel: "2m ago",
+        state: "complete",
+        summary:
+          "Upstream search endpoint timed out twice before returning a partial response.",
+      },
       {
         traceId: "tr-901a2b3c",
         topicName: null,

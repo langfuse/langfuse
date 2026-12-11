@@ -10,7 +10,7 @@ const meta = preview.meta({
   },
 });
 
-/** Every non-summary status grouped by origin (model-decided vs. Langfuse system) alongside categorical facet labels. */
+/** Every badgeable non-summary status grouped by origin (model-decided vs. Langfuse system) alongside categorical facet labels. */
 export const StatusBadgeCatalog = meta.story({
   args: { mode: "catalog" },
 });
@@ -24,7 +24,7 @@ export const AlignmentComparison = meta.story({
   },
 });
 
-/** Non-complete states with real non-sentinel prose render both the status badge and the summary; sentinel-only rows render only the badge. */
+/** Unlabeled complete rows stay badge-free; non-complete states with real prose render both badge and summary; sentinel-only rows render only the badge. */
 export const NonCompleteWithSummary = meta.story({
   args: {
     mode: "dataset",
@@ -54,7 +54,7 @@ export const WideTableMediumLabels = meta.story({
   },
 });
 
-/** Very short (P0, OK) and very long custom labels mixed with status badges across all three table alignment options. */
+/** Very short (P0, SDK) and very long custom labels mixed with status badges and an unlabeled complete row across all three table alignment options. */
 export const WideTableMixedCustomLabels = meta.story({
   args: {
     mode: "dataset",
@@ -92,27 +92,32 @@ export const TestHoverTooltipsDistinguishOrigin = meta.story({
       canvas.queryByText("No applicable summary."),
     ).not.toBeInTheDocument();
 
-    // Hovering a model-decided badge names "Model decision".
+    // Hovering a model-decided badge shows concise copy + "Model decision" pill without raw internal footers.
     const notApplicableBadge = canvas.getAllByText("Not applicable")[0]!;
     await userEvent.hover(notApplicableBadge);
     await waitFor(() => {
       const tooltip = body.getByRole("tooltip");
       expect(tooltip).toHaveTextContent("Model decision");
-      expect(tooltip).toHaveTextContent("status: not_applicable");
+      expect(tooltip).toHaveTextContent(
+        "Model found nothing applicable for this facet.",
+      );
+      expect(tooltip).not.toHaveTextContent("status:");
     });
     await userEvent.unhover(notApplicableBadge);
     await waitFor(() => {
       expect(body.queryByRole("tooltip")).not.toBeInTheDocument();
     });
 
-    // Hovering a Langfuse-enforced badge names "Langfuse system" and no model call.
+    // Hovering a Langfuse-enforced badge shows concise copy + "Langfuse system" pill.
     const tooLargeBadge = canvas.getByText("Input too large");
     await userEvent.hover(tooLargeBadge);
     await waitFor(() => {
       const tooltip = body.getByRole("tooltip");
       expect(tooltip).toHaveTextContent("Langfuse system");
-      expect(tooltip).toHaveTextContent("No model call");
-      expect(tooltip).toHaveTextContent("800,000-character");
+      expect(tooltip).toHaveTextContent(
+        "Trace exceeded the 800k-char limit. Skipped (unbilled).",
+      );
+      expect(tooltip).not.toHaveTextContent("status:");
     });
   },
 });
@@ -130,11 +135,15 @@ export const TestTruncatedCustomLabelTooltip = meta.story({
     const body = within(canvasElement.ownerDocument.body);
 
     const longLabel = "Customer Requested Refund After Escalation";
-    await userEvent.hover(canvas.getByText(longLabel));
+    const labelEl = canvas.getByText(longLabel);
+    // Suppresses native browser title tooltip so only the design-system tooltip appears.
+    await expect(labelEl).toHaveAttribute("title", "");
+
+    await userEvent.hover(labelEl);
     await waitFor(() => {
       const tooltip = body.getByRole("tooltip");
       expect(tooltip).toHaveTextContent(longLabel);
-      expect(tooltip).toHaveTextContent("Model · Category label");
+      expect(tooltip).toHaveTextContent("Category label");
     });
   },
 });

@@ -61,23 +61,35 @@ const DATASET_TABS: readonly { key: PrototypeDatasetKey; label: string }[] = [
   { key: "non-complete-with-summary", label: "Non-complete + summary" },
 ];
 
-function RowBadges({
+function hasRowBadge(row: PrototypeTraceRow): boolean {
+  return row.state !== "complete" || Boolean(row.categoryLabel);
+}
+
+/** Strictly renders at most one badge per row: non-complete status OR category label. */
+function RowBadge({
   row,
   shouldWrap = false,
+  showEmptyPlaceholder = false,
 }: {
   row: PrototypeTraceRow;
   shouldWrap?: boolean;
+  showEmptyPlaceholder?: boolean;
 }) {
-  const hasCategory = Boolean(row.categoryLabel);
-  const hasStatus = row.state !== "complete";
-
-  if (!hasCategory && !hasStatus) {
-    return <span className="text-muted-foreground font-mono text-xs">—</span>;
+  if (row.state !== "complete") {
+    return (
+      <span className="inline-flex max-w-full min-w-0 items-center">
+        <TopicStatusOrLabelBadge
+          kind="status"
+          status={row.state}
+          shouldWrap={shouldWrap}
+        />
+      </span>
+    );
   }
 
-  return (
-    <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1">
-      {row.categoryLabel && (
+  if (row.categoryLabel) {
+    return (
+      <span className="inline-flex max-w-full min-w-0 items-center">
         <TopicStatusOrLabelBadge
           kind="category"
           text={row.categoryLabel.text}
@@ -85,14 +97,13 @@ function RowBadges({
           description={row.categoryLabel.description}
           shouldWrap={shouldWrap}
         />
-      )}
-      {row.state !== "complete" && (
-        <TopicStatusOrLabelBadge
-          kind="status"
-          status={row.state}
-          shouldWrap={shouldWrap}
-        />
-      )}
+      </span>
+    );
+  }
+
+  return (
+    <span className="text-muted-foreground font-mono text-xs">
+      {showEmptyPlaceholder ? "—" : ""}
     </span>
   );
 }
@@ -180,8 +191,7 @@ function PrototypeTable({
                 state: row.state,
                 categoryLabel: row.categoryLabel?.text,
               });
-              const hasBadge =
-                Boolean(row.categoryLabel) || row.state !== "complete";
+              const hasBadge = hasRowBadge(row);
 
               return (
                 <tr key={row.traceId} className="hover:bg-muted/30 align-top">
@@ -201,7 +211,11 @@ function PrototypeTable({
                   {alignment === "column" && (
                     <td className="px-3 py-2">
                       <div className="flex min-w-0 items-center">
-                        <RowBadges row={row} shouldWrap={!compact} />
+                        <RowBadge
+                          row={row}
+                          shouldWrap={!compact}
+                          showEmptyPlaceholder
+                        />
                       </div>
                     </td>
                   )}
@@ -222,7 +236,7 @@ function PrototypeTable({
                       >
                         {hasBadge && (
                           <span className="inline-flex max-w-48 min-w-0 shrink-0 items-center">
-                            <RowBadges row={row} />
+                            <RowBadge row={row} />
                           </span>
                         )}
                         {displaySummary && (
@@ -244,7 +258,7 @@ function PrototypeTable({
                       <div className="flex min-w-0 flex-col gap-1">
                         {hasBadge && (
                           <div className="flex min-w-0 items-center">
-                            <RowBadges row={row} shouldWrap />
+                            <RowBadge row={row} shouldWrap />
                           </div>
                         )}
                         {displaySummary && (
@@ -375,7 +389,7 @@ function CatalogView() {
 
       <StatusCatalogGroup
         title="Langfuse system pipeline & error states"
-        subtitle="Derived clustering assignment states on complete summaries (awaiting_map, outlier) and transient processing failures (not stored as summary rows)."
+        subtitle="Outlier clustering state (outlier) and transient processing failures (not stored as summary rows). awaiting_map is intentionally excluded from row badge slots."
         statuses={SYSTEM_PIPELINE_STATUSES}
       />
 
@@ -473,9 +487,9 @@ function CatalogView() {
             />
             <TopicStatusOrLabelBadge
               kind="category"
-              text="OK"
+              text="SDK"
               color="green"
-              description="Self-served cleanly without follow-up."
+              description="SDK installation or client configuration question."
             />
             <TopicStatusOrLabelBadge
               kind="category"
@@ -502,53 +516,68 @@ function NarrowSurfacesView() {
     PROTOTYPE_DATASETS["mixed-custom"].rows[0]!,
     PROTOTYPE_DATASETS["mixed-custom"].rows[1]!,
     PROTOTYPE_DATASETS["mixed-custom"].rows[4]!,
-    PROTOTYPE_DATASETS["non-complete-with-summary"].rows[0]!,
+    PROTOTYPE_DATASETS["non-complete-with-summary"].rows[1]!,
   ];
 
   const traceDetailRows: {
     id: string;
     facet: string;
-    topic?: { text: string; color: "violet" | "blue" | "amber" };
-    category?: { text: string; color: "violet" | "blue" | "amber" | "pink" };
-    status?: TopicNonCompleteStatus;
+    badge?:
+      | { kind: "topic"; text: string; color: "violet" | "blue" | "amber" }
+      | {
+          kind: "category";
+          text: string;
+          color: "violet" | "blue" | "amber" | "pink";
+          description?: string;
+        }
+      | { kind: "status"; status: TopicNonCompleteStatus };
     summary: string | null;
   }[] = [
     {
       id: "intent",
       facet: "Intent",
-      topic: { text: "Billing & seat discrepancies", color: "violet" },
+      badge: {
+        kind: "topic",
+        text: "Billing & seat discrepancies",
+        color: "violet",
+      },
       summary:
         "Investigate why the annual invoice still included three removed workspace seats.",
     },
     {
       id: "sentiment",
       facet: "Sentiment",
-      topic: { text: "Frustration with repeated failed edits", color: "blue" },
-      category: { text: "Negative", color: "violet" },
+      badge: {
+        kind: "category",
+        text: "Negative",
+        color: "violet",
+        description: "User expressed dissatisfaction or corrected the model.",
+      },
       summary:
         "user expressed frustration after billing support gave conflicting seat counts.",
     },
     {
       id: "outcome",
       facet: "Outcome",
-      status: "input_too_large",
+      badge: { kind: "status", status: "input_too_large" },
       summary: null,
     },
     {
       id: "issues",
       facet: "Issues",
-      status: "not_applicable",
+      badge: { kind: "status", status: "not_applicable" },
       summary:
         "Escalation handoff succeeded with verified invoice IDs; no model handling issue occurred.",
     },
     {
       id: "triage",
       facet: "Support Triage",
-      category: {
+      badge: {
+        kind: "category",
         text: "Customer Requested Refund After Escalation",
         color: "pink",
+        description: "Escalated billing dispute requesting a credit or refund.",
       },
-      status: "awaiting_map",
       summary:
         "Customer requested a prorated credit for three unused seats after escalation.",
     },
@@ -609,9 +638,11 @@ function NarrowSurfacesView() {
                         {row.timestampLabel}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <RowBadges row={row} shouldWrap />
-                    </div>
+                    {hasRowBadge(row) && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <RowBadge row={row} shouldWrap />
+                      </div>
+                    )}
                     {displaySummary && (
                       <p className="text-foreground text-sm leading-snug [overflow-wrap:anywhere]">
                         {displaySummary}
@@ -647,8 +678,12 @@ function NarrowSurfacesView() {
             {traceDetailRows.map((item) => {
               const displaySummary = resolveDisplaySummary({
                 summary: item.summary,
-                state: item.status ?? "complete",
-                categoryLabel: item.category?.text,
+                state:
+                  item.badge?.kind === "status"
+                    ? item.badge.status
+                    : "complete",
+                categoryLabel:
+                  item.badge?.kind === "category" ? item.badge.text : undefined,
               });
               return (
                 <div
@@ -659,31 +694,34 @@ function NarrowSurfacesView() {
                     <span className="text-muted-foreground text-sm">
                       {item.facet}
                     </span>
-                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-                      {item.category && (
-                        <TopicStatusOrLabelBadge
-                          kind="category"
-                          text={item.category.text}
-                          color={item.category.color}
-                          shouldWrap
-                        />
-                      )}
-                      {item.topic && (
-                        <Badge
-                          text={item.topic.text}
-                          color={item.topic.color}
-                          size="sm"
-                          shouldWrap
-                        />
-                      )}
-                      {item.status && (
-                        <TopicStatusOrLabelBadge
-                          kind="status"
-                          status={item.status}
-                          shouldWrap
-                        />
-                      )}
-                    </div>
+                    {item.badge && (
+                      <div className="flex min-w-0 items-center justify-end">
+                        {item.badge.kind === "category" && (
+                          <TopicStatusOrLabelBadge
+                            kind="category"
+                            text={item.badge.text}
+                            color={item.badge.color}
+                            description={item.badge.description}
+                            shouldWrap
+                          />
+                        )}
+                        {item.badge.kind === "topic" && (
+                          <Badge
+                            text={item.badge.text}
+                            color={item.badge.color}
+                            size="sm"
+                            shouldWrap
+                          />
+                        )}
+                        {item.badge.kind === "status" && (
+                          <TopicStatusOrLabelBadge
+                            kind="status"
+                            status={item.badge.status}
+                            shouldWrap
+                          />
+                        )}
+                      </div>
+                    )}
                   </div>
                   {displaySummary && (
                     <p className="text-foreground text-sm text-pretty">

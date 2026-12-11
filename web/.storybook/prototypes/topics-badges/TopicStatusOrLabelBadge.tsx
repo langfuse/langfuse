@@ -24,8 +24,8 @@ export type TopicStatusOrLabelBadgeProps =
 
 /**
  * Unified badge grammar for Topics non-summary states and categorical facet labels.
- * Wraps the design-system `Badge` with a structured hover tooltip that names
- * whether the outcome was decided by the summary model or enforced by Langfuse.
+ * Wraps the design-system `Badge` with a concise hover tooltip naming whether
+ * the outcome was decided by the model or enforced by Langfuse.
  */
 export function TopicStatusOrLabelBadge(props: TopicStatusOrLabelBadgeProps) {
   const size = props.size ?? "sm";
@@ -37,19 +37,20 @@ export function TopicStatusOrLabelBadge(props: TopicStatusOrLabelBadgeProps) {
         width="compact"
         padding="uniform"
         content={
-          <div className="flex flex-col gap-1.5 text-xs">
+          <div className="flex flex-col gap-1 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-foreground font-bold break-words">
                 {props.text}
               </span>
-              <span className="text-muted-foreground font-mono text-[11px]">
-                Model · Category label
+              <span className="bg-muted text-foreground-secondary rounded-sm px-1.5 py-0.5 font-mono text-[11px]">
+                Category label
               </span>
             </div>
-            <p className="text-muted-foreground leading-relaxed text-pretty">
-              {props.description ??
-                "Category label chosen by the summary model from this facet's configured options."}
-            </p>
+            {props.description && (
+              <p className="text-muted-foreground leading-snug text-pretty">
+                {props.description}
+              </p>
+            )}
           </div>
         }
       >
@@ -80,7 +81,7 @@ export function TopicStatusOrLabelBadge(props: TopicStatusOrLabelBadgeProps) {
       width="compact"
       padding="uniform"
       content={
-        <div className="flex flex-col gap-1.5 text-xs">
+        <div className="flex flex-col gap-1 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-foreground inline-flex items-center gap-1.5 font-bold">
               <OriginIcon aria-hidden size="sm" />
@@ -90,12 +91,9 @@ export function TopicStatusOrLabelBadge(props: TopicStatusOrLabelBadgeProps) {
               {meta.originLabel}
             </span>
           </div>
-          <p className="text-muted-foreground leading-relaxed text-pretty">
+          <p className="text-muted-foreground leading-snug text-pretty">
             {meta.description}
           </p>
-          <span className="text-muted-foreground font-mono text-[11px]">
-            {meta.originTag} · status: {meta.key}
-          </span>
         </div>
       }
     >
