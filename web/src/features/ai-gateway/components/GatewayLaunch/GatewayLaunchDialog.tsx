@@ -18,10 +18,10 @@ const copy = {
     title: "Govern all AI usage with Langfuse AI Gateway",
     lead: "Use Langfuse AI Gateway to record all AI calls in your organization, from coding agents or LLM apps. Every call becomes a Langfuse trace so you can learn from your usage, decrease spend and improve quality.",
     points: [
-      "Use one key across all providers",
-      "Track spend by person, team, and key",
-      "Approve and remove models for entire company",
-      "Record full traces, not just token counts",
+      "See AI spend as it happens, not when the invoice arrives",
+      "Stop overspending with budgets per key, user, or team",
+      "Decide which models each team can call",
+      "Learn what your teams use AI for and what wastes money",
       "Keep agents running by balancing traffic and adding fallbacks",
     ],
     features: [
