@@ -288,7 +288,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
         onSubmit,
       ),
     );
-    const exportEnabled = screen.getByRole("checkbox", {
+    const exportEnabled = screen.getByRole("switch", {
       name: "Export enabled",
     });
     expect(exportEnabled).toBeChecked();

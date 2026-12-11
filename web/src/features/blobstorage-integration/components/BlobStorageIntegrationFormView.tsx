@@ -5,13 +5,14 @@ import {
 } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import { BlobStorageSettingsCard } from "@/src/features/blobstorage-integration/components/BlobStorageSettingsCard";
 import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
 import { ExportScheduleFields } from "@/src/features/blobstorage-integration/components/ExportScheduleFields";
 import { ExportSourceField } from "@/src/features/blobstorage-integration/components/ExportSourceField";
 import { ExportFieldGroupsField } from "@/src/features/blobstorage-integration/components/ExportFieldGroupsField";
-import { SaveOnSubmitCheckbox } from "@/src/features/blobstorage-integration/components/SaveOnSubmitCheckbox";
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
@@ -53,8 +54,6 @@ export function BlobStorageIntegrationFormView({
   children,
 }: BlobStorageIntegrationFormViewProps) {
   const formId = useId();
-  const gzipId = useId();
-  const enabledId = useId();
   const isParquet = values.fileType === "PARQUET";
 
   return (
@@ -100,21 +99,24 @@ export function BlobStorageIntegrationFormView({
               exportSourceCtx={exportSourceCtx}
               onFieldChange={onFieldChange}
             />
-            <SaveOnSubmitCheckbox
-              id={gzipId}
+            <BlobStorageFormField
               label="Gzip Compression"
-              description={
+              sublabel={
                 isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL
               }
-              checked={Boolean(values.compressed)}
-              disabled={isParquet}
-              onCheckedChange={(checked) =>
-                onFieldChange("compressed", checked === true)
-              }
-            />
-            {errors.compressed ? (
-              <FormError message={errors.compressed} />
-            ) : null}
+              error={errors.compressed}
+            >
+              <Switch
+                aria-label="Compress exported files"
+                checked={Boolean(values.compressed)}
+                disabled={isParquet}
+                onCheckedChange={
+                  isParquet
+                    ? undefined
+                    : (checked) => onFieldChange("compressed", checked)
+                }
+              />
+            </BlobStorageFormField>
           </div>
         </BlobStorageSettingsCard>
         <ExportFieldGroupsField
@@ -126,14 +128,11 @@ export function BlobStorageIntegrationFormView({
           title="Export enabled"
           description="Scheduled exports run only while this is on. The change applies when you save."
         >
-          <div className="p-4">
-            <SaveOnSubmitCheckbox
-              id={enabledId}
-              label="Export enabled"
+          <div className="flex flex-col gap-1 p-4">
+            <Switch
+              aria-label="Export enabled"
               checked={Boolean(values.enabled)}
-              onCheckedChange={(checked) =>
-                onFieldChange("enabled", checked === true)
-              }
+              onCheckedChange={(checked) => onFieldChange("enabled", checked)}
             />
             {errors.enabled ? <FormError message={errors.enabled} /> : null}
           </div>

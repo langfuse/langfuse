@@ -48,10 +48,12 @@ const columns: ColumnDef<ExportFieldGroupRow>[] = [
   {
     id: "select",
     header: "",
-    size: 48,
-    minSize: 48,
-    maxSize: 48,
+    size: 40,
+    minSize: 40,
+    maxSize: 40,
     enableResizing: false,
+    headerClassName: "pl-4",
+    cellClassName: "pl-4",
     cell: IncludeCell,
   },
   createTextTableColumn<ExportFieldGroupRow>({
