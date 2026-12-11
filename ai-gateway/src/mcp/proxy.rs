@@ -20,8 +20,8 @@ use crate::{
 
 use super::{
     errors::{
-        UpstreamReadError, accepted_response, http_error_response, json_bytes_mcp_response,
-        json_mcp_response, mcp_http_error, raw_mcp_response, resolution_error_response,
+        UpstreamReadError, accepted_response, buffered_mcp_response, http_error_response,
+        json_mcp_response, mcp_http_error, resolution_error_response,
     },
     protocol::{
         CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
@@ -44,7 +44,7 @@ enum ProcessedUpstreamBody {
         output: Option<Value>,
     },
     UnparseableFiltered,
-    Raw(Bytes),
+    Raw(Vec<u8>),
 }
 
 pub(crate) async fn handle_mcp_post(
@@ -64,7 +64,7 @@ pub(crate) async fn handle_mcp_post(
 
     let reservation = match inference.try_reserve_memory("mcp_request") {
         Ok(reservation) => reservation,
-        Err(error) => return resolution_error_response(&error, correlation),
+        Err(error) => return resolution_error_response(error, correlation),
     };
 
     let (parts, body) = request.into_parts();
@@ -100,7 +100,7 @@ pub(crate) async fn handle_mcp_post(
         .await
     {
         Ok(result) => result,
-        Err(error) => return resolution_error_response(&error, correlation),
+        Err(error) => return resolution_error_response(error, correlation),
     };
     let parsed = match parsed_result {
         Ok(parsed) => parsed,
@@ -116,7 +116,7 @@ pub(crate) async fn handle_mcp_post(
             if let ResolutionError::RateLimited(limit) = &error {
                 correlation.record_rate_limit(limit);
             }
-            return resolution_error_response(&error, correlation);
+            return resolution_error_response(error, correlation);
         }
     };
 
@@ -137,7 +137,7 @@ pub(crate) async fn handle_mcp_post(
     .await
     {
         Ok(result) => result,
-        Err(error) => return resolution_error_response(&error, correlation),
+        Err(error) => return resolution_error_response(error, correlation),
     };
 
     let forward_body = match decision {
@@ -160,7 +160,7 @@ pub(crate) async fn handle_mcp_post(
 
 async fn evaluate_capabilities_on_cpu(
     inference: &InferenceService,
-    parsed: ParsedMcpRequest,
+    mut parsed: ParsedMcpRequest,
     server: &McpServerTarget,
     request_bytes: usize,
     reservation: MemoryReservation,
@@ -172,7 +172,7 @@ async fn evaluate_capabilities_on_cpu(
             CpuClass::Standard,
             request_bytes,
             move || {
-                let decision = check_request_capabilities(&parsed, &server);
+                let decision = check_request_capabilities(&mut parsed, &server);
                 (parsed, decision, reservation)
             },
         )
@@ -183,7 +183,7 @@ async fn forward_mcp_request(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: McpResolvedContext,
-    parsed: ParsedMcpRequest,
+    mut parsed: ParsedMcpRequest,
     forward_body: Bytes,
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
@@ -210,15 +210,24 @@ async fn forward_mcp_request(
         );
     }
 
-    let telemetry_session =
-        McpTelemetrySession::start(inference.telemetry(), &resolved, &parsed, correlation);
+    let (telemetry_session, upstream_headers, is_notification, method) = {
+        let telemetry_session =
+            McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
+        let upstream_headers = build_upstream_headers(incoming_headers, &parsed);
+        let is_notification = parsed.is_notification();
+        (
+            telemetry_session,
+            upstream_headers,
+            is_notification,
+            parsed.method,
+        )
+    };
     let execution_limits = inference.mcp_execution_limits();
 
     let upstream_response = match send_upstream_request(
         inference,
         upstream_url,
-        incoming_headers,
-        &parsed,
+        upstream_headers,
         forward_body,
         execution_limits.max_execution_time,
     )
@@ -247,14 +256,14 @@ async fn forward_mcp_request(
         );
     }
 
-    if parsed.is_notification() && upstream_response.status() == StatusCode::ACCEPTED {
+    if is_notification && upstream_response.status() == StatusCode::ACCEPTED {
         return accepted_response();
     }
 
     if is_sse_content_type(upstream_response.headers()) {
         return relay_sse_response(
             upstream_response,
-            parsed.method,
+            method,
             resolved.server().clone(),
             reservation,
             telemetry_session,
@@ -267,7 +276,7 @@ async fn forward_mcp_request(
         inference,
         upstream_response,
         resolved.server(),
-        &parsed.method,
+        &method,
         reservation,
         telemetry_session,
         correlation,
@@ -279,18 +288,16 @@ async fn forward_mcp_request(
 async fn send_upstream_request(
     inference: &InferenceService,
     upstream_url: Url,
-    incoming_headers: &HeaderMap,
-    parsed: &ParsedMcpRequest,
+    upstream_headers: HeaderMap,
     forward_body: Bytes,
-    stall_timeout: Duration,
+    timeout: Duration,
 ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
-    let upstream_headers = build_upstream_headers(incoming_headers, parsed);
     let upstream_request = inference
         .mcp_client()
         .post(upstream_url)
         .headers(upstream_headers)
         .body(forward_body);
-    match tokio::time::timeout(stall_timeout, upstream_request.send()).await {
+    match tokio::time::timeout(timeout, upstream_request.send()).await {
         Ok(Ok(response)) => Ok(response),
         Ok(Err(error)) if error.is_timeout() => Err((
             StatusCode::GATEWAY_TIMEOUT,
@@ -349,6 +356,7 @@ async fn handle_buffered_upstream_response(
             }
         };
 
+    let needs_telemetry = telemetry_session.is_active();
     let include_content = telemetry_session.is_full_ingestion();
     let body_len = body_bytes.len();
     let method_owned = method.to_owned();
@@ -363,6 +371,7 @@ async fn handle_buffered_upstream_response(
                     body_bytes,
                     &method_owned,
                     &server_owned,
+                    needs_telemetry,
                     include_content,
                 );
                 (processed, reservation)
@@ -371,7 +380,7 @@ async fn handle_buffered_upstream_response(
         .await
     {
         Ok(result) => result,
-        Err(error) => return resolution_error_response(&error, correlation),
+        Err(error) => return resolution_error_response(error, correlation),
     };
 
     let delivery_deadline = tokio::time::Instant::now()
@@ -422,9 +431,10 @@ fn finalize_buffered_response(
                 error_message,
                 output,
             );
-            json_bytes_mcp_response(
+            buffered_mcp_response(
                 upstream_status,
                 bytes,
+                Some(HeaderValue::from_static("application/json")),
                 delivery_deadline,
                 stall_timeout,
                 reservation,
@@ -452,9 +462,9 @@ fn finalize_buffered_response(
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
                 None,
             );
-            raw_mcp_response(
+            buffered_mcp_response(
                 upstream_status,
-                raw_bytes.to_vec(),
+                raw_bytes,
                 content_type,
                 delivery_deadline,
                 stall_timeout,
@@ -465,41 +475,44 @@ fn finalize_buffered_response(
 }
 
 fn process_buffered_response(
-    body_bytes: Bytes,
+    body_bytes: Vec<u8>,
     method: &str,
     server: &McpServerTarget,
+    needs_telemetry: bool,
     include_content: bool,
 ) -> ProcessedUpstreamBody {
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
     let filter_required = needs_response_filtering(method, server);
-    let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
+    // Avoid allocating a serde_json::Value DOM altogether when nothing inspects
+    // or mutates the body (e.g. tools/list or IngestionMode::None).
+    if !filter_required && !needs_telemetry {
+        return ProcessedUpstreamBody::Raw(body_bytes);
+    }
+    let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
         return if filter_required {
             ProcessedUpstreamBody::UnparseableFiltered
         } else {
             ProcessedUpstreamBody::Raw(body_bytes)
         };
     };
-    if filter_required
-        && let Some(filtered) = filter_upstream_json_response(json_value.clone(), method, server)
-    {
-        let (rpc_is_error, rpc_error_message, output) =
-            extract_response_outcome(&filtered, include_content);
-        let Ok(bytes) = serde_json::to_vec(&filtered) else {
-            return ProcessedUpstreamBody::UnparseableFiltered;
+    let output_bytes =
+        if filter_required && filter_upstream_json_response(&mut json_value, method, server) {
+            let Ok(bytes) = serde_json::to_vec(&json_value) else {
+                return ProcessedUpstreamBody::UnparseableFiltered;
+            };
+            bytes
+        } else {
+            body_bytes
         };
-        return ProcessedUpstreamBody::Json {
-            bytes,
-            rpc_is_error,
-            rpc_error_message,
-            output,
-        };
-    }
-    let (rpc_is_error, rpc_error_message, output) =
-        extract_response_outcome(&json_value, include_content);
+    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
+        extract_response_outcome(&mut json_value, include_content)
+    } else {
+        (false, None, None)
+    };
     ProcessedUpstreamBody::Json {
-        bytes: body_bytes.to_vec(),
+        bytes: output_bytes,
         rpc_is_error,
         rpc_error_message,
         output,
@@ -545,7 +558,6 @@ pub(super) fn reserve_buffer_capacity(
     total: usize,
     capacity_limit: usize,
     reservation: &mut MemoryReservation,
-    reserved_capacity: &mut usize,
 ) -> Result<(), ResolutionError> {
     if total <= buffer.capacity() {
         return Ok(());
@@ -554,12 +566,7 @@ pub(super) fn reserve_buffer_capacity(
         .capacity()
         .saturating_mul(2)
         .clamp(total, capacity_limit.max(total));
-    if let Some(additional) = capacity.checked_sub(*reserved_capacity)
-        && additional > 0
-    {
-        reservation.try_reserve_additional(additional, "mcp_response")?;
-        *reserved_capacity = capacity;
-    }
+    reservation.try_reserve_body(capacity, "mcp_response")?;
     buffer.reserve_exact(capacity - buffer.len());
     Ok(())
 }
@@ -568,7 +575,7 @@ async fn read_bounded_upstream_body(
     mut response: reqwest::Response,
     timeout: Duration,
     reservation: &mut MemoryReservation,
-) -> Result<Bytes, UpstreamReadError> {
+) -> Result<Vec<u8>, UpstreamReadError> {
     tokio::time::timeout(timeout, async {
         let declared = response
             .content_length()
@@ -578,7 +585,6 @@ async fn read_bounded_upstream_body(
         }
         let capacity_limit = declared.unwrap_or(MAX_MCP_RESPONSE_BYTES);
         let mut bytes = Vec::new();
-        let mut reserved_capacity = 0usize;
         while let Some(chunk) = response
             .chunk()
             .await
@@ -588,17 +594,11 @@ async fn read_bounded_upstream_body(
                 return Err(UpstreamReadError::Transport);
             }
             let total = bytes.len() + chunk.len();
-            reserve_buffer_capacity(
-                &mut bytes,
-                total,
-                capacity_limit,
-                reservation,
-                &mut reserved_capacity,
-            )
-            .map_err(|_| UpstreamReadError::Capacity)?;
+            reserve_buffer_capacity(&mut bytes, total, capacity_limit, reservation)
+                .map_err(|_| UpstreamReadError::Capacity)?;
             bytes.extend_from_slice(&chunk);
         }
-        Ok(Bytes::from(bytes))
+        Ok(bytes)
     })
     .await
     .map_err(|_| UpstreamReadError::Timeout)?

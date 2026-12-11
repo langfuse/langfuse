@@ -61,74 +61,10 @@ pub(super) fn http_error_response(
 }
 
 pub(super) fn resolution_error_response(
-    error: &ResolutionError,
+    error: ResolutionError,
     correlation: &RequestCorrelation,
 ) -> Response {
-    let (origin, reason) = crate::inference::resolution_origin(error);
-    correlation.observation().record_error(origin, reason);
-
-    let (status, code, message) = match error {
-        ResolutionError::InvalidCredential | ResolutionError::Authentication => (
-            StatusCode::UNAUTHORIZED,
-            "invalid_api_key",
-            "Invalid gateway credential",
-        ),
-        ResolutionError::McpNotEnabled => (
-            StatusCode::FORBIDDEN,
-            "mcp_not_enabled",
-            "MCP gateway is not enabled in this environment",
-        ),
-        ResolutionError::Forbidden => (
-            StatusCode::FORBIDDEN,
-            "permission_denied",
-            "Gateway access forbidden",
-        ),
-        ResolutionError::McpServerNotFound | ResolutionError::NoRoute => (
-            StatusCode::NOT_FOUND,
-            "mcp_server_not_found",
-            "MCP server not found",
-        ),
-        ResolutionError::RateLimited(limit) => {
-            let mut response = json_http_error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limit_exceeded",
-                limit.message(),
-            );
-            response
-                .headers_mut()
-                .insert(header::RETRY_AFTER, limit.retry_after_secs().into());
-            return response;
-        }
-        ResolutionError::InvalidRequest => (
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "Invalid MCP gateway request",
-        ),
-        ResolutionError::Timeout => (
-            StatusCode::GATEWAY_TIMEOUT,
-            "resolution_timeout",
-            "Gateway resolution timed out",
-        ),
-        ResolutionError::Busy
-        | ResolutionError::Unavailable
-        | ResolutionError::Transport
-        | ResolutionError::Configuration
-        | ResolutionError::InvalidResponse
-        | ResolutionError::ResponseTooLarge
-        | ResolutionError::ModelNotAllowed
-        | ResolutionError::ReasoningLevelNotAllowed
-        | ResolutionError::FastModeNotAllowed
-        | ResolutionError::SpendLimitExceeded(_)
-        | ResolutionError::SpendLimitUnavailable
-        | ResolutionError::SpendLimitUnpricedModel
-        | ResolutionError::GuardrailBlocked(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "service_unavailable",
-            "MCP gateway is temporarily unavailable",
-        ),
-    };
-
-    json_http_error(status, code, message)
+    http_error_response(&InferenceHttpError::Resolution(error), correlation)
 }
 
 pub(super) fn mcp_http_error(
@@ -161,41 +97,19 @@ pub(super) fn json_mcp_response(status: StatusCode, body: Value) -> Response {
     response
 }
 
-pub(super) fn json_bytes_mcp_response(
+pub(super) fn buffered_mcp_response(
     status: StatusCode,
-    body: Vec<u8>,
-    deadline: tokio::time::Instant,
-    stall_timeout: Duration,
-    reservation: MemoryReservation,
-) -> Response {
-    let body = transport::relay_buffered(body, deadline, stall_timeout, reservation);
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
-    response
-}
-
-pub(super) fn raw_mcp_response(
-    status: StatusCode,
-    raw_bytes: Vec<u8>,
+    bytes: Vec<u8>,
     content_type: Option<HeaderValue>,
     deadline: tokio::time::Instant,
     stall_timeout: Duration,
     reservation: MemoryReservation,
 ) -> Response {
-    let body = if raw_bytes.is_empty() {
+    let body = if bytes.is_empty() {
         drop(reservation);
         Body::empty()
     } else {
-        transport::relay_buffered(raw_bytes, deadline, stall_timeout, reservation)
+        transport::relay_buffered(bytes, deadline, stall_timeout, reservation)
     };
     let mut response = Response::new(body);
     *response.status_mut() = status;

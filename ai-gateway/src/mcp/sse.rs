@@ -39,10 +39,11 @@ struct McpSseObserver {
 impl StreamObserver for McpSseObserver {
     fn push_bytes(&mut self, bytes: &[u8]) {
         self.decoder.push(bytes, MAX_SSE_EVENT_BYTES, |payload| {
-            if let Ok(value) = serde_json::from_slice::<Value>(payload)
+            if let Ok(mut value) = serde_json::from_slice::<Value>(payload)
                 && (value.get("result").is_some() || value.get("error").is_some())
             {
-                self.final_outcome = Some(extract_response_outcome(&value, self.include_content));
+                self.final_outcome =
+                    Some(extract_response_outcome(&mut value, self.include_content));
             }
         });
     }
@@ -142,7 +143,6 @@ struct FilteredSseState<S> {
     server: McpServerTarget,
     reservation: MemoryReservation,
     buffer: Vec<u8>,
-    reserved_capacity: usize,
     scanned: usize,
     pending: VecDeque<Bytes>,
     done: bool,
@@ -163,7 +163,6 @@ where
         server,
         reservation,
         buffer: Vec::new(),
-        reserved_capacity: 0,
         scanned: 0,
         pending: VecDeque::new(),
         done: false,
@@ -189,7 +188,6 @@ where
                             total,
                             MAX_SSE_EVENT_BYTES,
                             &mut state.reservation,
-                            &mut state.reserved_capacity,
                         )
                         .is_err()
                     {
@@ -272,13 +270,13 @@ fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> 
         return frame.to_vec();
     }
     let payload = data_lines.join("\n");
-    let Ok(json_value) = serde_json::from_str::<Value>(&payload) else {
+    let Ok(mut json_value) = serde_json::from_str::<Value>(&payload) else {
         return unparseable_sse_error_frame();
     };
 
-    let Some(filtered) = filter_upstream_json_response(json_value, method, server) else {
+    if !filter_upstream_json_response(&mut json_value, method, server) {
         return frame.to_vec();
-    };
+    }
 
     let mut rendered = String::new();
     for line in non_data_lines {
@@ -286,7 +284,7 @@ fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> 
         rendered.push('\n');
     }
     rendered.push_str("data: ");
-    rendered.push_str(&filtered.to_string());
+    rendered.push_str(&json_value.to_string());
     rendered.push_str("\n\n");
     rendered.into_bytes()
 }

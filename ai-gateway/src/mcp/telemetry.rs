@@ -36,7 +36,7 @@ impl McpTelemetrySession {
     pub(super) fn start(
         telemetry: Option<Telemetry>,
         resolved: &McpResolvedContext,
-        parsed: &ParsedMcpRequest,
+        parsed: &mut ParsedMcpRequest,
         correlation: &mut RequestCorrelation,
     ) -> Self {
         let observation_kind = parsed.observation_kind();
@@ -47,8 +47,9 @@ impl McpTelemetrySession {
         }
         let input =
             if observation_kind.is_some() && resolved.ingestion_mode() == IngestionMode::Full {
-                parsed.parse_params_for_telemetry()
+                parsed.take_params_for_telemetry()
             } else {
+                parsed.drop_params_raw();
                 None
             };
         let attribution = resolved.attribution();
@@ -86,6 +87,10 @@ impl McpTelemetrySession {
 
     pub(super) fn is_full_ingestion(&self) -> bool {
         self.ingestion_mode == IngestionMode::Full
+    }
+
+    pub(super) fn is_active(&self) -> bool {
+        self.telemetry.is_some() && self.delivery.is_some() && self.observation_kind.is_some()
     }
 
     pub(super) fn finish(

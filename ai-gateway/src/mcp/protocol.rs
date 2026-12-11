@@ -79,7 +79,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
-    pub(crate) raw_body: Bytes,
+    raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     has_input_responses: bool,
     has_client_elicitation: bool,
@@ -99,11 +99,9 @@ impl ParsedMcpRequest {
         }
     }
 
-    pub(crate) fn parse_params_for_telemetry(&self) -> Option<Value> {
-        let mut parsed = self
-            .params_raw
-            .as_deref()
-            .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())?;
+    pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Value> {
+        let raw = self.params_raw.take()?;
+        let mut parsed = serde_json::from_str::<Value>(raw.get()).ok()?;
         let Some(object) = parsed.as_object_mut() else {
             return Some(parsed);
         };
@@ -112,6 +110,10 @@ impl ParsedMcpRequest {
         }
         object.remove("_meta");
         Some(parsed)
+    }
+
+    pub(crate) fn drop_params_raw(&mut self) {
+        self.params_raw = None;
     }
 }
 
@@ -250,7 +252,7 @@ pub(crate) fn parse_mcp_request(
         id: envelope.id,
         method,
         target_name,
-        raw_body,
+        raw_body: Some(raw_body),
         params_raw: envelope.params,
         has_input_responses,
         has_client_elicitation,
@@ -321,7 +323,7 @@ fn validate_protocol_and_metadata_headers(
 }
 
 pub(crate) fn check_request_capabilities(
-    request: &ParsedMcpRequest,
+    request: &mut ParsedMcpRequest,
     server: &McpServerTarget,
 ) -> CapabilityDecision {
     let response_id = request.id.as_ref().unwrap_or(&Value::Null);
@@ -390,6 +392,7 @@ pub(crate) fn check_request_capabilities(
         _ => {}
     }
 
+    let raw_body = request.raw_body.take().unwrap_or_default();
     if server.is_disabled(McpCapability::Elicitation) {
         if request.has_input_responses {
             return CapabilityDecision::Synthetic(jsonrpc_error(
@@ -400,13 +403,13 @@ pub(crate) fn check_request_capabilities(
             ));
         }
         if request.has_client_elicitation
-            && let Some(rewritten) = strip_client_elicitation_lossless(&request.raw_body)
+            && let Some(rewritten) = strip_client_elicitation_lossless(&raw_body)
         {
             return CapabilityDecision::Forward(rewritten);
         }
     }
 
-    CapabilityDecision::Forward(request.raw_body.clone())
+    CapabilityDecision::Forward(raw_body)
 }
 
 /// Removes `params._meta["io.modelcontextprotocol/clientCapabilities"].elicitation`
@@ -438,15 +441,15 @@ pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -
     method == "server/discover" || server.is_disabled(McpCapability::Elicitation)
 }
 
-/// Applies capability/elicitation filtering to an upstream JSON-RPC response.
-/// Returns `Some(filtered)` only when the response was actually modified, so callers
-/// can forward the original raw bytes verbatim (preserving arbitrary-precision numbers)
-/// whenever no rule edited the payload.
+/// Applies capability/elicitation filtering to an upstream JSON-RPC response in place.
+/// Returns `true` only when the response was actually modified, so callers can forward
+/// the original raw bytes verbatim (preserving arbitrary-precision numbers and avoiding
+/// a DOM clone) whenever no rule edited the payload.
 pub(crate) fn filter_upstream_json_response(
-    mut value: Value,
+    value: &mut Value,
     method: &str,
     server: &McpServerTarget,
-) -> Option<Value> {
+) -> bool {
     if server.is_disabled(McpCapability::Elicitation)
         && value
             .get("result")
@@ -456,12 +459,13 @@ pub(crate) fn filter_upstream_json_response(
             == Some("input_required")
     {
         let id = value.get("id").unwrap_or(&Value::Null);
-        return Some(jsonrpc_error(
+        *value = jsonrpc_error(
             id,
             JSONRPC_CAPABILITY_DISABLED,
             "Elicitation capability is disabled for this MCP server",
             None,
-        ));
+        );
+        return true;
     }
 
     if method == "server/discover"
@@ -483,29 +487,29 @@ pub(crate) fn filter_upstream_json_response(
         {
             modified = true;
         }
-        if modified {
-            return Some(value);
-        }
+        return modified;
     }
 
-    None
+    false
 }
 
+/// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
+/// `result`/`error` when `include_content` is true to avoid cloning large payloads.
 pub(crate) fn extract_response_outcome(
-    value: &Value,
+    value: &mut Value,
     include_content: bool,
 ) -> (bool, Option<String>, Option<Value>) {
-    if let Some(error) = value.get("error") {
+    if let Some(error) = value.get_mut("error") {
         let message = error
             .get("message")
             .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| Some("JSON-RPC error".to_owned()));
-        let output = include_content.then(|| error.clone());
+        let output = include_content.then(|| error.take());
         return (true, message, output);
     }
 
-    if let Some(result) = value.get("result") {
+    if let Some(result) = value.get_mut("result") {
         let is_tool_error = result
             .get("isError")
             .and_then(Value::as_bool)
@@ -520,19 +524,16 @@ pub(crate) fn extract_response_outcome(
         } else {
             None
         };
-        let output = include_content.then(|| strip_result_meta(result));
+        let output = include_content.then(|| {
+            if let Some(object) = result.as_object_mut() {
+                object.remove("_meta");
+            }
+            result.take()
+        });
         return (is_tool_error, error_message, output);
     }
 
     (false, None, None)
-}
-
-fn strip_result_meta(result: &Value) -> Value {
-    let mut cleaned = result.clone();
-    if let Some(object) = cleaned.as_object_mut() {
-        object.remove("_meta");
-    }
-    cleaned
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {
