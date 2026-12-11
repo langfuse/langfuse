@@ -14,8 +14,8 @@ const NOTICE_BANNER_VARIANTS = {
 } as const;
 
 /**
- * Composer-adjacent notice band. Margin lives here: showing a notice must not
- * shift the composer or the run indicator.
+ * Composer-adjacent notice band. It takes the composer's side inset and ends
+ * 8px above the next block.
  */
 export function InAppAgentNotice({
   actions,
@@ -36,7 +36,7 @@ export function InAppAgentNotice({
   tone: keyof typeof NOTICE_BANNER_VARIANTS;
 }) {
   return (
-    <div className="shrink-0 px-1.5 pb-2">
+    <div className="shrink-0 px-3 pb-2">
       <div className={cn(isExpanded && "mx-auto max-w-3xl")}>
         <Banner
           variant={NOTICE_BANNER_VARIANTS[tone]}

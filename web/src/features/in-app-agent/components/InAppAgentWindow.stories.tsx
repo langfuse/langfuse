@@ -1744,7 +1744,9 @@ export const StepLimit = meta.story({
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Send another message",
     );
-    await expect(canvas.getByRole("button", { name: /· 12s$/ })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "1 step · 12s" }),
+    ).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Stopped after 51s" }),
     ).toBeVisible();
@@ -1881,7 +1883,9 @@ export const FailedBeforeFirstToken = meta.story({
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Send another message",
     );
-    await expect(canvas.getByRole("button", { name: /· 12s$/ })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "1 step · 12s" }),
+    ).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /Failed after/ }),
     ).not.toBeInTheDocument();
@@ -2714,7 +2718,7 @@ export const ContinuedToolResultRendersOnce = meta.story({
     const canvas = within(canvasElement);
 
     await expect(canvas.queryByText("Called 2 tools")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: /^\d+ steps?$/ }));
+    await userEvent.click(canvas.getByRole("button", { name: "1 step" }));
     await expect(
       canvas.getAllByLabelText("createDashboardWidget: succeeded"),
     ).toHaveLength(1);
@@ -2901,7 +2905,7 @@ export const LatestHidesWhenTheDrawerCollapses = meta.story({
     const viewport = getConversationViewport(canvasElement);
     const latest = { name: "Scroll to latest message" };
 
-    const drawer = canvas.getByRole("button", { name: /steps? ·/ });
+    const drawer = canvas.getByRole("button", { name: "1 step · 51s" });
     await expect(canvas.queryByRole("button", latest)).not.toBeInTheDocument();
 
     // Read to the end of the opened drawer, then scroll back up. Going down

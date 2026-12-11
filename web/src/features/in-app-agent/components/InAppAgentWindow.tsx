@@ -652,6 +652,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const backgroundHint = useInAppAgentBackgroundHint({
     isRunActive: isAssistantTurnInProgress,
   });
+  const isBackgroundHintShown =
+    backgroundHint.isVisible && props.onClose !== undefined;
+  const hasBlockAboveComposer =
+    pendingToolCalls.length > 0 ||
+    backgroundNotice !== null ||
+    error !== null ||
+    isBackgroundHintShown;
 
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
     const trimmedContent = content.trim();
@@ -1026,7 +1033,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           </div>
         </ConversationScroller>
         {pendingToolCalls.length > 0 ? (
-          <div className="shrink-0 px-1.5 pt-1.5 pb-2">
+          <div className="shrink-0 px-3 pt-1.5 pb-2">
             <div
               className={cn(
                 "flex flex-col gap-2",
@@ -1060,7 +1067,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "generic" && (
           <InAppAgentIssueNotice isExpanded={isExpanded} />
         )}
-        {backgroundHint.isVisible && props.onClose ? (
+        {isBackgroundHintShown ? (
           <InAppAgentBackgroundHint
             isExpanded={isExpanded}
             onMinimize={() => {
@@ -1070,12 +1077,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           />
         ) : null}
         {error?.type === "rate_limit" && (
-          <div className={cn(isAssistantTurnInProgress && "pt-2")}>
-            <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
-          </div>
+          <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {/* -mt-px: the run line adds no height above the composer. */}
         {isAssistantTurnInProgress && pendingToolCalls.length === 0 ? (
-          <div className="pointer-events-none relative mx-auto h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
+          <div className="pointer-events-none relative mx-auto -mt-px h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
             <div className="absolute top-0 h-4 w-full -translate-y-full overflow-hidden">
               <div className="absolute top-0 h-12 w-full bg-radial from-(--color-3) to-transparent to-60% bg-center opacity-25" />
             </div>
@@ -1093,7 +1099,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         <div
           className={cn(
             "px-3 pt-1.5 pb-3",
-            (isExpanded || isAssistantTurnInProgress) && "pt-0",
+            // A block above the composer already ends 8px above it.
+            (isExpanded ||
+              isAssistantTurnInProgress ||
+              hasBlockAboveComposer) &&
+              "pt-0",
           )}
         >
           {/* The composer separates from the transcript by elevation, not by a
@@ -1166,8 +1176,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   />
                 </p>
               ) : null}
+              {/* Keyed apart: a Stop click must not land on the submit button. */}
               {canStopRun ? (
                 <DsButton
+                  key="stop"
                   text={isCancellingRun ? "Stopping" : "Stop"}
                   variant="secondary"
                   icon={Square}
@@ -1178,12 +1190,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 />
               ) : (
                 <DsButton
+                  key="ask"
                   text="Ask"
+                  type="submit"
                   shortcut={WINDOW_SUBMIT_SHORTCUT}
                   disabled={isSubmitDisabled || !input.trim()}
-                  onClick={() => {
-                    submitInput(input);
-                  }}
                 />
               )}
             </div>

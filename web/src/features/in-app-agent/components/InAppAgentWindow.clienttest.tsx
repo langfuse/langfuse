@@ -556,6 +556,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
     const menu = await screen.findByRole("menu", {
       name: "Internal session actions",
     });
+    expect(within(menu).getByText("Internal")).toBeInTheDocument();
     expect(within(menu).getByText("Copy session ID")).toBeInTheDocument();
     const openSession = within(menu).getByRole("link", {
       name: "Open session in Langfuse",
@@ -1079,7 +1080,7 @@ describe("InAppAgentWindow message actions", () => {
     rerender(windowElement({ messages: activityMessages.concat(finalAnswer) }));
 
     const activityTrigger = screen.getByRole("button", {
-      name: /· 51s$/,
+      name: "2 steps · 51s",
     });
     expect(activityTrigger).toHaveAttribute("aria-expanded", "false");
     expect(
@@ -1176,7 +1177,7 @@ describe("InAppAgentWindow message actions", () => {
     );
 
     const activityTrigger = screen.getByRole("button", {
-      name: /steps? ·/,
+      name: "1 step · 1m 22s",
     });
     expect(activityTrigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText(analysis)).toBeVisible();
