@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BLOB_STORAGE_REGION_INVALID_MESSAGE,
+  extractVariables,
   normalizeBlobStorageRegion,
   truncate,
   truncateWithSuffix,
@@ -50,6 +51,15 @@ describe("normalizeBlobStorageRegion", () => {
     expect(() => normalizeBlobStorageRegion(region)).toThrow(
       BLOB_STORAGE_REGION_INVALID_MESSAGE,
     );
+  });
+});
+
+describe("extractVariables", () => {
+  it("ignores whitespace padding inside mustache braces", () => {
+    expect(extractVariables("Hello {{ name }} and {{user_id}}")).toEqual([
+      "name",
+      "user_id",
+    ]);
   });
 });
 
