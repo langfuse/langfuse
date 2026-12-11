@@ -145,16 +145,18 @@ export class ChbBillingService {
   }
 
   /**
-   * GET /attachedplan. A 404 means the organization has none — expected on
-   * the billing-page read path. Other statuses still throw so a CHB outage
-   * is not swallowed. The webhook handler calls the client directly and
-   * keeps 404 retryable.
+   * GET /attachedplan for billing-page reads. A 404 means the organization
+   * has none. Other statuses still throw so a CHB outage is not swallowed.
+   * Mutations and the webhook call the client directly so 404 stays an error.
    */
   private async getAttachedPlanOrNull(
     chOrganizationId: string,
   ): Promise<ChbAttachedPlan | null> {
     try {
-      return await this.client.getAttachedPlan({ chOrganizationId });
+      return await this.client.getAttachedPlan({
+        chOrganizationId,
+        degradeIncompleteScheduled: true,
+      });
     } catch (error) {
       if (error instanceof ChbApiError && error.status === 404) {
         return null;
@@ -762,8 +764,10 @@ export class ChbBillingService {
     attachedPlanId: string,
     opId?: string,
   ) {
-    const attachedPlan = await this.getAttachedPlanOrNull(chOrganizationId);
-    if (!attachedPlan?.scheduled) return;
+    const attachedPlan = await this.client.getAttachedPlan({
+      chOrganizationId,
+    });
+    if (!attachedPlan.scheduled) return;
 
     logger.info("chbBillingService.attachedplan.scheduled.clearBeforeSet", {
       chOrganizationId,
