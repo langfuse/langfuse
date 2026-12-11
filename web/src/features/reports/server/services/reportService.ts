@@ -6,6 +6,7 @@ import {
 } from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { planReportChart } from "../../fns/planReportChart";
+import { reportTextSchema } from "../../reportTextSchema";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
 import { validatePublicApiObservationsFilters } from "@langfuse/shared/src/server";
 import {
@@ -61,6 +62,18 @@ async function validateDocument(
     ids.add(block.id);
     if (ids.size > MAX_REPORT_BLOCKS) throw new Error("Too many blocks.");
     if (block.schema === "row@1") block.props.children.forEach(checkIds);
+    if (block.schema === "text@1") {
+      try {
+        reportTextSchema
+          .nodeFromJSON({ type: "doc", content: block.content })
+          .check();
+      } catch (error) {
+        throw new Error(
+          `Invalid text content in block '${block.id}': ${error instanceof Error ? error.message : "invalid document"}`,
+          { cause: error },
+        );
+      }
+    }
     if (block.schema === "chart@1") {
       chartQueries.push(...planReportChart(block).queries);
     }
