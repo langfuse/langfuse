@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
@@ -7,6 +5,10 @@ import {
   type RequestableFeature,
   requestableFeatures,
 } from "@/src/features/feature-enablement-requests/features";
+import {
+  requestedFeaturesStore,
+  useIsFeatureRequested,
+} from "@/src/features/feature-enablement-requests/stores/requestedFeaturesStore";
 
 const REQUESTED_BUTTON_LABEL = "Admins notified";
 
@@ -49,13 +51,15 @@ export function useRequestFeatureFromAdmins({
   organizationId: string | undefined;
   feature: RequestableFeature;
 }): FeatureEnablementRequestState {
-  const [requestedOrgId, setRequestedOrgId] = useState<string | null>(null);
+  const isRequested = useIsFeatureRequested(feature, organizationId);
   const mutation = api.featureEnablementRequests.requestFromAdmins.useMutation({
-    onSuccess: ({ status }, { orgId }) => {
+    onSuccess: ({ status }, { orgId, feature: requestedFeature }) => {
       switch (status) {
         case "sent":
         case "already_requested":
-          setRequestedOrgId(orgId);
+          requestedFeaturesStore
+            .getState()
+            .markRequested(requestedFeature, orgId);
           showSuccessToast({
             ...statusMessages[status],
             operation: "featureEnablementRequests.requestFromAdmins",
@@ -79,8 +83,6 @@ export function useRequestFeatureFromAdmins({
     },
   });
 
-  const isRequested =
-    organizationId !== undefined && requestedOrgId === organizationId;
   const label = isRequested
     ? REQUESTED_BUTTON_LABEL
     : requestableFeatures[feature].requestButtonLabel;

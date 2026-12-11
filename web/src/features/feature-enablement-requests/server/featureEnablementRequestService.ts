@@ -11,11 +11,9 @@ import {
   sendFeatureEnablementRequestEmail,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
+import { requireGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
-import {
-  requireGatewayInvoke,
-  requireGatewayRead,
-} from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayRead } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   type RequestableFeature,
   requestableFeatures,
@@ -24,7 +22,7 @@ import { captureFeatureEnablementRequested } from "@/src/features/feature-enable
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { AuthedSession } from "@/src/server/api/trpc";
 
-const REQUEST_DEBOUNCE_SECONDS = 60 * 60 * 24;
+export const REQUEST_DEBOUNCE_SECONDS = 60 * 60 * 24;
 
 export type FeatureEnablementRequestStatus =
   | "sent"
@@ -67,50 +65,50 @@ export class FeatureEnablementRequestService {
     switch (params.featureKey) {
       case "halo":
         return;
-      case "aiGateway": {
-        const canInvokeGateway = hasOrganizationAccess({
-          session: params.session,
-          organizationId: params.orgId,
-          scope: "gateway:invoke",
-        });
-        if (canInvokeGateway) {
-          requireGatewayInvoke({
-            session: params.session,
-            orgId: params.orgId,
-          });
-        } else {
-          requireGatewayRead({
-            session: params.session,
-            orgId: params.orgId,
-          });
-        }
-
-        if (
-          hasOrganizationAccess({
-            session: params.session,
-            organizationId: params.orgId,
-            scope: "gateway:manage",
-          })
-        ) {
-          throw new ForbiddenError(
-            "Organization admins can set up the AI Gateway directly.",
-          );
-        }
-
-        const { isConfigured } = await new GatewayConfigService(
-          this.prisma,
-        ).getSetupStatus(params.orgId);
-        if (isConfigured) {
-          throw new InvalidRequestError(
-            "AI Gateway is already set up for this organization.",
-          );
-        }
+      case "aiGateway":
+        await this.assertCanRequestGatewaySetup(params.session, params.orgId);
         return;
-      }
       default: {
         const unhandled: never = params.featureKey;
         throw new Error(`Unhandled feature key: ${String(unhandled)}`);
       }
+    }
+  }
+
+  private async assertCanRequestGatewaySetup(
+    session: AuthedSession,
+    orgId: string,
+  ): Promise<void> {
+    const canInvokeGateway = hasOrganizationAccess({
+      session,
+      organizationId: orgId,
+      scope: "gateway:invoke",
+    });
+    if (canInvokeGateway) {
+      requireGatewayEnabledForOrganization(orgId);
+    } else {
+      requireGatewayRead({ session, orgId });
+    }
+
+    if (
+      hasOrganizationAccess({
+        session,
+        organizationId: orgId,
+        scope: "gateway:manage",
+      })
+    ) {
+      throw new ForbiddenError(
+        "Organization admins can set up the AI Gateway directly.",
+      );
+    }
+
+    const { isConfigured } = await new GatewayConfigService(
+      this.prisma,
+    ).getSetupStatus(orgId);
+    if (isConfigured) {
+      throw new InvalidRequestError(
+        "AI Gateway is already set up for this organization.",
+      );
     }
   }
 
