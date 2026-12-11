@@ -1,10 +1,10 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
 import {
   MoreVertical,
   PauseCircle,
   PlayCircle,
   SquarePen,
+  TrashIcon,
 } from "@langfuse/icons";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -12,17 +12,12 @@ import { useMemo } from "react";
 import { useMediaQuery } from "react-responsive";
 
 import { DeleteMonitorButton } from "@/src/components/deleteButton";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { DataTable } from "@/src/components/table/data-table";
 import { DataTableControls } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
 import { getMonitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
@@ -418,6 +413,9 @@ function MonitorRowActions({
   onToggleStatus: () => void;
 }) {
   const isPaused = monitor.status === "PAUSED";
+  const permissionDenied = hasCUDAccess
+    ? undefined
+    : { reason: "You don't have permission to manage this alert." };
 
   const editButton = (
     <Button
@@ -463,33 +461,65 @@ function MonitorRowActions({
     </Button>
   );
 
-  const deleteButton = (
-    <DeleteMonitorButton
-      itemId={monitor.id}
-      projectId={projectId}
-      isTableAction
-      icon={!collapsed}
-      variant="ghost"
-      title="Delete"
-      className={cn(!collapsed && rowActionIconColors)}
-    />
-  );
-
   if (collapsed) {
     return (
       <div onClick={(e) => e.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="xs" variant="ghost" aria-label="Alert actions">
-              <MoreVertical size="sm" color="default" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="flex flex-col *:w-full *:justify-start">
-            <DropdownMenuItem asChild>{pauseButton}</DropdownMenuItem>
-            <DropdownMenuItem asChild>{editButton}</DropdownMenuItem>
-            <DropdownMenuItem asChild>{deleteButton}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <DeleteMonitorButton
+          itemId={monitor.id}
+          projectId={projectId}
+          isTableAction
+          renderTrigger={({ openDialog, hasAccess }) => (
+            <DropdownMenu
+              ariaLabel="Alert actions"
+              items={[
+                {
+                  type: "item",
+                  id: "toggle-status",
+                  title: isPaused ? "Resume" : "Pause",
+                  icon: isPaused ? PlayCircle : PauseCircle,
+                  disabled:
+                    permissionDenied ??
+                    (isStatusPending
+                      ? { reason: "The alert status is being updated." }
+                      : undefined),
+                  onClick: onToggleStatus,
+                },
+                {
+                  type: "item",
+                  id: "edit",
+                  title: "Edit",
+                  icon: SquarePen,
+                  disabled: permissionDenied,
+                  href: monitorHref(projectId, monitor.id),
+                },
+                {
+                  type: "item",
+                  id: "delete",
+                  title: "Delete",
+                  icon: TrashIcon,
+                  disabled: hasAccess
+                    ? undefined
+                    : {
+                        reason:
+                          "You don't have permission to delete this alert.",
+                      },
+                  onClick: openDialog,
+                },
+              ]}
+            >
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps()}
+                  size="xs"
+                  variant="ghost"
+                  aria-label="Alert actions"
+                >
+                  <MoreVertical size="sm" color="default" />
+                </Button>
+              )}
+            </DropdownMenu>
+          )}
+        />
       </div>
     );
   }
@@ -501,7 +531,15 @@ function MonitorRowActions({
     >
       {pauseButton}
       {editButton}
-      {deleteButton}
+      <DeleteMonitorButton
+        itemId={monitor.id}
+        projectId={projectId}
+        isTableAction
+        icon
+        variant="ghost"
+        title="Delete"
+        className={rowActionIconColors}
+      />
     </div>
   );
 }
