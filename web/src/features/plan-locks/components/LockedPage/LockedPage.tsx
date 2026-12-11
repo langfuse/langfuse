@@ -18,7 +18,7 @@ type LockedPageProps = {
 
 /** A settings page or section the plan doesn't open: what the feature gives, the plan that has it, and the way forward. */
 export function LockedPage({ size = "banner", ...props }: LockedPageProps) {
-  const trackAction = usePlanLockTracking({
+  const { onActionClick: trackAction } = usePlanLockTracking({
     lockId: props.id,
     surface: size,
     state: props.state,
