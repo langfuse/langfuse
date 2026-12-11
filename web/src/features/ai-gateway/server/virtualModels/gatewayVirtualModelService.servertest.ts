@@ -533,7 +533,13 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       "x-plain-tag": { secret: false, value: "visible" },
     });
 
-    // Updating both steps with empty secret values preserves each step's own ciphertext.
+    // Swapping step order with empty secret values preserves each target's own ciphertext via stable target id.
+    const primaryTargetId = created.steps[0]?.targets[0]?.id;
+    const fallbackTargetId = created.steps[1]?.targets[0]?.id;
+    expect(primaryTargetId).toBeTruthy();
+    expect(fallbackTargetId).toBeTruthy();
+    expect(primaryTargetId).not.toBe(fallbackTargetId);
+
     const previousPrimaryCiphertext = storedSet!["x-secret-tag"]!.value;
     const previousFallbackCiphertext =
       storedFallbackSet!["x-secret-tag"]!.value;
@@ -546,6 +552,25 @@ describe("virtual model schemas, API format compatibility, and access policy pat
           strategy: "weighted",
           targets: [
             {
+              id: fallbackTargetId,
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 100,
+              config: {
+                headers: {
+                  set: {
+                    "x-secret-tag": { secret: true, value: "" },
+                  },
+                },
+              },
+            },
+          ],
+        },
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              id: primaryTargetId,
               connectionId: "conn-openai",
               model: "gpt-5",
               weight: 100,
@@ -560,10 +585,30 @@ describe("virtual model schemas, API format compatibility, and access policy pat
             },
           ],
         },
+      ],
+      session: { user: { id: "user-1", role: "OWNER" } } as never,
+    });
+    const afterUpdateSteps = persistedSteps as typeof storedSteps;
+    expect(
+      afterUpdateSteps[0]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
+        ?.value,
+    ).toBe(previousFallbackCiphertext);
+    expect(
+      afterUpdateSteps[1]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
+        ?.value,
+    ).toBe(previousPrimaryCiphertext);
+
+    // Deleting step 0 leaves step 1 (primaryTargetId) keeping its own ciphertext at index 0.
+    await service.update({
+      organizationId: "org-1",
+      id: "vm-secret-1",
+      slug: "with-secret-header",
+      steps: [
         {
           strategy: "weighted",
           targets: [
             {
+              id: primaryTargetId,
               connectionId: "conn-openai",
               model: "gpt-5",
               weight: 100,
@@ -580,15 +625,11 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       ],
       session: { user: { id: "user-1", role: "OWNER" } } as never,
     });
-    const afterUpdateSteps = persistedSteps as typeof storedSteps;
+    const afterDeleteSteps = persistedSteps as typeof storedSteps;
     expect(
-      afterUpdateSteps[0]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
+      afterDeleteSteps[0]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
         ?.value,
     ).toBe(previousPrimaryCiphertext);
-    expect(
-      afterUpdateSteps[1]?.targets[0]?.config?.headers?.set?.["x-secret-tag"]
-        ?.value,
-    ).toBe(previousFallbackCiphertext);
 
     // Repointing to a different model refuses to silently carry over the secret.
     await expect(
@@ -601,6 +642,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
             strategy: "weighted",
             targets: [
               {
+                id: primaryTargetId,
                 connectionId: "conn-openai",
                 model: "gpt-4.1",
                 weight: 100,

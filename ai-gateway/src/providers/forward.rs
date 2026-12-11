@@ -715,10 +715,17 @@ async fn execute_single_attempt(
             } else {
                 RelayOutcome::TransportError
             };
+            // For non-streamed generations, `timeout_ms` caps the entire
+            // generation and the provider bills timed-out calls; skip same-target
+            // retries so a slow generation is not sent up to 4 times uncharged.
+            let can_retry_same_target = has_next_retry
+                && !(matches!(error, ProviderError::Timeout)
+                    && !attempts.streaming
+                    && attempts.route.captures_generation());
             if let Some(next) = next_after_failure(
                 retry_index,
                 None,
-                has_next_retry,
+                can_retry_same_target,
                 is_last_candidate,
                 execution.permit.deadline,
                 disconnected,

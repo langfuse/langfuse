@@ -2379,3 +2379,60 @@ async fn virtual_model_config_refuses_target_override_violating_request_policy_l
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn virtual_model_config_non_streaming_generation_timeout_skips_same_target_retries() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |request| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            let body = to_bytes(request.into_body(), 4096).await.unwrap();
+            let parsed: Value = serde_json::from_slice(&body).unwrap();
+            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                assert_eq!(parsed["model"], "gpt-5");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            assert_eq!(parsed["model"], "gpt-4.1");
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"id":"resp-fallback","model":"gpt-4.1","status":"completed","output":[]}"#,
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let context = resolved_virtual_model_config_context(
+        ApiFormat::OpenAiResponses,
+        json!([
+            openai_configured_step(
+                "conn-1",
+                "gpt-5",
+                Some(json!({ "timeout_ms": 150, "retries": 2 })),
+            ),
+            openai_configured_step("conn-2", "gpt-4.1", None),
+        ]),
+    )
+    .await;
+
+    let relay = provider(&upstream);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // Step 1 times out once and advances directly to Step 2 without retrying gpt-5.
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

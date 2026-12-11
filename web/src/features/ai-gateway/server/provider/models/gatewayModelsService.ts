@@ -24,7 +24,7 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
-import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { GatewayVirtualModelStoredStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
   type GatewayModelCatalogEntry,
   GatewayModelCatalogService,
@@ -212,7 +212,8 @@ function collectCandidateVirtualModels(params: {
     }
     const verdict = params.policy.evaluate(fullSlug);
     if (verdict === "denied") return [];
-    const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data ?? [];
+    const steps =
+      GatewayVirtualModelStoredStepsSchema.safeParse(vm.steps).data ?? [];
     const compatibleTargets = steps.flatMap((step) =>
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);

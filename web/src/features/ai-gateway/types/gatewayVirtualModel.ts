@@ -282,6 +282,7 @@ export const GatewayVirtualModelStoredStepsSchema = z.array(
     strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
     targets: z.array(
       z.object({
+        id: z.string().optional(),
         connectionId: z.string(),
         model: z.string(),
         weight: z.number().int(),
@@ -313,6 +314,7 @@ export const GatewayVirtualModelSlugSchema = z
   );
 
 const GatewayVirtualModelStepTargetSchema = z.object({
+  id: z.string().trim().min(1).max(64).optional(),
   connectionId: z.string().trim().min(1, "Select a model"),
   model: z.string().trim().min(1, "Select a model"),
   weight: z.number().int().min(1).max(100),
@@ -366,6 +368,7 @@ export const GatewayVirtualModelStepsSchema = z
   );
 
 type GatewayVirtualModelStepTargetSummary = {
+  id?: string;
   connectionId: string;
   connectionName: string | null;
   provider: GatewayProvider | null;

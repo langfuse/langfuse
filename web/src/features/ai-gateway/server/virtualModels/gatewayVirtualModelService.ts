@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import {
   InvalidRequestError,
   LangfuseConflictError,
@@ -386,11 +387,12 @@ function prepareStepsForStorage(
   steps: GatewayVirtualModelStep[],
   existingSteps: readonly GatewayVirtualModelStep[] | undefined,
 ): GatewayVirtualModelStep[] {
-  // Index previously stored headers by `(stepIndex, connectionId, model)` so
-  // repeated destinations across steps never overwrite each other's secrets,
-  // with a fallback for unique `(connectionId, model)` targets when a step is
-  // reordered without changing destination.
-  const existingByStepAndTarget = new Map<
+  // Index previously stored headers by stable `(target.id, connectionId, model)`
+  // so reordering, inserting, or deleting steps always matches each target to
+  // its own stored secret while preventing silent carryover on destination changes.
+  // For legacy rows without a target id, fall back only when `(connectionId, model)`
+  // is unique across all stored steps.
+  const existingByIdAndTarget = new Map<
     string,
     Map<string, GatewayVirtualModelHeaderValue>
   >();
@@ -398,18 +400,19 @@ function prepareStepsForStorage(
     string,
     Map<string, GatewayVirtualModelHeaderValue> | "ambiguous"
   >();
-  for (const [stepIndex, step] of (existingSteps ?? []).entries()) {
+  for (const step of existingSteps ?? []) {
     for (const target of step.targets) {
       const set = target.config?.headers?.set;
       if (!set) continue;
       const model = target.model.trim();
       const targetKey = `${target.connectionId}\0${model}`;
-      const stepTargetKey = `${stepIndex}\0${targetKey}`;
       const headerMap = new Map<string, GatewayVirtualModelHeaderValue>();
       for (const [name, headerObj] of Object.entries(set)) {
         headerMap.set(name.trim().toLowerCase(), headerObj);
       }
-      existingByStepAndTarget.set(stepTargetKey, headerMap);
+      if (target.id) {
+        existingByIdAndTarget.set(`${target.id}\0${targetKey}`, headerMap);
+      }
       existingByUniqueTarget.set(
         targetKey,
         existingByUniqueTarget.has(targetKey) ? "ambiguous" : headerMap,
@@ -417,7 +420,7 @@ function prepareStepsForStorage(
     }
   }
 
-  return steps.map((step, stepIndex) => ({
+  return steps.map((step) => ({
     strategy: step.strategy,
     targets: step.targets.map((target) => {
       const model = target.model.trim();
@@ -425,15 +428,25 @@ function prepareStepsForStorage(
       const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
         target.config,
       );
-      const uniqueMatch = existingByUniqueTarget.get(targetKey);
-      const existingHeaders =
-        existingByStepAndTarget.get(`${stepIndex}\0${targetKey}`) ??
-        (uniqueMatch && uniqueMatch !== "ambiguous" ? uniqueMatch : undefined);
+      let existingHeaders:
+        | ReadonlyMap<string, GatewayVirtualModelHeaderValue>
+        | undefined;
+      if (target.id) {
+        existingHeaders = existingByIdAndTarget.get(
+          `${target.id}\0${targetKey}`,
+        );
+      } else {
+        const uniqueMatch = existingByUniqueTarget.get(targetKey);
+        if (uniqueMatch && uniqueMatch !== "ambiguous") {
+          existingHeaders = uniqueMatch;
+        }
+      }
       const storedConfig = encryptConfigHeadersForStorage(
         normalizedConfig,
         existingHeaders,
       );
       return {
+        id: target.id ?? randomUUID(),
         connectionId: target.connectionId,
         model,
         weight: step.targets.length === 1 ? 100 : target.weight,
@@ -542,6 +555,7 @@ function sanitizeStepsForClient(
     targets: step.targets.map((target) => {
       const safeConfig = sanitizeConfigForClient(target.config);
       return {
+        ...(target.id ? { id: target.id } : {}),
         connectionId: target.connectionId,
         model: target.model,
         weight: target.weight,
@@ -570,6 +584,7 @@ function toVirtualModelRow(
         const connection = connectionById.get(target.connectionId);
         const targetConfig = sanitizeConfigForClient(target.config);
         return {
+          ...(target.id ? { id: target.id } : {}),
           connectionId: target.connectionId,
           connectionName: connection?.name ?? null,
           provider: connection?.provider ?? null,

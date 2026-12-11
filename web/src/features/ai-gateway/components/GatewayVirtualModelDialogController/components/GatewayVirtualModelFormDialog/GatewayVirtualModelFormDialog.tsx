@@ -129,6 +129,7 @@ export function GatewayVirtualModelFormDialog({
         const targetParsed = parseVirtualModelConfigDraft(target.configDraft);
         if (targetParsed.hasErrors) return;
         targets.push({
+          ...(target.id ? { id: target.id } : {}),
           connectionId: target.connectionId,
           model: target.model,
           weight: target.weight,
@@ -387,6 +388,7 @@ function toFormDraftValues(
     steps: values.steps.map((step) => ({
       strategy: step.strategy,
       targets: step.targets.map((target) => ({
+        ...(target.id ? { id: target.id } : {}),
         connectionId: target.connectionId,
         model: target.model,
         weight: target.weight,

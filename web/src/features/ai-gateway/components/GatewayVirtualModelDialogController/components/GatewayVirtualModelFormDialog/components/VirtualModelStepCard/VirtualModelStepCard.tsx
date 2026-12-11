@@ -37,6 +37,7 @@ export type VirtualModelSelectableOption = {
 };
 
 type VirtualModelStepTargetDraft = {
+  id?: string;
   connectionId: string;
   model: string;
   weight: number;
