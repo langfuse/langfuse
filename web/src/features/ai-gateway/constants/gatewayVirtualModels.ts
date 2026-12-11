@@ -10,13 +10,15 @@ export const GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES = ["weighted"] as const;
 export const GATEWAY_VIRTUAL_MODELS_FILTER_VALUE = "virtual-models";
 
 export const GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS: ReadonlySet<string> =
-  new Set(["model", "stream"]);
+  new Set(["model", "stream", "stream_options", "messages", "input", "prompt"]);
+export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS: ReadonlySet<string> =
+  new Set(["__proto__", "constructor", "prototype"]);
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAMS = 32;
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH = 128;
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES = 16 * 1024;
 /**
  * Caps total serialized effective per-target config bytes across all steps so
- * `/resolve` v3 stays well under the Rust gateway's 256 KiB response limit
+ * `/resolve` v2 stays well under the Rust gateway's 256 KiB response limit
  * with headroom for connections, pricing, guardrails, and attribution.
  */
 export const GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES = 128 * 1024;

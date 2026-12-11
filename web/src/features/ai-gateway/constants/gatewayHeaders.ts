@@ -29,6 +29,7 @@ export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_HEADER_NAMES: ReadonlySet<string> =
   new Set([
     ...GATEWAY_RESERVED_EXTRA_HEADER_NAMES,
     "api-key",
+    "cf-aig-authorization",
     "content-encoding",
     "content-type",
     "cookie",
@@ -38,6 +39,8 @@ export const GATEWAY_VIRTUAL_MODEL_FORBIDDEN_HEADER_NAMES: ReadonlySet<string> =
     "openai-organization",
     "openai-project",
     "set-cookie",
+    "x-access-token",
+    "x-auth-token",
     "x-goog-api-key",
     "x-real-ip",
   ]);

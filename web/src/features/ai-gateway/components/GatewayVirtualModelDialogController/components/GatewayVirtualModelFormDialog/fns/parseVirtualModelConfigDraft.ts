@@ -1,4 +1,7 @@
-import { GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS,
+  GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
@@ -9,8 +12,6 @@ import type {
   VirtualModelConfigDraft,
   VirtualModelHeaderRuleDraft,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
-
-const FORBIDDEN_PARAM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export type VirtualModelConfigDraftErrors = {
   body?: string;
@@ -107,7 +108,7 @@ function parseBodyRules(
       continue;
     }
     if (
-      FORBIDDEN_PARAM_KEYS.has(key) ||
+      GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key) ||
       !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
     ) {
       if (!errors.body) {

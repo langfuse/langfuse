@@ -17,7 +17,14 @@ use serde_json::{Map, Value, value::RawValue};
 
 use crate::{resolution::TargetRequestConfig, transport::ProviderError};
 
-const RESERVED_PARAM_KEYS: &[&str] = &["model", "stream"];
+const RESERVED_PARAM_KEYS: &[&str] = &[
+    "model",
+    "stream",
+    "stream_options",
+    "messages",
+    "input",
+    "prompt",
+];
 /// Untouched borrowed members at or above this size are emitted as zero-copy
 /// `Bytes::slice` chunks instead of copied into the small glue buffer.
 const ZERO_COPY_SLICE_THRESHOLD: usize = 1024;
@@ -261,15 +268,17 @@ mod tests {
     #[test]
     fn drop_params_wins_over_override_params_and_preserves_reserved_keys() {
         let raw = Bytes::from_static(
-            br#"{"model":"route:coding","stream":true,"reasoning":{"effort":"high"}}"#,
+            br#"{"model":"route:coding","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}],"reasoning":{"effort":"high"}}"#,
         );
         let config: TargetRequestConfig = serde_json::from_value(json!({
             "override_params": {
                 "model": "evil",
                 "stream": false,
+                "stream_options": { "include_usage": false },
+                "messages": [],
                 "reasoning": { "effort": "max" }
             },
-            "drop_params": ["model", "stream", "reasoning"]
+            "drop_params": ["model", "stream", "stream_options", "messages", "reasoning"]
         }))
         .unwrap();
 
@@ -278,6 +287,11 @@ mod tests {
         let parsed: Value = serde_json::from_slice(&mutated).unwrap();
         assert_eq!(parsed["model"], "gpt-5");
         assert_eq!(parsed["stream"], true);
+        assert_eq!(parsed["stream_options"], json!({ "include_usage": true }));
+        assert_eq!(
+            parsed["messages"],
+            json!([{ "role": "user", "content": "hi" }])
+        );
         assert!(parsed.get("reasoning").is_none());
     }
 }

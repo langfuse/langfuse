@@ -1766,7 +1766,7 @@ fn assert_chat_upload(payload: &Value, request: &str) {
     }
 }
 
-async fn resolved_virtual_model_v3_context(
+async fn resolved_virtual_model_config_context(
     api_format: ApiFormat,
     steps: Value,
 ) -> ResolvedRequestContext {
@@ -1776,7 +1776,7 @@ async fn resolved_virtual_model_v3_context(
         .as_secs()
         + 300;
     let body = json!({
-        "version": 3,
+        "version": 2,
         "attribution": {
             "organization_id": "org-1",
             "project_id": "project-1",
@@ -1815,7 +1815,7 @@ async fn resolved_virtual_model_v3_context(
         .unwrap()
 }
 
-fn openai_v3_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
+fn openai_configured_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
     let mut target = json!({
         "connection": {
             "id": id,
@@ -1913,7 +1913,7 @@ fn span_model_parameters_for_attempt(payload: &Value, routing_attempt: usize) ->
 }
 
 #[tokio::test]
-async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_parameters() {
+async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_parameters() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello","temperature":0.7,"service_tier":"default","thinking":{"type":"enabled","budget_tokens":2000}}"#;
@@ -1961,17 +1961,17 @@ async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_param
     })
     .await;
 
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::OpenAiResponses,
         json!([
-            openai_v3_step(
+            openai_configured_step(
                 "conn-1",
                 "gpt-5",
                 Some(json!({
                     "override_params": { "max_output_tokens": 4096, "service_tier": "priority" }
                 })),
             ),
-            openai_v3_step(
+            openai_configured_step(
                 "conn-2",
                 "gpt-4.1",
                 Some(json!({ "drop_params": ["thinking", "service_tier"] })),
@@ -2018,7 +2018,7 @@ async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_param
 }
 
 #[tokio::test]
-async fn virtual_model_v3_applies_header_overrides_before_bedrock_sigv4() {
+async fn virtual_model_config_applies_header_overrides_before_bedrock_sigv4() {
     const REQUEST: &[u8] =
         br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
 
@@ -2036,7 +2036,7 @@ async fn virtual_model_v3_applies_header_overrides_before_bedrock_sigv4() {
     })
     .await;
 
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::AnthropicMessages,
         json!([{
             "strategy": "weighted",
@@ -2092,7 +2092,7 @@ async fn virtual_model_v3_applies_header_overrides_before_bedrock_sigv4() {
 }
 
 #[tokio::test]
-async fn virtual_model_v3_retries_transient_errors_and_skips_same_target_retry_on_auth_error() {
+async fn virtual_model_config_retries_transient_errors_and_skips_same_target_retry_on_auth_error() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
@@ -2133,11 +2133,11 @@ async fn virtual_model_v3_retries_transient_errors_and_skips_same_target_retry_o
     })
     .await;
 
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::OpenAiResponses,
         json!([
-            openai_v3_step("conn-1", "gpt-5", Some(json!({ "retries": 2 }))),
-            openai_v3_step("conn-2", "gpt-4.1", None),
+            openai_configured_step("conn-1", "gpt-5", Some(json!({ "retries": 2 }))),
+            openai_configured_step("conn-2", "gpt-4.1", None),
         ]),
     )
     .await;
@@ -2157,8 +2157,8 @@ async fn virtual_model_v3_retries_transient_errors_and_skips_same_target_retry_o
 }
 
 #[tokio::test]
-async fn virtual_model_v3_streaming_ttft_timeout_fails_over_while_final_attempt_keeps_full_timeout()
-{
+async fn virtual_model_config_streaming_ttft_timeout_fails_over_while_final_attempt_keeps_full_timeout()
+ {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REQUEST: &[u8] =
@@ -2207,7 +2207,7 @@ async fn virtual_model_v3_streaming_ttft_timeout_fails_over_while_final_attempt_
     })
     .await;
 
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::AnthropicMessages,
         json!([
             anthropic_v3_step(
@@ -2242,7 +2242,7 @@ async fn virtual_model_v3_streaming_ttft_timeout_fails_over_while_final_attempt_
 }
 
 #[tokio::test]
-async fn virtual_model_v3_last_target_with_retries_returns_upstream_429_when_retry_exceeds_deadline()
+async fn virtual_model_config_last_target_with_retries_returns_upstream_429_when_retry_exceeds_deadline()
  {
     const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
 
@@ -2257,9 +2257,9 @@ async fn virtual_model_v3_last_target_with_retries_returns_upstream_429_when_ret
     })
     .await;
 
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::OpenAiResponses,
-        json!([openai_v3_step(
+        json!([openai_configured_step(
             "conn-1",
             "gpt-5",
             Some(json!({ "retries": 2 })),
@@ -2291,7 +2291,7 @@ async fn virtual_model_v3_last_target_with_retries_returns_upstream_429_when_ret
 }
 
 #[tokio::test]
-async fn virtual_model_v3_streaming_timeout_cannot_exceed_configured_gateway_stall_timeout() {
+async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway_stall_timeout() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REQUEST: &[u8] =
@@ -2320,7 +2320,7 @@ async fn virtual_model_v3_streaming_timeout_cannot_exceed_configured_gateway_sta
 
     // Target requests a 60s timeout, but the gateway is configured with a 150ms
     // stall_timeout; the gateway's configured timeout must win and fail over promptly.
-    let context = resolved_virtual_model_v3_context(
+    let context = resolved_virtual_model_config_context(
         ApiFormat::AnthropicMessages,
         json!([
             anthropic_v3_step(

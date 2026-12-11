@@ -124,7 +124,7 @@ async fn signs_the_exact_key_and_sends_api_format_and_model() {
         assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
         assert_eq!(request.headers()[CONTENT_TYPE], "application/json");
         assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
-        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "3");
+        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "2");
         assert_eq!(request.headers()["langfuse-gateway-authorization"],
             "HMAC timestamp=1800000000,signature=e104b6baa50d9b766b036e27876683aa1f4bff7f31bb6af66dce6b636a53b2bd");
         assert_eq!(to_bytes(request.into_body(), 1024).await.unwrap(),
@@ -2281,7 +2281,7 @@ fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
     );
 }
 
-fn v3_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
+fn v2_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "version": version,
         "attribution": {
@@ -2322,9 +2322,9 @@ fn v3_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
 }
 
 #[test]
-fn decodes_v3_request_config() {
-    let valid = v3_request_config_payload(
-        3,
+fn decodes_v2_request_config() {
+    let valid = v2_request_config_payload(
+        2,
         &serde_json::json!({
             "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
             "drop_params": ["thinking", "service_tier"],
@@ -2343,16 +2343,17 @@ fn decodes_v3_request_config() {
         .unwrap()
         .request_config
         .as_ref()
-        .expect("v3 request_config present");
+        .expect("v2 request_config present");
     assert_eq!(cfg.timeout_ms, Some(15000));
     assert_eq!(cfg.ttft_timeout_ms, Some(5000));
     assert_eq!(cfg.retries, Some(2));
+    assert!(!format!("{cfg:?}").contains("context-1m-2025-08-07"));
 }
 
 #[test]
 fn drops_invalid_fallback_connection_without_rejecting_healthy_primary() {
     let payload = serde_json::to_vec(&serde_json::json!({
-        "version": 3,
+        "version": 2,
         "attribution": {
             "organization_id": "org-1",
             "project_id": "project-1",

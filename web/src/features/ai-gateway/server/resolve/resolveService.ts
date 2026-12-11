@@ -35,9 +35,7 @@ import {
   type GatewayResolveResponse,
   type GatewayResolveResponseV1,
   type GatewayResolveResponseV2,
-  type GatewayResolveResponseV3,
   type GatewayResolveSteps,
-  type GatewayResolveStepsV3,
   type GatewayResolveTargetRequestConfig,
   type GatewayResolveVersion,
   getGatewayUpstream,
@@ -156,14 +154,6 @@ export class GatewayResolveService {
     pricing:
       | ReturnType<GatewayResolveService["findPricing"]>
       | Promise<GatewayResolvePricing>;
-    resolveVersion: 3;
-  }): Promise<GatewayResolveResponseV3>;
-  resolve(params: {
-    context: GatewayApiKeyAuthContext;
-    apiFormat: GatewayApiFormat;
-    pricing:
-      | ReturnType<GatewayResolveService["findPricing"]>
-      | Promise<GatewayResolvePricing>;
     resolveVersion: GatewayResolveVersion;
   }): Promise<GatewayResolveResponse>;
   async resolve(params: {
@@ -247,21 +237,11 @@ export class GatewayResolveService {
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
       };
-      if (resolveVersion === 3) {
-        return {
-          version: 3 as const,
-          ...base,
-          steps: resolvedTarget.steps,
-          ...(resolvedTarget.virtualModel
-            ? { virtual_model: resolvedTarget.virtualModel }
-            : {}),
-        };
-      }
       if (resolveVersion === 2) {
         return {
           version: 2 as const,
           ...base,
-          steps: stripV3StepFields(resolvedTarget.steps),
+          steps: resolvedTarget.steps,
           ...(resolvedTarget.virtualModel
             ? { virtual_model: resolvedTarget.virtualModel }
             : {}),
@@ -322,7 +302,7 @@ export class GatewayResolveService {
       | Promise<GatewayResolvePricing>;
   }): Promise<{
     virtualModel: { id: string; slug: string } | null;
-    steps: GatewayResolveStepsV3;
+    steps: GatewayResolveSteps;
     primaryConnection: GatewayResolveConnection;
     primaryPricing: GatewayResolvePricing;
   }> {
@@ -410,7 +390,7 @@ export class GatewayResolveService {
       }
     }
 
-    const allSteps: GatewayResolveStepsV3 = routeSteps
+    const allSteps: GatewayResolveSteps = routeSteps
       .map((step) => ({
         strategy: step.strategy,
         targets: step.targets.flatMap((target) => {
@@ -567,17 +547,6 @@ export class GatewayResolveService {
         Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
     };
   }
-}
-
-function stripV3StepFields(steps: GatewayResolveStepsV3): GatewayResolveSteps {
-  return steps.map((step) => ({
-    strategy: step.strategy,
-    targets: step.targets.map(({ connection, pricing, weight }) => ({
-      connection,
-      pricing,
-      weight,
-    })),
-  }));
 }
 
 function toWireTargetRequestConfig(

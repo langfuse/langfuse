@@ -142,8 +142,8 @@ export function VirtualModelConfigEditor({
     <div
       className={
         attached
-          ? "border-input bg-background flex flex-col overflow-hidden rounded-b-md border border-t-0"
-          : "border-input bg-background flex flex-col overflow-hidden rounded-md border"
+          ? "ph-no-capture border-input bg-background flex flex-col overflow-hidden rounded-b-md border border-t-0"
+          : "ph-no-capture border-input bg-background flex flex-col overflow-hidden rounded-md border"
       }
     >
       <div className="border-border flex items-center gap-1 border-b py-1 pr-1 pl-3">
@@ -607,6 +607,9 @@ function HeaderRulesSection({
 
   return (
     <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
+      <p className="text-muted-foreground text-xs">
+        Non-secret headers only — stored in plain text on the virtual model.
+      </p>
       {rules.map((rule) => (
         <HeaderRuleRow
           key={rule.id}

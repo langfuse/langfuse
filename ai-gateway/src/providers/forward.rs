@@ -20,6 +20,7 @@ use axum::{
 };
 use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
@@ -529,8 +530,8 @@ fn apply_target_header_overrides(
     for (name, value) in &config.set {
         let parsed_name =
             HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
-        let parsed_value =
-            HeaderValue::from_str(value).map_err(|_| ProviderError::Configuration)?;
+        let parsed_value = HeaderValue::from_str(value.expose_secret())
+            .map_err(|_| ProviderError::Configuration)?;
         headers.insert(parsed_name, parsed_value);
     }
     Ok(())

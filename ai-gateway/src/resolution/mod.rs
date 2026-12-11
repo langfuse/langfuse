@@ -53,7 +53,7 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 /// Highest `/resolve` response schema version this gateway can decode.
 /// Web uses this header to negotiate newer schemas while continuing to serve
 /// older schemas to older gateway pods during rolling deploys.
-const RESOLVE_PROTOCOL_VERSION: &str = "3";
+const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 /// Shown when Web's rate-limit body is missing or unreadable.

@@ -1626,7 +1626,7 @@ describe("GatewayResolveService", () => {
       expect("request_config" in (v2.steps[0]?.targets[0] ?? {})).toBe(false);
     }
 
-    const v3 = GatewayResolveResponseSchema.parse(
+    const v2WithConfig = GatewayResolveResponseSchema.parse(
       await service.resolve({
         context: {
           ...context,
@@ -1655,12 +1655,12 @@ describe("GatewayResolveService", () => {
         },
         apiFormat: "openai.embeddings",
         pricing: Promise.resolve(null),
-        resolveVersion: 3,
+        resolveVersion: 2,
       }),
     );
-    expect(v3.version).toBe(3);
-    if (v3.version === 3) {
-      expect(v3.steps[0]?.targets[0]?.request_config).toEqual({
+    expect(v2WithConfig.version).toBe(2);
+    if (v2WithConfig.version === 2) {
+      expect(v2WithConfig.steps[0]?.targets[0]?.request_config).toEqual({
         override_params: { dimensions: 512 },
         timeout_ms: 15_000,
         retries: 1,

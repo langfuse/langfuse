@@ -318,8 +318,8 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
-export const MAX_GATEWAY_RESOLVE_VERSION = 3;
-export type GatewayResolveVersion = 1 | 2 | 3;
+export const MAX_GATEWAY_RESOLVE_VERSION = 2;
+export type GatewayResolveVersion = 1 | 2;
 
 export const GatewayResolveUserGroupsSchema = z.array(
   z.object({ id: z.string(), name: z.string() }).strict(),
@@ -415,37 +415,25 @@ const GatewayResolveTargetSchema = z
     connection: GatewayResolveConnectionSchema,
     pricing: GatewayResolvePricingSchema,
     weight: z.number().int().min(1),
+    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
   })
   .strict();
 
-function createResolveStepsSchema<T extends z.ZodType>(targetSchema: T) {
-  return z
-    .array(
-      z
-        .object({
-          strategy: GatewayVirtualModelStepStrategySchema,
-          targets: z
-            .array(targetSchema)
-            .min(1)
-            .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
-        })
-        .strict(),
-    )
-    .min(1)
-    .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
-}
-
-const GatewayResolveStepsSchema = createResolveStepsSchema(
-  GatewayResolveTargetSchema,
-);
+const GatewayResolveStepsSchema = z
+  .array(
+    z
+      .object({
+        strategy: GatewayVirtualModelStepStrategySchema,
+        targets: z
+          .array(GatewayResolveTargetSchema)
+          .min(1)
+          .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
 export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
-
-const GatewayResolveStepsV3Schema = createResolveStepsSchema(
-  GatewayResolveTargetSchema.extend({
-    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
-  }).strict(),
-);
-export type GatewayResolveStepsV3 = z.infer<typeof GatewayResolveStepsV3Schema>;
 
 const gatewayResolveResponseBaseFields = {
   attribution: z
@@ -510,20 +498,10 @@ const GatewayResolveResponseV2Schema = z
     version: z.literal(2),
     ...gatewayResolveResponseBaseFields,
     // Unified ordered routing steps for both direct (1 step, 1 target) and
-    // virtual model (`route:<slug>`) requests.
+    // virtual model (`route:<slug>`) requests, with optional per-target
+    // `request_config` ignored by older gateway pods.
     steps: GatewayResolveStepsSchema,
     // Present only for virtual model (`route:<slug>`) requests.
-    virtual_model: GatewayResolveVirtualModelSchema.optional(),
-  })
-  .strict();
-
-const GatewayResolveResponseV3Schema = z
-  .object({
-    version: z.literal(3),
-    ...gatewayResolveResponseBaseFields,
-    // Ordered routing steps with optional per-target request configuration
-    // (parameter shaping, timeouts/retries/fallback status codes, headers).
-    steps: GatewayResolveStepsV3Schema,
     virtual_model: GatewayResolveVirtualModelSchema.optional(),
   })
   .strict();
@@ -531,16 +509,12 @@ const GatewayResolveResponseV3Schema = z
 export const GatewayResolveResponseSchema = z.discriminatedUnion("version", [
   GatewayResolveResponseV1Schema,
   GatewayResolveResponseV2Schema,
-  GatewayResolveResponseV3Schema,
 ]);
 export type GatewayResolveResponseV1 = z.infer<
   typeof GatewayResolveResponseV1Schema
 >;
 export type GatewayResolveResponseV2 = z.infer<
   typeof GatewayResolveResponseV2Schema
->;
-export type GatewayResolveResponseV3 = z.infer<
-  typeof GatewayResolveResponseV3Schema
 >;
 export type GatewayResolveResponse = z.infer<
   typeof GatewayResolveResponseSchema

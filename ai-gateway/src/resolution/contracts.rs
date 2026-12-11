@@ -549,7 +549,7 @@ pub(crate) struct VirtualModelInfo {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct TargetHeaderConfig {
     #[serde(default)]
-    pub set: BTreeMap<String, String>,
+    pub set: BTreeMap<String, SecretString>,
     #[serde(default)]
     pub remove: Vec<String>,
 }
@@ -987,7 +987,7 @@ pub(super) fn decode(
                 pricing: wire.pricing,
             }
         }
-        2 | 3 => {
+        2 => {
             let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
             let primary = steps
                 .first()

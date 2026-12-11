@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 
 import {
+  GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS,
   GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
   GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES,
@@ -76,7 +77,10 @@ const GatewayVirtualModelParamsMapSchema = z
           path: [key],
           message: `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
         });
-      } else if (!GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)) {
+      } else if (
+        GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key) ||
+        !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: [key],
@@ -115,7 +119,13 @@ const GatewayVirtualModelDropParamSchema = z
     "Use a top-level parameter name (for example, thinking or reasoning)",
   )
   .superRefine((key, ctx) => {
-    if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
+    if (GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Use a top-level parameter name (for example, thinking or reasoning)",
+      });
+    } else if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
       ctx.addIssue({
         code: "custom",
         message: `The "${key}" parameter cannot be dropped`,
@@ -260,7 +270,7 @@ export const GatewayVirtualModelStoredHeaderConfigSchema = z
 
 /**
  * Lightweight structural schema for already-validated configs read from the
- * Redis `/resolve` cache and emitted on the `/resolve` v3 wire, avoiding
+ * Redis `/resolve` cache and emitted on the `/resolve` v2 wire, avoiding
  * save-time `JSON.stringify` / `TextEncoder` / regex passes on the hot path.
  */
 export const GatewayVirtualModelStoredConfigSchema = z
