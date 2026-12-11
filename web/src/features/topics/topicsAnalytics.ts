@@ -25,6 +25,8 @@ export type TopicsPageState =
 
 type TopicsMapKind = "rule" | "analysis";
 
+type TopicsGroupKind = "label" | "parent" | "other";
+
 /** The visualization a topic was picked in; handheld screens have their own. */
 type TopicsMapView = "treemap" | "scatter" | "mobile_treemap" | "mobile_map";
 
@@ -101,6 +103,14 @@ type TopicsEventProperties = {
     previousView: string;
     surface?: "mobile";
   };
+  /** A group of topics zoomed into, from its tile, map zone, rail or the groups menu. */
+  "topics:group_opened": { view: TopicsMapView; groupKind: TopicsGroupKind };
+  /** A group shown or collapsed in the user's own view. */
+  "topics:group_visibility_changed": {
+    shown: boolean;
+    groupKind: TopicsGroupKind;
+  };
+  "topics:group_layout_changed": { layout: "groups" | "topics" };
   /** Tracing pulse chart topic stripe. */
   "topics:stripe_toggle": { isSelected: boolean; topicCount: number };
   /** "Give feedback" on the Topics page, opening the support form. */

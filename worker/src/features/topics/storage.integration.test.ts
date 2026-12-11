@@ -501,9 +501,14 @@ describe("Topics eval-backed configuration", () => {
       topics: [topic],
       status: "completed",
     });
+    // Reusing a definition with explicit default tree fields is no change.
     await saveTopicRun({
       ...snapshot,
-      topics: published.topics,
+      topics: published.topics.map((saved) => ({
+        ...saved,
+        parentTopicId: "",
+        type: undefined,
+      })),
       status: "completed",
     });
     expect(await getTopicExecutionNamingCosts(projectId, ["snapshot"])).toEqual(
@@ -1105,7 +1110,7 @@ describe("Topics definition persistence", () => {
     });
   });
 
-  it("round-trips every definition field, Float64 geometry and normalized source references through ClickHouse", async () => {
+  it("round-trips every definition field, tree position, Float64 geometry and normalized source references through ClickHouse", async () => {
     const topic: TopicDefinition = {
       projectId,
       topicVersionId: randomUUID(),
@@ -1146,7 +1151,10 @@ describe("Topics definition persistence", () => {
         output: 0.5,
         total: 0.500123456789,
       },
+      parentTopicId: randomUUID(),
+      type: "parent",
     };
+    // A top-level leaf: both tree fields read back absent.
     const other: TopicDefinition = {
       ...topic,
       topicVersionId: randomUUID(),
@@ -1158,6 +1166,8 @@ describe("Topics definition persistence", () => {
       representativeSummaries: [],
       metadata: {},
       costDetails: undefined,
+      parentTopicId: undefined,
+      type: undefined,
     };
 
     await writeTopicDefinitions([

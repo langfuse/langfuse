@@ -360,13 +360,21 @@ export function pickedTopicFilters(
         value: ["assigned"],
       },
     ];
+  return topicsFilters(facetName, [topicId]);
+}
+
+/** Traces in any of the topics, e.g. an open group's. */
+export function topicsFilters(
+  facetName: string,
+  topicIds: string[],
+): FilterState {
   return [
     {
       column: "topics",
       type: "categoryOptions",
       key: facetName,
       operator: "any of",
-      value: [topicId],
+      value: topicIds,
     },
   ];
 }
