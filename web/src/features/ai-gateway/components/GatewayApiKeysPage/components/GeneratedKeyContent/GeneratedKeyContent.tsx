@@ -1,7 +1,7 @@
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { SetupInstructions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/SetupInstructions";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { MaskedGatewayKey } from "./components/MaskedGatewayKey";
+import { MaskedGatewayKey } from "../../../MaskedGatewayKey/MaskedGatewayKey";
 
 type GeneratedKeyContentProps = {
   organizationId: string;
