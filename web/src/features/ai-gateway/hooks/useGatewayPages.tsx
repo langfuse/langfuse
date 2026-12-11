@@ -9,6 +9,7 @@ import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/Gateway
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
 import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
+import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/components/GatewayVirtualModelsHeaderActions/GatewayVirtualModelsHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayIngestionHeaderAction/GatewayIngestionHeaderAction";
@@ -321,6 +322,11 @@ function getModelsPageHeaderActions({
       <GatewayModelAccessPoliciesHeaderActions
         organizationId={organizationId}
       />
+    );
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.virtualModels) {
+    return (
+      <GatewayVirtualModelsHeaderActions organizationId={organizationId} />
     );
   }
   return undefined;

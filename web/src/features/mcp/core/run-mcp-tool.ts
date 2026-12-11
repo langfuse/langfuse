@@ -40,6 +40,9 @@ export const runMcpTool = async <TResult>({
 
       span.setAttributes({
         ...(context.userAgent ? { user_agent: context.userAgent } : {}),
+        ...(context.inAppAgent?.permissions === "automation"
+          ? { "langfuse.halo_automation.id": context.inAppAgent.automationId }
+          : {}),
         ...Object.fromEntries(
           Object.entries(attributes ?? {}).filter(
             (entry): entry is [string, McpToolAttribute] =>

@@ -493,7 +493,9 @@ function TraceContent({
   sessionError: { onRetry: () => void } | null;
 } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
-  const { isPlaceholderData, scope, projectId, trace } = useTraceData();
+  const { isPlaceholderData, scope, projectId, trace, nodeMap } =
+    useTraceData();
+  const { selectedNodeId } = useSelection();
   const { presentation, isEmbedded } = useTracePresentation();
   const [traceView, setTraceView] = useQueryParam("traceView", StringParam);
   const router = useRouter();
@@ -602,6 +604,10 @@ function TraceContent({
                 observationId: tracePeekParams.get("observation") ?? undefined,
               }
             : undefined,
+          initialTraceId:
+            (selectedNodeId
+              ? nodeMap.get(selectedNodeId)?.traceId
+              : undefined) ?? trace?.id,
           onViewChange: (value) =>
             setTraceView(
               value === "messages" ? "messages" : undefined,
@@ -635,6 +641,7 @@ function TraceContent({
     : false;
   const messagesView = (
     <TraceMessagesView
+      variant="ready"
       onOpenObservation={(traceId, observationId) => {
         const params = new URLSearchParams({
           peek: traceId,
@@ -736,7 +743,7 @@ function TraceLoading({
   if (presentation === "messages") {
     return (
       <SkeletonGroup className={cn(traceContentClassName, "px-3 pt-2")}>
-        <TraceMessagesView.Loading />
+        <TraceMessagesView variant="loading" />
       </SkeletonGroup>
     );
   }

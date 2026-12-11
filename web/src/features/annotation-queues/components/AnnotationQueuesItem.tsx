@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { AnnotationQueueItemPage } from "@/src/features/annotation-queues/components/AnnotationQueueItemPage";
 import {
@@ -42,7 +42,7 @@ export const AnnotationQueuesItem = ({
     },
   );
 
-  if (!hasAccess) return <SupportOrUpgradePage />;
+  if (!hasAccess) return <RoleLockedPage />;
 
   return (
     <Page

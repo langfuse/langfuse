@@ -10,7 +10,7 @@ import {
 import { ActionButton } from "@/src/components/ActionButton";
 import { api } from "@/src/utils/api";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { EvaluatorsOnboarding } from "@/src/components/onboarding/EvaluatorsOnboarding";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
 import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
@@ -52,7 +52,7 @@ export default function EvaluatorsPage() {
     countsQuery.data?.templateCount === 0;
 
   if (!hasReadAccess) {
-    return <SupportOrUpgradePage />;
+    return <RoleLockedPage />;
   }
 
   if (showOnboarding) {

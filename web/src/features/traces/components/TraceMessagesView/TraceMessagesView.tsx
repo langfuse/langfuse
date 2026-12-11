@@ -1,5 +1,5 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
@@ -17,7 +17,10 @@ import {
 import { useTraceMessagesTranscript } from "./hooks/useTraceMessagesTranscript";
 // TODO: Before TraceMessagesView leaves internal preview, rename the components
 // shared by session and trace views and move them to a common location.
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
 import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
@@ -26,7 +29,21 @@ import { SessionTraceNavigationBar } from "./components/SessionTraceNavigationBa
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { cn } from "@/src/utils/tailwind";
 
-export function TraceMessagesView({
+export function TraceMessagesView(
+  props:
+    | { variant: "loading" }
+    | {
+        variant: "ready";
+        onOpenObservation: (traceId: string, observationId: string) => void;
+      },
+) {
+  if (props.variant === "loading") {
+    return <SessionConversationTimeline variant="loading" />;
+  }
+  return <ReadyTraceMessagesView onOpenObservation={props.onOpenObservation} />;
+}
+
+function ReadyTraceMessagesView({
   onOpenObservation,
 }: {
   onOpenObservation: (traceId: string, observationId: string) => void;
@@ -47,7 +64,9 @@ export function TraceMessagesView({
 
 function SingleTraceMessagesView({
   onOpenObservation,
-}: Pick<ComponentProps<typeof TraceMessagesView>, "onOpenObservation">) {
+}: {
+  onOpenObservation: (traceId: string, observationId: string) => void;
+}) {
   const { trace, isPlaceholderData } = useSingleTraceData();
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const { selectNode } = useSelection();
@@ -73,8 +92,8 @@ function SingleTraceMessagesView({
     [{ trace: messageTrace, transcript: data?.transcript }],
     includeNestedThreads,
   );
-  const traces: ComponentProps<typeof SessionConversationTimeline>["traces"] =
-    entries.map((entry) => ({
+  const traces: SessionConversationTimelineTraceItem[] = entries.map(
+    (entry) => ({
       ...entry,
       trace: messageTrace,
       turnNumber: 1,
@@ -89,7 +108,8 @@ function SingleTraceMessagesView({
         onOpenObservation(messageTrace.id, observationId);
       },
       scrollTarget: null,
-    }));
+    }),
+  );
   const controller = useSessionConversationTimelineController(traces);
 
   return (
@@ -144,6 +164,7 @@ function SingleTraceMessagesView({
             </div>
           )}
           <SessionConversationTimeline
+            variant="ready"
             traces={traces}
             controller={controller}
           />
@@ -190,6 +211,3 @@ function HiddenThreadsDivider({
     </div>
   );
 }
-
-/** Placeholder for a messages-only trace while it loads. */
-TraceMessagesView.Loading = SessionConversationTimeline.TraceLoading;

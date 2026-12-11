@@ -20,6 +20,15 @@ export default mergeConfig(
           test: {
             name: "storybook",
             setupFiles: ["./.storybook/vitest.setup.ts"],
+            // One Chromium page runs every file for a worker. Each story iframe
+            // revalidates its module graph, and Chromium keeps a shared-memory
+            // mapping per 304 until V8 GC. Vitest only collects when free space
+            // in /tmp is under VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB (default 4).
+            // Those mappings are not files in /tmp, so the default never runs,
+            // the page hits Chromium's mapping cap, and its websocket closes.
+            // The test-storybook script sets the threshold above any disk so
+            // collection runs after every file.
+            // https://issues.chromium.org/issues/530892387
             browser: {
               enabled: true,
               provider: playwright(),

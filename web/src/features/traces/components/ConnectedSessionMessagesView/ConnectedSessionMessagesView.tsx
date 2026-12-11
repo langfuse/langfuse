@@ -1,5 +1,5 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useMemo, useState, type ComponentProps } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { useSessionMessageTraces } from "@/src/features/traces/hooks/useSessionMessageTraces";
@@ -9,10 +9,12 @@ import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { traceNodeId } from "@/src/features/traces/fns/treeBuilding";
 import { useSessionTraceTranscripts } from "@/src/features/sessions/hooks/useSessionTraceTranscripts";
 import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
-
 const TRANSCRIPT_CHUNK_SIZE = 20;
 
 export function ConnectedSessionMessagesView({
@@ -25,8 +27,11 @@ export function ConnectedSessionMessagesView({
   enabled: boolean;
 }) {
   const router = useRouter();
-  const { nodeMap } = useTraceData();
-  const { openDetails } = useSelection();
+  const { nodeMap, trace: anchorTrace } = useTraceData();
+  const { openDetails, selectedNodeId } = useSelection();
+  const initialTraceId =
+    (selectedNodeId ? nodeMap.get(selectedNodeId)?.traceId : undefined) ??
+    anchorTrace?.id;
   const tracesQuery = useSessionMessageTraces({
     projectId,
     sessionId,
@@ -36,11 +41,23 @@ export function ConnectedSessionMessagesView({
   const [loadedTraceCount, setLoadedTraceCount] = useState(
     TRANSCRIPT_CHUNK_SIZE,
   );
+  const targetIndex = initialTraceId
+    ? traces.findIndex((trace) => trace.id === initialTraceId)
+    : -1;
+  const transcriptWindow =
+    targetIndex >= 0
+      ? Math.ceil((targetIndex + 1) / TRANSCRIPT_CHUNK_SIZE) *
+        TRANSCRIPT_CHUNK_SIZE
+      : loadedTraceCount;
   const results = useSessionTraceTranscripts({
     projectId,
     traces: traces.map((trace, index) => ({ trace, turnNumber: index + 1 })),
     activeTraceIds: new Set(
-      enabled ? traces.slice(0, loadedTraceCount).map((trace) => trace.id) : [],
+      enabled
+        ? traces
+            .slice(0, Math.max(loadedTraceCount, transcriptWindow))
+            .map((trace) => trace.id)
+        : [],
     ),
   });
   const entries = getSessionConversationEntries(
@@ -55,11 +72,18 @@ export function ConnectedSessionMessagesView({
   const traceIndexById = new Map(
     traces.map((trace, index) => [trace.id, index]),
   );
+  const timelineItems = entries.map((entry) => ({
+    trace: traces[entry.traceIndex]!,
+    itemId: entry.itemId,
+  }));
+  const prefixLoaded =
+    targetIndex < 0 ||
+    traces.slice(0, targetIndex + 1).every((trace) => {
+      const result = results.get(trace.id);
+      return result !== undefined && result.state !== "loading";
+    });
   const controller = useSessionConversationTimelineController(
-    entries.map((entry) => ({
-      trace: traces[entry.traceIndex]!,
-      itemId: entry.itemId,
-    })),
+    timelineItems,
     (visibleTraceIds) => {
       const lastVisibleIndex = visibleTraceIds.reduce(
         (last, id) => Math.max(last, traceIndexById.get(id) ?? -1),
@@ -73,6 +97,8 @@ export function ConnectedSessionMessagesView({
         ),
       );
     },
+    initialTraceId,
+    Boolean(tracesQuery.data) && prefixLoaded,
   );
   const openTrace = (
     row: (typeof traces)[number],
@@ -105,33 +131,32 @@ export function ConnectedSessionMessagesView({
       .then(() => openDetails());
   };
 
-  const timelineTraces: ComponentProps<
-    typeof SessionConversationTimeline
-  >["traces"] = entries.map((entry) => {
-    const trace = traces[entry.traceIndex]!;
-    const result = results.get(trace.id);
-    const state = (() => {
-      if (!result || result.state === "loading")
-        return { type: "loading" as const };
-      if (result.state === "error") return { type: "error" as const };
-      const { visibleThreads, hiddenThreadCount } = getSessionTranscriptThreads(
-        result.transcript,
-      );
-      if (visibleThreads.length === 0 && hiddenThreadCount === 0)
-        return { type: "empty" as const };
-      return { type: "transcript" as const, result };
-    })();
-    return {
-      ...entry,
-      trace,
-      turnNumber: entry.traceIndex + 1,
-      variant: "embedded-session",
-      state,
-      scrollTarget: null,
-      onOpenTrace: () => openTrace(trace, undefined),
-      onOpenObservation: (id) => openTrace(trace, id),
-    };
-  });
+  const timelineTraces: SessionConversationTimelineTraceItem[] = entries.map(
+    (entry) => {
+      const trace = traces[entry.traceIndex]!;
+      const result = results.get(trace.id);
+      const state = (() => {
+        if (!result || result.state === "loading")
+          return { type: "loading" as const };
+        if (result.state === "error") return { type: "error" as const };
+        const { visibleThreads, hiddenThreadCount } =
+          getSessionTranscriptThreads(result.transcript);
+        if (visibleThreads.length === 0 && hiddenThreadCount === 0)
+          return { type: "empty" as const };
+        return { type: "transcript" as const, result };
+      })();
+      return {
+        ...entry,
+        trace,
+        turnNumber: entry.traceIndex + 1,
+        variant: "embedded-session",
+        state,
+        scrollTarget: null,
+        onOpenTrace: () => openTrace(trace, undefined),
+        onOpenObservation: (id) => openTrace(trace, id),
+      };
+    },
+  );
 
   if (tracesQuery.isError) {
     return (
@@ -143,11 +168,7 @@ export function ConnectedSessionMessagesView({
   }
 
   if (!tracesQuery.data)
-    return (
-      <div role="status" className="text-muted-foreground p-3 text-sm">
-        Loading session messages…
-      </div>
-    );
+    return <SessionConversationTimeline variant="loading" />;
   if (traces.length === 0)
     return (
       <div className="text-muted-foreground p-3 text-sm">
@@ -155,18 +176,34 @@ export function ConnectedSessionMessagesView({
       </div>
     );
   return (
-    <ErrorBoundary
-      key={sessionId}
-      fallback={
-        <div className="text-muted-foreground p-3 text-sm">
-          Unprocessable content.
+    <div className="relative h-full min-h-0">
+      <div
+        className={
+          controller.entrySettled
+            ? "h-full min-h-0"
+            : "invisible h-full min-h-0"
+        }
+      >
+        <ErrorBoundary
+          key={sessionId}
+          fallback={
+            <div className="text-muted-foreground p-3 text-sm">
+              Unprocessable content.
+            </div>
+          }
+        >
+          <SessionConversationTimeline
+            variant="ready"
+            traces={timelineTraces}
+            controller={controller}
+          />
+        </ErrorBoundary>
+      </div>
+      {controller.entrySettled ? null : (
+        <div className="absolute inset-0 overflow-auto">
+          <SessionConversationTimeline variant="loading" />
         </div>
-      }
-    >
-      <SessionConversationTimeline
-        traces={timelineTraces}
-        controller={controller}
-      />
-    </ErrorBoundary>
+      )}
+    </div>
   );
 }

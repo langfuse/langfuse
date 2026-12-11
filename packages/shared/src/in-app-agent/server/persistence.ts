@@ -9,6 +9,7 @@ import {
 } from "../../features/inAppAgent/types";
 import { ChatMessageRole, ChatMessageType, logger } from "../../server";
 import { isSettledInAppAgentRunStatus } from "../../features/inAppAgent/types";
+import { hasActiveHaloAutomationLease } from "./automationExecution";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { Prisma } from "../../db";
 import type { InAppAgentConversation, PrismaClient } from "../../db";
@@ -153,6 +154,7 @@ export async function appendRunEvents(params: {
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   events: readonly AgUiEvent[];
   finish?: {
     status:
@@ -165,7 +167,38 @@ export async function appendRunEvents(params: {
   };
 }): Promise<boolean> {
   const appended = await params.prisma.$transaction(async (tx) => {
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${params.automationRunId} FOR UPDATE`;
+    }
     await lockConversationRow(tx, params.projectId, params.conversationId);
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM in_app_agent_runs WHERE id = ${params.runId} AND project_id = ${params.projectId} FOR UPDATE`;
+    }
+
+    if (
+      params.automationRunId &&
+      !(await hasActiveHaloAutomationLease(
+        tx,
+        params.projectId,
+        params.automationRunId,
+      ))
+    ) {
+      return false;
+    }
+
+    const automationLease: Prisma.InAppAgentRunWhereInput =
+      params.automationRunId
+        ? {
+            haloAutomationRun: {
+              is: {
+                id: params.automationRunId,
+                status: "RUNNING",
+                automation: { projectId: params.projectId, deletedAt: null },
+              },
+            },
+            cancelRequestedAt: null,
+          }
+        : {};
 
     if (params.finish) {
       const finished = await tx.inAppAgentRun.updateMany({
@@ -175,6 +208,7 @@ export async function appendRunEvents(params: {
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
           finishedAt: null,
+          ...automationLease,
         },
         data: {
           status: params.finish.status,
@@ -187,6 +221,34 @@ export async function appendRunEvents(params: {
       if (finished.count === 0) {
         return false;
       }
+      if (params.automationRunId) {
+        if (params.finish.status === InAppAgentRunStatus.AWAITING_APPROVAL) {
+          throw new Error("Halo automations cannot await approval");
+        }
+        const status = {
+          [InAppAgentRunStatus.SUCCEEDED]: "SUCCEEDED",
+          [InAppAgentRunStatus.FAILED]: "FAILED",
+          [InAppAgentRunStatus.CANCELLED]: "CANCELED",
+        } as const;
+        const reason = (() => {
+          if (params.finish.status !== InAppAgentRunStatus.FAILED) return null;
+          if (
+            params.finish.errorCode ===
+              InAppAgentRunErrorCode.WORKER_SHUTDOWN ||
+            params.finish.errorCode === InAppAgentRunErrorCode.WORKER_LOST
+          ) {
+            return "WORKER_LOST";
+          }
+          return "AGENT_ERROR";
+        })();
+        await tx.haloAutomationRun.updateMany({
+          where: { id: params.automationRunId, status: "RUNNING" },
+          data: {
+            status: status[params.finish.status],
+            reason,
+          },
+        });
+      }
     } else {
       const activeRun = await tx.inAppAgentRun.findFirst({
         where: {
@@ -194,6 +256,7 @@ export async function appendRunEvents(params: {
           projectId: params.projectId,
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
+          ...automationLease,
         },
         select: { id: true },
       });
@@ -679,6 +742,7 @@ export async function flushPendingRunEvents(params: {
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   pendingEvents: AgUiEvent[];
   finish?: Parameters<typeof appendRunEvents>[0]["finish"];
 }) {
@@ -696,6 +760,7 @@ export async function flushPendingRunEvents(params: {
       projectId: params.projectId,
       conversationId: params.conversationId,
       runId: params.runId,
+      automationRunId: params.automationRunId,
       events: eventsToAppend,
       finish: params.finish,
     });
