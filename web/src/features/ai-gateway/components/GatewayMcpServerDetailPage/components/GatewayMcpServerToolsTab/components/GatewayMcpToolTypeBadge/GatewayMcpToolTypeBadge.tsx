@@ -2,7 +2,7 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { GatewayMcpToolType } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 
 export type GatewayMcpToolTypeBadgeProps = {
-  type: GatewayMcpToolType;
+  type: Exclude<GatewayMcpToolType, "unspecified">;
 };
 
 export function GatewayMcpToolTypeBadge({

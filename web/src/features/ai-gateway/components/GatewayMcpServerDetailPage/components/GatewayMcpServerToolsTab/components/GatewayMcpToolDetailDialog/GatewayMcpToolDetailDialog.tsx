@@ -24,7 +24,9 @@ export function GatewayMcpToolDetailDialog({
     <Dialog title={tool.name} size="md" closeOnInteractionOutside noCapture>
       <Dialog.Body>
         <div className="-mx-4 -mt-4 flex items-center gap-2 border-t px-4 pt-3">
-          <GatewayMcpToolTypeBadge type={tool.type} />
+          {tool.type !== "unspecified" ? (
+            <GatewayMcpToolTypeBadge type={tool.type} />
+          ) : null}
           <CopyToolNameButton toolName={tool.name} />
         </div>
 

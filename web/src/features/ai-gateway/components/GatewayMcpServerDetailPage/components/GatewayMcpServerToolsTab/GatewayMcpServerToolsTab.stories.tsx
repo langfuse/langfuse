@@ -87,6 +87,27 @@ const meta = preview.meta({
 
 export const Populated = meta.story({});
 
+export const WithUnspecifiedType = meta.story({
+  args: {
+    tools: [
+      ...SAMPLE_TOOLS,
+      {
+        name: "run_custom_query",
+        description: "Tool without MCP readOnly/destructive hints.",
+        type: "unspecified",
+        parameters: [
+          {
+            name: "sql",
+            type: "string",
+            description: "SQL query to execute.",
+            required: true,
+          },
+        ],
+      },
+    ],
+  },
+});
+
 export const ToolsCapabilityDisabled = meta.story({
   args: {
     isToolsCapabilityDisabled: true,
