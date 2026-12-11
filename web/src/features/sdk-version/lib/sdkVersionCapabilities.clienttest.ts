@@ -35,4 +35,13 @@ describe("experiment instrumentation SDK capability", () => {
       ),
     ).toBe(expected);
   });
+
+  it("does not treat a pre-release as having reached its minimum version", () => {
+    expect(
+      getSdkVersionCapabilityStatus(
+        { language: "javascript", version: "5.10.0-beta.1" },
+        "experimentLinkDeprecation",
+      ),
+    ).toBe("unsupported");
+  });
 });

@@ -66,11 +66,18 @@ export const sdkVersionNeedsRefresh = (
 const parseVersionCore = (version?: string | null) => {
   const match = version
     ?.trim()
-    .match(/^v?(\d+)\.(\d+)\.(\d+)(?:[-+.]?[0-9A-Za-z][0-9A-Za-z.-]*)?$/);
+    .match(/^v?(\d+)\.(\d+)\.(\d+)((?:[-+.]?[0-9A-Za-z][0-9A-Za-z.-]*)?)$/);
   if (!match) return null;
 
   const parsed = match.slice(1, 4).map(Number);
-  return parsed.every(Number.isSafeInteger) ? parsed : null;
+  if (!parsed.every(Number.isSafeInteger)) return null;
+
+  return {
+    core: parsed,
+    // `5.10.0-beta.1` has not reached the `5.10.0` release yet; `+build`
+    // metadata does not change the version it describes.
+    prerelease: match[4]?.startsWith("-") ?? false,
+  };
 };
 
 export const getSdkVersionCapabilityStatus = (
@@ -80,17 +87,19 @@ export const getSdkVersionCapabilityStatus = (
   if (!sdk) return "unknown";
 
   const sdkName = normalizeIngestionSdkName(sdk.language);
-  const version = parseVersionCore(sdk.version);
-  if (!sdkName || !version) return "unknown";
+  const parsed = parseVersionCore(sdk.version);
+  if (!sdkName || !parsed) return "unknown";
 
   const minimum = SDK_VERSION_CAPABILITIES[capability][sdkName];
-  for (let index = 0; index < version.length; index++) {
-    if (version[index] !== minimum[index]) {
-      return version[index]! > minimum[index]! ? "supported" : "unsupported";
+  for (let index = 0; index < parsed.core.length; index++) {
+    if (parsed.core[index] !== minimum[index]) {
+      return parsed.core[index]! > minimum[index]!
+        ? "supported"
+        : "unsupported";
     }
   }
 
-  return "supported";
+  return parsed.prerelease ? "unsupported" : "supported";
 };
 
 export const getSdkVersionCapability = (
