@@ -8,15 +8,14 @@ import {
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import {
   GatewayModelAccessFilter,
   type GatewayModelAccessFilterValue,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessFilter/GatewayModelAccessFilter";
 import { ModelAccessIndicator } from "@/src/features/ai-gateway/components/ModelAccessIndicator/ModelAccessIndicator";
-import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import {
@@ -41,7 +40,6 @@ type VirtualModelCatalogResult =
 
 type ReadOnlyVirtualModelRow = {
   id: string;
-  slug: string;
   fullSlug: string;
   routingSummary: string;
   apiFormats: ApiFormat[];
@@ -49,45 +47,28 @@ type ReadOnlyVirtualModelRow = {
 };
 
 const columns: LangfuseColumnDef<ReadOnlyVirtualModelRow>[] = [
-  createTableColumn<ReadOnlyVirtualModelRow, string>({
+  createTextTableColumn<ReadOnlyVirtualModelRow>({
     accessorFn: (row) => row.fullSlug,
     id: "name",
     header: "Model",
+    variant: "code",
     size: 280,
     minSize: 180,
     enableSorting: true,
-    loadingCell: <SkeletonText length={20} />,
-    renderCell: (_slug, { row }) => (
-      <div className="ph-no-capture flex min-w-0 items-center gap-2">
-        <span
-          className="truncate font-mono text-xs"
-          title={row.original.fullSlug}
-        >
-          {row.original.fullSlug}
-        </span>
-        <CopyModelIdButton
-          connectionName={GATEWAY_VIRTUAL_MODEL_NAMESPACE}
-          modelId={row.original.slug}
-        />
-      </div>
-    ),
+    sensitive: true,
+    trailingAction: {
+      type: "copy-to-clipboard",
+      tooltipLabel: "Copy model ID",
+    },
   }),
-  createTableColumn<ReadOnlyVirtualModelRow, string>({
+  createTextTableColumn<ReadOnlyVirtualModelRow>({
     accessorFn: (row) => row.routingSummary,
     id: "routing",
     header: "Routing",
     size: 360,
     minSize: 200,
     enableResizing: false,
-    loadingCell: <SkeletonText length={30} />,
-    renderCell: (summary) => (
-      <span
-        className="ph-no-capture text-muted-foreground block truncate text-xs"
-        title={summary ?? undefined}
-      >
-        {summary ?? ""}
-      </span>
-    ),
+    sensitive: true,
   }),
   createGatewayRoutesTableColumn<ReadOnlyVirtualModelRow>({ size: 200 }),
   createTableColumn<ReadOnlyVirtualModelRow, boolean>({
@@ -211,7 +192,6 @@ export function VirtualModelsReadOnlyTable({
         );
         return {
           id: vm.id,
-          slug: vm.slug,
           fullSlug: vm.fullSlug,
           routingSummary: formatVirtualModelRoutingSummary(vm.steps),
           apiFormats: sharedFormats.map(formatGatewayApiFormatLabel),
