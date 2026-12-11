@@ -17,14 +17,34 @@ export const RequestBodyOpen = meta.story({
     draft: {
       ...emptyVirtualModelConfigDraft(),
       bodyRules: [
-        { id: "r1", op: "default", path: "max_tokens", value: "4096" },
+        {
+          id: "r1",
+          op: "default",
+          path: "max_tokens",
+          valueType: "number",
+          value: "4096",
+        },
         {
           id: "r2",
           op: "override",
           path: "output_config.effort",
-          value: '"medium"',
+          valueType: "string",
+          value: "medium",
         },
-        { id: "r3", op: "remove", path: "thinking", value: "" },
+        {
+          id: "r3",
+          op: "override",
+          path: "thinking",
+          valueType: "json",
+          value: '{"type":"enabled","budget_tokens":4000}',
+        },
+        {
+          id: "r4",
+          op: "remove",
+          path: "reasoning",
+          valueType: "string",
+          value: "",
+        },
       ],
     },
     errors: {},
@@ -69,7 +89,13 @@ export const WithValidationErrors = meta.story({
     draft: {
       ...emptyVirtualModelConfigDraft(),
       bodyRules: [
-        { id: "r1", op: "override", path: "model", value: '"gpt-5"' },
+        {
+          id: "r1",
+          op: "override",
+          path: "model",
+          valueType: "string",
+          value: "gpt-5",
+        },
       ],
       headerRules: [
         { id: "h1", op: "set", name: "authorization", value: "Bearer x" },

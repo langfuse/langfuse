@@ -2,10 +2,17 @@ import { GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS } from "@/src/features/ai-g
 
 export type VirtualModelBodyRuleOp = "default" | "override" | "remove";
 
+export type VirtualModelBodyValueType =
+  | "string"
+  | "number"
+  | "boolean"
+  | "json";
+
 export type VirtualModelBodyRuleDraft = {
   id: string;
   op: VirtualModelBodyRuleOp;
   path: string;
+  valueType: VirtualModelBodyValueType;
   value: string;
 };
 

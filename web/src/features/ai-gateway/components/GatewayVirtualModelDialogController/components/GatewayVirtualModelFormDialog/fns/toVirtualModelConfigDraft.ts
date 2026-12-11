@@ -10,6 +10,7 @@ import {
   emptyVirtualModelConfigDraft,
   type VirtualModelBodyRuleDraft,
   type VirtualModelBodyRuleOp,
+  type VirtualModelBodyValueType,
   type VirtualModelConfigDraft,
   type VirtualModelHeaderRuleDraft,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
@@ -29,6 +30,7 @@ export function toVirtualModelConfigDraft(
       id: nextId("drop"),
       op: "remove" as const,
       path,
+      valueType: "string" as const,
       value: "",
     })),
   ];
@@ -85,15 +87,33 @@ function flattenParamRules(
     ) {
       rules.push(...flattenParamRules(value, op, nextId, path));
     } else {
+      const typed = toTypedRuleValue(value);
       rules.push({
         id: nextId(op),
         op,
         path,
-        value: JSON.stringify(value),
+        valueType: typed.valueType,
+        value: typed.value,
       });
     }
   }
   return rules;
+}
+
+function toTypedRuleValue(value: GatewayVirtualModelJsonValue): {
+  valueType: VirtualModelBodyValueType;
+  value: string;
+} {
+  if (typeof value === "string") {
+    return { valueType: "string", value };
+  }
+  if (typeof value === "number") {
+    return { valueType: "number", value: String(value) };
+  }
+  if (typeof value === "boolean") {
+    return { valueType: "boolean", value: String(value) };
+  }
+  return { valueType: "json", value: JSON.stringify(value) };
 }
 
 function toFallbackTags(codes: readonly number[] | undefined): string[] {

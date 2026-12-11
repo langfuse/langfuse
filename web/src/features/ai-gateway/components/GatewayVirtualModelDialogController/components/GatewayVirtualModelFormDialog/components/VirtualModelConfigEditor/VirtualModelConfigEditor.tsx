@@ -1,15 +1,25 @@
 import { type ChangeEvent, type KeyboardEvent, useId, useState } from "react";
 import {
+  Braces,
+  ChevronDown,
   ChevronRight,
   ChevronUp,
+  Hash,
   Minus,
   Plus,
   RotateCcw,
+  ToggleLeft,
   Trash2,
+  Type,
+  type IconComponent,
 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
+import {
+  DropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
@@ -25,6 +35,7 @@ import {
   emptyVirtualModelConfigDraft,
   type VirtualModelBodyRuleDraft,
   type VirtualModelBodyRuleOp,
+  type VirtualModelBodyValueType,
   type VirtualModelConfigDraft,
   type VirtualModelHeaderRuleDraft,
   type VirtualModelHeaderRuleOp,
@@ -37,6 +48,27 @@ const BODY_OP_OPTIONS: { value: VirtualModelBodyRuleOp; label: string }[] = [
   { value: "default", label: "Set default" },
   { value: "override", label: "Override" },
   { value: "remove", label: "Remove" },
+];
+
+const BODY_VALUE_TYPES: Record<
+  VirtualModelBodyValueType,
+  { label: string; icon: IconComponent; placeholder: string }
+> = {
+  string: { label: "String", icon: Type, placeholder: "medium" },
+  number: { label: "Number", icon: Hash, placeholder: "4096" },
+  boolean: { label: "Boolean", icon: ToggleLeft, placeholder: "true" },
+  json: {
+    label: "JSON",
+    icon: Braces,
+    placeholder: '{"effort": "medium"}',
+  },
+};
+
+const BODY_VALUE_TYPE_ORDER: readonly VirtualModelBodyValueType[] = [
+  "string",
+  "number",
+  "boolean",
+  "json",
 ];
 
 const HEADER_OP_OPTIONS: { value: VirtualModelHeaderRuleOp; label: string }[] =
@@ -242,7 +274,13 @@ function BodyRulesSection({
     if (!canAdd) return;
     onChange([
       ...rules,
-      { id: crypto.randomUUID(), op: "override", path: "", value: "" },
+      {
+        id: crypto.randomUUID(),
+        op: "override",
+        path: "",
+        valueType: "string",
+        value: "",
+      },
     ]);
   };
 
@@ -294,9 +332,38 @@ function BodyRuleRow({
     onPatch(rule.id, { value: event.target.value });
   };
 
+  const handleBooleanChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    onPatch(rule.id, { value: event.target.value });
+  };
+
+  const handleValueTypeChange = (nextType: VirtualModelBodyValueType) => {
+    if (nextType === "boolean") {
+      const nextBool = rule.value === "false" ? "false" : "true";
+      onPatch(rule.id, { valueType: nextType, value: nextBool });
+      return;
+    }
+    onPatch(rule.id, { valueType: nextType });
+  };
+
   const handleRemove = () => {
     onDelete(rule.id);
   };
+
+  const activeTypeMeta = BODY_VALUE_TYPES[rule.valueType];
+  const ActiveTypeIcon = activeTypeMeta.icon;
+  const typeMenuItems: DropdownMenuItemDefinition[] = BODY_VALUE_TYPE_ORDER.map(
+    (typeKey) => {
+      const meta = BODY_VALUE_TYPES[typeKey];
+      return {
+        type: "item",
+        id: typeKey,
+        title: meta.label,
+        icon: meta.icon,
+        selected: rule.valueType === typeKey,
+        onClick: () => handleValueTypeChange(typeKey),
+      };
+    },
+  );
 
   return (
     <div className="flex items-center gap-2">
@@ -321,13 +388,46 @@ function BodyRuleRow({
         />
       </div>
       {rule.op !== "remove" ? (
-        <div className="min-w-0 flex-1">
-          <Input
-            aria-label="JSON value"
-            placeholder='JSON, e.g. 4096 or "medium"'
-            value={rule.value}
-            onChange={handleValueChange}
-          />
+        <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-stretch overflow-hidden rounded-md border focus-within:ring-3">
+          {rule.valueType === "boolean" ? (
+            <select
+              aria-label="Boolean parameter value"
+              value={rule.value === "false" ? "false" : "true"}
+              onChange={handleBooleanChange}
+              className="text-foreground h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent px-2.5 text-sm outline-hidden"
+            >
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          ) : (
+            <input
+              type="text"
+              inputMode={rule.valueType === "number" ? "decimal" : undefined}
+              aria-label={`${activeTypeMeta.label} parameter value`}
+              placeholder={activeTypeMeta.placeholder}
+              value={rule.value}
+              onChange={handleValueChange}
+              data-1p-ignore
+              className="ph-no-capture placeholder:text-muted-foreground text-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-sm outline-hidden"
+            />
+          )}
+          <DropdownMenu
+            ariaLabel="Value type"
+            items={typeMenuItems}
+            placement="bottom-end"
+          >
+            {({ getTriggerProps }) => (
+              <button
+                type="button"
+                {...getTriggerProps()}
+                aria-label={`Value type: ${activeTypeMeta.label}`}
+                className="border-input bg-muted/50 text-foreground-secondary hover:bg-accent hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 border-l px-2 outline-hidden transition-colors"
+              >
+                <ActiveTypeIcon size="sm" aria-hidden />
+                <ChevronDown size="sm" color="muted" aria-hidden />
+              </button>
+            )}
+          </DropdownMenu>
         </div>
       ) : null}
       <IconButton

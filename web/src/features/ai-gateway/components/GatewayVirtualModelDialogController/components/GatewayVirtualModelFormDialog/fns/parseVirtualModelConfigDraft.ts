@@ -135,25 +135,13 @@ function parseBodyRules(
       dropParams.push(path);
       continue;
     }
-    if (!rawValue) {
-      if (!errors.body) errors.body = `Enter a JSON value for ${path}`;
-      continue;
-    }
-    let parsedValue: unknown;
-    try {
-      parsedValue = JSON.parse(rawValue);
-    } catch {
-      if (!errors.body) {
-        errors.body = `Value for ${path} must be valid JSON (e.g. 4096 or "medium")`;
-      }
+    const parsedRule = parseTypedBodyValue(rule, path);
+    if (!parsedRule.ok) {
+      if (!errors.body) errors.body = parsedRule.error;
       continue;
     }
     const targetTree = rule.op === "default" ? defaultTree : overrideTree;
-    const pathError = insertIntoParamTree(
-      targetTree,
-      path,
-      parsedValue as GatewayVirtualModelJsonValue,
-    );
+    const pathError = insertIntoParamTree(targetTree, path, parsedRule.value);
     if (pathError && !errors.body) {
       errors.body = pathError;
     }
@@ -166,6 +154,50 @@ function parseBodyRules(
       overrideTree.size > 0 ? paramTreeToRecord(overrideTree) : undefined,
     dropParams,
   };
+}
+
+function parseTypedBodyValue(
+  rule: VirtualModelBodyRuleDraft,
+  path: string,
+):
+  | { ok: true; value: GatewayVirtualModelJsonValue }
+  | { ok: false; error: string } {
+  switch (rule.valueType) {
+    case "string": {
+      if (rule.value.length === 0) {
+        return { ok: false, error: `Enter a value for ${path}` };
+      }
+      return { ok: true, value: rule.value };
+    }
+    case "number": {
+      const trimmed = rule.value.trim();
+      if (!trimmed) {
+        return { ok: false, error: `Enter a number for ${path}` };
+      }
+      const num = Number(trimmed);
+      if (!Number.isFinite(num)) {
+        return { ok: false, error: `Value for ${path} must be a valid number` };
+      }
+      return { ok: true, value: num };
+    }
+    case "boolean": {
+      return { ok: true, value: rule.value !== "false" };
+    }
+    case "json": {
+      const trimmed = rule.value.trim();
+      if (!trimmed) {
+        return { ok: false, error: `Enter a JSON value for ${path}` };
+      }
+      try {
+        return {
+          ok: true,
+          value: JSON.parse(trimmed) as GatewayVirtualModelJsonValue,
+        };
+      } catch {
+        return { ok: false, error: `Value for ${path} must be valid JSON` };
+      }
+    }
+  }
 }
 
 function insertIntoParamTree(

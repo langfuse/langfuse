@@ -61,8 +61,20 @@ export const SinglePrimaryTarget = meta.story({
 const bedrockFallbackDraft = {
   ...emptyVirtualModelConfigDraft(),
   bodyRules: [
-    { id: "r1", op: "default" as const, path: "max_tokens", value: "4096" },
-    { id: "r2", op: "remove" as const, path: "thinking", value: "" },
+    {
+      id: "r1",
+      op: "default" as const,
+      path: "max_tokens",
+      valueType: "number" as const,
+      value: "4096",
+    },
+    {
+      id: "r2",
+      op: "remove" as const,
+      path: "thinking",
+      valueType: "string" as const,
+      value: "",
+    },
   ],
   headerRules: [
     { id: "h1", op: "remove" as const, name: "anthropic-beta", value: "" },
