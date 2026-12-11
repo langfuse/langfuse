@@ -41,14 +41,15 @@ function getSeatLineCopy(
   if (seatState === "full") {
     return {
       tone: "error",
-      text: `Your ${max} ${planName} ${max === 1 ? "seat is" : "seats are"} taken.`,
-      upgrade: {
-        link: upgradePlanName
-          ? `Upgrade to ${upgradePlanName} for unlimited seats ↗`
-          : UNLIMITED_UPGRADE,
-      },
+      text: `You've used ${max === 1 ? "your only seat" : `all ${max} seats`} on ${planName}.`,
+      upgrade: upgradePlanName
+        ? {
+            prompt: `To invite more people, upgrade to ${upgradePlanName} for unlimited seats.`,
+            link: `Upgrade to ${upgradePlanName} ↗`,
+          }
+        : { link: UNLIMITED_UPGRADE },
       note: upgradePlanName
-        ? `Ask an owner to upgrade to ${upgradePlanName}.`
+        ? `To invite more people, ask an owner to upgrade to ${upgradePlanName}.`
         : "Ask an owner to upgrade.",
     };
   }

@@ -1,4 +1,6 @@
 import { eventsTableCols } from "../../../eventsTable";
+import type { AgentScope } from "../../../query-ast/agentScope";
+import { agentScopePredicate } from "../../repositories/events-agent-scope";
 import type { OrderByState } from "../../../interfaces/orderBy";
 import { type TracingSearchType } from "../../../interfaces/search";
 import {
@@ -73,6 +75,7 @@ export const eventSearchCondition = (opts: {
 
 export type EventsObservationRowSelectionInput = {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -196,7 +199,8 @@ export const rowConditionClause = (
 });
 
 /**
- * {@link EventsRowConditions} for the events filters and the search. Both read
+ * {@link EventsRowConditions} for the events filters, the optional agent
+ * scope (ANDed with the filters) and the search. Both read
  * soft-deleted rows like the rest of the host query; the streams filter
  * `is_deleted` themselves. Throws `QueryCompileError` for a
  * `positionInTrace` leaf the caller did not strip
@@ -204,11 +208,13 @@ export const rowConditionClause = (
  */
 export const compileEventsRowConditions = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -218,6 +224,7 @@ export const compileEventsRowConditions = ({
     searchQuery,
     searchType,
   });
+  if (agentScope) predicate.children.push(agentScopePredicate(agentScope));
   const events =
     predicate.children.length > 0
       ? compileEventsPredicate(predicate, projectId)
@@ -295,8 +302,9 @@ const compileScoreRowConditions = ({
 
 /**
  * The events query that selects the observation rows matching `filter`, the
- * search and `orderBy`: it sorts the filters into groups, compiles the events
- * filters and the search through the events predicate, and adds the
+ * agent scope, the search and `orderBy`: it sorts the filters into groups,
+ * compiles the events filters, the agent scope and the search through the
+ * events predicate, and adds the
  * observation and trace score CTEs and joins only when a score filter or a
  * score sort needs them. Throws
  * `InvalidRequestError` for a search without a search type, and
@@ -305,6 +313,7 @@ const compileScoreRowConditions = ({
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
@@ -320,6 +329,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
+    agentScope,
     filter: filterGroups.events,
     searchQuery,
     searchType,

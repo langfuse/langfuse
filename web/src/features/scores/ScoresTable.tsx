@@ -1180,7 +1180,6 @@ export default function ScoresTable({
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
       inset={insetToolbar}
-      spacing="page"
     />
   );
 

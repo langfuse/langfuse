@@ -26,6 +26,7 @@ pnpm run seed -- session-shapes --shape all        # chat / coding-agent / mixed
 pnpm run seed -- session-shapes --shape media      # messages carrying @@@langfuseMedia:...@@@ refs (needs MinIO)
 pnpm run seed -- session-variety --sessions 120 --days 14  # many sessions for the sessions TABLE + its filters/search bar (topic ids, multi user/tag, 4 envs, session metadata, numeric+categorical+boolean scores, comments)
 pnpm run seed -- many-traces --count 100000 --days 14
+pnpm run seed -- agent-scope --count 1000000 --days 14 --names 1000  # native v4 rows: split/overlapping aliases, untagged descendants, short and 200-codepoint names
 pnpm run seed -- filter-variety --traces 1200 --names 240 --v4  # readable root names with common/rare counts, varied types/envs/tags/levels/models/users/sessions
 pnpm run seed -- outlier-traffic --days 90   # diurnal v4 traffic w/ cost/latency/token outliers (outlier chart strip)
 pnpm run seed -- scored-traces --traces 24 --v4   # scores w/ spaces in the name
@@ -34,6 +35,7 @@ pnpm run seed -- topics --batch all  # 12 discovery + 3 assignment traces for To
 pnpm run seed -- topics --batch evaluation --id-prefix topics-eval-s42  # 100 diverse requests, tool failures and successful outcomes
 pnpm run seed -- topics-map  # 116 traces with PUBLISHED Intent/Issues maps on two rules (long names, tiny tiles, outliers); no model calls, for Topics results UI checks
 pnpm run seed -- topics-map --processing-on  # same, with automatic processing on (no model check), so New live map/New snapshot open, e.g. after deleting every map
+pnpm run seed -- topics-groups --traces 10000  # dense grouped maps on one live rule: Intent ~200 topics under 15 parent topics, Sentiment/Outcome ~200 topics under category labels (Neutral/Completed hidden); no model calls
 pnpm run seed -- custom-models --v4  # project-level model definitions (tiered + single-tier, one price at 0) + a trace whose generations link to them, plus one unpriced model
 pnpm run seed -- custom-models --v4 --usage-states  # same model fixtures plus root/child inferred, empty, zero, and error usage/cost states
 pnpm run seed -- experiment-io  # one v4 experiment with three chat/nested JSON items

@@ -994,15 +994,6 @@ export const Conversation = meta.story({
         },
       },
       {
-        id: "assistant-redirect-1",
-        role: "assistant",
-        content: {
-          type: "redirectAction",
-          label: "Open slow traces",
-          href: "/project/project-1/traces?dateRange=1d&orderBy=column-latency_order-DESC",
-        },
-      },
-      {
         id: "user-2",
         role: "user",
         content: {
@@ -1411,11 +1402,6 @@ export const MultiBlockAnswer = meta.story({
         content: {
           type: "text",
           text: "The traces are synthetic seed data, not real traffic. Error volume is concentrated on the ingestion path.",
-          redirectAction: {
-            type: "redirectAction",
-            label: "Open error traces",
-            href: "/project/project-1/traces?level=ERROR",
-          },
         },
       },
       {
@@ -1693,9 +1679,7 @@ export const StepLimit = meta.story({
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Send another message",
     );
-    await expect(
-      canvas.getByRole("button", { name: "Worked for 12s" }),
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /· 12s$/ })).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Stopped after 51s" }),
     ).toBeVisible();
@@ -1832,9 +1816,7 @@ export const FailedBeforeFirstToken = meta.story({
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Send another message",
     );
-    await expect(
-      canvas.getByRole("button", { name: "Worked for 12s" }),
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /· 12s$/ })).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /Failed after/ }),
     ).not.toBeInTheDocument();
@@ -1963,7 +1945,7 @@ export const ApprovalExpired = meta.story({
  * Every activity state in the row it belongs to, sharing one fixed-width slot
  * so the column stays straight despite the dots being narrower than the icons.
  *
- * The trigger badge counts the same rows, so it reads 3 here, not 4: the
+ * The trigger's name counts the same rows, so it reads 3 here, not 4: the
  * running conversation has nothing for the user to act on yet.
  */
 export const ConversationActivity = meta.story({
@@ -1978,7 +1960,7 @@ export const ConversationActivity = meta.story({
     const canvas = within(canvasElement);
 
     // Exact name (not the prefix match the activity-free stories use) so the
-    // badge count is asserted on the way in.
+    // count is asserted on the way in.
     await userEvent.click(
       canvas.getByRole("button", {
         name: "Conversation history (3 need attention)",
@@ -2049,7 +2031,7 @@ export const BackgroundHint = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "Compare cost against last week",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
     await waitFor(() => {
       expect(
         canvas.getByText(/I keep running in the background/),
@@ -2188,7 +2170,7 @@ export const BackgroundRunStops = meta.story({
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement);
 
-    await userEvent.click(canvas.getByRole("button", { name: "Stop run" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Stop" }));
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Stopping the run…",
     );
@@ -2214,7 +2196,7 @@ export const LoadingConversation = meta.story({
     const canvas = within(canvasElement);
 
     await expect(
-      canvas.queryByText("Hi I'm Halo, your Langfuse assistant"),
+      canvas.queryByRole("heading", { name: "What do you want to know?" }),
     ).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole("button", { name: /^Create a prompt/ }),
@@ -2283,9 +2265,7 @@ export const RateLimited = meta.story({
     await expect(textarea).toBeEnabled();
     await userEvent.type(textarea, "Follow up");
     await expect(textarea).toHaveValue("Follow up");
-    await expect(
-      canvas.getByRole("button", { name: "Send message" }),
-    ).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Ask" })).toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
     await expect(
@@ -2389,11 +2369,11 @@ export const RefocusAfterSubmit = meta.story({
     const previousAnswerCount = canvas.queryAllByText(answer).length;
 
     await expect(
-      canvas.queryByText("Hi I'm Halo, your Langfuse assistant"),
+      canvas.queryByRole("heading", { name: "What do you want to know?" }),
     ).not.toBeInTheDocument();
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "Check the latest latency regression");
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
 
     await waitFor(() => {
       expect(canvas.getAllByText(answer)).toHaveLength(previousAnswerCount + 1);
@@ -2445,7 +2425,9 @@ export const FeedbackControlsWaitForTurnEnd = meta.story({
       canvas.queryByRole("button", { name: "Bad response" }),
     ).not.toBeInTheDocument();
 
-    await userEvent.click(canvas.getByRole("button", { name: "Working…" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Working on it" }),
+    );
     await expect(canvas.getByText(midTurnText)).toBeVisible();
     expect(
       canvas.queryByRole("button", { name: "Good response" }),
@@ -2667,7 +2649,7 @@ export const ContinuedToolResultRendersOnce = meta.story({
     const canvas = within(canvasElement);
 
     await expect(canvas.queryByText("Called 2 tools")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Activity" }));
+    await userEvent.click(canvas.getByRole("button", { name: /^\d+ steps?$/ }));
     await expect(
       canvas.getAllByLabelText("createDashboardWidget: succeeded"),
     ).toHaveLength(1);
@@ -2678,87 +2660,6 @@ export const ContinuedToolResultRendersOnce = meta.story({
     await expect(
       canvas.queryByText(/Changed by continuation/),
     ).not.toBeInTheDocument();
-  },
-});
-
-export const RedirectStaysActionableAfterMoreThinking = meta.story({
-  name: "(Test) Redirect Stays Actionable After More Thinking",
-  args: {
-    selectedConversationId: "conversation-1",
-    messages: [
-      {
-        id: "user-1",
-        role: "user",
-        content: { type: "text", text: "Take me to the failing traces." },
-      },
-      {
-        id: "assistant-reasoning-1",
-        timestamp: new Date("2026-08-06T15:26:26.000Z").getTime(),
-        role: "assistant",
-        content: {
-          type: "reasoning",
-          text: "The error traces view is the right destination.",
-          isStreaming: false,
-        },
-      },
-      {
-        id: "assistant-redirect",
-        role: "assistant",
-        content: {
-          type: "redirectAction",
-          label: "Open error traces",
-          href: "/project/project-1/traces?level=ERROR",
-        },
-      },
-      {
-        // A redirect tool result merges into a preceding text block rather than
-        // arriving standalone whenever there is one to merge into.
-        id: "assistant-ack",
-        role: "assistant",
-        content: {
-          type: "text",
-          text: "The dashboard shows the same spike.",
-          redirectAction: {
-            type: "redirectAction",
-            label: "Open the latency dashboard",
-            href: "/project/project-1/dashboards/latency",
-          },
-        },
-      },
-      {
-        id: "assistant-reasoning-2",
-        role: "assistant",
-        content: {
-          type: "reasoning",
-          text: "I should also explain what they will see.",
-          isStreaming: false,
-        },
-      },
-      {
-        id: "assistant-answer",
-        runId: "run-1",
-        timestamp: new Date("2026-08-06T15:27:17.000Z").getTime(),
-        role: "assistant",
-        content: { type: "text", text: "These are all timeouts." },
-      },
-    ],
-  },
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    const canvas = within(canvasElement);
-
-    // The drawer stays collapsed, so a redirect parked inside it would be lost,
-    // whether it arrived standalone or merged into a mid-turn text block.
-    const drawer = canvas.getByRole("button", { name: /Worked for/ });
-    await expect(drawer).toHaveAttribute("aria-expanded", "false");
-    await expect(
-      canvas.getByRole("button", { name: "Open the latency dashboard" }),
-    ).toBeVisible();
-
-    // ...and opening the drawer must not offer the same action a second time.
-    await userEvent.click(drawer);
-    await expect(
-      canvas.getAllByRole("button", { name: "Open the latency dashboard" }),
-    ).toHaveLength(1);
   },
 });
 
@@ -2935,7 +2836,7 @@ export const LatestHidesWhenTheDrawerCollapses = meta.story({
     const viewport = getConversationViewport(canvasElement);
     const latest = { name: "Scroll to latest message" };
 
-    const drawer = canvas.getByRole("button", { name: /Worked for/ });
+    const drawer = canvas.getByRole("button", { name: /steps? ·/ });
     await expect(canvas.queryByRole("button", latest)).not.toBeInTheDocument();
 
     // Read to the end of the opened drawer, then scroll back up. Going down
@@ -3015,7 +2916,7 @@ export const SendingReattachesAutoFollow = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "And the error rate?",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
 
     // Saying something is a request to follow along again.
     await waitFor(() =>

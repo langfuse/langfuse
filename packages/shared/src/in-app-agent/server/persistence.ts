@@ -9,6 +9,7 @@ import {
 } from "../../features/inAppAgent/types";
 import { ChatMessageRole, ChatMessageType, logger } from "../../server";
 import { isSettledInAppAgentRunStatus } from "../../features/inAppAgent/types";
+import { hasActiveHaloAutomationLease } from "./automationExecution";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { Prisma } from "../../db";
 import type { InAppAgentConversation, PrismaClient } from "../../db";
@@ -21,18 +22,12 @@ import { getInAppAgentModelConfig } from "./modelProvider";
 import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
-import {
-  AgUiMessageSchema,
-  InAppAgentRedirectActionToolResultSchema,
-  type AgUiEvent,
-  type AgUiMessage,
-} from "../schema";
+import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
 import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
 } from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
 import { safeJsonParse } from "../../utils/json";
 import {
   type CompletedInAppAgentMcpToolCall,
@@ -159,6 +154,7 @@ export async function appendRunEvents(params: {
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   events: readonly AgUiEvent[];
   finish?: {
     status:
@@ -171,7 +167,38 @@ export async function appendRunEvents(params: {
   };
 }): Promise<boolean> {
   const appended = await params.prisma.$transaction(async (tx) => {
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${params.automationRunId} FOR UPDATE`;
+    }
     await lockConversationRow(tx, params.projectId, params.conversationId);
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM in_app_agent_runs WHERE id = ${params.runId} AND project_id = ${params.projectId} FOR UPDATE`;
+    }
+
+    if (
+      params.automationRunId &&
+      !(await hasActiveHaloAutomationLease(
+        tx,
+        params.projectId,
+        params.automationRunId,
+      ))
+    ) {
+      return false;
+    }
+
+    const automationLease: Prisma.InAppAgentRunWhereInput =
+      params.automationRunId
+        ? {
+            haloAutomationRun: {
+              is: {
+                id: params.automationRunId,
+                status: "RUNNING",
+                automation: { projectId: params.projectId, deletedAt: null },
+              },
+            },
+            cancelRequestedAt: null,
+          }
+        : {};
 
     if (params.finish) {
       const finished = await tx.inAppAgentRun.updateMany({
@@ -181,6 +208,7 @@ export async function appendRunEvents(params: {
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
           finishedAt: null,
+          ...automationLease,
         },
         data: {
           status: params.finish.status,
@@ -193,6 +221,34 @@ export async function appendRunEvents(params: {
       if (finished.count === 0) {
         return false;
       }
+      if (params.automationRunId) {
+        if (params.finish.status === InAppAgentRunStatus.AWAITING_APPROVAL) {
+          throw new Error("Halo automations cannot await approval");
+        }
+        const status = {
+          [InAppAgentRunStatus.SUCCEEDED]: "SUCCEEDED",
+          [InAppAgentRunStatus.FAILED]: "FAILED",
+          [InAppAgentRunStatus.CANCELLED]: "CANCELED",
+        } as const;
+        const reason = (() => {
+          if (params.finish.status !== InAppAgentRunStatus.FAILED) return null;
+          if (
+            params.finish.errorCode ===
+              InAppAgentRunErrorCode.WORKER_SHUTDOWN ||
+            params.finish.errorCode === InAppAgentRunErrorCode.WORKER_LOST
+          ) {
+            return "WORKER_LOST";
+          }
+          return "AGENT_ERROR";
+        })();
+        await tx.haloAutomationRun.updateMany({
+          where: { id: params.automationRunId, status: "RUNNING" },
+          data: {
+            status: status[params.finish.status],
+            reason,
+          },
+        });
+      }
     } else {
       const activeRun = await tx.inAppAgentRun.findFirst({
         where: {
@@ -200,6 +256,7 @@ export async function appendRunEvents(params: {
           projectId: params.projectId,
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
+          ...automationLease,
         },
         select: { id: true },
       });
@@ -622,11 +679,8 @@ function sanitizeConversationMessagesForReplay(
   const messagesWithoutReasoning = messages.filter(
     (message) => message.role !== "reasoning",
   );
-  const messagesWithoutRedirectActions = dropRedirectActionToolResults(
-    messagesWithoutReasoning,
-  );
   const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
-    messagesWithoutRedirectActions,
+    messagesWithoutReasoning,
   );
   return stripAssistantRunIds(
     dropEmptyAssistantMessages(
@@ -680,57 +734,15 @@ export function shouldFlushPersistedEvent(event: AgUiEvent) {
   );
 }
 
-export function partitionPendingRunEvents(events: readonly AgUiEvent[]): {
-  eventsToAppend: AgUiEvent[];
-  retainedEvents: AgUiEvent[];
-} {
-  const openRedirectToolCallIds = new Set<string>();
-
-  for (const pendingEvent of events) {
-    const toolCallId = getString(pendingEvent, "toolCallId");
-
-    if (
-      toolCallId &&
-      pendingEvent.type === EventType.TOOL_CALL_START &&
-      getString(pendingEvent, "toolCallName") ===
-        IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      openRedirectToolCallIds.add(toolCallId);
-    }
-
-    if (toolCallId && pendingEvent.type === EventType.TOOL_CALL_RESULT) {
-      openRedirectToolCallIds.delete(toolCallId);
-    }
-  }
-
-  if (openRedirectToolCallIds.size === 0) {
-    return { eventsToAppend: [...events], retainedEvents: [] };
-  }
-
-  const eventsToAppend: AgUiEvent[] = [];
-  const retainedEvents: AgUiEvent[] = [];
-
-  for (const event of events) {
-    const toolCallId = getString(event, "toolCallId");
-    const destination =
-      toolCallId && openRedirectToolCallIds.has(toolCallId)
-        ? retainedEvents
-        : eventsToAppend;
-    destination.push(event);
-  }
-
-  return { eventsToAppend, retainedEvents };
-}
-
-// Flushes a caller-owned pending-event buffer: appends every completed unit and
-// keeps only unfinished redirect lifecycles buffered. Only the events present
-// at call time are flushed, so events pushed onto the buffer while the append
-// awaits survive for the next flush.
+// Flushes a caller-owned pending-event buffer. Only the events present at call
+// time are flushed, so events pushed onto the buffer while the append awaits
+// survive for the next flush.
 export async function flushPendingRunEvents(params: {
   prisma: PrismaClient;
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   pendingEvents: AgUiEvent[];
   finish?: Parameters<typeof appendRunEvents>[0]["finish"];
 }) {
@@ -740,9 +752,7 @@ export async function flushPendingRunEvents(params: {
     return;
   }
 
-  const { eventsToAppend, retainedEvents } = partitionPendingRunEvents(
-    params.pendingEvents.slice(0, pendingEventCount),
-  );
+  const eventsToAppend = params.pendingEvents.slice(0, pendingEventCount);
 
   if (eventsToAppend.length > 0 || params.finish) {
     const appended = await appendRunEvents({
@@ -750,6 +760,7 @@ export async function flushPendingRunEvents(params: {
       projectId: params.projectId,
       conversationId: params.conversationId,
       runId: params.runId,
+      automationRunId: params.automationRunId,
       events: eventsToAppend,
       finish: params.finish,
     });
@@ -764,7 +775,7 @@ export async function flushPendingRunEvents(params: {
     }
   }
 
-  params.pendingEvents.splice(0, pendingEventCount, ...retainedEvents);
+  params.pendingEvents.splice(0, pendingEventCount);
 }
 
 export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
@@ -1362,77 +1373,7 @@ function mergeMessages(existing: AgUiMessage, next: AgUiMessage): AgUiMessage {
 }
 
 function compactPersistedEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  return dropRedirectToolCallEvents(
-    compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[],
-  );
-}
-
-// Redirect actions are rendered from the server-generated href payload. Keep
-// only that successful result: call scaffolding depends on an evolving input
-// schema, and failed results should not leave a broken action in history.
-function dropRedirectToolCallEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  const redirectToolCallIds = new Set<string>();
-
-  for (const event of events) {
-    if (
-      event.type === EventType.TOOL_CALL_START &&
-      getString(event, "toolCallName") === IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      const toolCallId = getString(event, "toolCallId");
-      if (toolCallId) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-
-    if (event.type === EventType.TOOL_CALL_RESULT) {
-      const toolCallId = getString(event, "toolCallId");
-      if (
-        toolCallId &&
-        isRedirectActionToolResult(getString(event, "content"))
-      ) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-  }
-
-  if (redirectToolCallIds.size === 0) {
-    return [...events];
-  }
-
-  return events.filter((event) => {
-    if (
-      event.type !== EventType.TOOL_CALL_START &&
-      event.type !== EventType.TOOL_CALL_ARGS &&
-      event.type !== EventType.TOOL_CALL_END &&
-      event.type !== EventType.TOOL_CALL_RESULT
-    ) {
-      return true;
-    }
-
-    const toolCallId = getString(event, "toolCallId");
-
-    if (!toolCallId || !redirectToolCallIds.has(toolCallId)) {
-      return true;
-    }
-
-    return (
-      event.type === EventType.TOOL_CALL_RESULT &&
-      isRedirectActionToolResult(getString(event, "content"))
-    );
-  });
-}
-
-function dropRedirectActionToolResults(messages: readonly AgUiMessage[]) {
-  let changed = false;
-  const sanitizedMessages = messages.filter((message) => {
-    const keep =
-      message.role !== "tool" || !isRedirectActionToolResult(message.content);
-
-    changed = changed || !keep;
-    return keep;
-  });
-
-  return changed ? sanitizedMessages : messages;
+  return compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[];
 }
 
 function mergeToolCalls(
@@ -1477,20 +1418,6 @@ function isKnownEventType(type: unknown): type is EventType {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isRedirectActionToolResult(content: string | undefined) {
-  if (!content) {
-    return false;
-  }
-
-  try {
-    return InAppAgentRedirectActionToolResultSchema.safeParse(
-      JSON.parse(content),
-    ).success;
-  } catch {
-    return false;
-  }
 }
 
 function compactObject<T extends Record<string, unknown>>(value: T): T {

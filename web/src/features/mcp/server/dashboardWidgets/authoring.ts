@@ -93,7 +93,15 @@ const [guideTool, guideHandler] = defineTool({
   inputSchema: z.object({}),
   annotations: { readOnlyHint: true },
   handler: async (_input, context) => {
-    if (context.inAppAgent && !(await getDashboardUser(context)))
+    if (
+      context.inAppAgent &&
+      !(await getDashboardUser(
+        context,
+        context.inAppAgent.permissions === "automation"
+          ? "dashboards:read"
+          : "dashboards:CUD",
+      ))
+    )
       throw new ForbiddenError(
         "You do not have permission to edit dashboard widgets.",
       );
@@ -201,7 +209,15 @@ export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
   description: "Dashboard chart and Markdown authoring",
   isEnabled: async (context) =>
-    !context.inAppAgent || Boolean(await getDashboardUser(context)),
+    !context.inAppAgent ||
+    Boolean(
+      await getDashboardUser(
+        context,
+        context.inAppAgent.permissions === "automation"
+          ? "dashboards:read"
+          : "dashboards:CUD",
+      ),
+    ),
   tools: [
     { definition: guideTool, handler: guideHandler },
     { definition: saveTool, handler: saveHandler },

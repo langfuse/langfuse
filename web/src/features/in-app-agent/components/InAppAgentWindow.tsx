@@ -12,23 +12,20 @@ import {
   useState,
 } from "react";
 import {
-  ArrowRight,
   ArrowDown,
   ChevronRight,
   History,
   Info,
   Maximize2,
-  TriangleAlert,
   Minimize2,
   Minus,
   Plus,
-  SendHorizontal,
   Square,
   Trash2,
   X,
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
+import { Button as DsButton } from "@/src/components/design-system/Button/Button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,7 +39,6 @@ import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { formatApproximateDuration } from "@/src/utils/dates";
 import {
-  InAppAgentMessage,
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
 } from "./InAppAgentMessage";
@@ -63,14 +59,12 @@ import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/use
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
-import { InAppAgentQuestionnaireSummary } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireSummary/InAppAgentQuestionnaireSummary";
-import { InAppAgentWidgetCard } from "@/src/features/in-app-agent/components/InAppAgentWidgetCard/InAppAgentWidgetCard";
+import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
 } from "@/src/features/in-app-agent/fns/buildConversationDisplayItems";
 import {
-  getInAppAgentActivityProgressLabel,
   type InAppAgentError,
   type InAppAgentToolCallContent,
   isInAppAgentRateLimited,
@@ -79,7 +73,6 @@ import styles from "./InAppAgentWindow.module.css";
 import { assertUnreachable } from "@/src/utils/types";
 import {
   IN_APP_AGENT_QUICK_ACTION_CONTEXTS,
-  IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS,
   IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS,
   getInAppAgentQuickActions,
   isInAppAgentQuickActionContext,
@@ -92,6 +85,14 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
+// Enter alone sends in the window; Shift+Enter breaks the line.
+const WINDOW_SUBMIT_SHORTCUT = { keys: ["Enter"] } as const;
+// A starter previews its prompt from the pointer or from keyboard focus.
+type StarterPreviewSource = "pointer" | "focus";
+const NO_STARTER_PREVIEW: Record<StarterPreviewSource, string | null> = {
+  pointer: null,
+  focus: null,
+};
 const SCROLL_DIRECTION_TOLERANCE_PX = 1;
 function isViewportNearBottom(viewport: HTMLElement) {
   return (
@@ -118,11 +119,17 @@ function InAppAgentQuickActionPicker({
   focusedActions,
   initialContext,
   isDisabled,
+  onPreviewPrompt,
   onSelectAction,
 }: {
   focusedActions?: readonly InAppAgentQuickAction[];
   initialContext: InAppAgentQuickActionContext;
   isDisabled: boolean;
+  /** Prompt of the hovered or focused starter, null once it leaves. */
+  onPreviewPrompt: (
+    source: StarterPreviewSource,
+    prompt: string | null,
+  ) => void;
   onSelectAction: (
     action: InAppAgentQuickAction,
     context: InAppAgentQuickActionContext,
@@ -134,22 +141,16 @@ function InAppAgentQuickActionPicker({
     selectedContext === initialContext && focusedActions?.length
       ? focusedActions
       : getInAppAgentQuickActions(selectedContext);
-  const contextFallbackIcon =
-    IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS[selectedContext];
 
   return (
     <>
-      <p className="text-foreground mt-3 text-sm font-bold">
-        Hi I&apos;m Halo, your Langfuse assistant
-      </p>
-      <p className="text-muted-foreground mt-1 max-w-xs text-center text-xs leading-relaxed">
-        What do you want to do?
-      </p>
-      <div className="mt-4 w-full max-w-sm">
+      <div className="w-full">
         <Tabs
           value={selectedContext}
           onValueChange={(value) => {
             if (isInAppAgentQuickActionContext(value)) {
+              // The starters under the pointer are replaced without a leave.
+              onPreviewPrompt("pointer", null);
               setSelectedContext(value);
             }
           }}
@@ -168,47 +169,59 @@ function InAppAgentQuickActionPicker({
           </div>
         </Tabs>
       </div>
-      <div className="mt-3 grid w-full max-w-sm grid-cols-1 gap-2">
-        {selectedActions.map((action, position) => {
-          const ActionIcon = action.icon ?? contextFallbackIcon;
-
-          return (
-            <Button
-              key={action.id}
-              type="button"
-              variant="outline"
-              className="bg-card hover:bg-muted/60 group h-auto min-h-13 w-full justify-start gap-2 rounded-md px-2.5 py-2 text-left whitespace-normal shadow-xs"
-              disabled={isDisabled}
-              onClick={() => {
-                onSelectAction(action, selectedContext, position);
-              }}
-            >
-              <span className="bg-muted text-primary-accent flex size-7 shrink-0 items-center justify-center rounded-md">
-                <ActionIcon size="base" color="default" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="text-foreground block text-xs leading-snug font-bold">
-                  {action.label}
-                </span>
-                <span
-                  className="text-muted-foreground mt-0.5 block truncate text-xs leading-snug font-normal"
-                  title={action.description}
-                >
-                  {action.description}
-                </span>
-              </span>
-              <ArrowRight
-                aria-hidden="true"
-                size="base"
-                color="muted"
-                __rawClassName="transition-transform group-hover:translate-x-0.5"
-              />
-            </Button>
-          );
-        })}
+      <div className="mt-3 grid w-full grid-cols-1 gap-1">
+        {selectedActions.map((action, position) => (
+          <Button
+            key={action.id}
+            type="button"
+            variant="secondary"
+            className="group h-9 w-full justify-between gap-2 rounded-lg px-3 text-left"
+            disabled={isDisabled}
+            onMouseEnter={() => {
+              onPreviewPrompt("pointer", action.prompt);
+            }}
+            onMouseLeave={() => {
+              onPreviewPrompt("pointer", null);
+            }}
+            onFocus={() => {
+              onPreviewPrompt("focus", action.prompt);
+            }}
+            onBlur={() => {
+              onPreviewPrompt("focus", null);
+            }}
+            onClick={() => {
+              onSelectAction(action, selectedContext, position);
+            }}
+          >
+            <span className="text-muted-foreground">{action.label}</span>
+            <ChevronRight
+              aria-hidden="true"
+              size="base"
+              color="muted"
+              __rawClassName="shrink-0 transition-transform group-hover:translate-x-0.5"
+            />
+          </Button>
+        ))}
       </div>
     </>
   );
+}
+
+/** The previewed starter prompt stands in for the placeholder. */
+function getComposerPlaceholder({
+  hasPromptPreview,
+  hasUserMessage,
+}: {
+  hasPromptPreview: boolean;
+  hasUserMessage: boolean;
+}) {
+  if (hasPromptPreview) {
+    return undefined;
+  }
+  if (hasUserMessage) {
+    return "Ask a follow-up…";
+  }
+  return "Let me know what I can do for you...";
 }
 
 function formatScreenContextNotice(
@@ -279,168 +292,6 @@ export type InAppAgentWindowMessage = {
   role: InAppAgentMessageRole;
   content: InAppAgentMessageContent;
 };
-
-function formatWorkedDuration(totalSeconds: number) {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    const parts = [`${hours}h`];
-    if (minutes > 0) {
-      parts.push(`${minutes}m`);
-    }
-    if (seconds > 0) {
-      parts.push(`${seconds}s`);
-    }
-    return parts.join(" ");
-  }
-
-  if (minutes > 0) {
-    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-  }
-
-  return `${totalSeconds}s`;
-}
-
-function getSettledActivityGroupLabel({
-  durationSeconds,
-  outcome,
-}: {
-  durationSeconds: number | null;
-  outcome: SettledActivityOutcome;
-}) {
-  const duration =
-    durationSeconds === null ? null : formatWorkedDuration(durationSeconds);
-
-  if (outcome === "stopped") {
-    return duration ? `Stopped after ${duration}` : "Stopped";
-  }
-
-  if (outcome === "failed") {
-    return duration ? `Failed after ${duration}` : "Failed";
-  }
-
-  return duration ? `Worked for ${duration}` : "Activity";
-}
-
-function getActivityGroupLabel({
-  durationSeconds,
-  hasDetails,
-  isAwaitingApproval,
-  isInProgress,
-  outcome,
-  toolNames,
-}: {
-  durationSeconds: number | null;
-  hasDetails: boolean;
-  isAwaitingApproval: boolean;
-  isInProgress: boolean;
-  outcome: SettledActivityOutcome;
-  toolNames: string[];
-}) {
-  if (!isInProgress) {
-    return getSettledActivityGroupLabel({ durationSeconds, outcome });
-  }
-
-  // The run has stopped and owes the user a decision, so it must not keep
-  // narrating the last thing it did.
-  if (isAwaitingApproval) {
-    return "Waiting for your approval…";
-  }
-
-  return hasDetails
-    ? getInAppAgentActivityProgressLabel(toolNames)
-    : "There for you in a second…";
-}
-
-function AssistantActivityGroup({
-  endTimestamp,
-  isAwaitingApproval,
-  isCompact,
-  isInProgress,
-  messages,
-  outcome,
-  startTimestamp,
-}: {
-  endTimestamp?: number;
-  isAwaitingApproval: boolean;
-  isCompact: boolean;
-  isInProgress: boolean;
-  messages: InAppAgentWindowMessage[];
-  outcome: SettledActivityOutcome;
-  startTimestamp?: number;
-}) {
-  const hasDetails = messages.length > 0;
-  const [isOpen, setIsOpen] = useState(false);
-  const durationSeconds =
-    startTimestamp !== undefined && endTimestamp !== undefined
-      ? Math.max(1, Math.round((endTimestamp - startTimestamp) / 1_000))
-      : null;
-  const toolNames = messages.flatMap((message) =>
-    message.content.type === "toolGroup"
-      ? message.content.tools.map((tool) => tool.name)
-      : [],
-  );
-  const label = getActivityGroupLabel({
-    durationSeconds,
-    hasDetails,
-    isAwaitingApproval,
-    isInProgress,
-    outcome,
-    toolNames,
-  });
-
-  return (
-    <div className="w-full">
-      <button
-        type="button"
-        aria-expanded={isOpen}
-        aria-label={label}
-        className={cn(
-          "text-muted-foreground focus-visible:ring-ring flex w-full items-center gap-1 py-1 text-left outline-none focus-visible:ring-2",
-          isCompact ? "text-[0.775rem]" : "text-sm",
-        )}
-        onClick={() => {
-          setIsOpen((open) => !open);
-        }}
-      >
-        {/* Nothing is happening while we wait on the user, so hold the shimmer. */}
-        <span
-          className={cn(
-            isInProgress &&
-              !isAwaitingApproval &&
-              textShimmerStyles.textShimmer,
-          )}
-        >
-          {label}
-        </span>
-        <ChevronRight
-          aria-hidden="true"
-          size="base"
-          color="tertiary"
-          __rawClassName={cn(
-            "translate-y-px transition-transform",
-            isOpen && "rotate-90",
-          )}
-        />
-      </button>
-      {isOpen && hasDetails ? (
-        <div className="flex flex-col gap-1 pt-2 pb-1">
-          {messages.map((message) => (
-            <InAppAgentMessage
-              key={message.id}
-              role={message.role}
-              content={message.content}
-              isCompact={isCompact}
-              isFinalAnswer={false}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 /**
  * Owns the conversation viewport and everything about following it: whether we
@@ -685,7 +536,7 @@ export type InAppAgentWindowProps = {
   quickActionResetKey: string;
   selectedConversationId: string | undefined;
   /** Titles the window. Null until the server has named the conversation,
-   * which is when the product name shows instead. */
+   * which is when "New chat" shows instead. */
   selectedConversationTitle: string | null;
   /** Rendered right after the title. */
   titleActions?: ReactNode;
@@ -719,31 +570,19 @@ function InAppAgentRateLimitError({
 
   return (
     <InAppAgentNotice
-      icon={<Info aria-hidden="true" size="sm" />}
       isExpanded={isExpanded}
       role="alert"
       tone="neutral"
+      title="You've reached the Halo request limit"
     >
-      <span className="space-y-0.5">
-        <span className="block font-bold">
-          You&apos;ve reached the Halo request limit
-        </span>
-        <span className="block">
-          Try again in about {formatApproximateDuration(secondsRemaining)}.
-        </span>
-      </span>
+      Try again in about {formatApproximateDuration(secondsRemaining)}.
     </InAppAgentNotice>
   );
 }
 
 function InAppAgentIssueNotice({ isExpanded }: { isExpanded: boolean }) {
   return (
-    <InAppAgentNotice
-      icon={<Info aria-hidden="true" size="sm" />}
-      isExpanded={isExpanded}
-      role="alert"
-      tone="danger"
-    >
+    <InAppAgentNotice isExpanded={isExpanded} role="alert" tone="danger">
       {IN_APP_AGENT_GENERIC_ERROR_MESSAGE}
     </InAppAgentNotice>
   );
@@ -810,10 +649,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     isAssistantTurnInProgress,
   );
   const [input, setInput] = useState("");
+  // Prompt of the starter under the pointer, else of the one with keyboard
+  // focus. It stands in for the placeholder, so it only previews while the
+  // field is empty.
+  const [starterPreview, setStarterPreview] = useState(NO_STARTER_PREVIEW);
   const [isConversationHistoryOpen, setIsConversationHistoryOpen] =
     useState(false);
-  // Same conversations the launcher badge counts, narrowed to the ones behind
-  // this trigger: the list is the only place to act on them.
+  // Same conversations the launcher counts, narrowed to the ones behind this
+  // trigger: the list is the only place to act on them.
   const historyAttentionCount = [...activityByConversationId.values()].filter(
     (entry) => entry.needsAttention,
   ).length;
@@ -822,6 +665,20 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       ? ` (${historyAttentionCount} ${historyAttentionCount === 1 ? "needs" : "need"} attention)`
       : "";
   const hasUserMessage = messages.some((message) => message.role === "user");
+  // The starters only show on an empty conversation.
+  const promptPreview =
+    messages.length === 0 && !input
+      ? (starterPreview.pointer ?? starterPreview.focus)
+      : null;
+  const placeholder = getComposerPlaceholder({
+    hasPromptPreview: promptPreview !== null,
+    hasUserMessage,
+  });
+  // A turn in flight belongs to a conversation even before its first message.
+  const hasConversation =
+    selectedConversationId !== undefined ||
+    messages.length > 0 ||
+    isAssistantTurnInProgress;
   const conversationTitle = selectedConversationTitle?.trim() || null;
   const pendingToolCalls = messages.flatMap((message) =>
     message.content.type === "toolGroup"
@@ -834,19 +691,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     () => buildConversationDisplayItems(messages, isRunUnsettled),
     [messages, isRunUnsettled],
   );
-  const lastUserIndex = displayItems.findLastIndex(
-    (item) => item.type === "user",
-  );
-  // activityOutcome is for the latest turn. If that turn never produced an
-  // activity group (failed or cancelled before the first assistant token),
-  // do not stamp the outcome onto an earlier turn.
-  const lastSettledActivityIndex = displayItems.findLastIndex(
-    (item, index) =>
-      item.type === "activity" && !item.isInProgress && index > lastUserIndex,
-  );
-  const hasSettledAssistantReply = displayItems.some(
-    (item) => item.type === "assistant" && item.isFinalAnswer,
-  );
 
   const backgroundHint = useInAppAgentBackgroundHint({
     isRunActive: isAssistantTurnInProgress,
@@ -858,6 +702,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     if (!trimmedContent || isSubmitDisabled) {
       return;
     }
+
+    // Sending removes the starters without a leave or blur to clear it.
+    setStarterPreview(NO_STARTER_PREVIEW);
 
     // Read before the parent appends the message: the hint belongs to the
     // message that opens a conversation, not to every turn inside it.
@@ -928,7 +775,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           isHeaderDragHandleEnabled ? "true" : undefined
         }
         className={cn(
-          "bg-card flex min-h-11.25 shrink-0 items-center justify-between gap-2 border-b px-3 py-1",
+          "bg-card flex min-h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
           isHeaderDragHandleEnabled && "cursor-move touch-none",
           // Double-click toggles, so never let it select the title instead.
           !isHandheld && "select-none",
@@ -952,15 +799,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {conversationTitle ? (
             <p
-              className="min-w-0 truncate text-sm font-bold"
+              className="min-w-0 truncate text-base font-bold"
               title={conversationTitle}
             >
               {conversationTitle}
             </p>
           ) : (
-            <p className="shrink-0 truncate text-sm font-bold" title="Halo">
-              Halo
-            </p>
+            <p className="shrink-0 text-base font-bold">New chat</p>
           )}
           {titleActions ? (
             <div
@@ -972,28 +817,30 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
           ) : null}
         </div>
         <div
-          className="flex shrink-0 items-center gap-0.5"
+          className="flex shrink-0 items-center gap-1"
           data-movable-resizable-panel-ignore-drag="true"
         >
-          <Tooltip
-            label="Start new conversation"
-            delay={100}
-            hoverableContent={false}
-          >
-            {({ getTriggerProps }) => (
-              <Button
-                {...getTriggerProps()}
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0"
-                onClick={onNewConversation}
-                aria-label="Start new conversation"
-              >
-                <Plus size="base" color="default" />
-              </Button>
-            )}
-          </Tooltip>
+          {hasConversation ? (
+            <Tooltip
+              label="Start new conversation"
+              delay={100}
+              hoverableContent={false}
+            >
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps()}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  onClick={onNewConversation}
+                  aria-label="Start new conversation"
+                >
+                  <Plus size="base" color="default" />
+                </Button>
+              )}
+            </Tooltip>
+          ) : null}
           <DropdownMenu
             open={isConversationHistoryOpen}
             onOpenChange={(nextOpen) => {
@@ -1016,24 +863,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="relative size-6 shrink-0"
-                    // Count lives on the button name, as on the launcher — a
-                    // nested badge aria-label is ignored once the parent has one.
+                    className="size-7 shrink-0"
+                    // Conversations owed a look are counted in the name only.
                     aria-label={`Conversation history${historyAttentionSuffix}`}
                   >
                     <History size="base" color="default" />
-                    {/* Launcher badge, scaled to the 24px trigger. Visual only —
-                        accessible name is on the button. */}
-                    {historyAttentionCount > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="bg-primary-accent text-primary-foreground absolute -top-0.5 -right-0.5 flex h-3 min-w-3 items-center justify-center rounded-full px-1 text-[9px] leading-none font-bold"
-                      >
-                        {historyAttentionCount > 99
-                          ? "99+"
-                          : historyAttentionCount}
-                      </span>
-                    )}
                   </Button>
                 </DropdownMenuTrigger>
               )}
@@ -1125,7 +959,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
+                  className="size-7"
                   aria-label={isExpanded ? "Collapse window" : "Expand window"}
                   onClick={() => {
                     onExpandedChange(!isExpanded);
@@ -1152,7 +986,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
+                  className="size-7"
                   // Full-screen has nothing to minimize into, and with no
                   // drag-to-dismiss this is the only way out.
                   aria-label={isHandheld ? "Close Halo" : "Minimize Halo"}
@@ -1176,7 +1010,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         >
           <div
             className={cn(
-              "flex min-h-full w-full flex-col py-4",
+              "flex min-h-full w-full flex-col pt-4",
+              // The starters of an empty conversation sit close to the field.
+              messages.length === 0 ? "pb-4.5" : "pb-4",
               isExpanded && "mx-auto max-w-3xl",
               isExpanded ? "px-0" : "px-3",
             )}
@@ -1187,122 +1023,48 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   would start a turn in the conversation being left behind. */}
             {messages.length === 0 &&
             isSelectedConversationHydrating ? null : messages.length === 0 ? (
-              <div className="flex h-full w-full flex-1 flex-col items-center justify-center px-2">
-                <div>
-                  <HaloIcon variant="emptyState" />
+              <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
+                <div className="flex flex-col items-center gap-1.5 text-center">
+                  <HaloIcon variant="intro" />
+                  <h2 className="mt-2 text-xl font-bold">
+                    What do you want to know?
+                  </h2>
                 </div>
-                <InAppAgentQuickActionPicker
-                  key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
-                  focusedActions={focusedQuickActions}
-                  initialContext={quickActionContext}
-                  isDisabled={isSubmitDisabled}
-                  onSelectAction={(action, context, position) => {
-                    capture("in_app_agent:quick_action_started", {
-                      quickActionKey: action.id,
-                      quickActionCategory: context,
-                      position,
-                    });
-                    submitInput(action.prompt);
-                  }}
-                />
+                <div>
+                  <InAppAgentQuickActionPicker
+                    key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
+                    focusedActions={focusedQuickActions}
+                    initialContext={quickActionContext}
+                    isDisabled={isSubmitDisabled}
+                    onPreviewPrompt={(source, prompt) => {
+                      setStarterPreview((current) => ({
+                        ...current,
+                        [source]: prompt,
+                      }));
+                    }}
+                    onSelectAction={(action, context, position) => {
+                      capture("in_app_agent:quick_action_started", {
+                        quickActionKey: action.id,
+                        quickActionCategory: context,
+                        position,
+                      });
+                      submitInput(action.prompt);
+                    }}
+                  />
+                </div>
               </div>
             ) : null}
 
-            <ol className="flex w-full flex-col gap-1 pb-4">
-              {displayItems.map((item, index) => {
-                if (item.type === "user") {
-                  return (
-                    <li
-                      key={item.message.id}
-                      className={cn(
-                        "ml-auto w-fit max-w-[92%]",
-                        item.hasPreviousMessage && "mt-3",
-                      )}
-                    >
-                      <InAppAgentMessage
-                        role={item.message.role}
-                        content={item.message.content}
-                        isCompact={!isExpanded}
-                      />
-                    </li>
-                  );
-                }
-
-                if (item.type === "activity") {
-                  return (
-                    <li
-                      key={item.key}
-                      className={cn("w-full", item.followsUser && "mt-3")}
-                    >
-                      <AssistantActivityGroup
-                        messages={item.messages}
-                        startTimestamp={item.startTimestamp}
-                        endTimestamp={item.endTimestamp}
-                        isCompact={!isExpanded}
-                        isInProgress={item.isInProgress}
-                        isAwaitingApproval={
-                          item.isInProgress && isAwaitingApproval
-                        }
-                        outcome={
-                          index === lastSettledActivityIndex
-                            ? (executionUi.activityOutcome ?? "worked")
-                            : "worked"
-                        }
-                      />
-                    </li>
-                  );
-                }
-
-                if (item.type === "widget") {
-                  return (
-                    <li key={item.key} className="w-full">
-                      <InAppAgentWidgetCard payload={item.payload} />
-                    </li>
-                  );
-                }
-
-                if (item.type === "questionnaire") {
-                  return (
-                    <li key={item.key} className="w-full">
-                      <InAppAgentQuestionnaireSummary answers={item.answers} />
-                    </li>
-                  );
-                }
-
-                const message = item.message;
-                const feedbackRunId =
-                  message.content.type === "text" && item.isFinalAnswer
-                    ? message.runId
-                    : undefined;
-
-                return (
-                  <li
-                    key={message.id}
-                    className={cn("w-full", item.followsUser && "mt-3")}
-                  >
-                    <InAppAgentMessage
-                      role={message.role}
-                      content={message.content}
-                      isCompact={!isExpanded}
-                      isFeedbackDisabled={isConversationInteractionDisabled}
-                      isFinalAnswer={item.isFinalAnswer}
-                      timestamp={message.timestamp}
-                      onSubmitFeedback={
-                        feedbackRunId
-                          ? (params) =>
-                              onSubmitFeedback({
-                                messageId:
-                                  message.feedbackMessageId ?? message.id,
-                                runId: feedbackRunId,
-                                ...params,
-                              })
-                          : undefined
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </ol>
+            <InAppAgentConversationMessages
+              displayItems={displayItems}
+              isExpanded={isExpanded}
+              isAwaitingApproval={isAwaitingApproval}
+              isConversationInteractionDisabled={
+                isConversationInteractionDisabled
+              }
+              activityOutcome={executionUi.activityOutcome}
+              onSubmitFeedback={onSubmitFeedback}
+            />
           </div>
         </ConversationScroller>
         {pendingToolCalls.length > 0 ? (
@@ -1330,18 +1092,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         ) : null}
         {backgroundNotice ? (
           <InAppAgentNotice
-            icon={
-              backgroundNotice.tone === "warning" ? (
-                <TriangleAlert aria-hidden="true" size="sm" />
-              ) : (
-                <Info aria-hidden="true" size="sm" />
-              )
-            }
             isExpanded={isExpanded}
             role="status"
             tone={backgroundNotice.tone === "warning" ? "warning" : "neutral"}
           >
-            <span title={backgroundNotice.text}>{backgroundNotice.text}</span>
+            {backgroundNotice.text}
           </InAppAgentNotice>
         ) : null}
         {error?.type === "generic" && (
@@ -1379,17 +1134,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         ) : null}
         <div
           className={cn(
-            "p-1.5",
+            "px-3 pt-1.5 pb-3",
             (isExpanded || isAssistantTurnInProgress) && "pt-0",
           )}
         >
           {/* The composer separates from the transcript by elevation, not by a
-              rule: one hairline edge, a lifted surface, and a footer band a
-              step off the input. `overflow-hidden` keeps that band inside the
-              rounded corners. */}
+              rule: one contrast edge and a lifted surface. */}
           <form
             className={cn(
-              "border-border bg-card focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3 relative flex w-full cursor-text flex-col overflow-hidden rounded-md border shadow-sm transition-colors",
+              "border-border-contrast bg-card focus-within:border-foreground/40 focus-within:ring-foreground/10 relative flex w-full cursor-text flex-col gap-2.5 rounded-xl border pt-3 pr-2.5 pb-2.5 pl-3.5 shadow-md transition-colors focus-within:ring-3",
               isExpanded && "mx-auto max-w-3xl",
             )}
             onClick={() => {
@@ -1402,68 +1155,69 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               submitInput(input);
             }}
           >
-            <textarea
-              autoFocus={!isExpanded && !isHandheld}
-              ref={setInputRef}
-              value={input}
-              onChange={(event) => {
-                setInput(event.target.value);
-              }}
-              onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              disabled={isComposerDisabled}
-              aria-label="Message Halo"
-              placeholder={
-                hasSettledAssistantReply
-                  ? "Reply..."
-                  : "Let me know what I can do for you..."
-              }
-              rows={1}
-              className="placeholder:text-muted-foreground max-h-40 min-h-9 w-full resize-none overflow-y-auto border-none bg-transparent px-3 pt-2 pb-2 text-sm leading-5 shadow-none ring-0 outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            />
-            <div className="bg-muted flex min-h-9 w-full items-center justify-between gap-2 px-2 py-1.5">
-              <p className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+            <div className="relative w-full">
+              {/* A previewed prompt can be longer than the field, and a
+                  placeholder cannot be cut off cleanly, so the preview is its
+                  own clamped text. */}
+              {promptPreview ? (
+                <p
+                  aria-hidden
+                  className="text-foreground-tertiary pointer-events-none absolute inset-x-0 top-0 line-clamp-2 text-base leading-normal"
+                >
+                  {promptPreview}
+                </p>
+              ) : null}
+              <textarea
+                autoFocus={!isExpanded && !isHandheld}
+                ref={setInputRef}
+                value={input}
+                onChange={(event) => {
+                  setInput(event.target.value);
+                }}
+                onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                disabled={isComposerDisabled}
+                aria-label="Message Halo"
+                placeholder={placeholder}
+                rows={2}
+                className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+            </div>
+            <div className="flex w-full items-center justify-between gap-2">
+              {/* pt-0.5 puts the caption on the button label's baseline. */}
+              <p className="text-muted-foreground flex min-w-0 items-center gap-1 pt-0.5 text-xs">
                 <Info aria-hidden="true" size="sm" />
                 <span className="truncate" title={screenContextNotice}>
                   {screenContextNotice}
                 </span>
               </p>
               {canStopRun ? (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  className="w-8 shrink-0 rounded-full"
-                  aria-label={isCancellingRun ? "Stopping run" : "Stop run"}
-                  variant="outline"
+                <DsButton
+                  text={isCancellingRun ? "Stopping" : "Stop"}
+                  variant="secondary"
+                  icon={Square}
                   disabled={isCancellingRun}
                   onClick={() => {
                     executionStop?.onStop();
                   }}
-                >
-                  <Square
-                    size="base"
-                    color="muted"
-                    __rawClassName="fill-current"
-                  />
-                </Button>
+                />
               ) : (
-                <Button
-                  type="submit"
-                  size="icon-sm"
-                  className="w-8 shrink-0 rounded-full"
-                  aria-label="Send message"
+                <DsButton
+                  text="Ask"
+                  shortcut={WINDOW_SUBMIT_SHORTCUT}
                   disabled={isSubmitDisabled || !input.trim()}
-                >
-                  <SendHorizontal size="base" />
-                </Button>
+                  onClick={() => {
+                    submitInput(input);
+                  }}
+                />
               )}
             </div>
           </form>

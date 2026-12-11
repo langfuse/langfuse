@@ -76,6 +76,24 @@ const assertCanReadAuditLogs = (session: AuthedSession, projectId: string) => {
   });
 };
 
+/** Row limits below the deployment's maximum a user can pick, smallest first. */
+const ROW_LIMIT_STEPS = [
+  10_000, 50_000, 100_000, 500_000, 1_000_000, 1_500_000,
+];
+const DEFAULT_ROW_LIMIT = 100_000;
+
+/**
+ * The row limits a user can pick: the steps below `maxRowLimit`, then
+ * `maxRowLimit` itself, with the default capped at it.
+ */
+const rowLimitChoices = (maxRowLimit: number) => ({
+  options: [
+    ...ROW_LIMIT_STEPS.filter((step) => step < maxRowLimit),
+    maxRowLimit,
+  ],
+  defaultRowLimit: Math.min(DEFAULT_ROW_LIMIT, maxRowLimit),
+});
+
 /** Formats a timestamp as "YYYY-MM-DD HH:mm UTC" for server-rendered messages. */
 const formatUtc = (date: Date) =>
   `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -93,6 +111,9 @@ const isDownloadWindowExpired = (batchExport: {
 };
 
 export const batchExportRouter = createTRPCRouter({
+  rowLimits: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(() => rowLimitChoices(env.BATCH_EXPORT_ROW_LIMIT)),
   create: protectedProjectProcedure
     .input(CreateBatchExportSchema)
     .mutation(async ({ input, ctx }) => {

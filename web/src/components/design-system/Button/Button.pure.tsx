@@ -9,6 +9,10 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner.pure";
+import {
+  KeyboardShortcut,
+  type KeyboardShortcutProps,
+} from "../KeyboardShortcut/KeyboardShortcut.pure";
 import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
 
 const buttonVariants = cva(
@@ -75,6 +79,7 @@ type ButtonProps = {
       onClick?: never;
       /** Reports clicks to analytics; it cannot change navigation. */
       onAnalyticsEvent?: (event: "click") => void;
+      shortcut?: never;
       type?: never;
     }
   | ({
@@ -86,11 +91,15 @@ type ButtonProps = {
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
       onAnalyticsEvent?: never;
+      /** Keys that trigger the action, drawn after the label. */
+      shortcut?: { keys: KeyboardShortcutProps["keys"] };
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
       ButtonHTMLAttributes<HTMLButtonElement>,
       | "id"
+      | "onKeyDown"
+      | "tabIndex"
       | "aria-controls"
       | "aria-expanded"
       | "aria-haspopup"
@@ -145,6 +154,10 @@ export function Button(props: ButtonProps) {
   }
 
   const Icon = props.icon;
+  const isFilled =
+    props.variant === undefined ||
+    props.variant === "primary" ||
+    props.variant === "destructive";
 
   return (
     <button
@@ -154,6 +167,8 @@ export function Button(props: ButtonProps) {
       form={props.form}
       disabled={props.disabled || props.loading}
       onClick={props.loading || props.disabled ? undefined : props.onClick}
+      onKeyDown={props.onKeyDown}
+      tabIndex={props.tabIndex}
       aria-busy={props.loading}
       aria-label={props.text}
       id={props.id}
@@ -171,6 +186,12 @@ export function Button(props: ButtonProps) {
       >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
+        {props.shortcut ? (
+          <KeyboardShortcut
+            keys={props.shortcut.keys}
+            variant={isFilled ? "inverse" : "default"}
+          />
+        ) : null}
       </span>
       {props.loading && (
         <span className="absolute inset-0 flex items-center justify-center">
