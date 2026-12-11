@@ -5,6 +5,7 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
@@ -24,25 +25,13 @@ export type GatewayMcpServersTableProps = {
   onDeleteServer: (row: GatewayMcpServerRow) => void;
 };
 
-const serverColumn = createTableColumn<
-  GatewayMcpServerRow,
-  GatewayMcpServerRow["name"]
->({
+const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
   accessorFn: (row) => row.name,
   id: "server",
   header: "Server",
   size: 320,
   minSize: 180,
   enableResizing: false,
-  loadingCell: <SkeletonText length={16} />,
-  renderCell: (_name, { row }) => (
-    <span
-      className="ph-no-capture text-foreground truncate font-mono text-xs"
-      title={row.original.name}
-    >
-      {row.original.name}
-    </span>
-  ),
 });
 
 const authColumn = createTableColumn<

@@ -54,7 +54,6 @@ export function ConnectedGatewayMcpServerToolsTab({
     <GatewayMcpServerToolsTab
       isLoading={isLoading}
       tools={data?.tools ?? []}
-      syncedAt={data?.syncedAt ?? null}
       error={error}
       isToolsCapabilityDisabled={isToolsCapabilityDisabled}
       canManage={canManage}

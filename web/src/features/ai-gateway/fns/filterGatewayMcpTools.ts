@@ -22,7 +22,6 @@ export function filterGatewayMcpTools(
     read_only: 0,
     write: 0,
     destructive: 0,
-    unspecified: 0,
   };
 
   for (const tool of tools) {
