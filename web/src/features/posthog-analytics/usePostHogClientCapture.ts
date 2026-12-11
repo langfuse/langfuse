@@ -13,6 +13,7 @@ import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetu
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
 import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
 import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
+import { analyticsScope } from "@/src/features/posthog-analytics/analyticsScope";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -678,11 +679,18 @@ type EventProperties = TypedEventMap & {
   [E in Exclude<EventName, keyof TypedEventMap>]: Record<string, any> | null;
 };
 
+/** The properties that have a value, so an event's empty projectId doesn't blank out the page's. */
+const definedOnly = (properties: object | null | undefined) =>
+  Object.fromEntries(
+    Object.entries(properties ?? {}).filter(([, value]) => value !== undefined),
+  );
+
 export const usePostHogClientCapture = () => {
   const posthog = usePostHog();
 
   // wrapped posthog.capture function that only allows events that are in the
-  // allowlist; stable identity so it is safe in useCallback/useMemo deps
+  // allowlist, with the page's organization and project unless the event names
+  // its own; stable identity so it is safe in useCallback/useMemo deps
   return useCallback(
     function capture<E extends EventName>(
       eventName: E,
@@ -690,7 +698,11 @@ export const usePostHogClientCapture = () => {
         ? [properties: EventProperties[E], options?: CaptureOptions]
         : [properties?: EventProperties[E], options?: CaptureOptions]
     ): CaptureResult | void {
-      return posthog.capture(eventName, properties, options);
+      return posthog.capture(
+        eventName,
+        { ...analyticsScope(), ...definedOnly(properties) },
+        options,
+      );
     },
     [posthog],
   );

@@ -98,6 +98,10 @@ import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/Cor
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
+  analyticsScope,
+  setAnalyticsProjects,
+} from "@/src/features/posthog-analytics/analyticsScope";
+import {
   getPostHogClientConfig,
   isPostHogClientEnabled,
   isProductAnalyticsAvailable,
@@ -157,7 +161,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
     // PostHog (cloud.langfuse.com)
     if (isPostHogClientEnabled()) {
       const handleRouteChange = () => {
-        posthog.capture("$pageview");
+        posthog.capture("$pageview", analyticsScope());
       };
       router.events.on("routeChangeComplete", handleRouteChange);
 
@@ -170,8 +174,9 @@ const MyApp: AppType<{ session: Session | null }> = ({
 
   const page = (
     <>
-      <Component {...pageProps} />
+      {/* Before the page: its effects run first, so the page's first events already carry the organization. */}
       <UserTracking />
+      <Component {...pageProps} />
     </>
   );
 
@@ -246,6 +251,10 @@ function UserTracking() {
   const session = useSession();
   const { region } = useLangfuseCloudRegion();
   const sessionUser = session.data?.user;
+  // Keeps the analytics module's project-to-organization map in step with the session.
+  useEffect(() => {
+    setAnalyticsProjects(sessionUser?.organizations ?? []);
+  }, [sessionUser]);
 
   // Track user identity and properties
   const lastIdentifiedUser = useRef<string | null>(null);
