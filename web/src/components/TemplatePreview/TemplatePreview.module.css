@@ -1,5 +1,5 @@
 /* Grey well under the page-coloured chips (darker than them in light mode,
-   lighter in dark); a mesh in the type hue from two opposite corners; light
+   lighter in dark); a mesh in the tile's hue from two opposite corners; light
    grain. */
 .preview {
   --preview-base: hsl(var(--muted-gray));
@@ -51,27 +51,27 @@
   opacity: 0.06;
 }
 
-.judge {
+.blue {
   --mesh-hue: hsl(var(--dark-blue));
 }
 
-.decisionModel {
+.violet {
   --mesh-hue: var(--color-category-violet);
 }
 
-.code {
+.orange {
   --mesh-hue: var(--color-category-orange);
 }
 
 /* The light hues stay vivid on a dark base, so dark takes the dimmer category fills. */
-:global(.dark) .judge {
+:global(.dark) .blue {
   --mesh-hue: var(--category-blue-highlight);
 }
 
-:global(.dark) .decisionModel {
+:global(.dark) .violet {
   --mesh-hue: var(--category-violet-highlight);
 }
 
-:global(.dark) .code {
+:global(.dark) .orange {
   --mesh-hue: var(--category-peach-highlight);
 }

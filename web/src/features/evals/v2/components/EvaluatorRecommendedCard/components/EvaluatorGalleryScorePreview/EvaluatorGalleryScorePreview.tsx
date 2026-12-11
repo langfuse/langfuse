@@ -1,29 +1,27 @@
-import { ChevronRight } from "@langfuse/icons";
 import { EvalTemplateTypeEnum, type EvalTemplateType } from "@langfuse/shared";
+import { type ComponentProps } from "react";
 
+import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
 import type { ManagedTemplate } from "@/src/features/evals/v2/types/templateGallery";
-import { cn } from "@/src/utils/tailwind";
-
-import styles from "./EvaluatorGalleryScorePreview.module.css";
 
 const MAX_VISIBLE_SCORES = 1;
 
-const MESH_TINT: Partial<Record<EvalTemplateType, string>> = {
-  [EvalTemplateTypeEnum.LLM_AS_JUDGE]: styles.judge,
-  [EvalTemplateTypeEnum.DECISION_MODEL]: styles.decisionModel,
-  [EvalTemplateTypeEnum.CODE]: styles.code,
-};
-
-/** Sized like a `md` badge. */
-const CHIP_CLASS =
-  "bg-background flex h-4.75 items-center gap-1 rounded-sm px-1.75 text-xs leading-none";
+const HUE = {
+  [EvalTemplateTypeEnum.LLM_AS_JUDGE]: "blue",
+  [EvalTemplateTypeEnum.DECISION_MODEL]: "violet",
+  [EvalTemplateTypeEnum.CODE]: "orange",
+  [EvalTemplateTypeEnum.FACET]: "none",
+} satisfies Record<
+  EvalTemplateType,
+  ComponentProps<typeof TemplatePreview>["hue"]
+>;
 
 type EvaluatorGalleryScorePreviewProps = {
   scores: ManagedTemplate["previewScores"];
   type: EvalTemplateType;
 };
 
-/** Sample `name: value` chips in the page colour on a type-tinted mesh. */
+/** Sample `name: value` score chips on a mesh in the evaluator type's hue. */
 export function EvaluatorGalleryScorePreview({
   scores,
   type,
@@ -32,47 +30,17 @@ export function EvaluatorGalleryScorePreview({
   const hiddenCount = scores.length - visibleScores.length;
 
   return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        styles.preview,
-        MESH_TINT[type],
-        "flex h-20 items-center justify-center gap-1 overflow-hidden rounded-md px-3",
-      )}
-    >
-      <div className="flex max-w-full min-w-0 items-center justify-center gap-1">
-        {visibleScores.map((score) => (
-          <span key={score.name} className={cn(CHIP_CLASS, "min-w-0")}>
-            <span className="text-muted-foreground flex min-w-0 font-mono">
-              <span className="truncate py-0.5" title={score.name}>
-                {score.name}
-              </span>
-              <span className="py-0.5">:</span>
-            </span>
-            <span
-              className="text-foreground truncate py-0.5 font-mono"
-              title={score.value}
-            >
-              {score.value}
-            </span>
-          </span>
-        ))}
-        {hiddenCount > 0 ? (
-          <span className={cn(CHIP_CLASS, "shrink-0")}>
-            <span className="text-muted-foreground py-0.5 font-mono">
-              +{hiddenCount}
-            </span>
-          </span>
-        ) : null}
-      </div>
-      {/* Shown while the parent card (group/card) is hovered. */}
-      <div className="absolute inset-0 hidden items-center justify-center bg-black/40 text-white backdrop-blur-xs group-hover/card:flex">
-        <span className="flex items-center gap-1 text-sm font-bold">
-          Use template
-          {/* Same optical nudge as DropdownIndicator for icons beside text. */}
-          <ChevronRight size="base" __rawClassName="translate-y-px" />
-        </span>
-      </div>
-    </div>
+    <TemplatePreview hue={HUE[type]} hoverLabel="Use template">
+      {visibleScores.map((score) => (
+        <TemplatePreview.Chip
+          key={score.name}
+          label={score.name}
+          value={score.value}
+        />
+      ))}
+      {hiddenCount > 0 ? (
+        <TemplatePreview.OverflowCount count={hiddenCount} />
+      ) : null}
+    </TemplatePreview>
   );
 }
