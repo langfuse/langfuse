@@ -19,7 +19,6 @@ const GatewayMcpCapabilityWireSchema = z.enum([
   "tools",
   "prompts",
   "resources",
-  "elicitation",
 ]);
 
 export const GatewayMcpResolveResponseSchema = z.object({

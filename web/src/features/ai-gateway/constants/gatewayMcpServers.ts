@@ -6,7 +6,6 @@ export const GATEWAY_MCP_CAPABILITIES = [
   "TOOLS",
   "PROMPTS",
   "RESOURCES",
-  "ELICITATION",
 ] as const;
 
 export const GATEWAY_MCP_AUTH_TYPES = ["NONE"] as const;

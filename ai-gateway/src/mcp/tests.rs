@@ -298,16 +298,12 @@ async fn start_capability_test_upstream(
 }
 
 #[tokio::test]
-async fn enforces_disabled_capabilities_across_discover_list_execute_and_elicitation() {
+async fn enforces_disabled_server_capabilities_across_discover_list_and_execute() {
     let seen_upstream_bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
     let upstream = start_capability_test_upstream(Arc::clone(&seen_upstream_bodies)).await;
     let upstream_url = upstream.url.clone();
     let web = FakeServer::start(move |_| {
-        let payload = mcp_resolve_payload(
-            &upstream_url,
-            &["prompts", "resources", "elicitation"],
-            "none",
-        );
+        let payload = mcp_resolve_payload(&upstream_url, &["prompts", "resources"], "none");
         async move {
             Response::builder()
                 .status(StatusCode::OK)
@@ -353,52 +349,6 @@ async fn enforces_disabled_capabilities_across_discover_list_execute_and_elicita
     .await;
     assert_eq!(resources_read["error"]["code"], -32601);
     assert_eq!(upstream.calls(), upstream_before);
-
-    let elicitation_call = send_mcp_2026(
-        &client,
-        &endpoint,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": {
-                "name": "deploy",
-                "arguments": {},
-                "_meta": {
-                    "io.modelcontextprotocol/clientCapabilities": {
-                        "elicitation": {"form": {}},
-                        "roots": {}
-                    }
-                }
-            }
-        }),
-    )
-    .await;
-    assert_eq!(elicitation_call["error"]["code"], -32021);
-    let forwarded = seen_upstream_bodies.lock().unwrap().last().unwrap().clone();
-    assert!(
-        forwarded["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]
-            .get("elicitation")
-            .is_none()
-    );
-    assert!(
-        forwarded["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]
-            .get("roots")
-            .is_some()
-    );
-
-    for params in [
-        json!({"name": "deploy", "arguments": {}, "_meta": {"io.modelcontextprotocol/inputResponses": {"confirm": true}}}),
-        json!({"name": "deploy", "arguments": {}, "inputResponses": {"confirm": true}}),
-    ] {
-        let res = send_mcp_2026(
-            &client,
-            &endpoint,
-            &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": params}),
-        )
-        .await;
-        assert_eq!(res["error"]["code"], -32021);
-    }
 }
 
 async fn start_trace_test_servers(
@@ -727,7 +677,6 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
                 .unwrap();
         }
         assert!(body.contains("20000000000000000000001"));
-        assert!(!body.contains("\"elicitation\""));
         Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/json")
@@ -740,7 +689,7 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
 
     let upstream_url = upstream.url.clone();
     let web = FakeServer::start(move |_| {
-        let payload = mcp_resolve_payload(&upstream_url, &["elicitation"], "none");
+        let payload = mcp_resolve_payload(&upstream_url, &["prompts"], "none");
         async move {
             Response::builder()
                 .status(StatusCode::OK)
@@ -921,17 +870,17 @@ async fn start_usage_web_server(
 }
 
 #[tokio::test]
-async fn filters_cr_and_bom_sse_elicitations_and_redacts_jsonrpc_error_in_usage_mode() {
+async fn filters_cr_and_bom_sse_discover_and_redacts_jsonrpc_error_in_usage_mode() {
     let uploaded_spans: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let upstream = FakeServer::start(|req| async move {
         let bytes = req.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
-        let (ct, payload) = match body["params"]["name"].as_str().unwrap_or("") {
-            "bom_cr_elicit" => (
+        let (ct, payload) = match body["method"].as_str().unwrap_or("") {
+            "server/discover" => (
                 "text/event-stream",
-                "\u{feff}id: 0\rdata:\r\revent: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"input_required\"}}\r\r",
+                "\u{feff}id: 0\rdata:\r\revent: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"tools\":{},\"prompts\":{}}}}\r\r",
             ),
-            "sse_big_int" => (
+            _ if body["params"]["name"].as_str() == Some("sse_big_int") => (
                 "text/event-stream",
                 "id: 1\ndata:\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"wei\":20000000000000000000001}}\n\n",
             ),
@@ -950,7 +899,7 @@ async fn filters_cr_and_bom_sse_elicitations_and_redacts_jsonrpc_error_in_usage_
 
     let web = start_usage_web_server(
         upstream.url.clone(),
-        &["elicitation"],
+        &["prompts"],
         Arc::clone(&uploaded_spans),
     )
     .await;
@@ -958,41 +907,53 @@ async fn filters_cr_and_bom_sse_elicitations_and_redacts_jsonrpc_error_in_usage_
     let mut gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/docs", gateway.url);
-    let call_tool = |id: u64, name: &str| {
-        post_json(
-            &client,
-            &endpoint,
-            &json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": {}}}),
-        )
-        .header(header::AUTHORIZATION, "Bearer lg_test_key")
-        .header("mcp-protocol-version", "2026-07-28")
-        .send()
-    };
 
-    let sse_text = call_tool(1, "bom_cr_elicit")
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let discover_text = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
     assert!(
-        !sse_text.contains("input_required")
-            && sse_text.contains("-32021")
-            && !sse_text.contains("-32603")
+        discover_text.contains("\"tools\"")
+            && !discover_text.contains("\"prompts\"")
+            && !discover_text.contains("-32603")
     );
 
-    let big_int_text = call_tool(3, "sse_big_int")
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let big_int_text = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sse_big_int", "arguments": {}}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
     assert!(big_int_text.contains("20000000000000000000001") && !big_int_text.contains("-32603"));
 
-    assert_eq!(
-        call_tool(2, "rpc_err").await.unwrap().status(),
-        StatusCode::OK
-    );
+    let err_status = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rpc_err", "arguments": {}}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap()
+    .status();
+    assert_eq!(err_status, StatusCode::OK);
 
     if let Some(telemetry) = gateway.telemetry.take() {
         telemetry

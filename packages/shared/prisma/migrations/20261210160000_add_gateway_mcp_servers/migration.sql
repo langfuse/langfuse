@@ -5,7 +5,7 @@ EXCEPTION
 END $$;
 
 DO $$ BEGIN
-  CREATE TYPE "GatewayMcpCapability" AS ENUM ('TOOLS', 'PROMPTS', 'RESOURCES', 'ELICITATION');
+  CREATE TYPE "GatewayMcpCapability" AS ENUM ('TOOLS', 'PROMPTS', 'RESOURCES');
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;

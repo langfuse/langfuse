@@ -712,7 +712,6 @@ enum GatewayMcpCapability {
   TOOLS
   PROMPTS
   RESOURCES
-  ELICITATION
 }
 
 // A remote MCP server registered on the organization's AI Gateway (`/mcp/<name>`).

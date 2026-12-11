@@ -16,7 +16,6 @@ pub(crate) enum McpCapability {
     Tools,
     Prompts,
     Resources,
-    Elicitation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -55,6 +54,10 @@ impl McpServerTarget {
 
     pub(crate) fn is_disabled(&self, capability: McpCapability) -> bool {
         self.disabled_capabilities.contains(&capability)
+    }
+
+    pub(crate) fn has_disabled_capabilities(&self) -> bool {
+        !self.disabled_capabilities.is_empty()
     }
 }
 

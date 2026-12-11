@@ -556,7 +556,12 @@ fn process_buffered_response(
             body_bytes
         };
     let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
-        extract_response_outcome(&mut json_value, include_content)
+        let (is_error, error_message, output) =
+            extract_response_outcome(&mut json_value, include_content);
+        let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
+            .then_some(output)
+            .flatten();
+        (is_error, error_message, bounded_output)
     } else {
         (false, None, None)
     };

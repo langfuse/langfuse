@@ -17,14 +17,11 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
-const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
-const META_INPUT_RESPONSES_KEY: &str = "io.modelcontextprotocol/inputResponses";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
-const JSONRPC_CAPABILITY_DISABLED: i64 = -32021;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 const MAX_TRACE_HEADER_BYTES: usize = 8 * 1024;
@@ -72,8 +69,6 @@ struct JsonRpcEnvelope {
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
-    #[serde(rename = "inputResponses")]
-    input_responses: Option<Box<RawValue>>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
@@ -84,8 +79,6 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) target_name: Option<String>,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
-    has_input_responses: bool,
-    has_client_elicitation: bool,
     pub(crate) trace_headers: HeaderMap,
 }
 
@@ -242,12 +235,6 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
-    let has_input_responses = params_head.input_responses.is_some()
-        || params_meta.is_some_and(|meta| meta.contains_key(META_INPUT_RESPONSES_KEY));
-    let has_client_elicitation = params_meta
-        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
-        .and_then(Value::as_object)
-        .is_some_and(|caps| caps.contains_key("elicitation"));
     let trace_headers = effective_trace_headers(headers, params_meta);
 
     Ok(ParsedMcpRequest {
@@ -256,8 +243,6 @@ pub(crate) fn parse_mcp_request(
         target_name,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
-        has_input_responses,
-        has_client_elicitation,
         trace_headers,
     })
 }
@@ -395,81 +380,21 @@ pub(crate) fn check_request_capabilities(
     }
 
     let raw_body = request.raw_body.take().unwrap_or_default();
-    if server.is_disabled(McpCapability::Elicitation) {
-        if request.has_input_responses {
-            return CapabilityDecision::Synthetic(jsonrpc_error(
-                response_id,
-                JSONRPC_CAPABILITY_DISABLED,
-                "Elicitation capability is disabled for this MCP server",
-                None,
-            ));
-        }
-        if request.has_client_elicitation
-            && let Some(rewritten) = strip_client_elicitation_lossless(&raw_body)
-        {
-            return CapabilityDecision::Forward(rewritten);
-        }
-    }
-
     CapabilityDecision::Forward(raw_body)
 }
 
-/// Removes `params._meta["io.modelcontextprotocol/clientCapabilities"].elicitation`
-/// while keeping `params.arguments` and all other fields as untouched `RawValue`
-/// bytes so arbitrary-precision numbers are never rounded through `f64`.
-fn strip_client_elicitation_lossless(raw_body: &[u8]) -> Option<Bytes> {
-    let mut top =
-        serde_json::from_slice::<std::collections::BTreeMap<String, Box<RawValue>>>(raw_body)
-            .ok()?;
-    let params_raw = top.get("params")?;
-    let mut params =
-        serde_json::from_str::<std::collections::BTreeMap<String, Box<RawValue>>>(params_raw.get())
-            .ok()?;
-    let meta_raw = params.get("_meta")?;
-    let mut meta = serde_json::from_str::<Value>(meta_raw.get()).ok()?;
-    let client_capabilities = meta
-        .as_object_mut()?
-        .get_mut(META_CLIENT_CAPABILITIES_KEY)?
-        .as_object_mut()?;
-    client_capabilities.remove("elicitation");
-    let new_meta = RawValue::from_string(serde_json::to_string(&meta).ok()?).ok()?;
-    params.insert("_meta".to_owned(), new_meta);
-    let new_params = RawValue::from_string(serde_json::to_string(&params).ok()?).ok()?;
-    top.insert("params".to_owned(), new_params);
-    serde_json::to_vec(&top).ok().map(Bytes::from)
-}
-
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
-    method == "server/discover" || server.is_disabled(McpCapability::Elicitation)
+    method == "server/discover" && server.has_disabled_capabilities()
 }
 
-/// Applies capability/elicitation filtering to an upstream JSON-RPC response in place.
-/// Returns `true` only when the response was actually modified, so callers can forward
-/// the original raw bytes verbatim (preserving arbitrary-precision numbers and avoiding
-/// a DOM clone) whenever no rule edited the payload.
+/// Strips disabled server capabilities from an upstream `server/discover`
+/// response in place. Returns `true` only when the payload was modified so
+/// callers can forward original bytes verbatim whenever no edit occurred.
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
     server: &McpServerTarget,
 ) -> bool {
-    if server.is_disabled(McpCapability::Elicitation)
-        && value
-            .get("result")
-            .and_then(Value::as_object)
-            .and_then(|result| result.get("resultType"))
-            .and_then(Value::as_str)
-            == Some("input_required")
-    {
-        let id = value.get("id").unwrap_or(&Value::Null);
-        *value = jsonrpc_error(
-            id,
-            JSONRPC_CAPABILITY_DISABLED,
-            "Elicitation capability is disabled for this MCP server",
-            None,
-        );
-        return true;
-    }
-
     if method == "server/discover"
         && let Some(capabilities) = value
             .get_mut("result")
