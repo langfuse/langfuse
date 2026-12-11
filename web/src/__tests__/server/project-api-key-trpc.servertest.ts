@@ -111,6 +111,29 @@ describe("project API keys trpc", () => {
 
       expect(apiKeys.map((key) => key.publicKey)).toContain(publicKey);
     });
+
+    it("lists each key with its role", async () => {
+      Object.assign(env, { API_KEY_PROJECT_ROLES_ENABLE: "true" });
+      const { caller, projectId } = await createProjectCaller();
+      const viewerKey = await caller.projectApiKeys.create({
+        projectId,
+        role: "VIEWER",
+      });
+      const unassignedKey = await caller.projectApiKeys.create({ projectId });
+      // A key that has not authenticated since role assignments were introduced has none yet.
+      await prisma.roleAssignment.deleteMany({
+        where: { apiKeyId: unassignedKey.id },
+      });
+
+      const apiKeys = await caller.projectApiKeys.byProjectId({ projectId });
+
+      expect(apiKeys.find((key) => key.id === viewerKey.id)?.role).toBe(
+        "VIEWER",
+      );
+      expect(apiKeys.find((key) => key.id === unassignedKey.id)?.role).toBe(
+        "LEGACY_PROJECT_API_KEY",
+      );
+    });
   });
 
   describe("projectApiKeys.create", () => {

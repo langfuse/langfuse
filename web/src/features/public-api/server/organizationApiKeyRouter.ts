@@ -14,6 +14,10 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import {
+  apiKeyRoleAssignmentsSelect,
+  withApiKeyRole,
+} from "@/src/features/public-api/server/apiKeyRole";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
@@ -41,7 +45,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         scope: "organization:CRUD_apiKeys",
       });
 
-      return ctx.prisma.apiKey.findMany({
+      const apiKeys = await ctx.prisma.apiKey.findMany({
         where: {
           orgId: input.orgId,
           scope: { in: orgBoundApiKeyScopes },
@@ -70,11 +74,13 @@ export const organizationApiKeysRouter = createTRPCRouter({
               publicKey: true,
             },
           },
+          roleAssignments: apiKeyRoleAssignmentsSelect(),
         },
         orderBy: {
           createdAt: "asc",
         },
       });
+      return apiKeys.map((apiKey) => withApiKeyRole(apiKey, "organization"));
     }),
   create: protectedOrganizationProcedure
     .input(

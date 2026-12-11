@@ -7,7 +7,7 @@ import {
   type RoleDisplay,
 } from "@/src/features/rbac/components/roleDisplay";
 
-/** apiKeyRoleOverrides presents user roles in api-key friendly terms. */
+/** apiKeyRoleOverrides presents roles in api-key friendly terms. */
 const apiKeyRoleOverrides: Partial<Record<SystemRole, Partial<RoleDisplay>>> = {
   OWNER: {
     name: "Platform access",
@@ -21,6 +21,12 @@ const apiKeyRoleOverrides: Partial<Record<SystemRole, Partial<RoleDisplay>>> = {
       "Debug traces, build datasets and run experiments from the SDK.",
     Icon: CodeXml,
   },
+  LEGACY_PROJECT_API_KEY: {
+    name: "Legacy",
+    description:
+      "Reads and writes all project data. Cannot manage API keys, members, or project settings.",
+  },
+  LEGACY_ORGANIZATION_API_KEY: { name: "Legacy" },
 };
 
 /** apiKeyRoleDisplay presents a role with its api-key overrides applied. */
