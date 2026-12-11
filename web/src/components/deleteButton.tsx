@@ -45,10 +45,6 @@ type BaseDeleteButtonProps = Omit<DeleteButtonProps, "itemId"> & {
   customDeletePrompt?: string;
   executeDeleteMutation: (onSuccess: () => void) => Promise<void>;
   isDeleteMutationLoading: boolean;
-  renderTrigger?: (control: {
-    openDialog: () => void;
-    hasAccess: boolean;
-  }) => React.ReactNode;
 };
 
 export function DeleteButton({
@@ -69,7 +65,6 @@ export function DeleteButton({
   executeDeleteMutation,
   isDeleteMutationLoading,
   customDeletePrompt,
-  renderTrigger,
   "aria-label": ariaLabel,
 }: BaseDeleteButtonProps) {
   const [isDeleted, setIsDeleted] = useState(false);
@@ -109,16 +104,7 @@ export function DeleteButton({
       onConfirm={() => executeDeleteMutation(onDeleteSuccess)}
     >
       {({ openDialog }) =>
-        renderTrigger ? (
-          renderTrigger({
-            hasAccess,
-            openDialog: () => {
-              if (!hasAccess) return;
-              captureDeleteOpen(capture, isTableAction);
-              openDialog();
-            },
-          })
-        ) : icon ? (
+        icon ? (
           <IconOnlyButton
             icon={<TrashIcon size="base" />}
             label={title ?? "Delete"}
@@ -161,65 +147,6 @@ export function DeleteButton({
         )
       }
     </ConfirmationDialogController>
-  );
-}
-
-/** DeleteMonitorButton deletes a monitor through the shared confirm-then-delete pattern. */
-export function DeleteMonitorButton(
-  props: Pick<
-    DeleteButtonProps,
-    | "itemId"
-    | "projectId"
-    | "isTableAction"
-    | "icon"
-    | "variant"
-    | "title"
-    | "className"
-  > &
-    Pick<BaseDeleteButtonProps, "renderTrigger">,
-) {
-  const utils = api.useUtils();
-  const { itemId, projectId } = props;
-  const monitorMutation = api.monitors.delete.useMutation({
-    onSuccess: () => {
-      showSuccessToast({
-        operation: "monitor.delete",
-        title: "Alert deleted",
-        description: "The alert has been deleted successfully",
-      });
-      utils.monitors.invalidate();
-    },
-  });
-
-  const executeDeleteMutation = async (onSuccess: () => void) => {
-    try {
-      await monitorMutation.mutateAsync({ id: itemId, projectId });
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    onSuccess();
-  };
-
-  return (
-    <DeleteButton
-      {...props}
-      scope="alerts:CUD"
-      invalidateFunc={() => utils.monitors.invalidate()}
-      captureDeleteOpen={(capture, isTableAction) =>
-        capture("monitors:delete_form_open", {
-          source: isTableAction ? "table-single-row" : "monitor",
-        })
-      }
-      captureDeleteSuccess={(capture, isTableAction) =>
-        capture("monitors:delete_monitor_button_click", {
-          source: isTableAction ? "table-single-row" : "monitor",
-        })
-      }
-      entityToDeleteName="alert"
-      customDeletePrompt="This action cannot be undone. It stops all evaluations and removes its alert history."
-      executeDeleteMutation={executeDeleteMutation}
-      isDeleteMutationLoading={monitorMutation.isPending}
-    />
   );
 }
 
