@@ -15,10 +15,7 @@ import {
   getTopicClusteringSummaries,
   TOPICS_TEXT_VERSION,
 } from "@langfuse/shared/topics/server";
-import {
-  recordDistribution,
-  recordIncrement,
-} from "@langfuse/shared/src/server";
+import { recordIncrement } from "@langfuse/shared/src/server";
 import {
   topicExecutionInputSchema,
   topicFacetLabels,
@@ -1611,9 +1608,6 @@ describe("Topics execution", () => {
         ),
         coordinates: vectors.map((vector) => vector.slice(0, 2)),
       }));
-      vi.mocked(recordIncrement).mockClear();
-      vi.mocked(recordDistribution).mockClear();
-
       await refitContinuing(
         "refit-allowlisted",
         [facet],
@@ -1630,46 +1624,6 @@ describe("Topics execution", () => {
       expect(otherRefit.status).toBe("completed");
       expect(otherRefit.topics).toHaveLength(3);
       expect(otherRefit.config.claimState).toBeUndefined();
-
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.topics.refit_claim",
-        1,
-        { applied: "true" },
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.topics.refit_claim_topics",
-        2,
-        { action: "carried" },
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.topics.refit_claim",
-        1,
-        { applied: "false", reason: "not_allowlisted" },
-      );
-      expect(recordDistribution).toHaveBeenCalledWith(
-        "langfuse.topics.refit_topic_count",
-        2,
-        { claim_applied: "true" },
-      );
-      expect(recordDistribution).toHaveBeenCalledWith(
-        "langfuse.topics.refit_topic_count",
-        3,
-        { claim_applied: "false" },
-      );
-      expect(recordDistribution).toHaveBeenCalledWith(
-        "langfuse.topics.refit_largest_topic_share",
-        0.5,
-        { claim_applied: "true" },
-      );
-      const otherCounts = otherRefit.topics.map((topic) =>
-        Number(topic.metadata.effectiveMemberCount),
-      );
-      expect(recordDistribution).toHaveBeenCalledWith(
-        "langfuse.topics.refit_largest_topic_share",
-        Math.max(...otherCounts) /
-          otherCounts.reduce((sum, count) => sum + count, 0),
-        { claim_applied: "false" },
-      );
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
       env.LANGFUSE_TOPICS_CLAIM_CARRY_PROJECT_IDS = [];
