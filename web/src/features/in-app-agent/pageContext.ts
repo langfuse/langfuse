@@ -90,21 +90,28 @@ function isProjectHome(path: string) {
  */
 export function getInAppAgentPageContext(
   path: string | undefined,
-  description: InAppAgentScreenContextDescription = path
-    ? getInAppAgentScreenContextDescription(path)
-    : { type: "page" },
+  description?: InAppAgentScreenContextDescription,
 ): InAppAgentPageContext {
-  if (description.type !== "page") {
-    return PAGES[description.type];
+  const pathDescription: InAppAgentScreenContextDescription = path
+    ? getInAppAgentScreenContextDescription(path)
+    : { type: "page" };
+  const resolved = description ?? pathDescription;
+
+  if (resolved.type !== "page") {
+    return PAGES[resolved.type];
   }
 
   if (path && isProjectHome(path)) {
     return HOME_PAGE;
   }
 
-  const [section, detailId] = path
-    ? (getInAppAgentProjectRoute(path)?.routeSegments ?? [])
-    : [];
+  // A caller that calls a known page a plain page withholds what it is, so
+  // the route must not name it either.
+  const isNameWithheld = pathDescription.type !== "page";
+  const [section, detailId] =
+    path && !isNameWithheld
+      ? (getInAppAgentProjectRoute(path)?.routeSegments ?? [])
+      : [];
 
   if (section === "dashboards" && detailId) {
     return entityPage("dashboard", LayoutDashboard);

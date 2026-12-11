@@ -872,6 +872,31 @@ describe("InAppAgentWindow composer", () => {
     );
   });
 
+  it("does not name a page its caller describes as a plain page", () => {
+    render(
+      windowElement({
+        currentPagePath: "/project/project-1/topics",
+        screenContextDescription: { type: "page" },
+        describePage: () => ({ type: "page" }),
+        messages: [
+          {
+            id: "user-1",
+            role: "user",
+            askedFrom: "/project/project-1/topics",
+            content: { type: "text", text: "What are users asking about?" },
+          },
+        ],
+      }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*This page$/);
+    expect(screen.getByText("Asked from").parentElement).toHaveTextContent(
+      "Asked from Page",
+    );
+  });
+
   it("does not settle mid-turn assistant text while the run is still working", () => {
     render(
       windowElement({

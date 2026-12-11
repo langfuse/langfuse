@@ -478,6 +478,11 @@ export type InAppAgentWindowProps = {
   screenContextDescription: InAppAgentScreenContextDescription;
   /** Path of the page behind the assistant, which names the page tag. */
   currentPagePath?: string;
+  /**
+   * Classifies the page a question was asked from, where the caller knows
+   * more than the path, e.g. missing access. Defaults to the path alone.
+   */
+  describePage?: (path: string) => InAppAgentScreenContextDescription;
   quickActionContext: InAppAgentQuickActionContext;
   focusedQuickActions?: readonly InAppAgentQuickAction[];
   quickActionResetKey: string;
@@ -567,6 +572,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     quickActionResetKey,
     screenContextDescription,
     currentPagePath,
+    describePage,
     selectedConversationId,
     selectedConversationTitle,
     titleActions,
@@ -1015,6 +1021,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               }
               activityOutcome={executionUi.activityOutcome}
               onSubmitFeedback={onSubmitFeedback}
+              describePage={describePage}
             />
           </div>
         </ConversationScroller>

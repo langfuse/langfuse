@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter } from "next/router";
 import {
   InAppAgentWindow,
@@ -144,13 +144,20 @@ export function ControlledInAppAgentWindow(
       ? router.query.projectId
       : undefined;
   const canViewTopics = useCanViewTopics(projectId ?? null);
-  const screenContextDescription = useMemo(() => {
-    const description = getInAppAgentScreenContextDescription(router.asPath);
-    // Without Topics access the page is "Not found" and Halo has no topic tools.
-    return description.type === "topics" && !canViewTopics
-      ? { type: "page" as const }
-      : description;
-  }, [router.asPath, canViewTopics]);
+  const describePage = useCallback(
+    (path: string) => {
+      const description = getInAppAgentScreenContextDescription(path);
+      // Without Topics access the page is "Not found" and Halo has no topic tools.
+      return description.type === "topics" && !canViewTopics
+        ? { type: "page" as const }
+        : description;
+    },
+    [canViewTopics],
+  );
+  const screenContextDescription = useMemo(
+    () => describePage(router.asPath),
+    [describePage, router.asPath],
+  );
   const quickActionContext = getInAppAgentQuickActionContext(router.asPath);
   const focusedQuickActions = getInAppAgentFocusedQuickActions(
     screenContextDescription.type,
@@ -210,6 +217,7 @@ export function ControlledInAppAgentWindow(
       quickActionResetKey={quickActionResetKey}
       screenContextDescription={screenContextDescription}
       currentPagePath={router.asPath}
+      describePage={describePage}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}

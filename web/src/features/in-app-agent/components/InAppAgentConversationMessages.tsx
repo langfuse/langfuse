@@ -207,6 +207,7 @@ export function InAppAgentConversationMessages({
   isConversationInteractionDisabled = false,
   activityOutcome,
   onSubmitFeedback,
+  describePage,
 }: {
   displayItems: ReturnType<typeof buildConversationDisplayItems>;
   isExpanded: boolean;
@@ -214,6 +215,7 @@ export function InAppAgentConversationMessages({
   isConversationInteractionDisabled?: boolean;
   activityOutcome?: SettledActivityOutcome;
   onSubmitFeedback?: InAppAgentWindowProps["onSubmitFeedback"];
+  describePage?: InAppAgentWindowProps["describePage"];
 }) {
   const lastUserIndex = displayItems.findLastIndex(
     (item) => item.type === "user",
@@ -235,7 +237,10 @@ export function InAppAgentConversationMessages({
       {displayItems.map((item, index) => {
         if (item.type === "user") {
           const askedFromTag = item.message.askedFrom
-            ? getInAppAgentPageContext(item.message.askedFrom).tag
+            ? getInAppAgentPageContext(
+                item.message.askedFrom,
+                describePage?.(item.message.askedFrom),
+              ).tag
             : undefined;
 
           return (
