@@ -7,7 +7,7 @@ import {
 } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { createCopyableIdTableColumn } from "@/src/components/design-system/table/columns/createCopyableIdTableColumn";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
@@ -36,7 +36,7 @@ type ReadOnlyModelRow = {
 };
 
 const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
-  createCopyableIdTableColumn<ReadOnlyModelRow>({
+  createTextTableColumn<ReadOnlyModelRow>({
     accessorFn: (row) => row.id,
     id: "name",
     header: "Model",
@@ -44,9 +44,12 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
     minSize: 180,
     enableSorting: true,
     sensitive: true,
-    copyLabel: "Copy model ID",
-    getCopyValue: (id, { row }) =>
-      formatGatewayModelSlug(row.original.connectionName, id),
+    trailingAction: {
+      type: "copy-to-clipboard",
+      tooltipLabel: "Copy model ID",
+      getCopyValue: (id, { row }) =>
+        formatGatewayModelSlug(row.original.connectionName, id),
+    },
   }),
   createGatewayRoutesTableColumn<ReadOnlyModelRow>({ size: 220 }),
   createTableColumn<ReadOnlyModelRow, boolean>({

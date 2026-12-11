@@ -8,7 +8,6 @@ import {
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { createCopyableIdTableColumn } from "@/src/components/design-system/table/columns/createCopyableIdTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
@@ -48,15 +47,19 @@ type ReadOnlyVirtualModelRow = {
 };
 
 const columns: LangfuseColumnDef<ReadOnlyVirtualModelRow>[] = [
-  createCopyableIdTableColumn<ReadOnlyVirtualModelRow>({
+  createTextTableColumn<ReadOnlyVirtualModelRow>({
     accessorFn: (row) => row.fullSlug,
     id: "name",
     header: "Model",
+    variant: "mono",
     size: 280,
     minSize: 180,
     enableSorting: true,
     sensitive: true,
-    copyLabel: "Copy model ID",
+    trailingAction: {
+      type: "copy-to-clipboard",
+      tooltipLabel: "Copy model ID",
+    },
   }),
   createTextTableColumn<ReadOnlyVirtualModelRow>({
     accessorFn: (row) => row.routingSummary,

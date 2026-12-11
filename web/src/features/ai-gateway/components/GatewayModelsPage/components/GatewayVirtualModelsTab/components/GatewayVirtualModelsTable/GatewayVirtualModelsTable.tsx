@@ -2,7 +2,6 @@ import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import { createCopyableIdTableColumn } from "@/src/components/design-system/table/columns/createCopyableIdTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -20,14 +19,18 @@ export type GatewayVirtualModelsTableProps = {
   onDeleteVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
 };
 
-const modelColumn = createCopyableIdTableColumn<GatewayVirtualModelRow>({
+const modelColumn = createTextTableColumn<GatewayVirtualModelRow>({
   accessorKey: "fullSlug",
   header: "Model",
+  variant: "mono",
   size: 260,
   minSize: 180,
   enableResizing: false,
   sensitive: true,
-  copyLabel: "Copy model ID",
+  trailingAction: {
+    type: "copy-to-clipboard",
+    tooltipLabel: "Copy model ID",
+  },
 });
 
 const routingColumn = createTextTableColumn<GatewayVirtualModelRow>({

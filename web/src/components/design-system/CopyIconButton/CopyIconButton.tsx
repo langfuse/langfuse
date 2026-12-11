@@ -9,21 +9,28 @@ export type CopyIconButtonProps = {
   value: string;
   /** Tooltip text shown before copying. Defaults to `"Copy"`. */
   tooltipLabel?: string;
+  /** Called after the value was written to the clipboard. */
+  onAfterCopy?: () => void;
 };
 
 /** Compact icon-only clipboard button with hover tooltip and copied checkmark feedback. */
 export function CopyIconButton({
   value,
   tooltipLabel = "Copy",
+  onAfterCopy,
 }: CopyIconButtonProps) {
   const { copy, isCopied } = useCopyToClipboard();
 
   const handleClick = async (event: MouseEvent<HTMLElement>) => {
     event.stopPropagation();
+    const button = event.currentTarget;
     try {
       await copy(value);
+      onAfterCopy?.();
     } catch {
       // Clipboard writes can be rejected when the browser denies permission.
+    } finally {
+      button.focus();
     }
   };
 
