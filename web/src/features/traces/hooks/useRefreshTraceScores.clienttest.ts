@@ -1,5 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { CancelledError } from "@tanstack/react-query";
+import type * as TanStackQuery from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useRefreshTraceScores } from "@/src/features/traces/hooks/useRefreshTraceScores";
@@ -18,6 +19,16 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: true }),
 }));
 
+vi.mock("@tanstack/react-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof TanStackQuery>();
+  return {
+    ...actual,
+    useQueryClient: () => ({
+      setQueriesData: mocks.setQueriesData,
+    }),
+  };
+});
+
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
@@ -26,7 +37,6 @@ vi.mock("@/src/utils/api", () => ({
           invalidate: mocks.invalidateScores,
           fetch: mocks.fetchScores,
           cancel: mocks.cancelScores,
-          setQueriesData: mocks.setQueriesData,
         },
       },
       sessions: {
@@ -41,6 +51,11 @@ vi.mock("@/src/utils/api", () => ({
         },
       },
     }),
+    events: {
+      scoresForTrace: {
+        _def: () => ({ path: ["events", "scoresForTrace"] }),
+      },
+    },
   },
 }));
 
@@ -85,11 +100,15 @@ describe("useRefreshTraceScores", () => {
       { silent: true },
     );
     expect(mocks.setQueriesData).toHaveBeenCalledWith(
-      { projectId: "project", traceId: "trace" },
-      {},
+      {
+        queryKey: [
+          ["events", "scoresForTrace"],
+          { input: { projectId: "project", traceId: "trace" }, type: "query" },
+        ],
+      },
       expect.any(Function),
     );
-    expect(mocks.setQueriesData.mock.calls[0]?.[2]?.()).toBe(refreshed);
+    expect(mocks.setQueriesData.mock.calls[0]?.[1]?.()).toBe(refreshed);
     expect(mocks.setSessionObservations).toHaveBeenCalled();
   });
 });

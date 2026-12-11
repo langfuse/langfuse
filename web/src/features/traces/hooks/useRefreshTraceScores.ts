@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { isCancelledError } from "@tanstack/react-query";
+import { isCancelledError, useQueryClient } from "@tanstack/react-query";
+import { getQueryKey } from "@trpc/react-query";
 import {
   filterAndValidateDbScoreList,
   ScoreDataTypeArray,
@@ -25,6 +26,7 @@ export function useRefreshTraceScores({
   sessionId: string | null | undefined;
 }) {
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const { isV4 } = useReadPath();
 
   return useCallback(async () => {
@@ -53,9 +55,17 @@ export function useRefreshTraceScores({
           { projectId, traceId },
           { silent: true },
         );
-        utils.events.scoresForTrace.setQueriesData(
-          { projectId, traceId },
-          {},
+        // Native QueryClient API: first arg is filters, second is the updater.
+        // Partial-match the tRPC key so the timestamped observer in
+        // useEventsTraceData receives the same payload as this fetch.
+        queryClient.setQueriesData(
+          {
+            queryKey: getQueryKey(
+              api.events.scoresForTrace,
+              { projectId, traceId },
+              "query",
+            ),
+          },
           () => refreshed,
         );
         utils.sessions.observationsForSessionFromEvents.setData(
@@ -90,5 +100,5 @@ export function useRefreshTraceScores({
       traceId,
     });
     utils.events.scoresForTrace.invalidate({ projectId, traceId });
-  }, [projectId, traceId, sessionId, isV4, utils]);
+  }, [projectId, traceId, sessionId, isV4, utils, queryClient]);
 }
