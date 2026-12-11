@@ -22,6 +22,8 @@ export function FormFieldLayout(
         errorMessage?: string;
         errorId: string;
         announceError?: boolean;
+        /** Help text between the label and the control. */
+        sublabel?: string;
       }
     | {
         variant: "composite";
@@ -42,7 +44,7 @@ export function FormFieldLayout(
   const Label = variant === "composite" ? "span" : "label";
   const labelId =
     props.variant === "composite" ? props.labelId : `${props.controlId}-label`;
-  const sublabel = props.variant === "composite" ? props.sublabel : undefined;
+  const sublabel = props.sublabel;
   const sublabelId = `${labelId}-sublabel`;
   const groupDescribedBy = [
     sublabel ? sublabelId : undefined,

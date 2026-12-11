@@ -1,7 +1,6 @@
-import { type ComponentProps, type ReactElement } from "react";
+import { cloneElement, type ComponentProps, type ReactElement } from "react";
 
-import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
-import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 
 type BlobStorageFormFieldProps = {
   label: string;
@@ -9,12 +8,15 @@ type BlobStorageFormFieldProps = {
   sublabel?: string;
   error?: string;
   registerLabelTooltip?: ComponentProps<
-    typeof FormCompositeField
+    typeof FormField
   >["registerLabelTooltip"];
-  children: ReactElement;
+  children: ReactElement<{
+    id?: string;
+    "aria-describedby"?: string;
+  }>;
 };
 
-/** Label, explanation, then control. Help text stays visible while a dropdown is open. */
+/** Label, explanation, then one control. The label focuses that control. */
 export function BlobStorageFormField({
   label,
   sublabel,
@@ -23,15 +25,18 @@ export function BlobStorageFormField({
   children,
 }: BlobStorageFormFieldProps) {
   return (
-    <FormCompositeField
+    <FormField
       label={label}
       sublabel={sublabel}
+      error={error}
       registerLabelTooltip={registerLabelTooltip}
     >
-      <div className="flex flex-col gap-1">
-        {children}
-        {error ? <FormError message={error} /> : null}
-      </div>
-    </FormCompositeField>
+      {({ id, inputDescribedById }) =>
+        cloneElement(children, {
+          id,
+          "aria-describedby": inputDescribedById,
+        })
+      }
+    </FormField>
   );
 }

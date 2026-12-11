@@ -117,7 +117,7 @@ export const BlobStorageIntegrationForm = ({
     () => {
       requestAnimationFrame(() => {
         const target = document.querySelector<HTMLElement>(
-          '[id^="blob-storage-"][aria-invalid="true"]',
+          'form [aria-invalid="true"]',
         );
         if (!target) return;
         const header = document.querySelector("header.sticky");
