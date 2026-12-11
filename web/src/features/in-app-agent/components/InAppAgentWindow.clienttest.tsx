@@ -13,6 +13,7 @@ import {
   InAppAgentWindow,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import type { InAppAgentError } from "./utils/utils";
 
@@ -142,7 +143,7 @@ function windowElement(
     onSubmitFeedback: vi.fn(),
     quickActionContext: "observability",
     quickActionResetKey: "/project/project-1/traces",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     selectedConversationId: undefined,
     selectedConversationTitle: null,
     ...overrides,
@@ -230,7 +231,7 @@ describe("InAppAgentWindow quick actions", () => {
           },
         ],
         quickActionResetKey: "/project/project-1/traces/trace-1",
-        screenContextDescription: { type: "trace" },
+        pageContext: getInAppAgentAskPageContext("trace"),
       }),
     );
 
@@ -828,7 +829,7 @@ describe("InAppAgentWindow composer", () => {
   it("tags the field with the page on screen, except on project home", () => {
     const { rerender } = render(
       windowElement({
-        screenContextDescription: { type: "session", id: "session-1" },
+        pageContext: getInAppAgentAskPageContext("session"),
       }),
     );
 
@@ -836,8 +837,22 @@ describe("InAppAgentWindow composer", () => {
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
 
+    rerender(
+      windowElement({
+        pageContext: getInAppAgentAskPageContext(
+          "page",
+          "/project/project-1/prompts/new",
+        ),
+      }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*Prompts$/);
+
     // Project home adds nothing beyond the project.
-    rerender(windowElement({ screenContextDescription: { type: "home" } }));
+    rerender(
+      windowElement({ pageContext: getInAppAgentAskPageContext("home") }),
+    );
 
     const homeField = screen.getByRole("textbox", { name: "Message Halo" });
     expect(homeField).not.toHaveAccessibleDescription();

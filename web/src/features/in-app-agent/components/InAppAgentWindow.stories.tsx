@@ -13,6 +13,7 @@ import {
   type InAppAgentWindowMessage,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { getInAppAgentQuickActionContext } from "@/src/features/in-app-agent/quickActions";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import {
@@ -722,7 +723,7 @@ const meta = preview.meta({
     onSubmitFeedback: fn(),
     quickActionContext: getInAppAgentQuickActionContext("/"),
     quickActionResetKey: "/",
-    screenContextDescription: { type: "page" as const },
+    pageContext: getInAppAgentAskPageContext("page"),
     showCloseButton: true,
   },
   render: (args) => <StatefulInAppAgentWindow {...args} />,
@@ -937,14 +938,14 @@ export const Empty = meta.story({
 export const PageTag = meta.story({
   args: {
     messages: [],
-    screenContextDescription: { type: "trace-list" as const },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
   },
 });
 
 export const PageTagLongName = meta.story({
   args: {
     messages: [],
-    screenContextDescription: { type: "experimentRun" as const },
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
   },
 });
 
@@ -952,7 +953,7 @@ export const PageTagLongName = meta.story({
 export const NoPageTag = meta.story({
   args: {
     messages: [],
-    screenContextDescription: { type: "home" as const },
+    pageContext: getInAppAgentAskPageContext("home"),
   },
 });
 
@@ -961,7 +962,10 @@ export const PageTagFollowUp = meta.story({
   args: {
     selectedConversationId: "conversation-1",
     selectedConversationTitle: "Latency outliers",
-    screenContextDescription: { type: "annotation-queues" as const },
+    pageContext: getInAppAgentAskPageContext(
+      "page",
+      "/project/project-1/annotation-queues",
+    ),
     messages: [
       {
         id: "user-1",
@@ -996,7 +1000,7 @@ export const PageTagFollowUp = meta.story({
 export const Conversation = meta.story({
   args: {
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "experimentRun" as const },
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
     messages: [
       {
         id: "user-1",
@@ -1160,7 +1164,7 @@ export const GroupedAssistantTurn = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "grouped-user",
@@ -1422,7 +1426,7 @@ export const MultiBlockAnswer = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "multiblock-user",

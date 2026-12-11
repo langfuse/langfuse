@@ -12,34 +12,16 @@ import {
   useRef,
   useState,
 } from "react";
-import capitalize from "lodash/capitalize";
 import {
-  AppWindow,
   ArrowDown,
-  Beaker,
-  BellRing,
   ChevronRight,
-  ClipboardPen,
-  Clock,
-  Database,
-  FileJson,
-  FolderCode,
-  Grid2X2,
   History,
-  type IconComponent,
-  LayoutDashboard,
-  Lightbulb,
-  ListTree,
   Maximize2,
   Minimize2,
   Minus,
   Plus,
-  Settings,
   Square,
-  SquarePercent,
-  TerminalIcon,
   Trash2,
-  UsersIcon,
   X,
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
@@ -68,7 +50,7 @@ import {
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
-import type { InAppAgentScreenContextDescription } from "@/src/features/in-app-agent/context";
+import type { PageContext } from "../fns/getInAppAgentAskPageContext";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
@@ -243,69 +225,6 @@ function getComposerPlaceholder({
   }
   return pagePlaceholder;
 }
-
-type PageTag = { label: string; icon: IconComponent };
-
-type PageContext = {
-  /** Names the page. Absent where the page adds nothing beyond the project. */
-  tag?: PageTag;
-  placeholder: string;
-};
-
-function entityPage(noun: string, icon: IconComponent): PageContext {
-  return {
-    tag: { label: `This ${noun}`, icon },
-    placeholder: `Ask about this ${noun}…`,
-  };
-}
-
-function listPage(plural: string, icon: IconComponent): PageContext {
-  return {
-    tag: { label: capitalize(plural), icon },
-    placeholder: `Ask about these ${plural}…`,
-  };
-}
-
-function plainPage(label: string, icon: IconComponent): PageContext {
-  return { tag: { label, icon }, placeholder: "Ask about this page…" };
-}
-
-const PAGE_CONTEXTS: Record<
-  InAppAgentScreenContextDescription["type"],
-  PageContext
-> = {
-  page: plainPage("This page", AppWindow),
-  home: { placeholder: "Ask about your traces, costs or scores…" },
-  dashboard: entityPage("dashboard", LayoutDashboard),
-  trace: entityPage("trace", ListTree),
-  observation: entityPage("observation", ListTree),
-  prompt: entityPage("prompt", FileJson),
-  session: entityPage("session", Clock),
-  dataset: entityPage("dataset", Database),
-  datasetItem: entityPage("dataset item", Database),
-  experimentRun: entityPage("experiment run", Beaker),
-  "trace-list": listPage("traces", ListTree),
-  "observations-list": listPage("observations", ListTree),
-  "sessions-list": listPage("sessions", Clock),
-  "prompts-list": listPage("prompts", FileJson),
-  "datasets-list": listPage("datasets", Database),
-  topics: listPage("topics", Grid2X2),
-  observations: plainPage("Tracing", ListTree),
-  users: plainPage("Users", UsersIcon),
-  alerts: plainPage("Alerts", BellRing),
-  automations: plainPage("Automations", AppWindow),
-  dashboards: plainPage("Dashboards", LayoutDashboard),
-  widgets: plainPage("Dashboards", LayoutDashboard),
-  skills: plainPage("Skills", FolderCode),
-  prompts: plainPage("Prompts", FileJson),
-  playground: plainPage("Playground", TerminalIcon),
-  scores: plainPage("Scores", SquarePercent),
-  evals: plainPage("Evaluators", Lightbulb),
-  "annotation-queues": plainPage("Human annotation", ClipboardPen),
-  experiments: plainPage("Experiments", Beaker),
-  settings: plainPage("Settings", Settings),
-  setup: plainPage("Setup", AppWindow),
-};
 
 export type InAppAgentWindowMessage = {
   id: string;
@@ -553,7 +472,7 @@ export type InAppAgentWindowProps = {
     value: InAppAgentMessageFeedbackValue | null;
     comment?: string | null;
   }) => Promise<void>;
-  screenContextDescription: InAppAgentScreenContextDescription;
+  pageContext: PageContext;
   quickActionContext: InAppAgentQuickActionContext;
   focusedQuickActions?: readonly InAppAgentQuickAction[];
   quickActionResetKey: string;
@@ -641,12 +560,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     focusedQuickActions,
     quickActionContext,
     quickActionResetKey,
-    screenContextDescription,
+    pageContext,
     selectedConversationId,
     selectedConversationTitle,
     titleActions,
   } = props;
-  const pageContext = PAGE_CONTEXTS[screenContextDescription.type];
   const pageTagId = useId();
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
