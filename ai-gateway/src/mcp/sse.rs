@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, pin::Pin, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, pin::Pin, time::Duration};
 
 use axum::{
     body::Bytes,
@@ -380,11 +380,12 @@ fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> 
     let Ok(raw_text) = std::str::from_utf8(frame) else {
         return unparseable_sse_error_frame();
     };
-    let normalized = raw_text
-        .strip_prefix('\u{feff}')
-        .unwrap_or(raw_text)
-        .replace("\r\n", "\n")
-        .replace('\r', "\n");
+    let text = raw_text.strip_prefix('\u{feff}').unwrap_or(raw_text);
+    let normalized: Cow<'_, str> = if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    };
 
     let mut non_data_lines = Vec::new();
     let mut data_lines = Vec::new();

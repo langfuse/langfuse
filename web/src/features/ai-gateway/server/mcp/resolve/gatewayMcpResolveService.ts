@@ -101,7 +101,7 @@ export class GatewayMcpResolveService {
     });
 
     const cachedServer = await cachedServerPromise;
-    const server = await this.resolveEnabledServer({
+    const server = await this.resolveServer({
       organizationId: context.organizationId,
       serverName: params.serverName,
       cached: cachedServer,
@@ -156,7 +156,7 @@ export class GatewayMcpResolveService {
     };
   }
 
-  private async resolveEnabledServer(params: {
+  private async resolveServer(params: {
     organizationId: string;
     serverName: string;
     cached: Awaited<ReturnType<GatewayResolveCache["getMcpServer"]>>;

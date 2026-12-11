@@ -324,6 +324,9 @@ class McpToolDiscoveryError extends Error {
   }
 }
 
+const RESPONSE_TOO_LARGE_ERROR =
+  "Upstream MCP server response exceeded the 2 MB size limit";
+
 async function readBoundedText(
   response: Response,
   maxBytes: number,
@@ -331,9 +334,7 @@ async function readBoundedText(
   if (!response.body) {
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > maxBytes) {
-      throw new McpToolDiscoveryError(
-        "Upstream MCP server response exceeded the 2 MB size limit",
-      );
+      throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
     }
     return new TextDecoder().decode(buffer);
   }
@@ -349,9 +350,7 @@ async function readBoundedText(
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        throw new McpToolDiscoveryError(
-          "Upstream MCP server response exceeded the 2 MB size limit",
-        );
+        throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
       }
       chunks.push(value);
     }
@@ -404,16 +403,33 @@ async function readSseJsonRpcPayload(
   maxBytes: number,
   expectedId: number,
 ): Promise<Record<string, unknown>> {
+  let fallback: Record<string, unknown> | null = null;
+  const consumeEvents = (
+    events: readonly string[],
+  ): Record<string, unknown> | null => {
+    for (const event of events) {
+      const candidate = parseSingleSseEvent(event);
+      if (!candidate) continue;
+      if (candidate.id === expectedId) return candidate;
+      if (!fallback) fallback = candidate;
+    }
+    return null;
+  };
+
   if (!response.body) {
     const rawText = await readBoundedText(response, maxBytes);
-    return parseSseJsonRpcPayload(rawText, expectedId);
+    const matched = consumeEvents(normalizeLineEndings(rawText).split("\n\n"));
+    if (matched) return matched;
+    if (fallback) return fallback;
+    throw new McpToolDiscoveryError(
+      "Upstream MCP SSE stream ended without a tools/list response",
+    );
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let totalBytes = 0;
   let pending = "";
-  let fallback: Record<string, unknown> | null = null;
 
   try {
     while (true) {
@@ -422,79 +438,40 @@ async function readSseJsonRpcPayload(
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        throw new McpToolDiscoveryError(
-          "Upstream MCP server response exceeded the 2 MB size limit",
-        );
+        throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
       }
 
       pending += decoder.decode(value, { stream: true });
       const hasTrailingCr = pending.endsWith("\r");
       const toProcess = hasTrailingCr ? pending.slice(0, -1) : pending;
-      const normalized = toProcess.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-      const parts = normalized.split("\n\n");
+      const parts = normalizeLineEndings(toProcess).split("\n\n");
       pending = (parts.pop() ?? "") + (hasTrailingCr ? "\r" : "");
 
-      for (const event of parts) {
-        const candidate = parseSingleSseEvent(event);
-        if (!candidate) continue;
-        if (candidate.id === expectedId) {
-          await reader.cancel();
-          return candidate;
-        }
-        if (!fallback) {
-          fallback = candidate;
-        }
+      const matched = consumeEvents(parts);
+      if (matched) {
+        await reader.cancel();
+        return matched;
       }
     }
 
     pending += decoder.decode();
     if (pending.trim().length > 0) {
-      const candidate = parseSingleSseEvent(
-        pending.replace(/\r\n/g, "\n").replace(/\r/g, "\n"),
-      );
-      if (candidate) {
-        if (candidate.id === expectedId) return candidate;
-        if (!fallback) fallback = candidate;
-      }
+      const matched = consumeEvents([normalizeLineEndings(pending)]);
+      if (matched) return matched;
     }
   } finally {
     reader.releaseLock();
   }
 
-  if (fallback) {
-    return fallback;
-  }
+  if (fallback) return fallback;
 
   throw new McpToolDiscoveryError(
     "Upstream MCP SSE stream ended without a tools/list response",
   );
 }
 
-function parseSseJsonRpcPayload(
-  rawText: string,
-  expectedId: number,
-): Record<string, unknown> {
-  const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  let fallback: Record<string, unknown> | null = null;
-
-  for (const event of normalized.split("\n\n")) {
-    const candidate = parseSingleSseEvent(event);
-    if (!candidate) continue;
-    if (candidate.id === expectedId) {
-      return candidate;
-    }
-    if (!fallback) {
-      fallback = candidate;
-    }
-  }
-
-  if (fallback) {
-    return fallback;
-  }
-
-  throw new McpToolDiscoveryError(
-    "Upstream MCP SSE stream ended without a tools/list response",
-  );
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
 function parseSingleSseEvent(event: string): Record<string, unknown> | null {
