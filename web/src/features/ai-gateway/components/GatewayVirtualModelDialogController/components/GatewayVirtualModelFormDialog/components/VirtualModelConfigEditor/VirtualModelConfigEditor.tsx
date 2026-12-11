@@ -107,15 +107,14 @@ export function VirtualModelConfigEditor({
     defaultOpenSection,
   );
 
-  const hasBodyError = Boolean(errors.body);
-  const hasRetriesError = Boolean(
+  const hasAnyError = Boolean(
+    errors.body ||
     errors.timeoutMs ||
     errors.ttftTimeoutMs ||
     errors.retries ||
-    errors.fallbackStatusCodes,
+    errors.fallbackStatusCodes ||
+    errors.headers,
   );
-  const hasHeadersError = Boolean(errors.headers);
-  const hasAnyError = hasBodyError || hasRetriesError || hasHeadersError;
 
   const handleReset = () => {
     onChange(emptyVirtualModelConfigDraft());
@@ -173,7 +172,6 @@ export function VirtualModelConfigEditor({
       <SectionHeader
         title="Request body"
         open={openSection === "body"}
-        hasError={hasBodyError}
         onClick={handleToggleBody}
       />
       {openSection === "body" ? (
@@ -189,7 +187,6 @@ export function VirtualModelConfigEditor({
         title="Retries & timeouts"
         hint={`Timeouts cannot exceed the gateway's configured limits (default 600 s request / 120 s first-token). First-token timeout applies to streaming and is skipped on the last fallback. Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries per step with exponential backoff honoring Retry-After up to 5 s.`}
         open={openSection === "retries"}
-        hasError={hasRetriesError}
         onClick={handleToggleRetries}
       />
       {openSection === "retries" ? (
@@ -201,7 +198,6 @@ export function VirtualModelConfigEditor({
         title="Headers"
         hint="Non-secret headers only. Auth, credential, framing, and Langfuse control headers are blocked."
         open={openSection === "headers"}
-        hasError={hasHeadersError}
         onClick={handleToggleHeaders}
       />
       {openSection === "headers" ? (
@@ -219,13 +215,11 @@ function SectionHeader({
   title,
   hint,
   open,
-  hasError,
   onClick,
 }: {
   title: string;
   hint?: string;
   open: boolean;
-  hasError: boolean;
   onClick: () => void;
 }) {
   return (
@@ -246,9 +240,6 @@ function SectionHeader({
           <ChevronRight size="sm" color="muted" />
         </span>
         <span className="text-sm font-bold">{title}</span>
-        {hasError ? (
-          <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
-        ) : null}
       </button>
       {hint ? <InfoHint label={`${title} info`} content={hint} /> : null}
     </div>
