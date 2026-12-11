@@ -59,9 +59,7 @@ export { toBool } from "./extensions/values";
 export { toStringValue } from "./extensions/values";
 export { toFloat64OrNull } from "./extensions/values";
 export { toNullable } from "./extensions/values";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { assumeNotNull } from "./extensions/values";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cast } from "./extensions/values";
 export { typedNull } from "./extensions/values";
 export { toFloat64 } from "./extensions/values";
@@ -96,7 +94,6 @@ export { has } from "./extensions/arrays";
 export { hasAny } from "./extensions/arrays";
 export { hasAll } from "./extensions/arrays";
 export { arrayDistinct } from "./extensions/arrays";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { arrayEnumerateUniq } from "./extensions/arrays";
 export { arraySlice } from "./extensions/arrays";
 export { arraySum } from "./extensions/arrays";

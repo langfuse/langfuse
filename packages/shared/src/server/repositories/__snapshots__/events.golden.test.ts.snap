@@ -1715,13 +1715,16 @@ FROM
                 n -> if(
                     has(__numeric_score_names, n),
                     toJSONString(
-                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg)))
+                        arrayMap(
+                            s1 -> (s1.2),
+                            arrayFilter(s1 -> ((s1.1) = n), arrayConcat(scores_avg, trace_scores_avg))
+                        )
                     ),
                     toJSONString(
                         arrayMap(
-                            s -> assumeNotNull(s.2),
+                            s1 -> assumeNotNull(s1.2),
                             arrayFilter(
-                                s -> ((s.1) = n),
+                                s1 -> ((s1.1) = n),
                                 arrayConcat(score_categories_tuples, trace_score_categories_tuples)
                             )
                         )
@@ -1977,13 +1980,16 @@ FROM
                 n -> if(
                     has(__numeric_score_names, n),
                     toJSONString(
-                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg)))
+                        arrayMap(
+                            s1 -> (s1.2),
+                            arrayFilter(s1 -> ((s1.1) = n), arrayConcat(scores_avg, trace_scores_avg))
+                        )
                     ),
                     toJSONString(
                         arrayMap(
-                            s -> assumeNotNull(s.2),
+                            s1 -> assumeNotNull(s1.2),
                             arrayFilter(
-                                s -> ((s.1) = n),
+                                s1 -> ((s1.1) = n),
                                 arrayConcat(score_categories_tuples, trace_score_categories_tuples)
                             )
                         )
@@ -2246,14 +2252,17 @@ FROM
                 n -> if(
                     has(__numeric_score_names, n),
                     CAST(
-                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg))),
+                        arrayMap(
+                            s1 -> (s1.2),
+                            arrayFilter(s1 -> ((s1.1) = n), arrayConcat(scores_avg, trace_scores_avg))
+                        ),
                         'Variant(Array(Float64), Array(String))'
                     ),
                     CAST(
                         arrayMap(
-                            s -> assumeNotNull(s.2),
+                            s1 -> assumeNotNull(s1.2),
                             arrayFilter(
-                                s -> ((s.1) = n),
+                                s1 -> ((s1.1) = n),
                                 arrayConcat(score_categories_tuples, trace_score_categories_tuples)
                             )
                         ),

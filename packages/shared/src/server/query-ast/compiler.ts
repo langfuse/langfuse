@@ -63,6 +63,7 @@ import {
 } from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
+import { backtickQuoted } from "../clickhouse/clickhouseIdentifiers";
 
 const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
   default: "array join",
@@ -385,6 +386,18 @@ type SelectScope = {
   relationCount: number;
 };
 
+/** Opt-ins of one compile; every option is off by default. */
+export type ClickhouseCompileOptions = {
+  /**
+   * The root SELECT's output aliases may be any non-empty, NUL-free text,
+   * written quoted and escaped when not a plain identifier. For a query whose
+   * column names are data, such as the batch export, where ClickHouse writes
+   * the score names as the file's columns. Every other name stays a plain
+   * identifier (DR-007).
+   */
+  quotedOutputAliases?: boolean;
+};
+
 /**
  * ClickHouse SQL compiler. Identifier quoting is omitted so `clickhouse format`
  * matches the golden snapshots (unquoted identifiers). Parameters are named
@@ -429,9 +442,19 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   private visitingQualifiedColumn = false;
   /** Raw `asc` / `desc` nodes in an ORDER BY item's direction slot. */
   private readonly directions = new WeakSet<OperationNode>();
+  /**
+   * The `expr as name` of the root SELECT's select-list item being compiled,
+   * set only under {@link ClickhouseCompileOptions.quotedOutputAliases}, so
+   * {@link visitAlias} can tell that alias from any other. Cleared after the
+   * item.
+   */
+  private outputAlias: AliasNode | undefined;
 
   /** Placeholders are named `<paramPrefix>1`, `<paramPrefix>2`, … */
-  constructor(private readonly paramPrefix = "p") {
+  constructor(
+    private readonly paramPrefix = "p",
+    private readonly options: ClickhouseCompileOptions = {},
+  ) {
     super();
     // A `CustomNode` (nodes.ts) is a kind Kysely's dispatch cannot reach and
     // Kysely has no public hook to register one, so we patch its protected
@@ -465,6 +488,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.intern = new Map();
     this.selectScopes = [];
     this.lambdaParams = [];
+    this.outputAlias = undefined;
     assertTenancyStamped(node);
     return super.compileQuery(node, queryId);
   }
@@ -903,11 +927,37 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
       return;
     }
     scope.compilingAlias = selection.alias.name;
+    // The root SELECT is the only scope on the stack while its select list
+    // compiles; subqueries, CTE bodies and set-operation operands push their own.
+    const rootOutput =
+      this.options.quotedOutputAliases === true &&
+      this.selectScopes.length === 1;
+    if (rootOutput) this.outputAlias = selection;
     try {
       super.visitSelection(node);
     } finally {
       scope.compilingAlias = undefined;
+      if (rootOutput) this.outputAlias = undefined;
     }
+  }
+
+  /**
+   * Under {@link ClickhouseCompileOptions.quotedOutputAliases}, a root output
+   * alias that is not a plain identifier is written quoted and escaped:
+   * `as Answer Relevance` → ``as `Answer Relevance` ``. Every other alias, and
+   * a plain output alias, compiles as usual.
+   */
+  protected override visitAlias(node: AliasNode): void {
+    if (
+      node !== this.outputAlias ||
+      !IdentifierNode.is(node.alias) ||
+      PLAIN_IDENTIFIER.test(node.alias.name)
+    ) {
+      super.visitAlias(node);
+      return;
+    }
+    this.visitNode(node.node);
+    this.append(` as ${quotedOutputAlias(node.alias.name)}`);
   }
 
   /**
@@ -1367,6 +1417,19 @@ function cteBodyScope(scope: Pick<SelectScope, "cte">): SelectScope {
     aliases: new Map(),
     relationCount: 0,
   };
+}
+
+/**
+ * `name` quoted by {@link backtickQuoted}. Throws on an empty name or a NUL
+ * byte, which ClickHouse cannot take as a column name.
+ */
+function quotedOutputAlias(name: string): string {
+  if (name.length === 0 || name.includes("\0")) {
+    throw new QueryCompileError(
+      "An output alias must be non-empty and hold no NUL byte.",
+    );
+  }
+  return backtickQuoted(name);
 }
 
 function assertPlainName(kind: string, name: string, fix: string): void {
