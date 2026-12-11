@@ -73,6 +73,9 @@ export function ControlledFeaturePreviewModal({
     }
     return undefined;
   })();
+  const sessionEvalsWarningReason = internalViewEnabled
+    ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
+    : undefined;
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
     sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
@@ -82,9 +85,7 @@ export function ControlledFeaturePreviewModal({
             authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
               true,
           disabled: internalViewEnabled,
-          warningReason: internalViewEnabled
-            ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
-            : undefined,
+          warningReason: sessionEvalsWarningReason,
           onToggle: onToggle("sessionTranscriptEvals"),
           isToggling: setFeaturePreviewEnabled.isPending,
         }
