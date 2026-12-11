@@ -2277,26 +2277,7 @@ async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
-async fn virtual_model_config_refuses_target_override_violating_request_policy_limits() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |_| {
-        let upstream_calls = upstream_calls.clone();
-        async move {
-            upstream_calls.fetch_add(1, Ordering::SeqCst);
-            Response::builder()
-                .status(StatusCode::OK)
-                .body(Body::empty())
-                .unwrap()
-        }
-    })
-    .await;
-
+async fn resolved_policy_limited_context(steps: Value) -> ResolvedRequestContext {
     let expires_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -2322,11 +2303,7 @@ async fn virtual_model_config_refuses_target_override_violating_request_policy_l
             "max_reasoning_level": "low"
         },
         "virtual_model": { "id": "vm-1", "slug": "coding" },
-        "steps": [openai_configured_step(
-            "conn-1",
-            "gpt-5",
-            Some(json!({ "override_params": { "service_tier": "priority" } })),
-        )]
+        "steps": steps
     });
     let web = FakeServer::start(move |_| {
         let body = body.clone();
@@ -2338,8 +2315,7 @@ async fn virtual_model_config_refuses_target_override_violating_request_policy_l
         }
     })
     .await;
-    let context = web
-        .control_plane()
+    web.control_plane()
         .resolve(
             "gateway-secret",
             ApiFormat::OpenAiResponses,
@@ -2348,7 +2324,35 @@ async fn virtual_model_config_refuses_target_override_violating_request_policy_l
             "test-request-id",
         )
         .await
-        .unwrap();
+        .unwrap()
+}
+
+#[tokio::test]
+async fn virtual_model_config_refuses_target_override_violating_request_policy_limits() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |_| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            upstream_calls.fetch_add(1, Ordering::SeqCst);
+            Response::builder()
+                .status(StatusCode::OK)
+                .body(Body::empty())
+                .unwrap()
+        }
+    })
+    .await;
+
+    let context = resolved_policy_limited_context(json!([openai_configured_step(
+        "conn-1",
+        "gpt-5",
+        Some(json!({ "override_params": { "service_tier": "priority" } })),
+    )]))
+    .await;
 
     let relay = provider(&upstream);
     let result = relay
@@ -2378,6 +2382,28 @@ async fn virtual_model_config_refuses_target_override_violating_request_policy_l
         ))
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // When a later fallback step complies with request_limits, execution advances to it.
+    let fallback_context = resolved_policy_limited_context(json!([
+        openai_configured_step(
+            "conn-1",
+            "gpt-5",
+            Some(json!({ "override_params": { "service_tier": "priority" } })),
+        ),
+        openai_configured_step("conn-2", "gpt-4.1", None),
+    ]))
+    .await;
+    let fallback_response = forward_test_request(
+        &relay,
+        fallback_context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(fallback_response.status(), StatusCode::OK);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

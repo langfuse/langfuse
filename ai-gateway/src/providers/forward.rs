@@ -538,6 +538,7 @@ async fn send_attempts(
     disconnected: Option<Arc<AtomicBool>>,
 ) -> SendResult {
     let mut last_prepare_error: Option<ProviderError> = None;
+    let mut last_policy_error: Option<crate::resolution::ResolutionError> = None;
     let mut last_upstream: Option<UpstreamTarget> = None;
     let mut attempt_index = 0usize;
     while let Some((candidate, is_last_candidate)) =
@@ -548,18 +549,13 @@ async fn send_attempts(
         else {
             continue;
         };
-        if let Some(config) = request_config
-            && let Some(overrides) = &config.override_params
-            && let Err(error) = crate::policy_limits::check_override_params(
-                attempts.route,
-                execution.context.request_limits(),
-                overrides,
-                &config.drop_params,
-            )
-        {
-            let meta = current_attempt_meta(last_upstream, &execution);
-            execution.capture.finish(RelayOutcome::Cancelled);
-            return Err((ForwardError::PolicyLimit(error), Box::new(meta)));
+        if let Err(error) = check_target_policy_limits(
+            attempts.route,
+            execution.context.request_limits(),
+            request_config,
+        ) {
+            last_policy_error = Some(error);
+            continue;
         }
         let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
         let edited_body = match attempts
@@ -630,10 +626,33 @@ async fn send_attempts(
             }
         }
     }
+    let meta = Box::new(current_attempt_meta(last_upstream, &execution));
+    if let Some(error) = last_policy_error
+        && last_prepare_error.is_none()
+    {
+        execution
+            .capture
+            .reject(crate::http::resolution_rejection(&error));
+        return Err((ForwardError::PolicyLimit(error), meta));
+    }
     Err((
         ForwardError::Provider(last_prepare_error.unwrap_or(ProviderError::Configuration)),
-        Box::new(current_attempt_meta(last_upstream, &execution)),
+        meta,
     ))
+}
+
+fn check_target_policy_limits(
+    route: Route,
+    limits: crate::resolution::RequestPolicyLimits,
+    request_config: Option<&TargetRequestConfig>,
+) -> Result<(), crate::resolution::ResolutionError> {
+    let Some(config) = request_config else {
+        return Ok(());
+    };
+    let Some(overrides) = &config.override_params else {
+        return Ok(());
+    };
+    crate::policy_limits::check_override_params(route, limits, overrides, &config.drop_params)
 }
 
 #[expect(
