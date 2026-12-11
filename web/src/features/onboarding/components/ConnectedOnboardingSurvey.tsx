@@ -78,13 +78,12 @@ export function ConnectedOnboardingSurvey() {
           area: "onboarding",
           warnMessage: "Onboarding redirect failed; loading the page instead",
         });
-        // The client-side router just failed, so a full page load is the fallback.
         const destination = new URL(
           `${env.NEXT_PUBLIC_BASE_PATH ?? ""}${path}`,
           window.location.origin,
         );
-        // eslint-disable-next-line @repo/no-location-navigation -- the client router replace already failed, so load this path with a full page navigation
-        window.location.assign(destination.href);
+        // The client-side router just failed, so hand the resolved URL to the browser for a full reload.
+        window.open(destination.href, "_self");
       }
     },
     [isLangfuseCloud, router],
