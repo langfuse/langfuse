@@ -27,6 +27,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { BadgeTooltipContent } from "./BadgeTooltipContent";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -748,27 +749,12 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                               width="compact"
                               padding="uniform"
                               content={
-                                <div className="flex flex-col gap-1 text-xs">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-foreground inline-flex items-center gap-1.5 font-bold break-words">
-                                      {value.leadingIcon && (
-                                        <value.leadingIcon
-                                          aria-hidden
-                                          size="sm"
-                                        />
-                                      )}
-                                      {value.text}
-                                    </span>
-                                    <span className="bg-muted text-foreground-secondary rounded-sm px-1.5 py-0.5 font-mono text-[11px]">
-                                      {value.tooltip.originLabel}
-                                    </span>
-                                  </div>
-                                  {value.tooltip.description && (
-                                    <p className="text-muted-foreground leading-snug text-pretty">
-                                      {value.tooltip.description}
-                                    </p>
-                                  )}
-                                </div>
+                                <BadgeTooltipContent
+                                  title={value.text}
+                                  originLabel={value.tooltip.originLabel}
+                                  leadingIcon={value.leadingIcon}
+                                  description={value.tooltip.description}
+                                />
                               }
                             >
                               {({ getTriggerProps }) => (

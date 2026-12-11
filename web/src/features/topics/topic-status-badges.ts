@@ -148,6 +148,20 @@ export function categoryLabelColor(
   return groupColors(hash).badge;
 }
 
+export function labelColorsFromGroups(
+  groups: ReadonlyArray<{
+    kind: string;
+    name: string;
+    badgeColor: CategoryBadgeColor;
+  }>,
+): Map<string, CategoryBadgeColor> {
+  return new Map(
+    groups
+      .filter((group) => group.kind === "label")
+      .map((group) => [group.name, group.badgeColor]),
+  );
+}
+
 export type TopicRowBadge =
   | { kind: "status"; meta: TopicStatusMeta }
   | { kind: "category"; text: string; color: CategoryBadgeColor };

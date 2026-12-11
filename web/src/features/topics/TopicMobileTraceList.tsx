@@ -9,6 +9,7 @@ import { cn } from "@/src/utils/tailwind";
 import { type TopicTracesResult } from "./facet-topics";
 import { TopicSummaryBadge } from "./TopicSummaryBadge";
 import {
+  type CategoryBadgeColor,
   resolveTopicDisplaySummary,
   resolveTopicRowBadge,
 } from "./topic-status-badges";
@@ -22,6 +23,7 @@ type TopicMobileTraceListProps = {
   children: ReactNode;
   filterKey: string;
   traces: TopicTracesResult;
+  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
   selectedTraceId: string | null;
   onOpenTrace: (traceId: string) => void;
 };
@@ -30,6 +32,7 @@ export function TopicMobileTraceList({
   children,
   filterKey,
   traces,
+  labelColors,
   selectedTraceId,
   onOpenTrace,
 }: TopicMobileTraceListProps) {
@@ -136,6 +139,7 @@ export function TopicMobileTraceList({
             const badge = resolveTopicRowBadge({
               outcome: row.outcome,
               labels: row.labels,
+              labelColors,
             });
             const summary = resolveTopicDisplaySummary({
               summary: row.summary,
