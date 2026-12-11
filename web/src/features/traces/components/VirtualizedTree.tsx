@@ -152,16 +152,10 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
   ]);
 
   return (
-    // `scrollbar-visible` is load-bearing, not decoration. Rows are `w-full`
-    // and carry their own background (selected, hover), so under an overlay
-    // scrollbar — which reserves no layout width, and is the default on macOS
-    // and in Chrome on macOS/Android/ChromeOS — they paint across the full
-    // scrollport width and chop the thumb into segments. Sizing
-    // `::-webkit-scrollbar` opts the scrollport out of overlay mode, so the
-    // bar takes layout width and rows stop short of it. There is no scrollbar
-    // DOM node to raise above instead, and `scrollbar-gutter: stable` is
-    // specified to do nothing for overlay scrollbars.
-    <div ref={parentRef} className="scrollbar-visible h-full overflow-y-auto">
+    // Rows are `w-full` and carry their own background (selected, hover), so
+    // they rely on the global scrollbar taking layout width (globals.css).
+    // Under an overlay scrollbar they would paint across the thumb.
+    <div ref={parentRef} className="h-full overflow-y-auto">
       <div
         style={{
           height: `${totalSize}px`,

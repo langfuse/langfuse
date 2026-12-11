@@ -3,11 +3,12 @@ import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
 } from "@/src/components/layouts/app-shell-chrome";
+import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+    <div className="@container flex h-full min-h-0 w-full flex-col overflow-hidden">
       {children}
     </div>
   );
@@ -33,9 +34,22 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
 }
 
 function SidebarPanelBody({ children }: { children: ReactNode }) {
+  const isCollapsed = useSidebarSurface() === "collapsed";
+
   return (
-    <div className="scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
-      {children}
+    <div
+      className={cn(
+        "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
+        // The icon rail has no width to give a scrollbar.
+        isCollapsed && "[scrollbar-width:none]",
+      )}
+    >
+      {/* Content is as wide as the panel, not the scrollport: the scrollbar
+          sits in the rows' right padding instead of narrowing them. The clip
+          keeps that extra width from scrolling sideways. */}
+      <div className="flex shrink-0 grow flex-col overflow-x-clip">
+        <div className="flex w-[100cqi] grow flex-col">{children}</div>
+      </div>
     </div>
   );
 }
