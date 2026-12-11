@@ -1,4 +1,5 @@
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useSession } from "next-auth/react";
+import { isReportsEnabled } from "@/src/features/feature-flags/utils";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -9,14 +10,14 @@ import { ConnectedReportReader } from "./components/ReportReader/ConnectedReport
 import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 
 export default function ReportDetailPage() {
-  const internal = useInternalFeaturesEnabled();
+  const { data: session } = useSession();
   const router = useRouter();
   const route = useReadyRouteParams(["projectId", "reportId"]);
   const { readPath } = useReadPath();
   if (!router.isReady || !route.ready || readPath === "unknown") {
     return <RouteParamsPendingFallback />;
   }
-  if (!internal)
+  if (!isReportsEnabled(session))
     return (
       <Page headerProps={{ title: "Reports" }}>
         <p>Reports unavailable.</p>

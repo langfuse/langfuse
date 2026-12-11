@@ -37,6 +37,7 @@ async function canUseReports(context: ServerContext) {
   if (!user) return false;
   return (
     user.featureFlags.includes("reports") &&
+    !user.featureFlags.includes(getFeaturePreviewOptOutFlag("reports")) &&
     hasInternalAccess({
       email: user.email,
       isExperimentalFeaturesEnabled:

@@ -1,4 +1,4 @@
-import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
+import { isReportsEnabled } from "@/src/features/feature-flags/utils";
 import {
   InvalidRequestError,
   LangfuseConflictError,
@@ -40,7 +40,7 @@ const viewInput = ref.extend({
 const project = protectedProjectProcedureWithoutTracing
   .input(projectInput)
   .use(({ ctx, next }) => {
-    if (!isInternalViewEnabled(ctx.session))
+    if (!isReportsEnabled(ctx.session))
       throw new TRPCError({ code: "FORBIDDEN" });
     return next();
   })

@@ -59,6 +59,7 @@ async function prepare() {
       },
     ],
   });
+  session.user.featureFlags.reports = true;
   const caller = appRouter.createCaller({
     ...createInnerTRPCContext({ session, headers: {} }),
     prisma,
@@ -131,9 +132,34 @@ it("validates required enums and numeric bounds across all report documents", as
   ).resolves.toMatchObject({ revision: 1 });
 });
 
+it("denies an owner access to existing reports without the Reports opt-in", async () => {
+  const { projectId, save, session } = await prepare();
+  const { reportId } = await save({ projectId, title: "Private", draft });
+  const disabled = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: {
+        ...session,
+        user: {
+          ...session.user,
+          featureFlags: { ...session.user.featureFlags, reports: false },
+        },
+      },
+      headers: {},
+    }),
+    prisma,
+  }).reports;
+
+  await expect(disabled.list({ projectId })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(disabled.view({ projectId, reportId })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+});
+
 it("keeps reports private from other users with the same project permissions", async () => {
   const { caller, projectId, save, session } = await prepare();
-  const { reportId, revision } = await save({
+  const { reportId } = await save({
     projectId,
     title: "Private",
     draft,
@@ -154,7 +180,7 @@ it("keeps reports private from other users with the same project permissions", a
   await expect(other.history(ref)).resolves.toEqual([]);
   await expect(other.view(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(other.draft(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(other.publish({ ...ref, revision })).rejects.toMatchObject({
+  await expect(other.validate(ref)).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
 });
