@@ -158,10 +158,20 @@ const GatewayVirtualModelHeaderListSchema = z
     }
   });
 
+const GatewayVirtualModelHeaderValueSchema = z
+  .object({
+    secret: z.boolean(),
+    value: z.string(),
+  })
+  .strict();
+export type GatewayVirtualModelHeaderValue = z.infer<
+  typeof GatewayVirtualModelHeaderValueSchema
+>;
+
 const GatewayVirtualModelHeaderConfigSchema = z
   .object({
     set: z
-      .record(z.string(), z.string())
+      .record(z.string(), GatewayVirtualModelHeaderValueSchema)
       .superRefine((headers, ctx) => {
         const entries = Object.entries(headers);
         if (entries.length > GATEWAY_VIRTUAL_MODEL_MAX_HEADERS) {
@@ -172,8 +182,16 @@ const GatewayVirtualModelHeaderConfigSchema = z
           return;
         }
         const seen = new Set<string>();
-        for (const [name, value] of entries) {
-          const error = getVirtualModelHeaderError({ name, value });
+        for (const [name, headerObj] of entries) {
+          const error = getVirtualModelHeaderError({
+            name,
+            // An empty value on a secret header is permitted on update so an
+            // existing encrypted secret can be preserved without re-entering it.
+            value:
+              headerObj.secret && headerObj.value === ""
+                ? undefined
+                : headerObj.value,
+          });
           if (error) {
             ctx.addIssue({ code: "custom", path: [name], message: error });
             continue;
@@ -235,17 +253,17 @@ export type GatewayVirtualModelConfig = z.infer<
   typeof GatewayVirtualModelConfigSchema
 >;
 
-export const GatewayVirtualModelStoredHeaderConfigSchema = z
+const GatewayVirtualModelStoredHeaderConfigSchema = z
   .object({
-    set: z.record(z.string(), z.string()).optional(),
+    set: z.record(z.string(), GatewayVirtualModelHeaderValueSchema).optional(),
     remove: z.array(z.string()).optional(),
   })
   .strict();
 
 /**
- * Lightweight structural schema for already-validated configs read from the
- * Redis `/resolve` cache and emitted on the `/resolve` v2 wire, avoiding
- * save-time `JSON.stringify` / `TextEncoder` / regex passes on the hot path.
+ * Lightweight structural schema for already-validated configs stored in DB/Redis
+ * (where secret header values hold encrypted ciphertext), avoiding save-time
+ * `JSON.stringify` / `TextEncoder` / regex passes on the hot path.
  */
 export const GatewayVirtualModelStoredConfigSchema = z
   .object({
@@ -258,6 +276,20 @@ export const GatewayVirtualModelStoredConfigSchema = z
     headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
   })
   .strict();
+
+export const GatewayVirtualModelStoredStepsSchema = z.array(
+  z.object({
+    strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
+    targets: z.array(
+      z.object({
+        connectionId: z.string(),
+        model: z.string(),
+        weight: z.number().int(),
+        config: GatewayVirtualModelStoredConfigSchema.optional(),
+      }),
+    ),
+  }),
+);
 
 export const GatewayVirtualModelStepStrategySchema = z.enum(
   GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,

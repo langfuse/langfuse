@@ -1643,7 +1643,13 @@ describe("GatewayResolveService", () => {
                       timeoutMs: 15_000,
                       retries: 1,
                       headers: {
-                        set: { "x-region": "eu" },
+                        set: {
+                          "x-region": { secret: false, value: "eu" },
+                          "x-secret-tag": {
+                            secret: true,
+                            value: realEncrypt("resolved-secret"),
+                          },
+                        },
                         remove: ["anthropic-beta"],
                       },
                     },
@@ -1665,7 +1671,10 @@ describe("GatewayResolveService", () => {
         timeout_ms: 15_000,
         retries: 1,
         headers: {
-          set: { "x-region": "eu" },
+          set: {
+            "x-region": "eu",
+            "x-secret-tag": "resolved-secret",
+          },
           remove: ["anthropic-beta"],
         },
       });

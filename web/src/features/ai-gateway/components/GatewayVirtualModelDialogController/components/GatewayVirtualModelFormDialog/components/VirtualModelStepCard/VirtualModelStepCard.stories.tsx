@@ -77,7 +77,14 @@ const bedrockFallbackDraft = {
     },
   ],
   headerRules: [
-    { id: "h1", op: "remove" as const, name: "anthropic-beta", value: "" },
+    {
+      id: "h1",
+      op: "remove" as const,
+      name: "anthropic-beta",
+      value: "",
+      secret: false,
+      hasStoredSecret: false,
+    },
   ],
 };
 

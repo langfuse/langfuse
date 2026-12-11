@@ -1,5 +1,13 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
+import { decrypt } from "@langfuse/shared/encryption";
 import { describe, expect, it, vi } from "vitest";
+
+const { auditLogMock } = vi.hoisted(() => ({
+  auditLogMock: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@/src/features/audit-logs/auditLog", () => ({
+  auditLog: auditLogMock,
+}));
 
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import {
@@ -203,7 +211,10 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       timeoutMs: 15_000,
       retries: 2,
       headers: {
-        set: { "anthropic-beta": "context-1m-2025-08-07" },
+        set: {
+          "anthropic-beta": { secret: false, value: "context-1m-2025-08-07" },
+          "x-tenant-token": { secret: true, value: "super-secret" },
+        },
         remove: ["x-legacy"],
       },
     });
@@ -235,7 +246,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     ]) {
       expect(
         GatewayVirtualModelConfigSchema.safeParse({
-          headers: { set: { [forbidden]: "x" } },
+          headers: { set: { [forbidden]: { secret: false, value: "x" } } },
         }).success,
       ).toBe(false);
       expect(
@@ -247,12 +258,19 @@ describe("virtual model schemas, API format compatibility, and access policy pat
 
     expect(
       GatewayVirtualModelConfigSchema.safeParse({
-        headers: { set: { "x-custom": "bad\r\nvalue" } },
+        headers: {
+          set: { "x-custom": { secret: false, value: "bad\r\nvalue" } },
+        },
       }).success,
     ).toBe(false);
     expect(
       GatewayVirtualModelConfigSchema.safeParse({
-        headers: { set: { "x-team": "a", "X-Team": "b" } },
+        headers: {
+          set: {
+            "x-team": { secret: false, value: "a" },
+            "X-Team": { secret: false, value: "b" },
+          },
+        },
       }).success,
     ).toBe(false);
 
@@ -292,14 +310,21 @@ describe("virtual model schemas, API format compatibility, and access policy pat
         dropParams: [" thinking ", "thinking", "output_config"],
         retries: 0,
         headers: {
-          set: { "Anthropic-Beta": "context-1m-2025-08-07" },
+          set: {
+            "Anthropic-Beta": {
+              secret: false,
+              value: "context-1m-2025-08-07",
+            },
+          },
           remove: [" X-Legacy ", "x-legacy"],
         },
       }),
     ).toEqual({
       dropParams: ["thinking", "output_config"],
       headers: {
-        set: { "anthropic-beta": "context-1m-2025-08-07" },
+        set: {
+          "anthropic-beta": { secret: false, value: "context-1m-2025-08-07" },
+        },
         remove: ["x-legacy"],
       },
     });
@@ -341,6 +366,216 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       message: expect.stringContaining(
         "Combined request configuration across all targets must be at most",
       ),
+    });
+  });
+
+  it("encrypts secret headers on write, redacts them on read/list, and only preserves them for the same destination", async () => {
+    let persistedSteps: unknown;
+    const now = new Date();
+    const prisma = {
+      gatewayVirtualModel: {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockImplementation(async ({ data }) => {
+          persistedSteps = data.steps;
+          return {
+            id: "vm-secret-1",
+            organizationId: data.organizationId,
+            slug: data.slug,
+            steps: data.steps,
+            createdBy: data.createdBy,
+            createdAt: now,
+            updatedAt: now,
+          };
+        }),
+        findFirst: vi.fn().mockImplementation(async () => ({
+          id: "vm-secret-1",
+          organizationId: "org-1",
+          slug: "with-secret-header",
+          steps: persistedSteps,
+          createdBy: "user-1",
+          createdAt: now,
+          updatedAt: now,
+        })),
+        update: vi.fn().mockImplementation(async ({ data }) => {
+          persistedSteps = data.steps;
+          return {
+            id: "vm-secret-1",
+            organizationId: "org-1",
+            slug: data.slug,
+            steps: data.steps,
+            createdBy: "user-1",
+            createdAt: now,
+            updatedAt: now,
+          };
+        }),
+        findMany: vi.fn().mockImplementation(async () => [
+          {
+            id: "vm-secret-1",
+            organizationId: "org-1",
+            slug: "with-secret-header",
+            steps: persistedSteps,
+            createdBy: "user-1",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]),
+      },
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "conn-openai",
+            name: "openai",
+            provider: "OPENAI",
+            status: "ENABLED",
+          },
+        ]),
+      },
+      auditLog: {
+        create: vi.fn().mockResolvedValue({}),
+      },
+    } as unknown as PrismaClient;
+
+    const service = new GatewayVirtualModelService(prisma);
+    const created = await service.create({
+      organizationId: "org-1",
+      slug: "with-secret-header",
+      steps: [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 100,
+              config: {
+                headers: {
+                  set: {
+                    "X-Secret-Tag": { secret: true, value: "top-secret-42" },
+                    "X-Plain-Tag": { secret: false, value: "visible" },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+      session: { user: { id: "user-1", role: "OWNER" } } as never,
+    });
+
+    // Audit log must never receive plaintext or ciphertext of secret headers.
+    expect(JSON.stringify(auditLogMock.mock.calls)).not.toContain(
+      "top-secret-42",
+    );
+
+    // Stored DB value is encrypted ciphertext, decrypting back to the plaintext.
+    const storedSet = (
+      persistedSteps as Array<{
+        targets: Array<{
+          config?: {
+            headers?: {
+              set?: Record<string, { secret: boolean; value: string }>;
+            };
+          };
+        }>;
+      }>
+    )[0]?.targets[0]?.config?.headers?.set;
+    expect(storedSet?.["x-secret-tag"]?.secret).toBe(true);
+    expect(storedSet?.["x-secret-tag"]?.value).not.toBe("top-secret-42");
+    expect(JSON.stringify(auditLogMock.mock.calls)).not.toContain(
+      storedSet!["x-secret-tag"]!.value,
+    );
+    expect(decrypt(storedSet!["x-secret-tag"]!.value)).toBe("top-secret-42");
+    expect(storedSet?.["x-plain-tag"]).toEqual({
+      secret: false,
+      value: "visible",
+    });
+
+    // Neither create nor list exposes plaintext or ciphertext.
+    expect(created.steps[0]?.targets[0]?.config?.headers?.set).toEqual({
+      "x-secret-tag": { secret: true, value: "" },
+      "x-plain-tag": { secret: false, value: "visible" },
+    });
+    const listed = await service.list({
+      organizationId: "org-1",
+      page: 0,
+      limit: 10,
+    });
+    expect(
+      listed.virtualModels[0]?.steps[0]?.targets[0]?.config?.headers?.set,
+    ).toEqual({
+      "x-secret-tag": { secret: true, value: "" },
+      "x-plain-tag": { secret: false, value: "visible" },
+    });
+
+    // Updating the same target with empty secret value preserves ciphertext.
+    const previousCiphertext = storedSet!["x-secret-tag"]!.value;
+    await service.update({
+      organizationId: "org-1",
+      id: "vm-secret-1",
+      slug: "with-secret-header",
+      steps: [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 100,
+              config: {
+                headers: {
+                  set: {
+                    "x-secret-tag": { secret: true, value: "" },
+                    "x-plain-tag": { secret: false, value: "updated" },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+      session: { user: { id: "user-1", role: "OWNER" } } as never,
+    });
+    const afterUpdateSet = (
+      persistedSteps as Array<{
+        targets: Array<{
+          config?: {
+            headers?: {
+              set?: Record<string, { secret: boolean; value: string }>;
+            };
+          };
+        }>;
+      }>
+    )[0]?.targets[0]?.config?.headers?.set;
+    expect(afterUpdateSet?.["x-secret-tag"]?.value).toBe(previousCiphertext);
+
+    // Repointing to a different model refuses to silently carry over the secret.
+    await expect(
+      service.update({
+        organizationId: "org-1",
+        id: "vm-secret-1",
+        slug: "with-secret-header",
+        steps: [
+          {
+            strategy: "weighted",
+            targets: [
+              {
+                connectionId: "conn-openai",
+                model: "gpt-4.1",
+                weight: 100,
+                config: {
+                  headers: {
+                    set: { "x-secret-tag": { secret: true, value: "" } },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        session: { user: { id: "user-1", role: "OWNER" } } as never,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: 'Secret header "x-secret-tag" requires a value',
     });
   });
 });

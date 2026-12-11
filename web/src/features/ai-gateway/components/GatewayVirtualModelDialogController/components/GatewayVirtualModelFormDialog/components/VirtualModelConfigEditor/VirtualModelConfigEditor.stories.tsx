@@ -78,8 +78,30 @@ export const HeadersOpen = meta.story({
     draft: {
       ...emptyVirtualModelConfigDraft(),
       headerRules: [
-        { id: "h1", op: "set", name: "x-team", value: "platform" },
-        { id: "h2", op: "remove", name: "anthropic-beta", value: "" },
+        {
+          id: "h1",
+          op: "set",
+          name: "x-team",
+          value: "platform",
+          secret: false,
+          hasStoredSecret: false,
+        },
+        {
+          id: "h2",
+          op: "set",
+          name: "x-org-secret",
+          value: "",
+          secret: true,
+          hasStoredSecret: true,
+        },
+        {
+          id: "h3",
+          op: "remove",
+          name: "anthropic-beta",
+          value: "",
+          secret: false,
+          hasStoredSecret: false,
+        },
       ],
     },
     errors: {},
@@ -102,7 +124,14 @@ export const WithValidationErrors = meta.story({
         },
       ],
       headerRules: [
-        { id: "h1", op: "set", name: "authorization", value: "Bearer x" },
+        {
+          id: "h1",
+          op: "set",
+          name: "authorization",
+          value: "Bearer x",
+          secret: false,
+          hasStoredSecret: false,
+        },
       ],
       timeoutMsText: "500",
     },

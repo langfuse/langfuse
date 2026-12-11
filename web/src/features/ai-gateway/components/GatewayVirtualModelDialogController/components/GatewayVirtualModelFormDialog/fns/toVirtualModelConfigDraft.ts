@@ -39,17 +39,21 @@ export function toVirtualModelConfigDraft(
   ];
 
   const headerRules: VirtualModelHeaderRuleDraft[] = [
-    ...Object.entries(config.headers?.set ?? {}).map(([name, value]) => ({
+    ...Object.entries(config.headers?.set ?? {}).map(([name, headerObj]) => ({
       id: nextId("hset"),
       op: "set" as const,
       name,
-      value,
+      value: headerObj.secret ? "" : headerObj.value,
+      secret: headerObj.secret,
+      hasStoredSecret: headerObj.secret,
     })),
     ...(config.headers?.remove ?? []).map((name) => ({
       id: nextId("hrem"),
       op: "remove" as const,
       name,
       value: "",
+      secret: false,
+      hasStoredSecret: false,
     })),
   ];
 

@@ -65,7 +65,7 @@ import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/type
 import {
   type GatewayVirtualModelConfig,
   type GatewayVirtualModelStepStrategy,
-  GatewayVirtualModelStepsSchema,
+  GatewayVirtualModelStoredStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 type GatewayVirtualModelResolvedTarget = {
@@ -722,7 +722,7 @@ function buildVirtualModelRouteSteps(
 function parseAndNormalizeVirtualModelSteps(
   raw: unknown,
 ): CachedVirtualModel["steps"] | undefined {
-  const steps = GatewayVirtualModelStepsSchema.safeParse(raw).data;
+  const steps = GatewayVirtualModelStoredStepsSchema.safeParse(raw).data;
   if (!steps) return undefined;
   return steps.map((step) => ({
     strategy: step.strategy,

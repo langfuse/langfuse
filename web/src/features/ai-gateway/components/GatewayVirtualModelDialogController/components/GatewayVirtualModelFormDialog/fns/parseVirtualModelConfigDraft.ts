@@ -5,6 +5,7 @@ import {
 import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
+  type GatewayVirtualModelHeaderValue,
   type GatewayVirtualModelJsonValue,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import type {
@@ -188,14 +189,16 @@ function parseOptionalInteger(
 function parseHeaderRules(
   rules: readonly VirtualModelHeaderRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
-): { set?: Record<string, string>; remove?: string[] } | undefined {
-  const setEntries: [string, string][] = [];
+):
+  | { set?: Record<string, GatewayVirtualModelHeaderValue>; remove?: string[] }
+  | undefined {
+  const setEntries: [string, GatewayVirtualModelHeaderValue][] = [];
   const seenSet = new Set<string>();
   const remove: string[] = [];
 
   for (const rule of rules) {
     const name = rule.name.trim();
-    if (!name && !rule.value) continue;
+    if (!name && !rule.value && !rule.hasStoredSecret) continue;
     if (!name) {
       if (!errors.headers) errors.headers = "Header name is required";
       continue;
@@ -206,8 +209,14 @@ function parseHeaderRules(
         if (!errors.headers) errors.headers = `Duplicate header name: ${name}`;
         continue;
       }
+      if (rule.secret && !rule.hasStoredSecret && rule.value.length === 0) {
+        if (!errors.headers) {
+          errors.headers = `Enter a secret value for ${name}`;
+        }
+        continue;
+      }
       seenSet.add(lower);
-      setEntries.push([name, rule.value]);
+      setEntries.push([name, { secret: rule.secret, value: rule.value }]);
     } else {
       remove.push(name);
     }

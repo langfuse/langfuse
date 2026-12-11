@@ -188,7 +188,12 @@ export const WithRequestConfiguration = meta.story({
                 timeoutMs: 30000,
                 retries: 1,
                 headers: {
-                  set: { "anthropic-beta": "context-1m-2025-08-07" },
+                  set: {
+                    "anthropic-beta": {
+                      secret: false,
+                      value: "context-1m-2025-08-07",
+                    },
+                  },
                 },
               },
             },

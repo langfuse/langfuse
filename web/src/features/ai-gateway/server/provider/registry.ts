@@ -30,7 +30,6 @@ import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gat
 import {
   GatewayVirtualModelStepStrategySchema,
   GatewayVirtualModelStoredConfigSchema,
-  GatewayVirtualModelStoredHeaderConfigSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
@@ -402,7 +401,13 @@ const GatewayResolveTargetRequestConfigSchema = z
     drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
     timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
     retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
-    headers: GatewayVirtualModelStoredHeaderConfigSchema.optional(),
+    headers: z
+      .object({
+        set: z.record(z.string(), z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type GatewayResolveTargetRequestConfig = z.infer<

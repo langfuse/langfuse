@@ -6,6 +6,8 @@ import {
   ChevronRight,
   ChevronUp,
   Hash,
+  Lock,
+  LockOpen,
   Minus,
   Plus,
   RotateCcw,
@@ -194,7 +196,7 @@ export function VirtualModelConfigEditor({
       <div className="bg-border h-px" />
       <SectionHeader
         title="Headers"
-        hint="Non-secret headers only. Auth, credential, framing, and Langfuse control headers are blocked."
+        hint="Lock a header to encrypt its value at rest. Auth, credential, framing, and Langfuse control headers are blocked."
         open={openSection === "headers"}
         onClick={handleToggleHeaders}
       />
@@ -582,15 +584,19 @@ function HeaderRulesSection({
     if (!canAdd) return;
     onChange([
       ...rules,
-      { id: crypto.randomUUID(), op: "set", name: "", value: "" },
+      {
+        id: crypto.randomUUID(),
+        op: "set",
+        name: "",
+        value: "",
+        secret: false,
+        hasStoredSecret: false,
+      },
     ]);
   };
 
   return (
     <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
-      <p className="text-muted-foreground text-xs">
-        Non-secret headers only — stored in plain text on the virtual model.
-      </p>
       {rules.map((rule) => (
         <HeaderRuleRow
           key={rule.id}
@@ -612,8 +618,17 @@ function HeaderRulesSection({
           />
         </div>
       ) : null}
+      <p className="text-muted-foreground text-xs">
+        Lock a header to store its value encrypted; it cannot be read back.
+      </p>
     </div>
   );
+}
+
+function headerValuePlaceholder(rule: VirtualModelHeaderRuleDraft): string {
+  if (!rule.secret) return "value";
+  if (rule.hasStoredSecret) return "Stored encrypted — leave blank to keep";
+  return "Secret value";
 }
 
 function HeaderRuleRow({
@@ -630,11 +645,23 @@ function HeaderRuleRow({
   };
 
   const handleNameChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onPatch(rule.id, { name: event.target.value });
+    onPatch(rule.id, { name: event.target.value, hasStoredSecret: false });
   };
 
   const handleValueChange = (event: ChangeEvent<HTMLInputElement>) => {
     onPatch(rule.id, { value: event.target.value });
+  };
+
+  const handleToggleSecret = () => {
+    if (rule.secret) {
+      onPatch(rule.id, {
+        secret: false,
+        hasStoredSecret: false,
+        value: rule.hasStoredSecret ? "" : rule.value,
+      });
+    } else {
+      onPatch(rule.id, { secret: true, hasStoredSecret: false });
+    }
   };
 
   const handleRemove = () => {
@@ -663,14 +690,29 @@ function HeaderRuleRow({
         />
       </div>
       {rule.op === "set" ? (
-        <div className="min-w-0 flex-1">
-          <Input
-            aria-label="Header value"
-            placeholder="value"
-            value={rule.value}
-            onChange={handleValueChange}
+        <>
+          <div className="min-w-0 flex-1">
+            <Input
+              aria-label="Header value"
+              type={rule.secret ? "password" : "text"}
+              placeholder={headerValuePlaceholder(rule)}
+              value={rule.value}
+              onChange={handleValueChange}
+            />
+          </div>
+          <IconButton
+            type="button"
+            icon={rule.secret ? Lock : LockOpen}
+            label={
+              rule.secret
+                ? "Secret: stored encrypted. Click to make plain"
+                : "Mark as secret"
+            }
+            variant={rule.secret ? "subtle" : "ghost"}
+            size="sm"
+            onClick={handleToggleSecret}
           />
-        </div>
+        </>
       ) : null}
       <IconButton
         type="button"

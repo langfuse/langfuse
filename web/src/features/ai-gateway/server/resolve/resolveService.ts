@@ -3,6 +3,7 @@ import type { GatewayIngestionMode } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  decryptSecretHeaders,
   instrumentAsync,
   logger,
 } from "@langfuse/shared/src/server";
@@ -553,6 +554,31 @@ function toWireTargetRequestConfig(
   config: GatewayVirtualModelConfig | undefined,
 ): GatewayResolveTargetRequestConfig | undefined {
   if (!config) return undefined;
+  let wireHeaders: GatewayResolveTargetRequestConfig["headers"];
+  if (config.headers) {
+    const decryptedSet = config.headers.set
+      ? decryptSecretHeaders(config.headers.set)
+      : undefined;
+    const flatSetEntries = decryptedSet
+      ? Object.entries(decryptedSet).map(
+          ([name, headerObj]) => [name, headerObj.value] as const,
+        )
+      : [];
+    const set =
+      flatSetEntries.length > 0
+        ? Object.fromEntries(flatSetEntries)
+        : undefined;
+    const remove =
+      config.headers.remove && config.headers.remove.length > 0
+        ? config.headers.remove
+        : undefined;
+    if (set || remove) {
+      wireHeaders = {
+        ...(set ? { set } : {}),
+        ...(remove ? { remove } : {}),
+      };
+    }
+  }
   const wire: GatewayResolveTargetRequestConfig = {
     ...(config.overrideParams
       ? { override_params: config.overrideParams }
@@ -562,7 +588,7 @@ function toWireTargetRequestConfig(
     ...(config.retries !== undefined && config.retries > 0
       ? { retries: config.retries }
       : {}),
-    ...(config.headers ? { headers: config.headers } : {}),
+    ...(wireHeaders ? { headers: wireHeaders } : {}),
   };
   return Object.keys(wire).length > 0 ? wire : undefined;
 }

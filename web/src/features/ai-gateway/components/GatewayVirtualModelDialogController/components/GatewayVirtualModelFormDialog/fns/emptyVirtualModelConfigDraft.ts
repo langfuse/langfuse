@@ -21,6 +21,8 @@ export type VirtualModelHeaderRuleDraft = {
   op: VirtualModelHeaderRuleOp;
   name: string;
   value: string;
+  secret: boolean;
+  hasStoredSecret: boolean;
 };
 
 export type VirtualModelConfigDraft = {
