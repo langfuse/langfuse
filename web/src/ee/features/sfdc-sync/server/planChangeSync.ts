@@ -38,7 +38,8 @@ const SFDC_LIVE_SYNC_STARTED_AT = new Date("2026-07-01T00:00:00Z");
  * push includes it as `clickhouseOrgId`. Stripe and unpaid orgs omit the
  * key, so Salesforce leaves an existing billing-org link untouched. A
  * downgrade does not clear the link: cancellation keeps the id, and the
- * next plan change sends it again.
+ * next plan change sends it again. A new id pushes even when the plan stays:
+ * an org moved from Stripe keeps its plan and gains the link at the switch.
  *
  * When an org created before the live sync leaves Hobby, its current members
  * are linked as well, since neither the live sync nor the backfill may ever
@@ -71,7 +72,13 @@ export async function syncOrgPlanChangeToSfdc(args: {
     return;
   }
   const planAfter = getSfdcResolvedPlan(parsedUpdated.data);
-  if (planBefore === planAfter) return;
+  const clickhouseOrgId = parsedUpdated.data.clickhouse?.organizationId;
+  if (
+    planBefore === planAfter &&
+    clickhouseOrgId === orgBeforeUpdate.cloudConfig?.clickhouse?.organizationId
+  ) {
+    return;
+  }
 
   const sfdcPlan = toSfdcPlan(planAfter);
   if (!sfdcPlan) return; // non-cloud plan — cannot happen on Cloud
@@ -88,7 +95,7 @@ export async function syncOrgPlanChangeToSfdc(args: {
       planAfter !== "cloud:hobby" ? billingCycleAnchor : undefined,
     // Present once checkout has stored a ClickHouse org. Absent for Stripe
     // and unpaid orgs, which must not send the key.
-    clickhouseOrgId: parsedUpdated.data.clickhouse?.organizationId,
+    clickhouseOrgId,
   });
 
   // Member bridges need the Account, so they wait for its 2xx. Not awaited:
