@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { prisma, Prisma } from "../../db";
+import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
   BUILT_IN_TOPIC_FACETS,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   resolveBuiltInTopicFacetUpdate,
   type TopicEmbeddingConfig,
   type TopicFacetBackfill,
@@ -13,7 +13,7 @@ import {
 } from "../../topics";
 import { redis } from "../redis/redis";
 import { getEnabledTopicsModels } from "./model-config";
-import { listTopicRules } from "./postgres";
+import { listTopicRules, serializeFacetOutputDefinition } from "./postgres";
 import { enqueueTopicFacetBackfill } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
 
@@ -205,7 +205,7 @@ export async function createBuiltInTopicFacetVersions(
         })
       )
         throw new InvalidRequestError(`${facet.name} is already up to date.`);
-      const latest = latestBuiltInTopicFacetVersion(entry);
+      const latest = latestReleasedBuiltInTopicFacetVersion(entry);
       // Numbered like the catalog, so a version compares across projects.
       const version = latest.version;
       await tx.evaluatorVersion.create({
@@ -213,9 +213,9 @@ export async function createBuiltInTopicFacetVersions(
           evaluatorId: facetId,
           version,
           prompt: latest.prompt,
-          outputDefinition: latest.outputDefinition as
-            | Prisma.InputJsonValue
-            | undefined,
+          outputDefinition: serializeFacetOutputDefinition(
+            latest.outputDefinition,
+          ),
         },
       });
       await tx.evaluator.update({
