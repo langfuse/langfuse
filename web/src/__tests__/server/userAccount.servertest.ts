@@ -4,7 +4,8 @@ import type { JWT } from "next-auth/jwt";
 import { randomUUID } from "crypto";
 
 import type { Plan } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, Role } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
@@ -268,6 +269,153 @@ describe("userAccountRouter.delete", () => {
       token: { email, sub: replacement.id, loginAt: replacementLoginAt },
     });
     expect(fresh.user?.id).toBe(replacement.id);
+  });
+});
+
+describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
+  const originalEnv = {
+    NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+    LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+    LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN:
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN,
+    LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS:
+      env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+  };
+
+  afterEach(() => {
+    Object.assign(env, originalEnv);
+  });
+
+  it("gates Cloud toggle and migration UI on LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS and allows one-way recovery", async () => {
+    const { caller, userId, orgId, projectId, email, session } =
+      await createCaller();
+    await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: Role.OWNER,
+    });
+
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "US",
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
+      LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true",
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [],
+    });
+
+    const sessionCallback = await getSessionCallback();
+    const loginAt = (await getSessionLoginAt(email, prisma)).getTime();
+
+    // Non-exempt Cloud user: migration UI and toggle are off, and DB v4BetaEnabled is not overridden.
+    const nonExemptSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(nonExemptSession.user?.v4UpgradeUiAvailable).toBe(false);
+    expect(nonExemptSession.user?.canToggleV4).toBe(false);
+    expect(nonExemptSession.user?.v4BetaEnabled).toBe(false);
+
+    // One-way recovery (false -> true) succeeds, then opting back out (true -> false) is blocked.
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: true }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
+    expect(
+      (
+        await prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { v4BetaEnabled: true },
+        })
+      ).v4BetaEnabled,
+    ).toBe(true);
+
+    // Exempt Cloud user: migration UI and toggle are enabled, and opting out persists.
+    Object.assign(env, {
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [projectId],
+    });
+    const exemptSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(exemptSession.user?.v4UpgradeUiAvailable).toBe(true);
+    expect(exemptSession.user?.canToggleV4).toBe(true);
+
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: false,
+      canToggleV4: true,
+    });
+    expect(
+      (
+        await prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { v4BetaEnabled: true },
+        })
+      ).v4BetaEnabled,
+    ).toBe(false);
+  });
+
+  it("preserves self-hosted dual toggling and locks self-hosted events_only to v4", async () => {
+    const { caller, userId, orgId, email, session } = await createCaller();
+    await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: Role.OWNER,
+    });
+
+    const sessionCallback = await getSessionCallback();
+    const loginAt = (await getSessionLoginAt(email, prisma)).getTime();
+
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
+      LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true",
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [],
+    });
+
+    const dualSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(dualSession.user?.v4UpgradeUiAvailable).toBe(true);
+    expect(dualSession.user?.canToggleV4).toBe(true);
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: true }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: true,
+    });
+
+    Object.assign(env, {
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+    });
+
+    const eventsOnlySession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(eventsOnlySession.user?.v4UpgradeUiAvailable).toBe(false);
+    expect(eventsOnlySession.user?.canToggleV4).toBe(false);
+    expect(eventsOnlySession.user?.v4BetaEnabled).toBe(true);
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
   });
 });
 

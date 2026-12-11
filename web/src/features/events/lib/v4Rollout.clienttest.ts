@@ -1,41 +1,69 @@
 // @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { canToggleV4, isV4UpgradeUiAvailable } from "./v4Rollout";
+import {
+  canToggleV4,
+  hasV4CutoffExemptProject,
+  isV4UpgradeUiAvailable,
+} from "./v4Rollout";
+
+describe("hasV4CutoffExemptProject", () => {
+  it("returns true only when at least one project id is exempt", () => {
+    expect(
+      hasV4CutoffExemptProject(["proj-a", "proj-b"], ["proj-b", "proj-c"]),
+    ).toBe(true);
+    expect(hasV4CutoffExemptProject(["proj-a"], ["proj-b"])).toBe(false);
+    expect(hasV4CutoffExemptProject([], ["proj-b"])).toBe(false);
+    expect(hasV4CutoffExemptProject(["proj-a"], [])).toBe(false);
+  });
+});
 
 describe("canToggleV4", () => {
-  const originalRegion = process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const toggleAllowed = (
+    isLangfuseCloud: boolean,
+    v4WriteMode: "legacy" | "dual" | "events_only",
+    {
+      allowPreviewOptIn = false,
+      hasExemptProject = false,
+    }: { allowPreviewOptIn?: boolean; hasExemptProject?: boolean } = {},
+  ) =>
+    canToggleV4({
+      isLangfuseCloud,
+      v4WriteMode,
+      dualPreviewAvailable: isLangfuseCloud || allowPreviewOptIn,
+      hasExemptProject,
+    });
 
-  // A user/org created after the rollout date is auto-enabled, so the toggle
-  // is hidden for them under the normal date-based rollout.
-  const postRolloutContext = {
-    organizations: [
-      { id: "org-new", createdAt: new Date("2026-05-01T00:00:00.000Z") },
-    ],
-  };
-
-  beforeEach(() => {
-    // Force a non-DEV cloud region so the DEV short-circuit does not apply.
-    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
+  it("allows toggling on Cloud dual only for users with a cutoff-exempt project", () => {
+    expect(toggleAllowed(true, "dual", { hasExemptProject: false })).toBe(
+      false,
+    );
+    expect(toggleAllowed(true, "dual", { hasExemptProject: true })).toBe(true);
   });
 
-  afterEach(() => {
-    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+  it("blocks toggling on Cloud events_only and legacy even for exempt users", () => {
+    expect(toggleAllowed(true, "events_only", { hasExemptProject: true })).toBe(
+      false,
+    );
+    expect(toggleAllowed(true, "legacy", { hasExemptProject: true })).toBe(
+      false,
+    );
   });
 
-  it("hides the toggle for a new (auto-enabled) user", () => {
-    expect(canToggleV4(postRolloutContext)).toBe(false);
-  });
-
-  it("shows the toggle for a user whose organization predates the rollout", () => {
+  it("preserves self-hosted dual opt-in and disables toggling on legacy and events_only", () => {
+    expect(toggleAllowed(false, "dual", { allowPreviewOptIn: true })).toBe(
+      true,
+    );
+    expect(toggleAllowed(false, "dual", { allowPreviewOptIn: false })).toBe(
+      false,
+    );
     expect(
-      canToggleV4({
-        organizations: [
-          { id: "org-old", createdAt: new Date("2020-01-01T00:00:00.000Z") },
-        ],
-      }),
-    ).toBe(true);
+      toggleAllowed(false, "events_only", { allowPreviewOptIn: true }),
+    ).toBe(false);
+    expect(toggleAllowed(false, "legacy", { allowPreviewOptIn: true })).toBe(
+      false,
+    );
   });
 });
 
@@ -45,38 +73,59 @@ describe("isV4UpgradeUiAvailable", () => {
   const availability = (
     isLangfuseCloud: boolean,
     v4WriteMode: "legacy" | "dual" | "events_only",
-    allowPreviewOptIn = false,
+    {
+      allowPreviewOptIn = false,
+      hasExemptProject = false,
+    }: { allowPreviewOptIn?: boolean; hasExemptProject?: boolean } = {},
   ) =>
     isV4UpgradeUiAvailable({
       isLangfuseCloud,
       v4WriteMode,
       dualPreviewAvailable: isLangfuseCloud || allowPreviewOptIn,
+      hasExemptProject,
     });
 
-  it("is on for Langfuse Cloud on dual and events_only", () => {
-    expect(availability(true, "dual")).toBe(true);
-    expect(availability(true, "events_only")).toBe(true);
+  it("is on for Langfuse Cloud dual and events_only only when a project is exempt", () => {
+    expect(availability(true, "dual", { hasExemptProject: false })).toBe(false);
+    expect(availability(true, "dual", { hasExemptProject: true })).toBe(true);
+    expect(availability(true, "events_only", { hasExemptProject: false })).toBe(
+      false,
+    );
+    expect(availability(true, "events_only", { hasExemptProject: true })).toBe(
+      true,
+    );
   });
 
   it("is on for a self-hosted dual deployment that allows the preview opt-in", () => {
-    expect(availability(false, "dual", true)).toBe(true);
+    expect(availability(false, "dual", { allowPreviewOptIn: true })).toBe(true);
   });
 
   it("is off for a self-hosted dual deployment without the preview opt-in", () => {
     // Nobody on the deployment can move onto the v4 read path, so every call to
     // action in the migration UI would be a dead end.
-    expect(availability(false, "dual", false)).toBe(false);
+    expect(availability(false, "dual", { allowPreviewOptIn: false })).toBe(
+      false,
+    );
   });
 
   it("is off for a self-hosted events_only deployment", () => {
     // The migration is already over: legacy API routes 404, legacy evaluators
     // are hidden and the legacy analytics integrations are no-ops.
-    expect(availability(false, "events_only", true)).toBe(false);
+    expect(
+      availability(false, "events_only", {
+        allowPreviewOptIn: true,
+        hasExemptProject: true,
+      }),
+    ).toBe(false);
   });
 
-  it("is off on legacy regardless of deployment or opt-in", () => {
+  it("is off on legacy regardless of deployment, opt-in, or exemption", () => {
     // The events tables the migration surfaces read are not written.
-    expect(availability(true, "legacy")).toBe(false);
-    expect(availability(false, "legacy", true)).toBe(false);
+    expect(availability(true, "legacy", { hasExemptProject: true })).toBe(
+      false,
+    );
+    expect(availability(false, "legacy", { allowPreviewOptIn: true })).toBe(
+      false,
+    );
   });
 });

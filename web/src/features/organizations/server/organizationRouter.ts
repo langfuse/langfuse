@@ -18,7 +18,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { isCloudBillingEnabled } from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { resolveBillingService } from "@/src/ee/features/billing/server/resolveBillingService";
-import { shouldAutoEnableV4 } from "@/src/features/events/lib/v4Rollout";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { featurePreviewFlags } from "@/src/features/feature-flags/available-flags";
@@ -189,41 +188,18 @@ export const organizationsRouter = createTRPCRouter({
             env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
           );
 
-          if (isCloudDeployment) {
+          if (
+            isCloudDeployment ||
+            env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only"
+          ) {
             const userRolloutState = await tx.user.findUnique({
               where: { id: ctx.session.user.id },
               select: {
-                createdAt: true,
                 v4BetaEnabled: true,
-                organizationMemberships: {
-                  select: {
-                    organization: {
-                      select: {
-                        id: true,
-                        createdAt: true,
-                      },
-                    },
-                  },
-                },
               },
             });
 
-            if (
-              userRolloutState &&
-              !userRolloutState.v4BetaEnabled &&
-              shouldAutoEnableV4({
-                userCreatedAt: userRolloutState.createdAt,
-                organizations: userRolloutState.organizationMemberships.map(
-                  (membership) => ({
-                    id: membership.organization.id,
-                    createdAt: membership.organization.createdAt,
-                  }),
-                ),
-                excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-                  ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-                  : [],
-              })
-            ) {
+            if (userRolloutState && !userRolloutState.v4BetaEnabled) {
               // This path is both the normal first-org initialization and a
               // recovery path if signup-side initialization failed earlier.
               await tx.user.update({
