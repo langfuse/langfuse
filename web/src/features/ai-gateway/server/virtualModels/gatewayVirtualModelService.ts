@@ -7,6 +7,7 @@ import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+  GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES,
   GATEWAY_VIRTUAL_MODEL_NAMESPACE,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
@@ -36,6 +37,7 @@ import {
 } from "./gatewayVirtualModelRepository";
 
 const DUPLICATE_SLUG_MESSAGE = "A virtual model with this slug already exists";
+const utf8Encoder = new TextEncoder();
 
 type ConnectionLookup = Map<
   string,
@@ -324,6 +326,7 @@ export class GatewayVirtualModelService {
     virtualModelConfig: GatewayVirtualModelConfig | undefined,
     steps: GatewayVirtualModelStep[],
   ) {
+    let totalEffectiveBytes = 0;
     for (const step of steps) {
       for (const target of step.targets) {
         const effective = GatewayVirtualModelService.mergeConfig(
@@ -336,6 +339,17 @@ export class GatewayVirtualModelService {
           throw new InvalidRequestError(
             parsed.error.issues[0]?.message ??
               "Combined virtual model and target configuration exceeds limits",
+          );
+        }
+        totalEffectiveBytes += utf8Encoder.encode(
+          JSON.stringify(effective),
+        ).byteLength;
+        if (
+          totalEffectiveBytes >
+          GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES
+        ) {
+          throw new InvalidRequestError(
+            `Combined request configuration across all targets must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES} bytes`,
           );
         }
       }

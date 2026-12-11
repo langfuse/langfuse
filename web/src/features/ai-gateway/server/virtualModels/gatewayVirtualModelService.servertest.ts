@@ -329,4 +329,36 @@ describe("virtual model schemas, API format compatibility, and access policy pat
       },
     });
   });
+
+  it("rejects saving a virtual model whose combined effective target configs exceed the aggregate size cap", async () => {
+    const prisma = {
+      gatewayVirtualModel: { count: vi.fn().mockResolvedValue(0) },
+      gatewayAiConnection: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaClient;
+
+    // 14 KB virtual-model defaultParams repeated across 10 targets = ~140 KB > 128 KiB cap.
+    const largeValue = "a".repeat(14_000);
+    const steps = Array.from({ length: 5 }, () => ({
+      strategy: "weighted" as const,
+      targets: [
+        { connectionId: "conn-1", model: "gpt-5", weight: 50 },
+        { connectionId: "conn-2", model: "gpt-4.1", weight: 50 },
+      ],
+    }));
+
+    await expect(
+      new GatewayVirtualModelService(prisma).create({
+        organizationId: "org-1",
+        slug: "oversized-config",
+        steps,
+        config: { defaultParams: { big: largeValue } },
+        session: { user: { id: "user-1" } } as never,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: expect.stringContaining(
+        "Combined request configuration across all targets must be at most",
+      ),
+    });
+  });
 });

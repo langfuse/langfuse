@@ -2249,3 +2249,52 @@ async fn virtual_model_v3_streaming_ttft_timeout_fails_over_while_final_attempt_
     assert!(text.contains("hello from fallback"), "got {text}");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn virtual_model_v3_last_target_with_retries_returns_upstream_429_when_retry_exceeds_deadline()
+ {
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let upstream = FakeServer::start(|request| async move {
+        let _ = to_bytes(request.into_body(), 4096).await.unwrap();
+        Response::builder()
+            .status(StatusCode::TOO_MANY_REQUESTS)
+            .header("retry-after", "5")
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"error":"rate_limited"}"#))
+            .unwrap()
+    })
+    .await;
+
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::OpenAiResponses,
+        json!([openai_v3_step(
+            "conn-1",
+            "gpt-5",
+            Some(json!({ "retries": 2 })),
+        )]),
+    )
+    .await;
+
+    // Execution deadline is 2s, shorter than the 5s Retry-After delay, so no
+    // retry fits; the caller must receive the upstream 429, never a 503 config error.
+    let limits = ProviderLimits {
+        execution: ExecutionLimits {
+            max_execution_time: Duration::from_secs(2),
+            ..ExecutionLimits::default()
+        },
+    };
+    let relay = ProviderTransport::for_test(format!("{}/v1", upstream.url), limits);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(body.as_ref(), br#"{"error":"rate_limited"}"#);
+}

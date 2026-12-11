@@ -14,6 +14,12 @@ export const GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS: ReadonlySet<string> =
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAMS = 32;
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH = 128;
 export const GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES = 16 * 1024;
+/**
+ * Caps total serialized effective per-target config bytes across all steps so
+ * `/resolve` v3 stays well under the Rust gateway's 256 KiB response limit
+ * with headroom for connections, pricing, guardrails, and attribution.
+ */
+export const GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES = 128 * 1024;
 export const GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS = 32;
 export const GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH = 128;
 export const GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN =

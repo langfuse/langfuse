@@ -143,6 +143,7 @@ pub(super) async fn forward(
         .then(|| headers.clone());
     let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
+        cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
         caller_headers,
@@ -390,6 +391,7 @@ struct PreparedDestination {
 /// without copying the body and sign `SigV4` payloads right before each send.
 struct ForwardAttempts {
     destinations: DestinationClients,
+    cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
     caller_headers: Option<HeaderMap>,
@@ -401,10 +403,56 @@ struct ForwardAttempts {
 }
 
 impl ForwardAttempts {
+    /// Computes the edited JSON body once per candidate on the CPU pool when
+    /// `request_config` has parameter edits, so large bodies stay off async
+    /// workers and same-target retries reuse the result. Returns `Ok(None)`
+    /// for targets with no edits so they stay on the zero-copy fast path.
+    async fn prepare_edited_body(
+        &self,
+        context: &ResolvedRequestContext,
+        connection: &ProviderConnection,
+        request_config: Option<&TargetRequestConfig>,
+    ) -> Result<Option<Bytes>, ProviderError> {
+        let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
+            return Ok(None);
+        };
+        let model_bytes = Bytes::from(
+            serde_json::to_vec(connection.provider_model())
+                .map_err(|_| ProviderError::Configuration)?,
+        );
+        let assembled_len = self
+            .body_prefix
+            .len()
+            .checked_add(model_bytes.len())
+            .and_then(|len| len.checked_add(self.body_suffix.len()))
+            .ok_or(ProviderError::Configuration)?;
+        let prefix = self.body_prefix.clone();
+        let suffix = self.body_suffix.clone();
+        let owned_config = config.clone();
+        let edited = self
+            .cpu
+            .run(
+                CpuJob::ParseRequest,
+                CpuClass::for_context(context),
+                assembled_len,
+                move || {
+                    let mut assembled = Vec::with_capacity(assembled_len);
+                    assembled.extend_from_slice(&prefix);
+                    assembled.extend_from_slice(&model_bytes);
+                    assembled.extend_from_slice(&suffix);
+                    request_params::apply_param_edits(&assembled, &owned_config)
+                },
+            )
+            .await
+            .ok_or(ProviderError::Configuration)??;
+        Ok(Some(edited))
+    }
+
     fn build_request(
         &mut self,
         connection: &ProviderConnection,
         request_config: Option<&TargetRequestConfig>,
+        edited_body: Option<&Bytes>,
         consume_base_headers: bool,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
         let (client, url, extra_headers) = if let Some(prepared) = self.pre_resolved_direct.take() {
@@ -414,10 +462,6 @@ impl ForwardAttempts {
             let extra_headers = extra_connection_headers(connection)?;
             (client.clone(), url, extra_headers)
         };
-        let model_bytes = Bytes::from(
-            serde_json::to_vec(connection.provider_model())
-                .map_err(|_| ProviderError::Configuration)?,
-        );
 
         let mut upstream_headers = if consume_base_headers {
             std::mem::take(&mut self.base_headers)
@@ -444,27 +488,20 @@ impl ForwardAttempts {
             HeaderValue::from_static("identity"),
         );
 
-        if let Some(config) = request_config.filter(|config| config.has_param_edits()) {
-            let assembled_len = self
-                .body_prefix
-                .len()
-                .checked_add(model_bytes.len())
-                .and_then(|len| len.checked_add(self.body_suffix.len()))
-                .ok_or(ProviderError::Configuration)?;
-            let mut assembled = Vec::with_capacity(assembled_len);
-            assembled.extend_from_slice(&self.body_prefix);
-            assembled.extend_from_slice(&model_bytes);
-            assembled.extend_from_slice(&self.body_suffix);
-            let mutated = request_params::apply_param_edits(&assembled, config)?;
+        if let Some(mutated) = edited_body {
             upstream_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(mutated.len()));
             apply_connection_auth(&mut upstream_headers, &url, &[mutated.as_ref()], connection)?;
             return Ok(client
                 .post(url)
                 .with_extension(DisableOtelPropagation)
                 .headers(upstream_headers)
-                .body(reqwest::Body::from(mutated)));
+                .body(reqwest::Body::from(mutated.clone())));
         }
 
+        let model_bytes = Bytes::from(
+            serde_json::to_vec(connection.provider_model())
+                .map_err(|_| ProviderError::Configuration)?,
+        );
         let content_length = self
             .body_prefix
             .len()
@@ -526,7 +563,7 @@ enum AttemptOutcome {
         prefix: Vec<Bytes>,
     },
     RetrySameTarget {
-        retry_after_ms: Option<u64>,
+        delay: Duration,
     },
     NextCandidate,
     Fatal(ProviderError),
@@ -545,17 +582,33 @@ async fn send_attempts(
     while let Some((candidate, is_last_candidate)) =
         attempts.candidates.next_candidate(&execution.context)
     {
-        let max_retries = usize::from(
+        let Some((connection, _, request_config)) =
             resolve_candidate(&execution.context, candidate)
-                .and_then(|(_, _, config)| config.and_then(|c| c.retries))
-                .unwrap_or(0),
-        );
+        else {
+            continue;
+        };
+        let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
+        let edited_body = match attempts
+            .prepare_edited_body(&execution.context, connection, request_config)
+            .await
+        {
+            Ok(body) => body,
+            Err(error) => {
+                last_prepare_error = Some(error);
+                if !is_last_candidate {
+                    continue;
+                }
+                return Err((
+                    error,
+                    Box::new(current_attempt_meta(last_upstream, &execution)),
+                ));
+            }
+        };
 
         for retry_index in 0..=max_retries {
             let index = attempt_index;
             attempt_index += 1;
             let has_next_retry = retry_index < max_retries;
-            let has_next_attempt = !is_last_candidate || has_next_retry;
 
             // Never start a fresh retry/fallback call after the caller hung up;
             // an attempt already in flight still finishes via `Handoff` for spend billing.
@@ -570,10 +623,12 @@ async fn send_attempts(
                 &mut execution,
                 &mut attempts,
                 candidate,
+                edited_body.as_ref(),
                 index,
+                retry_index,
                 has_next_retry,
-                has_next_attempt,
                 is_last_candidate,
+                disconnected.as_ref(),
                 &mut last_prepare_error,
                 &mut last_upstream,
             )
@@ -591,18 +646,10 @@ async fn send_attempts(
                         meta,
                     ));
                 }
-                AttemptOutcome::RetrySameTarget { retry_after_ms } => {
-                    if wait_for_retry(
-                        retry_index,
-                        retry_after_ms,
-                        execution.permit.deadline,
-                        disconnected.as_ref(),
-                    )
-                    .await
-                    {
-                        continue;
+                AttemptOutcome::RetrySameTarget { delay } => {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
                     }
-                    break;
                 }
                 AttemptOutcome::NextCandidate => break,
                 AttemptOutcome::Fatal(error) => {
@@ -627,10 +674,12 @@ async fn execute_single_attempt(
     execution: &mut InFlight,
     attempts: &mut ForwardAttempts,
     candidate: CandidateTarget,
+    edited_body: Option<&Bytes>,
     attempt_index: usize,
+    retry_index: usize,
     has_next_retry: bool,
-    has_next_attempt: bool,
     is_last_candidate: bool,
+    disconnected: Option<&Arc<AtomicBool>>,
     last_prepare_error: &mut Option<ProviderError>,
     last_upstream: &mut Option<UpstreamTarget>,
 ) -> AttemptOutcome {
@@ -639,17 +688,19 @@ async fn execute_single_attempt(
     else {
         return AttemptOutcome::NextCandidate;
     };
-    let upstream = match attempts.build_request(connection, request_config, !has_next_attempt) {
-        Ok(upstream) => upstream,
-        Err(error) => {
-            *last_prepare_error = Some(error);
-            return if is_last_candidate {
-                AttemptOutcome::Fatal(error)
-            } else {
-                AttemptOutcome::NextCandidate
-            };
-        }
-    };
+    let has_next_attempt = !is_last_candidate || has_next_retry;
+    let upstream =
+        match attempts.build_request(connection, request_config, edited_body, !has_next_attempt) {
+            Ok(upstream) => upstream,
+            Err(error) => {
+                *last_prepare_error = Some(error);
+                return if is_last_candidate {
+                    AttemptOutcome::Fatal(error)
+                } else {
+                    AttemptOutcome::NextCandidate
+                };
+            }
+        };
     match candidate {
         CandidateTarget::Direct => {
             execution
@@ -697,8 +748,11 @@ async fn execute_single_attempt(
                 response,
                 fallback_status_codes,
                 ttft_deadline,
+                retry_index,
                 has_next_retry,
-                has_next_attempt,
+                is_last_candidate,
+                execution.permit.deadline,
+                disconnected,
             )
             .await
         }
@@ -708,17 +762,18 @@ async fn execute_single_attempt(
             } else {
                 RelayOutcome::TransportError
             };
-            if has_next_attempt && Instant::now() < execution.permit.deadline {
+            if let Some(next) = next_after_failure(
+                retry_index,
+                None,
+                has_next_retry,
+                is_last_candidate,
+                execution.permit.deadline,
+                disconnected,
+            ) {
                 execution
                     .capture
                     .emit_failed_attempt(outcome, None, None, None);
-                return if has_next_retry {
-                    AttemptOutcome::RetrySameTarget {
-                        retry_after_ms: None,
-                    }
-                } else {
-                    AttemptOutcome::NextCandidate
-                };
+                return next;
             }
             execution.capture.finish(outcome);
             AttemptOutcome::Fatal(error)
@@ -726,33 +781,40 @@ async fn execute_single_attempt(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "evaluates status fallback, TTFT gate, and retry/fallback scheduling on an upstream response"
+)]
 async fn handle_attempt_response(
     execution_capture: &mut capture::ExecutionCapture,
     api_format: ApiFormat,
     response: reqwest::Response,
     fallback_status_codes: Option<&[u16]>,
     ttft_deadline: Option<Instant>,
+    retry_index: usize,
     has_next_retry: bool,
-    has_next_attempt: bool,
+    is_last_candidate: bool,
+    deadline: Instant,
+    disconnected: Option<&Arc<AtomicBool>>,
 ) -> AttemptOutcome {
-    if has_next_attempt
-        && routing_policy::should_fallback_status_for_target(
-            response.status(),
-            fallback_status_codes,
-        )
-    {
+    if routing_policy::should_fallback_status_for_target(response.status(), fallback_status_codes) {
         let retry_after_ms = capture::retry_after_ms(response.headers());
-        execution_capture.emit_failed_attempt(
-            RelayOutcome::Eof,
-            Some(response.status().as_u16()),
-            Some(response.headers()),
-            None,
-        );
-        return if has_next_retry {
-            AttemptOutcome::RetrySameTarget { retry_after_ms }
-        } else {
-            AttemptOutcome::NextCandidate
-        };
+        if let Some(next) = next_after_failure(
+            retry_index,
+            retry_after_ms,
+            has_next_retry,
+            is_last_candidate,
+            deadline,
+            disconnected,
+        ) {
+            execution_capture.emit_failed_attempt(
+                RelayOutcome::Eof,
+                Some(response.status().as_u16()),
+                Some(response.headers()),
+                None,
+            );
+            return next;
+        }
     }
 
     if let Some(ttft_deadline) = ttft_deadline
@@ -764,25 +826,36 @@ async fn handle_attempt_response(
         return match await_first_token(response, api_format, ttft_deadline).await {
             Ok((response, prefix)) => AttemptOutcome::Done { response, prefix },
             Err(ttft_error) => {
-                let (outcome, reason) = match ttft_error {
-                    TtftWaitError::Timeout => (RelayOutcome::Timeout, "attempt_ttft_timeout"),
-                    TtftWaitError::Transport => {
-                        (RelayOutcome::TransportError, "attempt_transport_error")
-                    }
+                let (outcome, reason, provider_error) = match ttft_error {
+                    TtftWaitError::Timeout => (
+                        RelayOutcome::Timeout,
+                        "attempt_ttft_timeout",
+                        ProviderError::Timeout,
+                    ),
+                    TtftWaitError::Transport => (
+                        RelayOutcome::TransportError,
+                        "attempt_transport_error",
+                        ProviderError::Transport,
+                    ),
                 };
-                execution_capture.emit_failed_attempt(
-                    outcome,
-                    Some(status_code),
-                    Some(&response_headers),
-                    Some(reason),
-                );
-                if has_next_retry {
-                    AttemptOutcome::RetrySameTarget {
-                        retry_after_ms: None,
-                    }
-                } else {
-                    AttemptOutcome::NextCandidate
+                if let Some(next) = next_after_failure(
+                    retry_index,
+                    None,
+                    has_next_retry,
+                    is_last_candidate,
+                    deadline,
+                    disconnected,
+                ) {
+                    execution_capture.emit_failed_attempt(
+                        outcome,
+                        Some(status_code),
+                        Some(&response_headers),
+                        Some(reason),
+                    );
+                    return next;
                 }
+                execution_capture.finish(outcome);
+                AttemptOutcome::Fatal(provider_error)
             }
         };
     }
@@ -804,24 +877,32 @@ fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Durat
     Duration::from_millis(delay_ms)
 }
 
-async fn wait_for_retry(
+/// Decides whether another retry or fallback step can actually run before
+/// dropping the current response or error. Returning `None` keeps the final
+/// upstream response (or finishes capture with the real transport/timeout
+/// error) instead of falling through to `ProviderError::Configuration`.
+fn next_after_failure(
     retry_index: usize,
     retry_after_ms: Option<u64>,
+    has_next_retry: bool,
+    is_last_candidate: bool,
     deadline: Instant,
     disconnected: Option<&Arc<AtomicBool>>,
-) -> bool {
+) -> Option<AttemptOutcome> {
     if is_disconnected(disconnected) {
-        return false;
+        return None;
     }
-    let delay = compute_retry_delay(retry_index, retry_after_ms);
     let now = Instant::now();
-    if now.checked_add(delay).is_none_or(|wake| wake >= deadline) {
-        return false;
+    if has_next_retry {
+        let delay = compute_retry_delay(retry_index, retry_after_ms);
+        if now.checked_add(delay).is_some_and(|wake| wake < deadline) {
+            return Some(AttemptOutcome::RetrySameTarget { delay });
+        }
     }
-    if !delay.is_zero() {
-        tokio::time::sleep(delay).await;
+    if !is_last_candidate && now < deadline {
+        return Some(AttemptOutcome::NextCandidate);
     }
-    !is_disconnected(disconnected)
+    None
 }
 
 fn is_sse_response(headers: &HeaderMap) -> bool {

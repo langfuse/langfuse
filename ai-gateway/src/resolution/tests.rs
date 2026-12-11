@@ -2366,6 +2366,70 @@ fn decodes_v3_request_config_and_rejects_request_config_on_v2() {
 }
 
 #[test]
+fn drops_invalid_fallback_connection_without_rejecting_healthy_primary() {
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "version": 3,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "user_id": "user-1",
+            "key_metadata": {},
+            "provider_connection_id": "connection-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": NOW + 300
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": {
+                        "id": "connection-1",
+                        "name": "Primary OpenAI",
+                        "provider": "openai",
+                        "provider_model": "gpt-5",
+                        "api_format": "openai.responses",
+                        "base_url": "https://api.openai.com/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "private-provider-token" }
+                    },
+                    "pricing": null,
+                    "weight": 100
+                }]
+            },
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": {
+                        "id": "connection-bad",
+                        "name": "Broken Fallback",
+                        "provider": "openai",
+                        "provider_model": "gpt-4.1",
+                        "api_format": "openai.responses",
+                        "base_url": "ftp://invalid-scheme.example/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "sk-bad" }
+                    },
+                    "pricing": null,
+                    "weight": 100
+                }]
+            }
+        ]
+    }))
+    .unwrap();
+
+    let ctx = contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let plan = ctx.routing_plan().expect("virtual model plan");
+    assert_eq!(plan.step_count(), 1);
+    assert_eq!(ctx.connection().id(), "connection-1");
+}
+
+#[test]
 fn rejects_v3_forbidden_headers_reserved_params_and_invalid_bounds() {
     for forbidden in [
         "authorization",

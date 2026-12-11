@@ -1221,14 +1221,15 @@ pub(super) fn decode(
         }
         2 | 3 => {
             let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
-            if steps.first().is_none_or(|step| step.targets.is_empty()) {
+            let primary = steps
+                .first()
+                .and_then(|step| step.targets.first())
+                .ok_or(ResolutionError::InvalidResponse)?;
+            if !valid_provider_connection(&primary.connection, expected_format) {
                 return Err(ResolutionError::InvalidResponse);
             }
             for step in &steps {
                 for target in &step.targets {
-                    if !valid_provider_connection(&target.connection, expected_format) {
-                        return Err(ResolutionError::InvalidResponse);
-                    }
                     if let Some(request_config) = &target.request_config
                         && (wire.version < 3 || !valid_target_request_config(request_config))
                     {
@@ -1236,6 +1237,17 @@ pub(super) fn decode(
                     }
                 }
             }
+            // Keep the primary-only hard failure so a misconfigured fallback
+            // connection never breaks requests while the primary is healthy.
+            let steps: Vec<RoutingStep> = steps
+                .into_iter()
+                .filter_map(|mut step| {
+                    step.targets.retain(|target| {
+                        valid_provider_connection(&target.connection, expected_format)
+                    });
+                    (!step.targets.is_empty()).then_some(step)
+                })
+                .collect();
             if let Some(virtual_model) = wire.virtual_model {
                 let plan = RoutingPlan::from_wire(virtual_model, steps)
                     .ok_or(ResolutionError::InvalidResponse)?;
