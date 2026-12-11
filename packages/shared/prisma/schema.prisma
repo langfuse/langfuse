@@ -93,6 +93,7 @@ model User {
   notificationPreferences   NotificationPreference[]
   defaultViews              DefaultView[]               @relation("DefaultViewUser")
   inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
+  oauthGrantOrganizations   OAuthGrantOrganization[]
   inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
   apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
   apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
@@ -260,6 +261,66 @@ enum ApiKeyScope {
   ORGANIZATION
   PROJECT
   USER
+}
+
+// An application that signs users in to Langfuse with OAuth 2.1 / OpenID
+// Connect. Confidential applications authenticate with a secret, stored as a
+// salted PBKDF2 hash; public applications (native, CLI, browser) have none. `scopes`
+// lists the Langfuse API scopes the application may request.
+model OAuthApplication {
+  id               String   @id @default(cuid())
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+  clientId         String   @unique @map("client_id")
+  clientSecretHash String?  @map("client_secret_hash")
+  name             String
+  redirectUris     String[] @map("redirect_uris")
+  scopes           String[]
+  // Set by an instance admin for Langfuse's own applications; the consent page marks them as verified.
+  isFirstParty     Boolean  @default(false) @map("is_first_party")
+
+  @@map("oauth_applications")
+}
+
+// State of the OAuth authorization server (sessions, interactions,
+// authorization codes, tokens, grants), stored by oidc-provider's adapter.
+// Rows are keyed by the provider's model name and id. Access tokens, refresh
+// tokens and authorization codes are keyed by a salted hash of their value,
+// which is not stored, so the AI gateway can look up an access token by the
+// hash it computes like for API keys.
+model OidcProviderRecord {
+  model      String
+  id         String
+  payload    Json
+  grantId    String?   @map("grant_id")
+  userCode   String?   @map("user_code")
+  uid        String?
+  expiresAt  DateTime? @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@id([model, id])
+  @@index([grantId])
+  @@index([uid])
+  @@index([userCode])
+  @@index([expiresAt])
+  @@map("oidc_provider_records")
+}
+
+// The organization a user picked when granting an OAuth application access.
+// Tokens issued under the grant work in this organization only; an API or MCP
+// request names the project it targets.
+model OAuthGrantOrganization {
+  grantId   String   @id @map("grant_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  clientId  String   @map("client_id")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orgId     String   @map("org_id")
+
+  @@index([userId])
+  @@index([orgId, userId])
+  @@map("oauth_grant_organizations")
 }
 
 model ApiKey {

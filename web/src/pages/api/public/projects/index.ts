@@ -10,6 +10,10 @@ import {
   type AccessResult,
 } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import {
+  OAUTH_INVALID_TOKEN_CHALLENGE,
+  presentsOAuthAccessToken,
+} from "@/src/features/oauth/server/config";
 import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 export default async function handler(
@@ -27,7 +31,15 @@ export default async function handler(
 
   if (req.method === "GET") {
     const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
-    if (!auth.success) return writeProjectError(res, auth.error);
+    if (!auth.success) {
+      if (
+        auth.error.httpCode === 401 &&
+        presentsOAuthAccessToken(req.headers.authorization)
+      ) {
+        res.setHeader("WWW-Authenticate", OAUTH_INVALID_TOKEN_CHALLENGE);
+      }
+      return writeProjectError(res, auth.error);
+    }
     if (auth.scope.projectId) {
       const access = checkAccess({
         ctx: auth.ctx,

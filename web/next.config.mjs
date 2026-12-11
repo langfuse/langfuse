@@ -231,6 +231,24 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
+        source: "/.well-known/openid-configuration",
+        destination: "/api/oauth/.well-known/openid-configuration",
+      },
+      {
+        // RFC 8414 clients read the same document as OpenID Connect discovery.
+        source: "/.well-known/oauth-authorization-server",
+        destination: "/api/oauth/.well-known/openid-configuration",
+      },
+      {
+        source: "/.well-known/oauth-protected-resource",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
+        // RFC 9728 puts the resource path after the well-known segment.
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },
@@ -284,6 +302,12 @@ const nextConfig = {
           type: "host",
           value: host,
         })),
+      },
+      // The OAuth consent page is never framed, even where Langfuse is embedded,
+      // so an approval cannot be clickjacked.
+      {
+        source: "/oauth/consent/:path*",
+        headers: [{ key: "x-frame-options", value: "DENY" }],
       },
       // CSP header
       {

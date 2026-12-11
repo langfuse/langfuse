@@ -40,6 +40,7 @@ import {
   type AuthorizationContext,
   type Decision,
   type ErrorResult,
+  type Principal,
   type Success,
 } from "@/src/features/auth/policy/types";
 
@@ -58,6 +59,8 @@ export type EnforceAuthParams = {
   action: ApiAction;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The resource OAuth access tokens must be issued for; the Langfuse API by default. */
+  oauthResource?: string;
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
@@ -96,6 +99,7 @@ export async function enforceAuth({
   action,
   allowInAppAgentKey,
   isAdminApiKeyAuthAllowed,
+  oauthResource,
 }: EnforceAuthParams): Promise<EnforceAuthResult> {
   return instrumentAsync({ name: "api-auth-enforce" }, async (span) => {
     span.setAttribute("langfuse.authz.action", action);
@@ -103,6 +107,7 @@ export async function enforceAuth({
       headers: req.headers,
       allowInAppAgentKey: allowInAppAgentKey,
       isAdminApiKeyAuthAllowed: isAdminApiKeyAuthAllowed,
+      oauthResource,
     });
     if (!auth.success) return auth;
 
@@ -112,6 +117,8 @@ export async function enforceAuth({
         return enforceAdminAuthz(context, req, span, action);
       case "apiKey":
         return enforceApiKeyAuthz(context, req, span, action);
+      case "oauth":
+        return enforceOAuthAuthz(context, req, span, action);
       default:
         return infrastructureError(`Unexpected principal on the public api`);
     }
@@ -157,6 +164,140 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, span, action);
 }
 
+/** enforceOAuthAuthz authorizes an OAuth access token's request against the project it names, within the one organization its grant is bound to; organization actions are out of its reach. */
+async function enforceOAuthAuthz(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  span: Span,
+  action: ApiAction,
+): Promise<EnforceAuthResult> {
+  const { principal } = context;
+  if (principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  addUserToSpan({ userId: principal.userId }, span);
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return forbiddenError(
+      "OAuth access tokens cannot perform organization actions",
+    );
+  }
+  const project = getProjectId(context, req, span);
+  if (!project.success) return project;
+  if (!project.projectId) {
+    return missingOAuthProjectError(principal, context.policies);
+  }
+  const result = enforceProjectAuthz(context, req, span, action);
+  if (!result.success || action !== __dangerouslySkipAuthz) return result;
+
+  // A route that authorizes each call itself must still not open a project
+  // where the user has no role.
+  const { orgId, projectId } = result.scope;
+  if (!projectId || !userCanReadProject(context, orgId, projectId)) {
+    return notFoundError("Project not found or you don't have access to it");
+  }
+  return result;
+}
+
+/** userCanReadProject checks the user's own roles, the first policy set of an OAuth context, leaving the token's scopes aside. */
+function userCanReadProject(
+  context: AuthorizationContext,
+  orgId: string,
+  projectId: string,
+): boolean {
+  return authorize(
+    { policies: context.policies.slice(0, 1) },
+    OrganizationId(orgId),
+    "project:read",
+    ProjectId(projectId),
+  ).success;
+}
+
+/**
+ * getOAuthConnectionProjectId returns the project an OAuth connection names
+ * with the project header or the `projectId` query parameter, once the user
+ * can read it in the token's organization, or no project when it names none
+ * and so covers the organization. The caller still authorizes each action.
+ */
+export function getOAuthConnectionProjectId(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+):
+  | ResolvedProject
+  | ErrorResult<
+      InvalidRequestError | InternalServerError | LangfuseNotFoundError
+    > {
+  if (context.principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  const named = [getHeaderLangfuseProjectId(req), getUrlProjectId(req)];
+  const projectId = first(named);
+  if (!projectId) return { success: true, projectId: undefined };
+  if (!equal(named)) return invalidProjectError();
+
+  const orgId = getBoundOrgId(context);
+  if (!orgId) return infrastructureError(`Missing bound org on credential`);
+  if (
+    !orgHasProject(context, orgId, projectId) ||
+    !userCanReadProject(context, orgId, projectId)
+  ) {
+    return notFoundError("Project not found or you don't have access to it");
+  }
+  return { success: true, projectId };
+}
+
+/** listOAuthProjects lists the projects of an OAuth token's organization that both the user and the token may read, by name. */
+async function listOAuthProjects(
+  context: AuthorizationContext,
+  take: number,
+): Promise<{ id: string; name: string }[]> {
+  const { principal, policies } = context;
+  if (principal.kind !== "oauth") return [];
+  const [organization] = principal.organizations;
+  if (!organization) return [];
+  const { orgId } = organization;
+  // Both policy sets: a token without project:read doesn't get to list names.
+  const projectIds = organization.projectIds.filter(
+    (projectId) =>
+      authorize(
+        { policies },
+        OrganizationId(orgId),
+        "project:read",
+        ProjectId(projectId),
+      ).success,
+  );
+  if (projectIds.length === 0) return [];
+  return prisma.project.findMany({
+    where: { id: { in: projectIds }, deletedAt: null },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+    take,
+  });
+}
+
+/** missingOAuthProjectError tells an OAuth client how to name its project and lists the ones the user can use, as its token covers a whole organization. */
+async function missingOAuthProjectError(
+  principal: Extract<Principal, { kind: "oauth" }>,
+  policies: AuthorizationContext["policies"],
+): Promise<EnforceAuthResult> {
+  const [organization] = principal.organizations;
+  const { orgId } = organization;
+  try {
+    const projects = await listOAuthProjects({ principal, policies }, 50);
+    const list =
+      projects.length > 0
+        ? ` Projects you can use: ${projects.map(({ id, name }) => `${name} (${id})`).join(", ")}.`
+        : "";
+    return forbiddenError(
+      `This OAuth access token covers an organization. Name the project with the '${projectIdHeader}' header or the 'projectId' query parameter.${list}`,
+    );
+  } catch (error) {
+    return infrastructureError(
+      `failed to list projects of org ${orgId}`,
+      error,
+    );
+  }
+}
+
 /** enforceOrgAuthz authorizes an org action against the api key's bound org. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
@@ -171,7 +312,7 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
-/** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
+/** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the bound org of the api key or OAuth token. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
@@ -383,9 +524,9 @@ async function lookupProjectOrgId(
   }
 }
 
-/** getBoundOrgId returns the org an api key is bound to. */
+/** getBoundOrgId returns the org an api key or OAuth token is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
-  if (context.principal.kind !== "apiKey") return undefined;
+  if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.orgId;
 }
 

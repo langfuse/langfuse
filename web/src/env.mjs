@@ -369,6 +369,10 @@ export const env = createEnv({
     // EE License
     LANGFUSE_EE_LICENSE_KEY: z.string().optional(),
     ADMIN_API_KEY: z.string().optional(),
+    LANGFUSE_OAUTH_SERVER_ENABLED: z.enum(["true", "false"]).default("false"),
+    // JSON Web Key Set with the private keys that sign ID tokens, e.g. {"keys":[{"kty":"EC","crv":"P-256",...,"kid":"2026-12"}]}.
+    // Required in production when the OAuth server is enabled; the first key signs.
+    LANGFUSE_OAUTH_JWKS: z.string().optional(),
     ENCRYPTION_KEY: z
       .string()
       .length(
@@ -1331,6 +1335,8 @@ export const env = createEnv({
     // EE License
     LANGFUSE_EE_LICENSE_KEY: process.env.LANGFUSE_EE_LICENSE_KEY,
     ADMIN_API_KEY: process.env.ADMIN_API_KEY,
+    LANGFUSE_OAUTH_SERVER_ENABLED: process.env.LANGFUSE_OAUTH_SERVER_ENABLED,
+    LANGFUSE_OAUTH_JWKS: process.env.LANGFUSE_OAUTH_JWKS,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
     LANGFUSE_CONDUCTORONE_ISSUER: process.env.LANGFUSE_CONDUCTORONE_ISSUER,
     LANGFUSE_CONDUCTORONE_ENTITLEMENT_ID:

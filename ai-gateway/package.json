@@ -15,7 +15,8 @@
     "rust:test": "cargo test --locked",
     "rust:deny": "cargo deny --locked check",
     "rust:unused-deps": "cargo machete",
-    "format": "cargo fmt --all"
+    "format": "cargo fmt --all",
+    "oauth-token": "node scripts/langfuse-gateway-token.mjs"
   },
   "devDependencies": {
     "dotenv-cli": "^7.4.4"

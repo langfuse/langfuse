@@ -31,7 +31,7 @@ import type { McpToolName } from "./server/tools";
  * @see /web/src/features/rbac/README.md - RBAC patterns
  */
 export interface ServerContext {
-  /** Project ID the API key is bound to; absent for organization keys until a tool call names one */
+  /** The project the credential pins: an API key's project, or the one an OAuth connection names; absent for organization keys and organization-wide OAuth connections until a tool call names one */
   projectId?: string;
 
   /** Organization ID from authenticated API key */

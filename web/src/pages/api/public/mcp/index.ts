@@ -7,7 +7,7 @@
  * Architecture:
  * - Stateless per-request pattern (fresh server instance per request)
  * - Streamable HTTP transport, serving 2025-era clients and 2026-07-28 clients
- * - BasicAuth using Langfuse API keys
+ * - BasicAuth using Langfuse API keys, or OAuth access tokens issued for this endpoint
  * - Context captured in closures (no session storage)
  *
  * Transport: Streamable HTTP (NOT the deprecated HTTP+SSE transport)
@@ -32,7 +32,13 @@ import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { addUserToSpan, logger } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
-import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
+import {
+  BaseError,
+  ForbiddenError,
+  safeJsonParse,
+  UnauthorizedError,
+} from "@langfuse/shared";
+import { ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
 import { authenticator } from "@/src/features/apiKey/authenticator";
@@ -43,8 +49,17 @@ import {
 import { getOrganization } from "@/src/features/auth/policy/helpers";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import {
+  getMcpResource,
+  getMcpResourceMetadataUrl,
+  isOAuthServerEnabled,
+  presentsOAuthAccessToken,
+} from "@/src/features/oauth/server/config";
+import { MCP_SCOPES } from "@/src/features/oauth/scopes";
 import { prisma } from "@langfuse/shared/src/db";
 import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";
+import { getOAuthConnectionProjectId } from "@/src/features/public-api/server/enforceAuth";
+import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 
 /**
  * MCP API Route Handler
@@ -53,7 +68,7 @@ import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/serv
  *
  * Request flow:
  * 1. Validate Host/Origin headers and handle CORS
- * 2. Authenticate the API key's secret key
+ * 2. Authenticate the API key's secret key or an OAuth access token
  * 3. Check rate limits
  * 4. Extract ServerContext from authenticated API key
  * 5. Create fresh MCP server instance with context in closures
@@ -81,6 +96,7 @@ export default async function handler(
     const authResult = await authenticator.authenticate({
       headers: req.headers,
       allowInAppAgentKey: true,
+      oauthResource: getMcpResource(),
     });
 
     if (!authResult.success) {
@@ -88,13 +104,13 @@ export default async function handler(
     }
 
     const ctx = authResult.context;
-    const principal = requireSecretKeyPrincipal(ctx.principal);
-    const { orgId, projectId } = principal.boundResource;
+    const credential = requireMcpCredential(req, ctx);
+    const { orgId, projectId } = credential;
     const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
-      apiKeyId: principal.apiKeyId,
-      publicKey: principal.publicKey,
+      apiKeyId: credential.apiKeyId,
+      publicKey: credential.publicKey,
       projectId,
       orgId,
       plan: org.plan,
@@ -117,15 +133,15 @@ export default async function handler(
 
     const credentialContext = await resolveMcpCredentialContext(req, {
       projectId,
-      apiKeyId: principal.apiKeyId,
-      isInAppAgentKey: principal.isInAppAgentKey,
+      apiKeyId: credential.apiKeyId,
+      isInAppAgentKey: credential.isInAppAgentKey,
     });
     const context: ServerContext = {
       projectId,
       orgId,
-      userId: undefined, // API keys don't have associated users
+      userId: credential.userId,
       ...credentialContext,
-      publicKey: principal.publicKey,
+      publicKey: credential.publicKey,
       plan: org.plan,
       rateLimitOverrides: org.rateLimitOverrides,
       accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
@@ -169,7 +185,12 @@ export default async function handler(
 
     // Format error for user (never throw from handler)
     if (!res.headersSent) {
-      const mcpError = formatErrorForUser(error);
+      const oauth = presentsOAuthAccessToken(req.headers.authorization);
+      // A rejected OAuth token gets its own reason, not the API-key setup hint.
+      const mcpError =
+        oauth && error instanceof UnauthorizedError
+          ? { code: ProtocolErrorCode.InvalidRequest, message: error.message }
+          : formatErrorForUser(error);
 
       // Return appropriate HTTP status based on error type
       let status = 500;
@@ -181,10 +202,19 @@ export default async function handler(
         status = 400;
       }
 
-      // The MCP server has no OAuth discovery, so the challenge header is how
-      // a client learns that it must send Basic auth.
+      // The challenge is how a client learns to sign in with OAuth, through
+      // the protected resource metadata, or to send Basic auth.
       if (status === 401) {
-        res.setHeader("WWW-Authenticate", 'Basic realm="Langfuse MCP"');
+        const basic = 'Basic realm="Langfuse MCP"';
+        res.setHeader(
+          "WWW-Authenticate",
+          isOAuthServerEnabled()
+            ? [
+                `Bearer ${oauth ? 'error="invalid_token", ' : ""}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
+                basic,
+              ]
+            : basic,
+        );
       }
 
       res.status(status).json({
@@ -195,13 +225,54 @@ export default async function handler(
   }
 }
 
+/** McpCredential is what an MCP connection acts as, and the project it pins when it has one. */
+type McpCredential = {
+  orgId: string;
+  projectId?: string;
+  apiKeyId: string;
+  publicKey: string;
+  userId?: string;
+  isInAppAgentKey?: boolean;
+};
+
+/** requireMcpCredential admits an API key presented with its secret key, or an OAuth access token, which pins the project its connection names or else covers its organization. */
+function requireMcpCredential(
+  req: NextApiRequest,
+  ctx: AuthorizationContext,
+): McpCredential {
+  const { principal } = ctx;
+  if (principal.kind === "oauth") {
+    const project = getOAuthConnectionProjectId(ctx, req);
+    if (!project.success) throw project.error;
+    const { orgId } = principal.boundResource;
+    const { apiKeyId, publicKey } = toApiAccessScope(principal, {
+      orgId,
+      projectId: project.projectId ?? null,
+    });
+    return {
+      orgId,
+      projectId: project.projectId,
+      apiKeyId,
+      publicKey,
+      userId: principal.userId,
+    };
+  }
+  const key = requireSecretKeyPrincipal(principal);
+  return {
+    ...key.boundResource,
+    apiKeyId: key.apiKeyId,
+    publicKey: key.publicKey,
+    isInAppAgentKey: key.isInAppAgentKey,
+  };
+}
+
 /** requireSecretKeyPrincipal admits an API key presented with its secret key; a public key alone only grants score ingestion. */
 function requireSecretKeyPrincipal(principal: Principal): ApiKeyPrincipal {
   if (principal.kind === "apiKey" && principal.presentation === "privateKey") {
     return principal;
   }
   throw new ForbiddenError(
-    "Access denied: MCP requires an API key's secret key",
+    "Access denied: MCP requires an API key's secret key or an OAuth access token",
   );
 }
 

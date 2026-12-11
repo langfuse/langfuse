@@ -1,0 +1,238 @@
+import { type ProjectScope } from "@langfuse/shared";
+
+/** OIDC_SCOPES identify the user; they never reach project data. */
+export const OIDC_SCOPES = {
+  openid: "Sign you in with your Langfuse account",
+  profile: "Read your name and avatar",
+  email: "Read your email address",
+  offline_access: "Stay connected when you are not using it",
+} as const;
+
+type OidcScope = keyof typeof OIDC_SCOPES;
+
+type ApiScopeDefinition = {
+  description: string;
+  /** actions are the project actions the scope allows, still capped by the user's role. */
+  actions: readonly ProjectScope[];
+};
+
+/**
+ * GATEWAY_SCOPE lets a client call models through the AI gateway as the user.
+ * It is only granted for the gateway resource.
+ */
+export const GATEWAY_SCOPE = "gateway:invoke";
+
+/** API_SCOPES apply to the projects of the organization the user picks at consent. A `:write` scope includes its `:read` actions. */
+const API_SCOPES = {
+  "project:read": {
+    description: "Read the project's name and settings",
+    actions: ["project:read"],
+  },
+  "traces:read": {
+    description: "Read traces, observations and sessions",
+    actions: ["traces:read", "sessions:read"],
+  },
+  "traces:write": {
+    description: "Send and delete traces and observations",
+    actions: ["traces:read", "sessions:read", "traces:create", "traces:delete"],
+  },
+  "scores:read": {
+    description: "Read scores and score configs",
+    actions: ["scores:read", "scoreConfigs:read"],
+  },
+  "scores:write": {
+    description: "Create and delete scores and score configs",
+    actions: [
+      "scores:read",
+      "scoreConfigs:read",
+      "scores:save",
+      "scores:delete",
+      "scoreConfigs:CUD",
+    ],
+  },
+  "prompts:read": {
+    description: "Read prompts",
+    actions: ["prompts:read"],
+  },
+  "prompts:write": {
+    description: "Create and update prompts",
+    actions: ["prompts:read", "prompts:CUD"],
+  },
+  "datasets:read": {
+    description: "Read datasets, dataset items and runs",
+    actions: ["datasets:read"],
+  },
+  "datasets:write": {
+    description: "Create and update datasets, dataset items and runs",
+    actions: ["datasets:read", "datasets:CUD"],
+  },
+  "comments:read": {
+    description: "Read comments",
+    actions: ["comments:read"],
+  },
+  "comments:write": {
+    description: "Create comments",
+    actions: ["comments:read", "comments:CUD"],
+  },
+  "annotation_queues:read": {
+    description: "Read annotation queues and their items",
+    actions: ["annotationQueues:read", "annotationQueueAssignments:read"],
+  },
+  "annotation_queues:write": {
+    description: "Manage annotation queues, items and assignments",
+    actions: [
+      "annotationQueues:read",
+      "annotationQueueAssignments:read",
+      "annotationQueues:CUD",
+      "annotationQueueAssignments:CUD",
+    ],
+  },
+  "models:read": {
+    description: "Read model definitions and prices",
+    actions: ["models:read"],
+  },
+  "models:write": {
+    description: "Create and delete model definitions",
+    actions: ["models:read", "models:CUD"],
+  },
+  "media:read": {
+    description: "Read media attached to traces",
+    actions: ["media:read"],
+  },
+  "media:write": {
+    description: "Upload media",
+    actions: ["media:read", "media:create"],
+  },
+  "metrics:read": {
+    description: "Query usage, cost and score metrics",
+    actions: ["metrics:read"],
+  },
+  "llm_connections:read": {
+    description: "Read LLM connections, without their secret keys",
+    actions: ["llmApiKeys:read"],
+  },
+  "llm_connections:write": {
+    description: "Create, update and delete LLM connections",
+    actions: [
+      "llmApiKeys:read",
+      "llmApiKeys:create",
+      "llmApiKeys:update",
+      "llmApiKeys:delete",
+    ],
+  },
+  "dashboards:read": {
+    description: "Read dashboards and their widgets",
+    actions: ["dashboards:read"],
+  },
+  "dashboards:write": {
+    description: "Create, update and delete dashboards",
+    actions: ["dashboards:read", "dashboards:CUD"],
+  },
+  "evaluators:read": {
+    description: "Read evaluators, evaluation rules and their runs",
+    actions: [
+      "evaluator:read",
+      "evaluationRule:read",
+      "evalJobExecution:read",
+      "evalDefaultModel:read",
+    ],
+  },
+  "evaluators:write": {
+    description: "Create, update and delete evaluators and evaluation rules",
+    actions: [
+      "evaluator:read",
+      "evaluationRule:read",
+      "evalJobExecution:read",
+      "evalDefaultModel:read",
+      "evaluator:CUD",
+      "evaluationRule:CUD",
+      "evalDefaultModel:CUD",
+    ],
+  },
+  "experiments:read": {
+    description: "Read experiments and their items",
+    actions: ["experiments:read"],
+  },
+  "skills:read": {
+    description: "Read skills and their files",
+    actions: ["skills:read"],
+  },
+  "skills:write": {
+    description: "Create, update and delete skills",
+    actions: ["skills:read", "skills:CUD"],
+  },
+  "topics:read": {
+    description: "Read topic maps and summaries",
+    actions: ["topics:read"],
+  },
+  "alerts:read": {
+    description: "Read alerts",
+    actions: ["alerts:read"],
+  },
+  "alerts:write": {
+    description: "Create, update and delete alerts",
+    actions: ["alerts:read", "alerts:CUD"],
+  },
+  // No project actions: the gateway checks the user's organization role itself.
+  [GATEWAY_SCOPE]: {
+    description:
+      "Call models through the AI gateway as you, within your budget and model access",
+    actions: [],
+  },
+} as const satisfies Record<string, ApiScopeDefinition>;
+
+export type ApiScope = keyof typeof API_SCOPES;
+
+export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+
+/** MCP_SCOPES are the scopes the Langfuse MCP tools need, which the MCP endpoint suggests to clients. */
+export const MCP_SCOPES = [
+  "project:read",
+  "traces:read",
+  "scores:write",
+  "prompts:write",
+  "datasets:write",
+  "comments:write",
+  "annotation_queues:write",
+  "models:write",
+  "media:read",
+  "metrics:read",
+  "dashboards:write",
+  "evaluators:write",
+  "experiments:read",
+  "skills:write",
+  "topics:read",
+  "alerts:write",
+  "llm_connections:read",
+] as const satisfies readonly ApiScope[];
+
+/** MCP_CLIENT_SCOPES are what self-registered MCP clients may request: MCP_SCOPES and their read counterparts. */
+export const MCP_CLIENT_SCOPES: ApiScope[] = [
+  ...new Set(
+    MCP_SCOPES.flatMap((scope) => [scope.replace(/:write$/, ":read"), scope]),
+  ),
+].filter(isApiScope);
+
+export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
+  const actions = new Set<ProjectScope>();
+  for (const scope of scopes) {
+    if (isApiScope(scope)) {
+      for (const action of API_SCOPES[scope].actions) actions.add(action);
+    }
+  }
+  return [...actions];
+}
+
+export function isApiScope(scope: string): scope is ApiScope {
+  return Object.hasOwn(API_SCOPES, scope);
+}
+
+function isOidcScope(scope: string): scope is OidcScope {
+  return Object.hasOwn(OIDC_SCOPES, scope);
+}
+
+export function describeScope(scope: string): string {
+  if (isApiScope(scope)) return API_SCOPES[scope].description;
+  if (isOidcScope(scope)) return OIDC_SCOPES[scope];
+  return scope;
+}
