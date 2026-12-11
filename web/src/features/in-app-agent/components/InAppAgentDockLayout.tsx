@@ -2,11 +2,9 @@
 
 import type { PropsWithChildren } from "react";
 
-import {
-  InAppAgentWindowHost,
-  useInAppAgentInlinePresentation,
-} from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
+import { InAppAgentWindowHost } from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useInAppAgentInlinePresentation } from "@/src/features/in-app-agent/lib/useInAppAgentInlinePresentation";
 import { cn } from "@/src/utils/tailwind";
 
 /**

@@ -5,36 +5,14 @@ import { useLayoutEffect } from "react";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
 import type { InAppAgentWindowConversation } from "@/src/features/in-app-agent/components/InAppAgentWindow";
-import {
-  IN_APP_AGENT_DOCK_WIDTH,
-  InAppAgentWindowFrame,
-} from "@/src/features/in-app-agent/components/InAppAgentWindowFrame";
+import { InAppAgentWindowFrame } from "@/src/features/in-app-agent/components/InAppAgentWindowFrame";
 import { InAppAgentWindowShell } from "@/src/features/in-app-agent/components/InAppAgentWindowShell";
-import {
-  useInAppAiAgent,
-  useIsInAppAgentLauncherVisible,
-} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
+import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { IN_APP_AGENT_DOCK_WIDTH } from "@/src/features/in-app-agent/lib/inAppAgentDockWidth";
+import { useInAppAgentInlinePresentation } from "@/src/features/in-app-agent/lib/useInAppAgentInlinePresentation";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback";
-
-/**
- * The layout the window currently takes inline with the page content, or null
- * while it is closed or shown as the handheld drawer. A phone has one
- * presentation, so the layout mode only applies on desktop.
- */
-export function useInAppAgentInlinePresentation(): InAppAgentLayoutMode | null {
-  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
-  const { open, layoutMode } = useInAppAiAgent();
-  const isHandheld = useIsHandheld();
-
-  if (!isInAppAgentLauncherVisible || !open || isHandheld) {
-    return null;
-  }
-
-  return layoutMode;
-}
 
 /**
  * Hosts the assistant window: inline beside the page content on desktop

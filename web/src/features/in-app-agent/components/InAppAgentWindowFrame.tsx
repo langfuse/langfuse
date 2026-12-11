@@ -3,9 +3,6 @@ import type { PropsWithChildren } from "react";
 import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { cn } from "@/src/utils/tailwind";
 
-/** Width of the docked window, the same as the frame's `w-100` class. */
-export const IN_APP_AGENT_DOCK_WIDTH = "25rem";
-
 /**
  * Frames the assistant window inline with the page content: a fixed-width
  * column at its right edge, or the whole content area.
