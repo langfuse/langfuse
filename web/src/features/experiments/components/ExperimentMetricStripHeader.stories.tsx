@@ -94,8 +94,20 @@ export const TestSwitchesChartTypeViaRadioMenu = meta.story({
     </div>
   ),
   play: async ({ args, canvasElement }) => {
+    await canvasElement.ownerDocument.fonts.ready;
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
+
+    const metricTrigger = canvas.getByRole("combobox", {
+      name: "Chart metric",
+    });
+    const label = within(metricTrigger).getByText(
+      "groundedness_factual_consistency_evaluation_v2",
+    );
+    const badge = within(metricTrigger).getByText("observation");
+    await expect(getComputedStyle(metricTrigger).borderTopWidth).toBe("0px");
+    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
 
     const chartTypeButton = canvas.getByRole("button", { name: "Chart type" });
     await userEvent.click(chartTypeButton);

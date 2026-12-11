@@ -133,7 +133,7 @@ export function ExperimentMetricStrip({
         onChartTypeChange={onChartTypeChange}
         onRemove={onRemove}
       />
-      <div className="flex min-h-0 flex-1 flex-col px-4">
+      <div className="flex min-h-0 flex-1 flex-col pr-2 pl-4">
         {selectedOption && query && widgetConfig && experiments.length > 0 ? (
           <WidgetContent
             projectId={projectId}

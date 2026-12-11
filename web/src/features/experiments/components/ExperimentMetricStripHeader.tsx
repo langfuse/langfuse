@@ -142,21 +142,19 @@ export function ExperimentMetricStripHeader({
   ];
 
   return (
-    <div className="flex min-h-9 min-w-0 items-center gap-1.5 py-1 pr-1 pl-2">
+    <div className="flex min-h-8 min-w-0 items-center gap-1.5 pr-1 pl-4">
       <div className="ph-no-capture min-w-0 flex-1">
-        <div className="w-fit max-w-full min-w-0">
-          <SelectInput
-            aria-label="Chart metric"
-            placeholder="Select metric"
-            size="sm"
-            dropdownWidth="wide"
-            shouldShowSelectedBadges={showLevels}
-            noCapture
-            value={metricId}
-            options={metricSelectOptions}
-            onValueChange={onMetricChange}
-          />
-        </div>
+        <SelectInput
+          aria-label="Chart metric"
+          placeholder="Select metric"
+          variant="inline"
+          dropdownWidth="wide"
+          shouldShowSelectedBadges={showLevels}
+          noCapture
+          value={metricId}
+          options={metricSelectOptions}
+          onValueChange={onMetricChange}
+        />
       </div>
       {!isCategorical && (
         <DropdownMenu

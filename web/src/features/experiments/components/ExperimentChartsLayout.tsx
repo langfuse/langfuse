@@ -151,7 +151,7 @@ function ChartsLayout({
           {charts.map(renderChart)}
         </div>
         <div
-          className="flex shrink-0 items-start border-l px-1 py-1.5"
+          className="flex shrink-0 items-start border-l p-1"
           title={addChartTitle}
         >
           <IconButton
