@@ -4,7 +4,6 @@ import {
   getCachedInputMetric,
   observationsTableCols,
   tracesTableCols,
-  encodeFiltersGeneric,
 } from "@langfuse/shared";
 import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
 import { observationFilterConfig } from "@/src/features/filters/config/observations-config";
@@ -12,37 +11,7 @@ import { traceFilterConfig } from "@/src/features/filters/config/traces-config";
 import {
   getEventsColumnName,
   observationEventsFilterConfig,
-  getObservationEventsFilterConfig,
 } from "@/src/features/events/config/filter-config";
-import { decodeAndNormalizeFilters } from "@/src/features/filters/hooks/useSidebarFilterState";
-import { planCommit } from "@/src/features/search-bar/lib/commit";
-import { eventsSearchRegistry } from "./eventsSearchRegistry";
-import { withAgentRunSearchField } from "@/src/features/agents/lib/agentSearch";
-
-it("keeps recorded-start search filters through the native URL decode without adding a sidebar facet", () => {
-  const committed = planCommit(
-    "isAgentRun:true",
-    undefined,
-    withAgentRunSearchField(eventsSearchRegistry([])),
-  );
-  expect(committed.status).toBe("committed");
-  if (committed.status !== "committed")
-    throw new Error("Expected a valid recorded-start filter");
-  const config = getObservationEventsFilterConfig();
-  expect(
-    decodeAndNormalizeFilters(
-      encodeFiltersGeneric(committed.filters),
-      config.columnDefinitions,
-      config.migrateFilterState,
-    ),
-  ).toEqual([
-    { type: "boolean", column: "requireAgentRun", operator: "=", value: true },
-  ]);
-  expect(
-    config.facets.some((facet) => facet.column === "requireAgentRun"),
-  ).toBe(false);
-});
-
 describe("observation status display name", () => {
   it("uses Status for both the table column and the sidebar filter", () => {
     expect(getEventsColumnName("level")).toBe("Status");

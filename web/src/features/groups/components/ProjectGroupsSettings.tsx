@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { projectRoleAccessRights, type Role } from "@langfuse/shared";
@@ -165,17 +166,6 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
     </>
   );
 
-  if (!hasAdminApi) {
-    return (
-      <div>
-        {header}
-        <Banner title="Not available">
-          Groups are not available on your plan. Please upgrade to access this
-          feature.
-        </Banner>
-      </div>
-    );
-  }
   if (!canRead) {
     return (
       <div>
@@ -183,6 +173,19 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
         <Banner title="Access denied">
           You do not have permission to view the members of this project.
         </Banner>
+      </div>
+    );
+  }
+  if (!hasAdminApi) {
+    return (
+      <div>
+        {header}
+        <PlanLockedPage lock="groups">
+          <Banner title="Not available">
+            Groups are not available on your plan. Please upgrade to access this
+            feature.
+          </Banner>
+        </PlanLockedPage>
       </div>
     );
   }

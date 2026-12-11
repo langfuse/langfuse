@@ -1,3 +1,4 @@
+import { type AgentScope } from "@langfuse/shared";
 import {
   rangeToString,
   type AbsoluteTimeRange,
@@ -20,10 +21,13 @@ export function agentHref(
 }
 
 /** Preserve the visible native Agent filter when opening its source records. */
-export function withAgentFilter(href: string, name: string | undefined) {
-  if (!name) return href;
+export function withAgentFilter(href: string, scope: AgentScope | undefined) {
+  if (!scope) return href;
   const url = new URL(href, "https://local.invalid");
   if (url.origin !== "https://local.invalid") return href;
-  url.searchParams.set("agent", name);
+  if (scope.name) url.searchParams.set("agent", scope.name);
+  else url.searchParams.delete("agent");
+  if (scope.requireRun === true) url.searchParams.set("isAgentRun", "true");
+  else url.searchParams.delete("isAgentRun");
   return url.pathname + url.search + url.hash;
 }

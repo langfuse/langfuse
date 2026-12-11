@@ -1,15 +1,16 @@
 import { useCallback, type ComponentProps } from "react";
-import { type AbsoluteTimeRange } from "@langfuse/shared";
+import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
+import { agentScopeFromSelection } from "../lib/agentScope";
 import { AgentFilter } from "./AgentFilter";
 
 type AgentSearchBarRowProps = ComponentProps<typeof EventsSearchBarRow> & {
   agentEnabled: boolean;
   dateRange: AbsoluteTimeRange;
   rangeToken: string;
-  agentName: string | null;
-  onAgentChange?: (name: string | null) => void;
+  agentScope?: AgentScope;
+  onAgentScopeChange?: (scope: AgentScope | undefined) => void;
   dropdownPlacement: "inline" | "header" | "none";
 };
 
@@ -18,8 +19,8 @@ export function AgentSearchBarRow({
   agentEnabled,
   dateRange,
   rangeToken,
-  agentName,
-  onAgentChange,
+  agentScope,
+  onAgentScopeChange,
   dropdownPlacement,
   observed,
   onRequestColumns,
@@ -27,7 +28,12 @@ export function AgentSearchBarRow({
 }: AgentSearchBarRowProps) {
   const requestColumns = useCallback(
     (columns: readonly string[]) => {
-      const nativeColumns = columns.filter((column) => column !== "agentName");
+      const nativeColumns = columns.filter(
+        (column) =>
+          column !== "agentName" &&
+          column !== "isAgentRun" &&
+          column !== "requireAgentRun",
+      );
       if (nativeColumns.length > 0) onRequestColumns?.(nativeColumns);
     },
     [onRequestColumns],
@@ -39,15 +45,19 @@ export function AgentSearchBarRow({
       onRequestColumns={onRequestColumns}
     />
   );
-  if (!agentEnabled || !props.projectId || !onAgentChange) return fallback;
+  if (!agentEnabled || !props.projectId || !onAgentScopeChange) return fallback;
 
   return (
     <AgentFilter
       projectId={props.projectId}
       dateRange={dateRange}
       rangeToken={rangeToken}
-      value={agentName}
-      onValueChange={onAgentChange}
+      value={agentScope?.name ?? null}
+      onValueChange={(name) =>
+        onAgentScopeChange(
+          agentScopeFromSelection(name, agentScope?.requireRun),
+        )
+      }
       fallback={fallback}
     >
       {({ control, observed: agentOptions }) => (

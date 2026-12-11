@@ -19,6 +19,7 @@ import {
 type AgentDashboardProps = {
   projectId: string;
   name: string;
+  requireRun?: true;
   range: AbsoluteTimeRange;
   filters: FilterState;
   searchQuery: string | null;
@@ -32,6 +33,7 @@ function useAgentWidget(
     AgentDashboardProps,
     | "projectId"
     | "name"
+    | "requireRun"
     | "range"
     | "filters"
     | "searchQuery"
@@ -44,7 +46,10 @@ function useAgentWidget(
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
-      agentScope: { name: props.name },
+      agentScope: {
+        name: props.name,
+        ...(recipe === "runs" || props.requireRun ? { requireRun: true } : {}),
+      },
       query: agentQuery(props.range, recipe, props.filters),
       version: "v2",
     },
@@ -103,6 +108,7 @@ const series = (
 export function AgentDashboard({
   projectId,
   name,
+  requireRun,
   range,
   filters,
   searchQuery,
@@ -113,6 +119,7 @@ export function AgentDashboard({
   const context = {
     projectId,
     name,
+    requireRun,
     range,
     filters,
     searchQuery,
@@ -171,7 +178,8 @@ export function AgentDashboard({
       ? {
           type: "empty" as const,
           message: "No recorded starts",
-          description: "Named observations may still contribute inferred runs.",
+          description:
+            "Named observations without a start are in Observations.",
         }
       : undefined);
   const costContent =
@@ -188,27 +196,14 @@ export function AgentDashboard({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="h-72">
           <DataCard
-            title="Agent runs"
-            description={
-              summary.data
-                ? compactNumberFormatter(summary.data.recordedStarts) +
-                  " recorded starts · ≈ " +
-                  compactNumberFormatter(summary.data.inferredRuns) +
-                  " inferred from traces"
-                : "Recorded starts and inferred runs"
-            }
-            badge={{
-              text: "Estimate",
-              description:
-                "Recorded starts, plus one inferred run per trace without a recorded start. Trace counts are estimated.",
-            }}
-            actions={actions("runs", "View agent runs")}
+            title="Recorded starts"
+            description="Inferred runs are not included."
+            actions={actions("runs", "View recorded starts")}
             content={
               queryContent(summary, false) ?? {
                 type: "number",
                 value: summary.data?.total ?? 0,
                 valueFormatter: (value) => ({
-                  prefix: "≈ ",
                   main: compactNumberFormatter(value),
                 }),
               }
@@ -217,18 +212,12 @@ export function AgentDashboard({
         </div>
         <div className="h-72">
           <WidgetChartCard
-            title="Recorded starts"
-            description="Inferred runs are excluded from this chart."
+            title="Start activity"
             chartType="BAR_TIME_SERIES"
             data={series(runRows, "count_count", "Recorded starts")}
             label="Recorded starts"
             missingValue="zero"
             content={runContent}
-            metric={
-              runs.isSuccess
-                ? { value: compactNumberFormatter(runCount) }
-                : undefined
-            }
             actions={actions("runs", "View recorded starts")}
           />
         </div>

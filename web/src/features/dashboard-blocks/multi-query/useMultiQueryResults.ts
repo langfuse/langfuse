@@ -60,6 +60,7 @@ function useQuerySlot(
       projectId: context.projectId,
       version,
       query: source?.query ?? unusedQuery,
+      planHistory: true,
     },
     {
       queryId: context.slotId,

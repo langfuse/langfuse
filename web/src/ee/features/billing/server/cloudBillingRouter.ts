@@ -38,6 +38,23 @@ import { env } from "@/src/env.mjs";
 import { CouponCodeSchema } from "../utils/coupons";
 import { assertCouponRedemptionRateLimit } from "./coupons/couponRateLimit";
 import { buildCouponRedemptionPayload } from "./coupons/couponRedemption";
+import {
+  PLAN_PICKER_SOURCES,
+  type PlanPickerEntry,
+} from "@/src/ee/features/billing/utils/planDialogLink";
+import { locks } from "@/src/features/plan-locks/constants/locks";
+import { type LockId } from "@/src/features/plan-locks/types";
+
+/** How the plan picker was reached. Both fields are checked against the known values, since they come from the browser. */
+const PlanPickerEntrySchema = z.object({
+  source: z.enum(PLAN_PICKER_SOURCES),
+  lockId: z.enum(Object.keys(locks) as [LockId, ...LockId[]]).nullable(),
+});
+
+const entryOf = (entry: PlanPickerEntry | undefined) => ({
+  source: entry?.source ?? null,
+  lockId: entry?.lockId ?? null,
+});
 
 const PROVIDER_LABEL: Record<BillingProvider, string> = {
   stripe: "Stripe",
@@ -148,6 +165,7 @@ export const cloudBillingRouter = createTRPCRouter({
         orgId: z.string(),
         stripeProductId: z.string(),
         opId: z.string().optional(),
+        entry: PlanPickerEntrySchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -195,7 +213,10 @@ export const cloudBillingRouter = createTRPCRouter({
       captureBillingEvent(
         billingEventContext(ctx, input.orgId, billingProvider),
         "billing:checkout_started",
-        { targetPlan: planOfProduct(input.stripeProductId) },
+        {
+          targetPlan: planOfProduct(input.stripeProductId),
+          ...entryOf(input.entry),
+        },
       );
 
       return url;
@@ -206,6 +227,7 @@ export const cloudBillingRouter = createTRPCRouter({
         orgId: z.string(),
         stripeProductId: z.string(),
         opId: z.string().optional(),
+        entry: PlanPickerEntrySchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -246,6 +268,7 @@ export const cloudBillingRouter = createTRPCRouter({
       captureBillingEvent(eventContext, "billing:plan_change_requested", {
         targetPlan,
         direction: planChangeDirection(eventContext.plan, targetPlan),
+        ...entryOf(input.entry),
       });
     }),
   cancelStripeSubscription: protectedOrganizationProcedure

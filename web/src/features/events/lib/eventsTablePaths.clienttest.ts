@@ -1,3 +1,4 @@
+import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
@@ -16,36 +17,49 @@ import {
 
 const PROJECT = "p1";
 
-it("keeps a newly arrived observation inside an agent-scoped trace link", () => {
-  const from = new Date("2026-12-10T09:00:00Z");
-  const anchor = new Date("2026-12-10T10:00:00Z");
-  const timestamp = new Date("2026-12-10T10:02:00Z");
-  const url = new URL(
-    buildEventsTableTracePath({
-      projectId: PROJECT,
-      traceId: "live-trace",
-      observationId: "live-observation",
-      timestamp,
-      agentScope: { name: "Researcher + Planner/研" },
-      dateRange: { from, to: anchor },
-    }),
-    "https://langfuse.local",
-  );
-  const [start, end] = url.searchParams
-    .get("dateRange")!
-    .split("-")
-    .map(Number);
-  expect(start).toBe(from.getTime());
-  expect(end).toBeGreaterThan(timestamp.getTime());
-  expect(url.pathname).toBe("/project/p1/traces/live-trace");
-  expect(url.searchParams.get("observation")).toBe("live-observation");
-  expect(url.searchParams.get("timestamp")).toBe(timestamp.toISOString());
-  expect(url.searchParams.get("agent")).toBe("Researcher + Planner/研");
-});
+it.each([
+  { name: "Researcher + Planner/研", requireRun: true },
+  { requireRun: true },
+])(
+  "keeps a newly arrived observation inside a scoped trace link: %j",
+  (scope) => {
+    const from = new Date("2026-12-10T09:00:00Z");
+    const anchor = new Date("2026-12-10T10:00:00Z");
+    const timestamp = new Date("2026-12-10T10:02:00Z");
+    const url = new URL(
+      buildEventsTableTracePath({
+        projectId: PROJECT,
+        traceId: "live-trace",
+        observationId: "live-observation",
+        timestamp,
+        agentScope: scope,
+        dateRange: { from, to: anchor },
+      }),
+      "https://langfuse.local",
+    );
+    const [start, end] = url.searchParams
+      .get("dateRange")!
+      .split("-")
+      .map(Number);
+    expect(start).toBe(from.getTime());
+    expect(end).toBeGreaterThan(timestamp.getTime());
+    expect(url.pathname).toBe("/project/p1/traces/live-trace");
+    expect(url.searchParams.get("observation")).toBe("live-observation");
+    expect(url.searchParams.get("timestamp")).toBe(timestamp.toISOString());
+    expect(url.searchParams.get("agent")).toBe(scope.name ?? null);
+    expect(url.searchParams.get("isAgentRun")).toBe("true");
+  },
+);
 
-it("keeps exact agent scope through native table drilldowns", () => {
-  const agent = "Researcher + Planner/研";
-  const currentPath = `/project/p1/traces?${new URLSearchParams({ agent, dateRange: "7d" })}`;
+it.each([
+  { name: "Researcher + Planner/研" },
+  { requireRun: true },
+  { name: "Researcher", requireRun: true },
+])("keeps scope through native table and widget drilldowns: %j", (scope) => {
+  const query = new URLSearchParams({ dateRange: "7d" });
+  if (scope.name) query.set("agent", scope.name);
+  if (scope.requireRun) query.set("isAgentRun", "true");
+  const currentPath = `/project/p1/traces?${query}`;
   const paths = [
     buildEventsTablePathForSpanName({
       currentPath,
@@ -77,9 +91,23 @@ it("keeps exact agent scope through native table drilldowns", () => {
       value: "alpha",
     }),
   ];
+  const widget = withAgentFilter(
+    "/project/p1/traces?dateRange=7d&search=slow&filter=level%3BstringOptions%3B%3Bany+of%3BERROR",
+    scope,
+  );
+  expect(new URL(widget, "https://x.local").searchParams.get("search")).toBe(
+    "slow",
+  );
+  expect(new URL(widget, "https://x.local").searchParams.get("filter")).toBe(
+    "level;stringOptions;;any of;ERROR",
+  );
+  paths.push(widget);
   for (const path of paths) {
     const url = new URL(path, "https://x.local");
-    expect(url.searchParams.get("agent")).toBe(agent);
+    expect(url.searchParams.get("agent")).toBe(scope.name ?? null);
+    expect(url.searchParams.get("isAgentRun")).toBe(
+      scope.requireRun ? "true" : null,
+    );
     expect(url.searchParams.get("dateRange")).toBe("7d");
   }
 });

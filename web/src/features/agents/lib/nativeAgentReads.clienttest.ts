@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { paginationZod } from "@langfuse/shared";
+import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
 import {
   readRecentAgentCalls,
@@ -89,8 +89,14 @@ it("links only a child execution through complete unlabeled parent chains and sk
     sibling: "Researcher",
   };
   const reader: NativeAgentReader = {
-    list: async (_projectId, filter, limit) => {
+    list: async (_projectId, filter, limit, _signal, agentScope) => {
       paginationZod.limit.parse(limit);
+      expect(agentScopeSchema.parse(agentScope)).toEqual({ requireRun: true });
+      expect(
+        filter.some((value) =>
+          ["agentName", "requireAgentRun"].includes(value.column),
+        ),
+      ).toBe(false);
       const trace = filter.find((value) => value.column === "traceId");
       return {
         observations:

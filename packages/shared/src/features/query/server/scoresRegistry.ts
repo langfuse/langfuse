@@ -55,7 +55,7 @@ import {
   type QueryLevel,
   type Read as EntryRead,
 } from "./registryEntry";
-import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
+import type { FilterColumn } from "./viewQuerySteps";
 
 /** A row of the `events_traces` subquery (`eventsTraceAttributes`). */
 type TraceAttributesRow = {
@@ -255,15 +255,13 @@ const METADATA_FILTER: FieldLowering<ScoresBuilder> = {
  * What a dashboard filter on `column` compares: the time dimension
  * `timestamp`, the keyed `metadata`, or a dimension's
  * {@link ScoreDimension.filter}. A `null` filter on the array dimension
- * `tags` tests emptiness, since ClickHouse arrays are never NULL. An agent
- * filter reaching it is a bug and throws `QueryCompileError`.
+ * `tags` tests emptiness, since ClickHouse arrays are never NULL.
  */
 export function scoreFilterLowering(
   column: FilterColumn,
 ): FieldLowering<ScoresBuilder> {
   if (column.kind === "time") return TIMESTAMP_FILTER;
   if (column.kind === "metadata") return METADATA_FILTER;
-  if (column.kind === "agent") throw agentFilterCompileError();
   return scoreDimension(column.name).filter;
 }
 

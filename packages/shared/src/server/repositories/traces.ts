@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
@@ -1169,8 +1170,8 @@ export const getUserMetrics = async (
         group by t.user_id
     )
     SELECT
-        arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sum_usage_details))) as input_usage,
-        arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sum_usage_details))) as output_usage,
+        ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "input")} as input_usage,
+        ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "output")} as output_usage,
         sum_usage_details [ 'total' ] as total_usage,
         obs_count,
         trace_count,

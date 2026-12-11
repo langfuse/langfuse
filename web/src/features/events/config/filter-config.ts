@@ -379,15 +379,6 @@ export function getObservationEventsFilterConfig(
   const config = omitFilterFacets(observationEventsFilterConfig, omittedFilter);
   return {
     ...config,
-    columnDefinitions: [
-      ...config.columnDefinitions,
-      {
-        name: "Recorded agent start",
-        id: "requireAgentRun",
-        type: "boolean",
-        internal: "requireAgentRun",
-      },
-    ],
     facets: config.facets.map((facet) =>
       facet.type === "stringKeyValue" && facet.column === "metadata"
         ? { ...facet, numericValues: true }

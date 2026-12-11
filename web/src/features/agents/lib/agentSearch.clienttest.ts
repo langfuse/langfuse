@@ -13,9 +13,10 @@ import {
   withAgentSearchField,
   withAgentRunSearchField,
 } from "./agentSearch";
+import { agentScopeFromSelection } from "./agentScope";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
-it("keeps the recorded-start flag independent from agent name and preserves its native filter", () => {
+it("projects the positive run-only selection into scope and leaves native filters separate", () => {
   const registry = withAgentRunSearchField(EVENTS_FIELD_REGISTRY);
   const result = planCommit("isAgentRun:true", undefined, registry);
   expect(result).toMatchObject({
@@ -23,7 +24,7 @@ it("keeps the recorded-start flag independent from agent name and preserves its 
     filters: [
       {
         type: "boolean",
-        column: "requireAgentRun",
+        column: "isAgentRun",
         operator: "=",
         value: true,
       },
@@ -34,6 +35,19 @@ it("keeps the recorded-start flag independent from agent name and preserves its 
   expect(filterStateToQueryText(result.filters, {}, registry).text).toBe(
     "isAgentRun:true",
   );
+  const split = splitAgentSearchFilters(result.filters);
+  expect(split).toEqual({ filters: [], agentName: null, requireRun: true });
+  expect(agentScopeFromSelection(split.agentName, split.requireRun)).toEqual({
+    requireRun: true,
+  });
+  expect(
+    projectAgentSearchFilters(split.filters, split.agentName, split.requireRun),
+  ).toEqual(result.filters);
+  expect(agentScopeFromSelection(null, false)).toBeUndefined();
+  expect(agentScopeFromSelection("Researcher", true)).toEqual({
+    name: "Researcher",
+    requireRun: true,
+  });
   expect(planCommit("isAgentRun:false", undefined, registry).status).toBe(
     "invalid",
   );
@@ -97,6 +111,25 @@ it("round-trips an exact agent scope separately from ordinary filters and full t
       splitAgentSearchFilters(projectAgentSearchFilters(split.filters, null)),
     ).toEqual({ agentName: null, filters: split.filters });
   }
+  const both = planCommit(
+    "agentName:Researcher isAgentRun:true level:ERROR",
+    undefined,
+    registry,
+  );
+  expect(both.status).toBe("committed");
+  if (both.status !== "committed") throw new Error("Expected valid scope");
+  expect(splitAgentSearchFilters(both.filters)).toEqual({
+    agentName: "Researcher",
+    requireRun: true,
+    filters: [
+      {
+        type: "stringOptions",
+        column: "level",
+        operator: "any of",
+        value: ["ERROR"],
+      },
+    ],
+  });
   expect(registry.aiFilterPrompt).toBe(false);
   expect(EVENTS_FIELD_REGISTRY.resolveField("agentName")).toBeNull();
 });

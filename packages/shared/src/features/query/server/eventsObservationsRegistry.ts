@@ -23,6 +23,7 @@ import {
 
 import {
   arrayDistinct,
+  arrayFilter,
   arrayMap,
   concat,
   countEqual,
@@ -39,6 +40,7 @@ import {
   mapValues,
   nullIf,
   nullIfEmpty,
+  startsWith,
   sumMapValuesWhereKeyContains,
   templateAggregate,
   toBool,
@@ -62,6 +64,7 @@ import {
   eventsTraceName,
 } from "../../../server/repositories/events-selects";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../ai-gateway/constants";
@@ -292,10 +295,13 @@ const {
 } = scalarDimensions<ObservationsBuilder>();
 
 /** An array dimension, filtered by `arrayOptions`. */
-const arrayDimension = (value: Read<StringArray>): ArrayDimension => ({
+const arrayDimension = (
+  value: Read<StringArray>,
+  filter: DimensionFilter = { kind: "array", value },
+): ArrayDimension => ({
   array: true,
   expression: value,
-  filter: { kind: "array", value },
+  filter,
 });
 
 /**
@@ -377,6 +383,37 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
       ),
       literal(null),
     ),
+  ),
+  // Group membership is stamped as `langfuse.gateway.groups.<groupId> = "<name>"`
+  // on gateway spans. Filtering compares `e.metadata_names` directly with that
+  // prefix so ClickHouse prunes granules via `idx_metadata_names` on events_core.
+  aiGatewayGroupId: arrayDimension(
+    (eb) =>
+      arrayMap(
+        (name) =>
+          eb.fn<string>("substring", [
+            name,
+            literal(AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1),
+          ]),
+        [
+          arrayFilter(
+            (name) =>
+              eb.and([
+                viaAiGateway(eb),
+                startsWith(name, literal(AI_GATEWAY_GROUP_METADATA_PREFIX)),
+              ]),
+            [eb.ref("e.metadata_names")],
+            { params: ["name"] },
+          ),
+        ],
+        { params: ["name"] },
+      ),
+    {
+      kind: "array",
+      value: (eb) => eb.ref("e.metadata_names"),
+      valuePrefix: AI_GATEWAY_GROUP_METADATA_PREFIX,
+      guard: viaAiGateway,
+    },
   ),
   tags: arrayDimension((eb) => eb.ref("e.tags")),
   release: nullIfEmptyDimension((eb) => eb.ref("e.release")),
@@ -511,7 +548,7 @@ export function eventsObservationsArrayDimension(
  * built).
  */
 export function eventsObservationsFilterLowering(
-  column: Exclude<FilterColumn, { kind: "agent" }>,
+  column: FilterColumn,
 ): EventsFieldLowering {
   if (column.kind === "time") {
     return { kind: "scalar", value: (eb) => eb.ref("e.start_time") };

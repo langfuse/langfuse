@@ -80,7 +80,7 @@ export function useEventsTableData({
   const getCountPayload = useMemo(
     () => ({
       projectId,
-      agentScope,
+      ...(agentScope ? { agentScope } : {}),
       filter: filterState,
       searchQuery: searchQuery ?? null,
       searchType: searchType ?? ["id", "content"],

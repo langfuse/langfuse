@@ -40,6 +40,7 @@ import { QueryCompileError } from "../query-ast/errors";
 import type { ClickHouseDatabase } from "../query-ast/schema";
 import {
   arrayDistinct,
+  arrayExists,
   arraySlice,
   empty,
   endsWith,
@@ -75,12 +76,6 @@ import {
   type ScalarFieldLowering,
 } from "./events-predicate-fields";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
-import {
-  agentRunCondition,
-  agentRunMarkerPredicate,
-  agentScopePredicate,
-} from "./events-agent-scope";
-import { isAgentFilterColumn } from "../../query-ast/agentScope";
 
 /** A boolean expression for a WHERE clause. */
 export type Condition = Expression<SqlBool>;
@@ -133,10 +128,12 @@ const PREDICATE_PARAM_PREFIX = "evpred_";
 const SEARCH_PARAM_PREFIX = "evsearch_";
 
 /**
- * A builder typed like the one of `selectFrom("events as e")`, for the
- * bridge, which hands each conjunct to its own `where`.
+ * A builder typed like the one of `selectFrom("events as e")`, detached from
+ * any query. The bridge hands each conjunct it builds to its own `where`;
+ * a caller builds `extraEventsConditions` with it, inside a function.
+ * Those conditions must be `e.`-qualified and contain no subqueries.
  */
-const eventsExpressionBuilder = (): EventsExpressionBuilder =>
+export const eventsExpressionBuilder = (): EventsExpressionBuilder =>
   expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
 
 /** A condition's SQL text, binds, and whether it must read `events_full`. */
@@ -152,17 +149,23 @@ const eventsConditionQuery = () =>
 
 /**
  * `predicate` as SQL over events read as `e` in `projectId`, for the raw-SQL
- * builders: the project condition the tenancy pass injects, then the
- * `FilterList` text for a conjunction of conditions, or `true` for an empty
- * one. Never empty, so callers splice `AND ${sql}`.
- * `requiresEventsFull` is the routing pass's verdict.
- * Placeholders are named `evpred_<n>`.
+ * builders. The SQL, in order:
+ * - the project condition the tenancy pass injects;
+ * - the `FilterList` text of the predicate's conjuncts;
+ * - `extraEventsConditions`, built over `e` by the caller.
+ *
+ * With neither, `true`: never empty, so callers splice `AND ${sql}`. Placeholders are named
+ * `evpred_<n>`; `requiresEventsFull` is the routing pass's verdict.
  */
 export function compileEventsPredicate(
   predicate: Predicate,
   projectId: string,
+  extraEventsConditions: readonly Condition[] = [],
 ): CompiledEventsCondition {
-  const parts = lowerNode(eventsExpressionBuilder(), predicate);
+  const parts = [
+    ...lowerNode(eventsExpressionBuilder(), predicate),
+    ...extraEventsConditions,
+  ];
   // One `where` per conjunct chains them with AND and no enclosing
   // parentheses, like `FilterList`. An empty conjunction still needs a WHERE
   // for `compileClickhouseCondition` to add the project scoping to.
@@ -192,9 +195,8 @@ export function compileEventsSearch(
 
 /**
  * The conjuncts `node` lowers to: one per condition of a conjunction,
- * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. A condition
- * lowers to zero or more conjuncts: an unset `requireAgentRun` to none, a
- * required run to the marker equalities plus the run condition.
+ * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. Every
+ * condition lowers to exactly one conjunct.
  */
 function lowerNode(eb: EventsExpressionBuilder, node: Predicate): Condition[] {
   switch (node.kind) {
@@ -269,74 +271,12 @@ const loweringKindError = (condition: PredicateCondition) =>
     `'${condition.type}' conditions on '${condition.field.id}' need a lowering of another value kind.`,
   );
 
-/** `condition` as conjuncts over `e`: an agent filter or a registry field. */
 function lowerCondition(
   eb: EventsExpressionBuilder,
   condition: PredicateCondition,
 ): Condition[] {
-  if (isAgentFilterColumn(condition.field.id)) {
-    return lowerAgentCondition(eb, condition);
-  }
   return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
 }
-
-/**
- * What an agent filter selects: rows carrying one exact name, or, when
- * `requireRun`, verified runs. `requireRun: false` applies no restriction.
- */
-type AgentFilter = { name: string } | { requireRun: boolean };
-
-/**
- * The {@link AgentFilter} `condition` states: `agentName` takes only `=`
- * with a nonempty name. `requireAgentRun` is a boolean flag: it restricts to
- * verified agent runs when true; false or absent applies no restriction
- * (`<>` negates the value). Throws `InvalidRequestError` for any other
- * shape.
- */
-function agentFilter(condition: PredicateCondition): AgentFilter {
-  if (
-    condition.field.id === "agentName" &&
-    condition.type === "string" &&
-    condition.op === "=" &&
-    condition.value.length > 0
-  ) {
-    return { name: condition.value };
-  }
-  if (
-    condition.field.id === "requireAgentRun" &&
-    condition.type === "boolean"
-  ) {
-    return {
-      requireRun: condition.op === "=" ? condition.value : !condition.value,
-    };
-  }
-  throw new InvalidRequestError(
-    "Agent filters require a nonempty agentName string with '=' or a requireAgentRun boolean.",
-  );
-}
-
-/**
- * An `agentName` or `requireAgentRun` filter as conjuncts over `e`; neither
- * field has a registry lowering. A required run leads with the marker
- * equalities so the metadata indexes can prune; an unset flag adds none.
- */
-function lowerAgentCondition(
-  eb: EventsExpressionBuilder,
-  condition: PredicateCondition,
-): Condition[] {
-  const filter = agentFilter(condition);
-  if ("name" in filter) return lowerNode(eb, agentScopePredicate(filter));
-  if (!filter.requireRun) return [];
-  return [...lowerNode(eb, agentRunMarkerPredicate), agentRunCondition(eb)];
-}
-
-/**
- * `predicate` as the conjuncts over `e` to AND into a WHERE; none when every
- * condition of the top-level conjunction lowers to none.
- */
-export const lowerEventsConjuncts = scopedToEvents(
-  (eb, predicate: Predicate): Condition[] => lowerNode(eb, predicate),
-);
 
 /**
  * `condition` as conjuncts over `e`, comparing the value `lowering` gives;
@@ -398,7 +338,7 @@ export function lowerFieldCondition<B>(
       return [lowerStringOptions(eb, lowering, condition)];
     case "arrayOptions":
       if (lowering.kind !== "array") throw loweringKindError(condition);
-      return [lowerArrayOptions(lowering.value(eb), condition)];
+      return lowerArrayOptions(eb, lowering, condition);
     case "number":
       return [
         ops(
@@ -669,18 +609,54 @@ function lowerStringOptions<B>(
   ]);
 }
 
-function lowerArrayOptions(
-  array: Expression<Array<string | null>>,
+function withGuard(
+  guard: Condition | undefined,
+  condition: Condition,
+  mode: "match" | "absent",
+): Condition[] {
+  if (!guard) return [condition];
+  return mode === "match"
+    ? [guard, condition]
+    : [ops.or([ops.not(ops.parens(guard)), condition])];
+}
+
+function lowerArrayOptions<B>(
+  eb: B,
+  lowering: Extract<ScalarFieldLowering<B>, { kind: "array" }>,
   { op, value: values }: ConditionOf<"arrayOptions">,
-): Condition {
-  const list = typedValue<string[]>(values, STRING_ARRAY);
+): Condition[] {
+  const array = lowering.value(eb);
+  const hasPrefix = lowering.valuePrefix !== undefined;
+  const list = typedValue<string[]>(
+    hasPrefix ? values.map((v) => `${lowering.valuePrefix}${v}`) : values,
+    STRING_ARRAY,
+  );
+  const guard = lowering.guard?.(eb);
   switch (op) {
     case "any of":
-      return ops(hasAny(list, array), "=", literal(true));
+      // ClickHouse's bloom_filter skip index on `metadata_names` requires the
+      // indexed column as the first argument of `hasAny`.
+      return withGuard(
+        guard,
+        hasPrefix
+          ? hasAny(array, list)
+          : ops(hasAny(list, array), "=", literal(true)),
+        "match",
+      );
     case "none of":
-      return ops(hasAny(list, array), "=", literal(false));
+      return withGuard(
+        guard,
+        hasPrefix
+          ? ops.not(hasAny(array, list))
+          : ops(hasAny(list, array), "=", literal(false)),
+        "absent",
+      );
     case "all of":
-      return ops(hasAll(array, list), "=", literal(true));
+      return withGuard(
+        guard,
+        ops(hasAll(array, list), "=", literal(true)),
+        "match",
+      );
   }
 }
 
@@ -698,7 +674,26 @@ function lowerNull<B>(
   // empty, since ClickHouse arrays are never NULL.
   if (lowering.kind === "array") {
     const value = lowering.value(eb);
-    return op === "is null" ? empty(value) : notEmpty(value);
+    const guard = lowering.guard?.(eb);
+    if (lowering.valuePrefix === undefined && !guard) {
+      return op === "is null" ? empty(value) : notEmpty(value);
+    }
+    const hasElement =
+      lowering.valuePrefix !== undefined
+        ? arrayExists(
+            (element) =>
+              startsWith(
+                element as Expression<string>,
+                literal(lowering.valuePrefix!),
+              ),
+            [value],
+            { params: ["name"] },
+          )
+        : notEmpty(value);
+    if (op === "is not null") {
+      return guard ? ops.and([guard, hasElement]) : hasElement;
+    }
+    return withGuard(guard, ops.not(hasElement), "absent")[0];
   }
   const value = lowering.value(eb);
   if (lowering.emptyEqualsNull || lowering.kind === "string") {

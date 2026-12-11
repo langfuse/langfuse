@@ -13,12 +13,6 @@ import {
 
 type ApiKeyScope = "project" | "organization";
 
-type GeneratedKeys = {
-  secretKey: string;
-  publicKey: string;
-  role: ApiKeyCreateValues["role"];
-};
-
 export function CreateApiKeyButton(props: {
   entityId: string;
   scope: ApiKeyScope;
@@ -34,27 +28,33 @@ export function CreateApiKeyButton(props: {
   });
 
   const [open, setOpen] = useState(false);
-  const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
-    null,
-  );
+  // Kept with the entity it was created for, so a creation that resolves
+  // after switching entities never shows under the new one.
+  const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null);
+  const shownKey = keyForEntity(createdKey, props.entityId);
   const baseUrl = useLangfuseBaseUrl();
 
   const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen);
-    if (!newOpen) setGeneratedKeys(null);
+    if (!newOpen) setCreatedKey(null);
   };
 
   const createApiKey = (values: ApiKeyCreateValues) => {
+    const entityId = props.entityId;
     if (props.scope === "project") {
       mutCreateProjectApiKey
         .mutateAsync({
-          projectId: props.entityId,
+          projectId: entityId,
           name: values.name || undefined,
           ...(values.role === undefined ? {} : { role: values.role }),
           expiresAt: values.expiresAt,
         })
-        .then(({ secretKey, publicKey }) => {
-          setGeneratedKeys({ secretKey, publicKey, role: values.role });
+        .then((created) => {
+          setCreatedKey({
+            entityId,
+            secretKey: created.secretKey,
+            role: values.role,
+          });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -64,13 +64,17 @@ export function CreateApiKeyButton(props: {
     } else {
       mutCreateOrgApiKey
         .mutateAsync({
-          orgId: props.entityId,
+          orgId: entityId,
           name: values.name || undefined,
           ...(values.role === undefined ? {} : { role: values.role }),
           expiresAt: values.expiresAt,
         })
-        .then(({ secretKey, publicKey }) => {
-          setGeneratedKeys({ secretKey, publicKey, role: values.role });
+        .then((created) => {
+          setCreatedKey({
+            entityId,
+            secretKey: created.secretKey,
+            role: values.role,
+          });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -78,6 +82,42 @@ export function CreateApiKeyButton(props: {
         })
         .catch((error) => reportNonTrpcError(error, "api-keys"));
     }
+  };
+
+  const dialogContent = () => {
+    if (shownKey === null) {
+      return (
+        <ApiKeyCreateDialogContent
+          type="form"
+          scope={props.scope}
+          onSubmit={createApiKey}
+          isPending={
+            mutCreateProjectApiKey.isPending || mutCreateOrgApiKey.isPending
+          }
+        />
+      );
+    }
+    if (props.scope === "project") {
+      return (
+        <ApiKeyCreateDialogContent
+          type="detail"
+          scope="project"
+          projectId={props.entityId}
+          secretKey={shownKey.secretKey}
+          role={shownKey.role}
+          baseUrl={baseUrl}
+        />
+      );
+    }
+    return (
+      <ApiKeyCreateDialogContent
+        type="detail"
+        scope="organization"
+        secretKey={shownKey.secretKey}
+        role={shownKey.role}
+        baseUrl={baseUrl}
+      />
+    );
   };
 
   return (
@@ -92,25 +132,23 @@ export function CreateApiKeyButton(props: {
           Create new API keys
         </Button>
       </DialogTrigger>
-      <ApiKeyCreateDialogContent
-        scope={props.scope}
-        {...(generatedKeys
-          ? {
-              type: "detail" as const,
-              secretKey: generatedKeys.secretKey,
-              publicKey: generatedKeys.publicKey,
-              role: generatedKeys.role,
-              baseUrl,
-              showMcpSection: true,
-            }
-          : {
-              type: "form" as const,
-              onSubmit: createApiKey,
-              isPending:
-                mutCreateProjectApiKey.isPending ||
-                mutCreateOrgApiKey.isPending,
-            })}
-      />
+      {dialogContent()}
     </Dialog>
   );
 }
+
+/** keyForEntity returns the created key when it belongs to entityId. */
+function keyForEntity(
+  createdKey: CreatedKey | null,
+  entityId: string,
+): CreatedKey | null {
+  if (createdKey?.entityId !== entityId) return null;
+  return createdKey;
+}
+
+/** CreatedKey is a new key's secret and chosen role, kept with the entity it was created for. */
+type CreatedKey = {
+  entityId: string;
+  secretKey: string;
+  role: ApiKeyCreateValues["role"];
+};

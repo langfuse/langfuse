@@ -104,6 +104,7 @@ const serviceWith = (
   keyOrgId = "org-1",
   guardrails: unknown[] = [],
   guardrailConnections: unknown[] = [],
+  groupMemberships: unknown[] = [],
 ) => {
   const prisma = {
     apiKey: { findFirst },
@@ -124,7 +125,7 @@ const serviceWith = (
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
-    groupMembership: { findMany: () => Promise.resolve([]) },
+    groupMembership: { findMany: () => Promise.resolve(groupMemberships) },
     roleAssignment: {
       findMany: () =>
         Promise.resolve([
@@ -165,6 +166,7 @@ const row = (overrides: {
   userId?: string | null;
   note?: string | null;
   user?: { name: string | null; email: string | null } | null;
+  cloudConfig?: unknown;
 }) => ({
   id: "key-1",
   orgId: "org-1",
@@ -182,6 +184,7 @@ const row = (overrides: {
     overrides.metadata === undefined ? null : { metadata: overrides.metadata },
   gatewaySpendLimits: [],
   organization: {
+    cloudConfig: overrides.cloudConfig ?? null,
     gatewaySpendLimits: [],
     gatewayConfig: {
       defaultIngestionProjectId: overrides.withoutProject ? null : "project-1",
@@ -241,6 +244,7 @@ describe("GatewayResolveService", () => {
         key_name: "CI key",
         user_name: "Alice",
         user_email: "alice@example.com",
+        user_groups: [],
         key_metadata: { team: "platform", project_id: "spoofed-project" },
         provider_connection_id: "connection-1",
       },
@@ -283,10 +287,65 @@ describe("GatewayResolveService", () => {
           user_id: userId,
           user_name: null,
           user_email: null,
+          user_groups: [],
         },
       });
     },
   );
+
+  it("includes the key owner's organization groups on attribution only when entitled", async () => {
+    const memberships = [
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-eng",
+          displayName: "Engineering",
+          gatewaySpendLimits: [],
+        },
+      },
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-ml",
+          displayName: "ML Platform",
+          gatewaySpendLimits: [],
+        },
+      },
+    ];
+
+    const entitledService = serviceWith(
+      () => Promise.resolve(row({ cloudConfig: { plan: "Enterprise" } })),
+      "org-1",
+      [],
+      [],
+      memberships,
+    );
+    const entitled = await entitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(entitled).attribution.user_groups,
+    ).toEqual([
+      { id: "grp-eng", name: "Engineering" },
+      { id: "grp-ml", name: "ML Platform" },
+    ]);
+
+    const unentitledService = serviceWith(
+      () => Promise.resolve(row({ cloudConfig: { plan: "Hobby" } })),
+      "org-1",
+      [],
+      [],
+      memberships,
+    );
+    const unentitled = await unentitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(unentitled).attribution.user_groups,
+    ).toEqual([]);
+  });
 
   it("drops key metadata that is not a flat object of scalars", async () => {
     const service = serviceWith(() =>

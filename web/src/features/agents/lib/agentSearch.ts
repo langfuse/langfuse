@@ -6,6 +6,8 @@ import {
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
 const AGENT_FIELD = "agentName";
+const RUN_FIELD = "isAgentRun";
+const RUN_COLUMNS = new Set([RUN_FIELD, "requireAgentRun"]);
 const SCOPE_ERROR =
   "Use one exact agentName value; negation and multiple agents are not supported.";
 
@@ -66,7 +68,7 @@ export function withAgentRunSearchField(
       {
         id: "isAgentRun",
         aliases: ["requireagentrun"],
-        filterColumn: "requireAgentRun",
+        filterColumn: RUN_FIELD,
         kind: "boolean",
         syncMode: "textSearch",
         label: "Recorded agent start",
@@ -80,7 +82,7 @@ export function withAgentRunSearchField(
     filterStateErrors: (filters) => [
       ...(registry.filterStateErrors?.(filters) ?? []),
       ...filters
-        .filter((filter) => filter.column === "requireAgentRun")
+        .filter((filter) => RUN_COLUMNS.has(filter.column))
         .flatMap((filter) =>
           filter.type === "boolean" &&
           filter.operator === "=" &&
@@ -99,17 +101,34 @@ export function withAgentRunSearchField(
 export function projectAgentSearchFilters(
   filters: FilterState,
   agentName: string | null | undefined,
+  requireRun?: boolean,
 ): FilterState {
-  const ordinary = filters.filter((filter) => filter.column !== AGENT_FIELD);
-  if (!agentName) return ordinary;
+  const ordinary = filters.filter(
+    (filter) =>
+      filter.column !== AGENT_FIELD && !RUN_COLUMNS.has(filter.column),
+  );
   return [
     ...ordinary,
-    {
-      type: "stringOptions",
-      column: AGENT_FIELD,
-      operator: "any of",
-      value: [agentName],
-    },
+    ...(agentName
+      ? [
+          {
+            type: "stringOptions" as const,
+            column: AGENT_FIELD,
+            operator: "any of" as const,
+            value: [agentName],
+          },
+        ]
+      : []),
+    ...(requireRun
+      ? [
+          {
+            type: "boolean" as const,
+            column: RUN_FIELD,
+            operator: "=" as const,
+            value: true,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -117,12 +136,29 @@ export function projectAgentSearchFilters(
 export function splitAgentSearchFilters(filters: FilterState): {
   filters: FilterState;
   agentName: string | null;
+  requireRun?: true;
 } {
   const [error] = agentScopeErrors(filters);
   if (error) throw new Error(error);
+  const runs = filters.filter((filter) => RUN_COLUMNS.has(filter.column));
+  if (
+    runs.some(
+      (filter) =>
+        filter.type !== "boolean" ||
+        filter.operator !== "=" ||
+        filter.value !== true,
+    )
+  )
+    throw new Error(
+      "Only isAgentRun:true is available. Remove this filter to include other observations.",
+    );
   const agent = filters.find((filter) => filter.column === AGENT_FIELD);
   return {
-    filters: filters.filter((filter) => filter.column !== AGENT_FIELD),
+    filters: filters.filter(
+      (filter) =>
+        filter.column !== AGENT_FIELD && !RUN_COLUMNS.has(filter.column),
+    ),
     agentName: agent?.type === "stringOptions" ? agent.value[0] : null,
+    ...(runs.length > 0 ? { requireRun: true as const } : {}),
   };
 }

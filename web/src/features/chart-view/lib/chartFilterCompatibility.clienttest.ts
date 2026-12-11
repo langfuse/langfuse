@@ -227,8 +227,6 @@ describe("toChartFilters", () => {
     expect(result.map((f) => f.column)).toEqual([
       "type",
       "userId",
-      "agentName",
-      "requireAgentRun",
       "tags",
       "isRootObservation",
       "metadata",

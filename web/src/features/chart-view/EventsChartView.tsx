@@ -53,7 +53,7 @@ export function EventsChartView({
       projectId,
       query,
       version: "v2",
-      agentScope,
+      ...(agentScope ? { agentScope } : {}),
     },
     {
       enabled: validRange,

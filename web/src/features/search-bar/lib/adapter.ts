@@ -838,7 +838,7 @@ function lowerBoolean(
   const value = raw === "true";
   out.push({
     type: "boolean",
-    column: field.filterColumn ?? field.id,
+    column: field.id,
     operator: "=",
     value: negated ? !value : value,
   });

@@ -87,6 +87,7 @@ export { lengthUTF8 } from "./extensions/strings";
 export { xxHash32 } from "./extensions/strings";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cityHash64 } from "./extensions/strings";
+export { array } from "./extensions/arrays";
 export { arrayLength } from "./extensions/arrays";
 export { arrayConcat } from "./extensions/arrays";
 export { arraySort } from "./extensions/arrays";

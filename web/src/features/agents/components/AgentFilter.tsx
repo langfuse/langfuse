@@ -1,3 +1,4 @@
+import { Button } from "@/src/components/design-system/Button/Button";
 import { useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
@@ -17,6 +18,8 @@ type AgentFilterProps = {
   rangeToken?: string;
   value: string | null;
   onValueChange: (name: string | null) => void;
+  requireRun?: boolean;
+  onRequireRunChange?: (requireRun: boolean) => void;
   children?: (controls: {
     control: ReactNode;
     observed: Array<{ value: string }>;
@@ -72,11 +75,19 @@ function AgentFilterOptions({
   dateRange,
   value,
   onValueChange,
+  requireRun,
+  onRequireRunChange,
   scope,
   children,
 }: Pick<
   AgentFilterProps,
-  "projectId" | "dateRange" | "value" | "onValueChange" | "children"
+  | "projectId"
+  | "dateRange"
+  | "value"
+  | "onValueChange"
+  | "requireRun"
+  | "onRequireRunChange"
+  | "children"
 > & { scope: string }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -174,41 +185,54 @@ function AgentFilterOptions({
     return "No agents in this period.";
   })();
   const control = (
-    <div className="ph-no-capture w-52 max-w-full min-w-0">
-      <ControlledSelectInput
-        aria-label="Agent"
-        noCapture
-        value={value ? { value, label: value } : null}
-        onValueChange={(option) => onValueChange(option.value)}
-        options={options}
-        prefix={{ label: "Agent", appearance: "inline" }}
-        placeholder="All agents"
-        clearAction={
-          value
-            ? {
-                label: "Clear agent filter",
-                onClear: () => onValueChange(null),
-              }
-            : undefined
-        }
-        search={{
-          placeholder: "Find an agent",
-          value: search,
-          onValueChange: setSearch,
-        }}
-        openState={{ open, onOpenChange: setOpen }}
-        loading={loadingNames ? { message: "Loading agent names…" } : undefined}
-        disabled={discovery.accessDenied}
-        error={discovery.failed > 0 || incompleteNames}
-        emptyMessage={emptyMessage}
-        virtualized={options.length > 40}
-        dropdownWidth="wide"
-        callToActionOption={{
-          label: actionLabel,
-          position: "last",
-          onSelect: retryNames,
-        }}
-      />
+    <div className="ph-no-capture flex max-w-full flex-wrap items-center gap-2">
+      <div className="w-52 max-w-full min-w-0">
+        <ControlledSelectInput
+          aria-label="Agent"
+          noCapture
+          value={value ? { value, label: value } : null}
+          onValueChange={(option) => onValueChange(option.value)}
+          options={options}
+          prefix={{ label: "Agent", appearance: "inline" }}
+          placeholder="All agents"
+          clearAction={
+            value
+              ? {
+                  label: "Clear agent filter",
+                  onClear: () => onValueChange(null),
+                }
+              : undefined
+          }
+          search={{
+            placeholder: "Find an agent",
+            value: search,
+            onValueChange: setSearch,
+          }}
+          openState={{ open, onOpenChange: setOpen }}
+          loading={
+            loadingNames ? { message: "Loading agent names…" } : undefined
+          }
+          disabled={discovery.accessDenied}
+          error={discovery.failed > 0 || incompleteNames}
+          emptyMessage={emptyMessage}
+          virtualized={options.length > 40}
+          dropdownWidth="wide"
+          callToActionOption={{
+            label: actionLabel,
+            position: "last",
+            onSelect: retryNames,
+          }}
+        />
+      </div>
+      {onRequireRunChange && (
+        <Button
+          text="Recorded starts"
+          variant="outline"
+          aria-pressed={requireRun === true}
+          disabled={discovery.accessDenied}
+          onClick={() => onRequireRunChange(requireRun !== true)}
+        />
+      )}
     </div>
   );
   return children ? children({ control, observed }) : control;

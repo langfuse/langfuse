@@ -130,7 +130,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                     <div key={source.id}>
                       <Link
                         className="font-bold underline"
-                        href={withAgentFilter(target.href, agentScope?.name)}
+                        href={withAgentFilter(target.href, agentScope)}
                       >
                         {source.label}
                       </Link>

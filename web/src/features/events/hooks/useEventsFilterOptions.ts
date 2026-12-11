@@ -186,7 +186,7 @@ export function useEventsFilterOptions({
     ];
     return {
       projectId,
-      agentScope,
+      ...(agentScope ? { agentScope } : {}),
       startTimeFilter: mergedStartTime.length > 0 ? mergedStartTime : undefined,
       isRootObservation,
     };

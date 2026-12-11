@@ -68,10 +68,6 @@
   [`../.agents/skills/frontend-large-feature-architecture/SKILL.md`](../.agents/skills/frontend-large-feature-architecture/SKILL.md)
 - Avoidable React effect audits, refactors, and module migrations:
   [`../.agents/skills/refactor-react-effects/SKILL.md`](../.agents/skills/refactor-react-effects/SKILL.md)
-- React composition and component API design:
-  [`web/.agents/skills/vercel-composition-patterns/SKILL.md`](.agents/skills/vercel-composition-patterns/SKILL.md)
-- React/Next.js performance and rendering best practices:
-  [`web/.agents/skills/vercel-react-best-practices/SKILL.md`](.agents/skills/vercel-react-best-practices/SKILL.md)
 - PostHog product analytics — when and how to instrument user actions:
   [`../.agents/skills/posthog-instrumentation/SKILL.md`](../.agents/skills/posthog-instrumentation/SKILL.md)
 - Sentry error capture — whether and how an error path should report:
@@ -210,7 +206,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
-- Internal `events.all`, `listCursor`, `countAll`, `sessionAll`, and bulk `filterOptions` accept optional `agentScope: { name }` alongside ordinary filters. Dashboard tRPC and streaming requests share `executeQueryInput` and accept the same scope only for v2 `observations`; other versions/views reject it before execution. Import the scope schema/type from `@langfuse/shared`; the server owns the fixed metadata aliases. The same internal event `filter` and v2 observation dashboard `query.filters` arrays accept independent `{ type: "string", column: "agentName", operator: "=", value }` and `{ type: "boolean", column: "requireAgentRun", operator: "=", value }` leaves. The run flag works without a name filter; it restricts to verified agent runs when true; false or absent applies no restriction. Public Metrics/MCP inputs reject these internal fields.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll`, and bulk `filterOptions` accept optional `agentScope: { name?, requireRun? }` alongside ordinary filters: `name` keeps rows carrying that exact agent name, `requireRun: true` keeps verified agent runs, both set means their AND; `requireRun: false` adds nothing. Dashboard tRPC and streaming requests share `executeQueryInput` and accept the same scope only for v2 `observations`; other versions/views reject it before execution. Import the scope schema/type from `@langfuse/shared`; the server owns the fixed metadata aliases and run markers. Routers and services turn the scope into row conditions with `agentScopeConditions` (`@langfuse/shared/src/server`) and pass them as `extraEventsConditions`; the query layer below knows no agent scope.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.

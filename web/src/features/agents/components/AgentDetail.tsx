@@ -1,7 +1,7 @@
 import { useRouter } from "next/router";
 import isEqual from "lodash/isEqual";
 import { useQueryParams } from "use-query-params";
-import { type AbsoluteTimeRange } from "@langfuse/shared";
+import { type AbsoluteTimeRange, type FilterState } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -15,10 +15,15 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { chartConditionExclusionReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
-import { withAgentRunSearchField } from "../lib/agentSearch";
+import {
+  projectAgentSearchFilters,
+  splitAgentSearchFilters,
+  withAgentRunSearchField,
+} from "../lib/agentSearch";
 import { AgentDashboard } from "./AgentDashboard";
 import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
-import { AGENT_RECORDED_START_FILTER } from "../lib/agentQueries";
+import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
+import { useAgentFilterSelection } from "../hooks/useAgentFilterSelection";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import {
   AGENT_NAVIGATION_PARAMS,
@@ -43,6 +48,7 @@ export function AgentDetail({
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
   const router = useRouter();
+  const selection = useAgentFilterSelection(projectId);
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
   const tab =
     router.query.tab === "runs" || router.query.tab === "observations"
@@ -76,7 +82,11 @@ export function AgentDetail({
         <ObservationsEventsTable
           key={name + ":observations"}
           projectId={projectId}
-          agentScope={{ name }}
+          agentScope={{
+            name,
+            ...(selection.agentScope?.requireRun ? { requireRun: true } : {}),
+          }}
+          onAgentScopeChange={selection.setAgentScope}
           omittedFilter={AGENT_OMITTED_FILTERS}
           externalDateRange={range}
           onDateRangeChange={onDateRangeChange}
@@ -107,7 +117,7 @@ function AgentRunsTab({
     projectId,
     name,
     range,
-    filters: core.filterState,
+    filters: splitAgentSearchFilters(core.filterState).filters,
     searchQuery: search.searchQuery,
     searchType: search.searchType,
   });
@@ -115,8 +125,8 @@ function AgentRunsTab({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col gap-2 px-3 pt-3 pb-2">
         <h2 className="flex items-center gap-2 text-sm font-bold">
-          Agent runs
-          <Tooltip label="Recorded starts, plus one inferred run per trace without a recorded start. Trace counts are estimated.">
+          Recorded starts
+          <Tooltip label="Recorded execution starts only. Named observations without a start are not counted as runs.">
             {({ getTriggerProps }) => (
               <span
                 {...getTriggerProps({ tabIndex: 0 })}
@@ -124,22 +134,15 @@ function AgentRunsTab({
                 aria-busy={summary.isPending}
               >
                 {summary.data
-                  ? "≈ " + compactNumberFormatter(summary.data.total)
+                  ? compactNumberFormatter(summary.data.total)
                   : "—"}
               </span>
             )}
           </Tooltip>
         </h2>
-        {summary.data && (
-          <p className="text-muted-foreground text-xs">
-            {compactNumberFormatter(summary.data.recordedStarts)} recorded
-            starts · ≈ {compactNumberFormatter(summary.data.inferredRuns)}{" "}
-            inferred from traces
-          </p>
-        )}
         {summary.isError && (
           <div className="flex items-center gap-2 text-xs" role="status">
-            Run estimate unavailable.
+            Recorded starts unavailable.
             <Button
               text="Retry"
               variant="ghost"
@@ -149,18 +152,17 @@ function AgentRunsTab({
           </div>
         )}
         <div className="flex flex-col gap-1 pt-1">
-          <h3 className="text-sm font-bold">Recorded starts</h3>
           <p className="text-muted-foreground text-xs">
-            Inferred runs contribute to the estimate. Individual inferred rows
-            are not available in this pilot.
+            Inferred runs are not included. Named observations without a start
+            are available in Observations.
           </p>
         </div>
       </div>
       <ObservationsEventsTable
         projectId={projectId}
-        agentScope={{ name }}
+        agentScope={{ name, requireRun: true }}
+        requiredFilterState={AGENT_TRACE_ID_FILTER}
         omittedFilter={AGENT_OMITTED_FILTERS}
-        requiredFilterState={AGENT_RECORDED_START_FILTER}
         externalDateRange={range}
         onDateRangeChange={onDateRangeChange}
         showAllEnvironments
@@ -184,18 +186,30 @@ function AgentDashboardTab({
     sessionFilterContextId: projectId + ":agent:" + encodeURIComponent(name),
   });
   const search = useFullTextSearch();
+  const selection = useAgentFilterSelection(projectId);
+  const filters = splitAgentSearchFilters(core.filterState).filters;
+  const agentScope = {
+    name,
+    ...(selection.agentScope?.requireRun ? { requireRun: true as const } : {}),
+  };
+  const setFilters = (next: FilterState) => {
+    const split = splitAgentSearchFilters(next);
+    core.setFilterState(split.filters);
+    selection.setAgentScope({
+      name,
+      ...(split.requireRun ? { requireRun: true } : {}),
+    });
+  };
   const options = useEventsFilterOptions({
     projectId,
-    agentScope: { name },
+    agentScope,
     startTimeFilter: agentTimeFilter(range),
-    refiningFilter: core.filterState,
+    refiningFilter: filters,
     lazy: true,
   });
   const unsupported =
     Boolean(search.searchQuery?.trim()) ||
-    core.filterState.some(
-      (filter) => chartConditionExclusionReason(filter) !== null,
-    );
+    filters.some((filter) => chartConditionExclusionReason(filter) !== null);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="shrink-0">
@@ -204,8 +218,12 @@ function AgentDashboardTab({
           projectId={projectId}
           tableName="observations-events"
           registry={SEARCH_REGISTRY}
-          filterState={core.searchBarFilterState}
-          setFilterState={core.setFilterState}
+          filterState={projectAgentSearchFilters(
+            core.searchBarFilterState,
+            null,
+            agentScope.requireRun,
+          )}
+          setFilterState={setFilters}
           observed={toObservedOptions(
             options.filterOptions,
             options.isFilterOptionsPending,
@@ -225,18 +243,18 @@ function AgentDashboardTab({
       <AgentDashboard
         projectId={projectId}
         name={name}
+        requireRun={agentScope.requireRun}
         range={range}
-        filters={core.filterState}
+        filters={filters}
         searchQuery={search.searchQuery}
         searchType={search.searchType}
         unsupported={unsupported}
         onOpenRows={(tab, extraFilters) => {
           const addedFilters = extraFilters.filter(
-            (extra) =>
-              !core.filterState.some((filter) => isEqual(filter, extra)),
+            (extra) => !filters.some((filter) => isEqual(filter, extra)),
           );
           if (addedFilters.length > 0)
-            core.setFilterState([...core.filterState, ...addedFilters]);
+            core.setFilterState([...filters, ...addedFilters]);
           setNavigation({ ...CLEAR_AGENT_SELECTION, tab });
         }}
       />

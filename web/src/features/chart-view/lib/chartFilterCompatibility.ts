@@ -40,8 +40,6 @@ import {
  */
 const FORWARDABLE_CHART_FILTER_COLUMNS: ReadonlySet<string> = new Set([
   "environment",
-  "agentName",
-  "requireAgentRun",
   "traceId",
   "type",
   "name",

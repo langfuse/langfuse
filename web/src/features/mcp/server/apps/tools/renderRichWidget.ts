@@ -15,7 +15,6 @@ import {
   homeScoreRows,
 } from "@/src/features/dashboard-blocks/multi-query/homeScoreAggregate";
 import { getScoreAggregateV2 } from "@/src/features/dashboard/server/dashboard-router";
-import { assertPublicQueryFilters } from "@/src/features/public-api/types/metrics";
 import {
   convertSelectedEnvironmentsToFilter,
   isEnvironmentVisibleByDefault,
@@ -50,9 +49,6 @@ export async function renderRichWidget({
   url: string;
 }) {
   const definition = widgetDefinitionSchema.parse(rawDefinition);
-  if (definition.kind === "multiQuery")
-    for (const query of definition.config.queries)
-      assertPublicQueryFilters(query.filters);
   const dates = {
     from: window.fromTimestamp.toISOString(),
     to: window.toTimestamp.toISOString(),

@@ -7,15 +7,6 @@ export type AgentRecipe = "activity" | "runs" | "cost" | "modelCalls";
 export const AGENT_TRACE_ID_FILTER: FilterState = [
   { column: "traceId", type: "string", operator: "is not empty", value: "" },
 ];
-export const AGENT_RECORDED_START_FILTER: FilterState = [
-  {
-    column: "requireAgentRun",
-    type: "boolean",
-    operator: "=",
-    value: true,
-  },
-  ...AGENT_TRACE_ID_FILTER,
-];
 export const AGENT_MODEL_FILTER: FilterState = [
   {
     column: "type",
@@ -51,7 +42,7 @@ export function agentQuery(
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
-      ...(kind === "runs" ? AGENT_RECORDED_START_FILTER : []),
+      ...(kind === "runs" ? AGENT_TRACE_ID_FILTER : []),
       ...(kind === "cost" || kind === "modelCalls" ? AGENT_MODEL_FILTER : []),
     ]),
     timeDimension: { granularity: agentActivityInterval(range).granularity },

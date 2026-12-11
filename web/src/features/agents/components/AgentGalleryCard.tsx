@@ -35,7 +35,7 @@ export function AgentGalleryCard({
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      agentScope: { name: agent.name },
+      agentScope: { name: agent.name, requireRun: true },
       version: "v2",
       query: agentQuery(range, "runs"),
     },
@@ -52,7 +52,7 @@ export function AgentGalleryCard({
     0,
   );
   const formattedCount = summary.data
-    ? "≈ " + compactNumberFormatter(summary.data.total)
+    ? compactNumberFormatter(summary.data.total)
     : "—";
   const href = agentHref(projectId, agent.name, range);
   return (
@@ -80,12 +80,12 @@ export function AgentGalleryCard({
             </span>
           </div>
           <dl>
-            <dt className="text-muted-foreground text-xs">Agent runs</dt>
+            <dt className="text-muted-foreground text-xs">Recorded starts</dt>
             <dd
               className="h-7 text-xl font-bold tabular-nums"
               aria-busy={summary.isPending}
             >
-              <Tooltip label="Recorded starts, plus one inferred run per trace without a recorded start. Trace counts are estimated. Observations without a trace ID are excluded from runs.">
+              <Tooltip label="Recorded execution starts only. Named observations without a start and observations without a trace ID are excluded.">
                 {({ getTriggerProps }) => (
                   <span
                     {...getTriggerProps({ tabIndex: 0 })}
@@ -103,7 +103,7 @@ export function AgentGalleryCard({
               role="status"
             >
               <span className="text-muted-foreground">
-                Run estimate unavailable
+                Recorded starts unavailable
               </span>
               <Button
                 text="Retry"
@@ -114,7 +114,7 @@ export function AgentGalleryCard({
             </div>
           )}
           <div className="flex flex-col gap-1">
-            <p className="text-muted-foreground text-xs">Recorded starts</p>
+            <p className="text-muted-foreground text-xs">Activity</p>
             <div className="flex h-9 items-center" aria-busy={query.isPending}>
               {query.isPending && (
                 <SkeletonGroup className="w-full">

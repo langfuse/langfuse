@@ -1,0 +1,9 @@
+# Halo, the Langfuse in-app agent, against the local stack.
+# Halo runs in the stack's worker with the stack's model (MCP_BENCH_HALO_MODEL,
+# default claude-sonnet-5-5); model_name only labels the results, so keep the
+# two in sync. Tool approvals are rejected, so Halo cannot write.
+n_samples: 3
+n_concurrent_trials: 2
+agents:
+  - import_path: mcp_bench_halo:HaloAgent
+    model_name: anthropic/claude-sonnet-5-5

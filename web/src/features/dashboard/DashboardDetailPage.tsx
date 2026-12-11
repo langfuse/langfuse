@@ -15,6 +15,7 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
@@ -77,6 +78,12 @@ import {
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -186,7 +193,7 @@ function DashboardDetailView({
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
-  const { agentName, agentScope, setAgentName } =
+  const { agentName, agentScope, setAgentName, setRequireRun } =
     useAgentFilterSelection(projectId);
   const { addWidgetId } = router.query as { addWidgetId?: string };
   const mounted = useRef(true);
@@ -200,6 +207,8 @@ function DashboardDetailView({
   }, []);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   const isV4 = readPath === "v4";
 
   // Fetch dashboard data
@@ -249,6 +258,7 @@ function DashboardDetailView({
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const environmentOptionsState = useEnvironmentFilterOptionsCache({
     projectId,
@@ -1491,6 +1501,7 @@ function DashboardDetailView({
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
                 agentScope={agentScope}
+                keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
                 <DashboardBlocksProvider
@@ -1688,9 +1699,17 @@ function DashboardDetailView({
                           rangeToken={rangeToString(timeRange)}
                           value={agentName}
                           onValueChange={setAgentName}
+                          requireRun={agentScope?.requireRun === true}
+                          onRequireRunChange={setRequireRun}
                         />
                       )}
                       <TimeRangePicker
+                        presetLockedOn={presetLockedOn}
+                        presetsFooter={
+                          presetsFooterLock && (
+                            <PresetLockFooter {...presetsFooterLock} />
+                          )
+                        }
                         timeRange={timeRange}
                         onTimeRangeChange={setTimeRange}
                         timeRangePresets={dashboardTimeRangePresets}
@@ -1708,6 +1727,9 @@ function DashboardDetailView({
                         }
                       />
                     </PageHeaderControlsPortal>
+                    {dataHistoryLock && (
+                      <DataHistoryNote {...dataHistoryLock} />
+                    )}
                     {isDraggingFile && (
                       <Layer name="modal">
                         <div className="bg-background/80 pointer-events-none fixed inset-0 flex items-center justify-center backdrop-blur-xs">

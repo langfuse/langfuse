@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.95.0",
+  "version": "4.97.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -11,7 +11,7 @@
     "build:test": "INLINE_RUNTIME_CHUNK=false dotenv -e ../.env -- next build --experimental-build-mode compile",
     "build:otel-worker": "DOCKER_BUILD=1 dotenv -e ../.env -- node scripts/build-otel-ingestion-worker.mjs",
     "build:json-parser-worker": "node scripts/build-json-parser-worker.mjs",
-    "typecheck": "dotenv -e ../.env -- tsc -p tsconfig.json --noEmit --skipLibCheck --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../.env -- tsc -p tsconfig.json --noEmit --skipLibCheck --incremental false",
     "dev": "dotenv -e ../.env -- next dev",
     "dev:http": "dotenv -e ../.env -- next dev --experimental-https --experimental-https-key ./localhost+1-key.pem --experimental-https-cert ./localhost+1.pem",
     "lint": "dotenv -e ../.env -- oxlint --max-warnings 0",
@@ -23,7 +23,7 @@
     "test:in-source": "vitest run --config vitest.server.config.mts --project in-source",
     "test-client": "vitest run --config vitest.client.config.mts --project client",
     "test:watch": "vitest --project client --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --project in-source",
-    "test-storybook": "vitest run --config vitest.storybook.config.mts --project storybook",
+    "test-storybook": "VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB=100000 vitest run --config vitest.storybook.config.mts --project storybook",
     "test:e2e": "dotenv -e ../.env.test -e ../.env -- playwright test --reporter=line",
     "test:e2e:server": "vitest run --config vitest.server.config.mts --project e2e-server",
     "test:e2e:ai-gateway": "dotenv -e ../.env -- vitest run --config vitest.server.config.mts --project ai-gateway-e2e-server",

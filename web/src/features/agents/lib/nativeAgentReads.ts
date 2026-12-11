@@ -1,4 +1,8 @@
-import { type AbsoluteTimeRange, type FilterState } from "@langfuse/shared";
+import {
+  type AbsoluteTimeRange,
+  type AgentScope,
+  type FilterState,
+} from "@langfuse/shared";
 import { TRPCClientError } from "@trpc/client";
 import { AGENT_NAME_KEYS, type AgentNameKey } from "./discovery";
 
@@ -30,6 +34,7 @@ export type NativeAgentReader = {
     filter: FilterState,
     limit: number,
     signal: AbortSignal,
+    agentScope?: AgentScope,
   ) => Promise<{ observations: NativeAgentObservation[]; hasMore: boolean }>;
   trace: (
     projectId: string,
@@ -315,17 +320,10 @@ async function readCallSample(
   const started = Date.now();
   const candidates = await reader.list(
     projectId,
-    [
-      ...agentReadTimeFilters(range),
-      {
-        type: "boolean",
-        column: "requireAgentRun",
-        operator: "=",
-        value: true,
-      },
-    ],
+    agentReadTimeFilters(range),
     AGENT_CALL_SAMPLE.candidates,
     signal,
+    { requireRun: true },
   );
   const traceIds = [
     ...new Set(
@@ -378,15 +376,10 @@ async function readCallSample(
             operator: "<=",
             value: new Date(Math.max(...times) + 1),
           },
-          {
-            type: "boolean",
-            column: "requireAgentRun",
-            operator: "=",
-            value: true,
-          },
         ],
         AGENT_CALL_SAMPLE.spans,
         signal,
+        { requireRun: true },
       );
       if (recorded.hasMore) {
         skippedTraceCount++;

@@ -128,6 +128,8 @@ type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
   agentScope?: AgentScope;
+  /** Every query reads only the plan's data history (Home and dashboards). */
+  keepsToPlanHistory: boolean;
 };
 
 const DashboardQuerySchedulerContext =
@@ -137,16 +139,23 @@ export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
   agentScope,
+  keepsToPlanHistory = false,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
   agentScope?: AgentScope;
+  keepsToPlanHistory?: boolean;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange, agentScope }),
-    [store, shouldBucketQueriesByTimeRange, agentScope],
+    () => ({
+      store,
+      shouldBucketQueriesByTimeRange,
+      keepsToPlanHistory,
+      agentScope,
+    }),
+    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory, agentScope],
   );
 
   return (
@@ -302,7 +311,7 @@ const normalizeDashboardExecuteQueryInputForCache = (
 };
 
 export const useScheduledDashboardExecuteQuery = (
-  baseInput: DashboardExecuteQueryInput,
+  requestedInput: DashboardExecuteQueryInput,
   {
     enabled: requestedEnabled = true,
     meta,
@@ -324,13 +333,16 @@ export const useScheduledDashboardExecuteQuery = (
   error: string | null;
 } => {
   const context = useContext(DashboardQuerySchedulerContext);
-  const input = useMemo(
-    () =>
-      !baseInput.agentScope && context?.agentScope
-        ? { ...baseInput, agentScope: context.agentScope }
-        : baseInput,
-    [baseInput, context?.agentScope],
-  );
+  const keepsToPlanHistory = context?.keepsToPlanHistory ?? false;
+  const input = useMemo(() => {
+    const { agentScope: requestedScope, ...ordinaryInput } = requestedInput;
+    const scope = requestedScope ?? context?.agentScope;
+    return {
+      ...ordinaryInput,
+      ...(scope ? { agentScope: scope } : {}),
+      ...(keepsToPlanHistory ? { planHistory: true } : {}),
+    };
+  }, [requestedInput, context?.agentScope, keepsToPlanHistory]);
   const unsupportedAgentFilter =
     requestedEnabled &&
     Boolean(
@@ -340,8 +352,7 @@ export const useScheduledDashboardExecuteQuery = (
         fetchQuery),
     );
   const enabled = requestedEnabled && !unsupportedAgentFilter;
-  // Scoped widgets keep a single HTTP request owner for
-  // bounded scheduling and retries, even when streaming is requested.
+  // Scoped widgets use the HTTP transport, which carries the complete scope.
   const useSSE = requestedSSE && !fetchQuery && !input.agentScope;
   const utils = api.useUtils();
   const queryClient = useQueryClient();

@@ -245,7 +245,7 @@ export function EventsOutlierStrip({
       projectId,
       query,
       version: "v2",
-      agentScope,
+      ...(agentScope ? { agentScope } : {}),
     },
     {
       // Wait for the first width measurement, and never run a partially

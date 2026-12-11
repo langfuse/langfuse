@@ -231,3 +231,44 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Settings",
   ]);
 });
+
+it.each([
+  { role: "OWNER", visible: true },
+  { role: "ADMIN", visible: false },
+  { role: "MEMBER", visible: false },
+] as const)(
+  "shows Upgrade plan on a project page only to roles that manage billing ($role)",
+  ({ role, visible }) => {
+    const route = ROUTES.find(
+      (route) =>
+        route.title === "Upgrade plan" && route.href.startsWith("/project/"),
+    )!;
+    const session = createSession({
+      organizations: [
+        {
+          id: "org-1",
+          role,
+          plan: "cloud:hobby",
+          projects: [{ id: "project-1" }],
+        },
+      ],
+    });
+    const organization = session.user.organizations[0]!;
+    const context: NavigationFilterContext = {
+      routerProjectId: "project-1",
+      routerOrganizationId: undefined,
+      session,
+      enableExperimentalFeatures: false,
+      internalFeaturesEnabled: false,
+      entitlements: ["cloud-billing"],
+      uiCustomization: null,
+      isLangfuseCloud: true,
+      hasActiveCloudIncident: false,
+      forceV3Experience: false,
+    };
+
+    expect(applyNavigationFilters([route], context, organization)).toEqual(
+      visible ? [route] : [],
+    );
+  },
+);

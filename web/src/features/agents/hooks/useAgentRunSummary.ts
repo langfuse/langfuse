@@ -8,7 +8,6 @@ import {
 import { dashboardQuery } from "@langfuse/shared/query";
 import { api, type RouterInputs } from "@/src/utils/api";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { summarizeAgentRuns } from "../lib/agentRunSummary";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { agentTimeFilter } from "./useAgentDiscovery";
 
@@ -36,23 +35,11 @@ export function useAgentRunSummary({
   const [attempt, setAttempt] = useState(0);
   const base: RouterInputs["events"]["countAll"] = {
     projectId,
-    agentScope: { name },
+    agentScope: { name, requireRun: true },
     filter: [...filters, ...agentTimeFilter(range), ...AGENT_TRACE_ID_FILTER],
     searchQuery,
     searchType,
     orderBy: null,
-  };
-  const recordedInput: typeof base = {
-    ...base,
-    filter: [
-      ...(base.filter ?? []),
-      {
-        type: "boolean",
-        column: "requireAgentRun",
-        operator: "=",
-        value: true,
-      },
-    ],
   };
   // The custom transport owns the count semantics; this window also scopes its cache and scheduler.
   const query = dashboardQuery("v2", "observations", {
@@ -65,10 +52,10 @@ export function useAgentRunSummary({
     orderBy: null,
   });
   const prefix = queryId ?? "agents:summary:" + hashKey([projectId, name]);
-  const all = useScheduledDashboardExecuteQuery(
+  const recorded = useScheduledDashboardExecuteQuery(
     { projectId, version: "v2", query },
     {
-      queryId: prefix + ":named",
+      queryId: prefix + ":recorded",
       enabled,
       refreshKey: attempt,
       retry: 1,
@@ -82,36 +69,14 @@ export function useAgentRunSummary({
       },
     },
   );
-  const recorded = useScheduledDashboardExecuteQuery(
-    { projectId, version: "v2", query },
-    {
-      queryId: prefix + ":recorded",
-      enabled,
-      refreshKey: attempt,
-      retry: 1,
-      fetchQuery: {
-        key: "agents:native-count:" + hashKey([recordedInput]),
-        fetch: async () => [
-          await utils.client.events.countAll.query(recordedInput, {
-            context: { skipBatch: true },
-          }),
-        ],
-      },
-    },
-  );
-  const counts = (rows: Record<string, unknown>[]) => ({
-    totalCount: Number(rows[0]?.totalCount ?? 0),
-    uniqueTraceCount: Number(rows[0]?.uniqueTraceCount ?? 0),
-  });
   return {
     data:
-      all.isSuccess && recorded.isSuccess && all.data && recorded.data
-        ? summarizeAgentRuns(counts(all.data), counts(recorded.data))
+      recorded.isSuccess && recorded.data
+        ? { total: Number(recorded.data[0]?.totalCount ?? 0) }
         : undefined,
-    isPending: all.isPending || recorded.isPending,
-    isFetching:
-      all.fetchStatus === "fetching" || recorded.fetchStatus === "fetching",
-    isError: all.isError || recorded.isError,
+    isPending: recorded.isPending,
+    isFetching: recorded.fetchStatus === "fetching",
+    isError: recorded.isError,
     retry: () => setAttempt((value) => value + 1),
   };
 }

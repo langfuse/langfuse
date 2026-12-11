@@ -407,7 +407,7 @@ function ClassicDashboardWidget({
       dateRange,
       readPath,
     );
-    return { ...target, href: withAgentFilter(target.href, agentScope?.name) };
+    return { ...target, href: withAgentFilter(target.href, agentScope) };
   }, [
     projectId,
     widget.data,

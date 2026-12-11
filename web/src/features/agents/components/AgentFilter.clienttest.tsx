@@ -1,5 +1,13 @@
+import { agentScopeFromSelection } from "../lib/agentScope";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LayerContext } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { AGENT_NAME_KEYS } from "../lib/discovery";
@@ -78,6 +86,9 @@ it("gates one discovery owner and exposes only exact confirmed names to its comp
     }),
   );
   const client = new QueryClient();
+  let value: string | null = null;
+  let requireRun = false;
+  let rerender: ReturnType<typeof render>["rerender"] = () => {};
   const view = () => (
     <QueryClientProvider client={client}>
       <LayerContext.Provider value={null}>
@@ -87,13 +98,21 @@ it("gates one discovery owner and exposes only exact confirmed names to its comp
             from: new Date("2026-12-03T00:00:00Z"),
             to: new Date("2026-12-09T23:59:59Z"),
           }}
-          value={null}
+          value={value}
           onValueChange={() => {}}
+          requireRun={requireRun}
+          onRequireRunChange={(next) => {
+            requireRun = next;
+            rerender(view());
+          }}
           fallback={<span>Ordinary search</span>}
         >
           {({ control, observed }) => (
             <>
               {control}
+              <output data-testid="scope">
+                {JSON.stringify(agentScopeFromSelection(value, requireRun))}
+              </output>
               <output data-testid="suggestions">
                 {JSON.stringify(observed)}
               </output>
@@ -103,7 +122,7 @@ it("gates one discovery owner and exposes only exact confirmed names to its comp
       </LayerContext.Provider>
     </QueryClientProvider>
   );
-  const { rerender } = render(view());
+  ({ rerender } = render(view()));
   expect(screen.getByText("Ordinary search")).toBeInTheDocument();
   expect(state.fetchFacet).not.toHaveBeenCalled();
 
@@ -125,5 +144,21 @@ it("gates one discovery owner and exposes only exact confirmed names to its comp
   );
   expect(state.confirmNames).toHaveBeenCalledTimes(1);
   expect(state.fetchFacet).toHaveBeenCalledTimes(3);
+  const toggle = screen.getByRole("button", {
+    name: "Recorded starts",
+  });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("scope")).toHaveTextContent(
+    JSON.stringify({ requireRun: true }),
+  );
+  value = "Planner";
+  rerender(view());
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByTestId("scope")).toHaveTextContent(
+    JSON.stringify({ name: "Planner" }),
+  );
   client.clear();
 });

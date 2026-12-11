@@ -26,13 +26,10 @@ import {
   useFinal,
 } from "../../../server/query-ast/extensions";
 import {
+  type Condition,
   lowerEventsFieldCondition,
-  lowerEventsConjuncts,
-  lowerEventsPredicate,
 } from "../../../server/repositories/events-predicate";
-import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
-import type { AgentScope } from "../../../query-ast/agentScope";
-import type { Condition } from "../../../server/repositories/events-predicate";
+import type { EventsFieldLowering } from "../../../server/repositories/events-predicate-fields";
 import {
   eventsObservationsArrayDimension,
   eventsObservationsDimension,
@@ -58,8 +55,11 @@ import {
   dimensionAlias,
 } from "./viewQuerySteps";
 
-/** One dashboard filter, lowered to the conjuncts the events source ANDs into its WHERE. */
-type ObservationsFilter = Condition[];
+/** A dashboard filter as the events predicate lowering takes it. */
+type ObservationsFilter = {
+  lowering: EventsFieldLowering;
+  condition: PredicateCondition;
+};
 
 /** The query's level and its one pairExpand dimension, which the source ARRAY JOINs. */
 type ObservationsPlan = ViewPlan & {
@@ -75,7 +75,7 @@ const observationsEb = expressionBuilder<ObservationsDb, "e">();
  * predicate lowering.
  *
  * Rows: the observations in the query window, one inner row per
- * observation, narrowed to `ctx.agentScope` when set. Rows flagged deleted
+ * observation, narrowed by `ctx.extraEventsConditions`. Rows flagged deleted
  * are read, as the SQL-text builder does.
  *
  * Relations: those of the output; `scores` joins for the score measure.
@@ -98,6 +98,7 @@ export const eventsObservationsAstView = defineAstView<
   ObservationsPlan
 >({
   serves: [eventsObservationsView],
+  takesEventsConditions: true,
   lowerFilter: lowerObservationsFilter,
   plan: (input) => ({
     pairDimension: pairExpandDimension(input.dimensions),
@@ -107,7 +108,7 @@ export const eventsObservationsAstView = defineAstView<
     astObservationsSource({
       window,
       filters,
-      agentScope: ctx.agentScope,
+      extraEventsConditions: ctx.extraEventsConditions,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
       pairDimension: plan.pairDimension,
@@ -123,56 +124,55 @@ export const eventsObservationsAstView = defineAstView<
 });
 
 /**
- * A dashboard filter on `column`, lowered by the events predicate lowering:
- * an agent filter as a predicate leaf, any other through
- * `eventsObservationsFilterLowering`. No filter joins a relation: both
- * compare `e` columns only.
+ * A dashboard filter on `column`, lowered by the events predicate lowering.
+ * No filter joins a relation: `eventsObservationsFilterLowering` compares
+ * `e` columns only.
  */
 function lowerObservationsFilter(
   column: FilterColumn,
   condition: PredicateCondition,
 ): ObservationsFilter {
-  return column.kind === "agent"
-    ? lowerEventsConjuncts(observationsEb, condition)
-    : lowerEventsFieldCondition(
-        observationsEb,
-        eventsObservationsFilterLowering(column),
-        condition,
-      );
+  return { lowering: eventsObservationsFilterLowering(column), condition };
 }
 
 /**
  * The FROM, JOINs, ARRAY JOIN and WHERE of the v2 observations query:
  * `from events_truncated as e [inner join scores [final] on …] [array join …] where
- * [<agent scope> and] <filters> and e.start_time between <from> and <to>
- * [and scores.timestamp between <from> and <to>]`. The agent scope sits in
- * the source, so both aggregation plans and the single-level query read it.
+ * [<extra conditions> and] <filters> and e.start_time between <from> and <to>
+ * [and scores.timestamp between <from> and <to>]`. The extra conditions sit
+ * in the source, so both aggregation plans and the single-level query read
+ * them.
  */
 function astObservationsSource({
   window: { from, to },
   filters,
-  agentScope,
+  extraEventsConditions,
   joinsScores,
   skipScoresFinal,
   pairDimension,
 }: {
   window: TimeWindow;
   filters: ObservationsFilter[];
-  agentScope?: AgentScope;
+  extraEventsConditions: readonly Condition[];
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
 }): ViewSource<ObservationsDb, "e"> {
   const db = getClickhouseKysely();
-  // from events_truncated as e where [<agent scope> and] <filters> and e.start_time between <from> and <to>
+  // from events_truncated as e where [<extra conditions> and] <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
-  if (agentScope) {
-    events = events.where((eb) =>
-      lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
-    );
+  for (const condition of extraEventsConditions) {
+    events = events.where(condition);
   }
-  for (const conjunct of filters.flat()) {
-    events = events.where(conjunct);
+  const eventsEb = expressionBuilder(events);
+  for (const { lowering, condition } of filters) {
+    for (const conjunct of lowerEventsFieldCondition(
+      eventsEb,
+      lowering,
+      condition,
+    )) {
+      events = events.where(conjunct);
+    }
   }
   events = events
     .where("e.start_time", ">=", from)

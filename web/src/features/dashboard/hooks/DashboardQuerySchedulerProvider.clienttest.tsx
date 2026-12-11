@@ -1,3 +1,4 @@
+import { agentScopeFromSelection } from "@/src/features/agents/lib/agentScope";
 /**
  * Tests for the dashboard query scheduler and its reset-key contract.
  *
@@ -664,7 +665,11 @@ it.each([
 it("inherits the dashboard agent filter before cache identity and blocks unsupported widgets", async () => {
   let name: string | null = "Researcher";
   let legacy = false;
-  const inputs: Array<{ agentScope?: { name: string } }> = [];
+  let requireRun = false;
+  const inputs: Array<{
+    agentScope?: { name?: string; requireRun?: boolean };
+    planHistory?: boolean;
+  }> = [];
   const fetchMock = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (request) => {
@@ -673,7 +678,9 @@ it("inherits the dashboard agent filter before cache identity and blocks unsuppo
       ).json;
       inputs.push(parsed);
       const counts: Record<string, number> = { Researcher: 7, Archive: 13 };
-      const count = counts[parsed.agentScope?.name ?? ""] ?? 41;
+      const count = parsed.agentScope?.requireRun
+        ? 17
+        : (counts[parsed.agentScope?.name ?? ""] ?? 41);
       return new Response(
         JSON.stringify({
           result: { data: { json: [{ count_count: count }] } },
@@ -710,7 +717,8 @@ it("inherits the dashboard agent filter before cache identity and blocks unsuppo
     return (
       <DashboardQuerySchedulerProvider
         store={store}
-        agentScope={name ? { name } : undefined}
+        keepsToPlanHistory
+        agentScope={agentScopeFromSelection(name, requireRun)}
       >
         <Widget />
       </DashboardQuerySchedulerProvider>
@@ -724,15 +732,75 @@ it("inherits the dashboard agent filter before cache identity and blocks unsuppo
     rerender(createElement(Page));
     expect(screen.queryByText("7")).not.toBeInTheDocument();
     await screen.findByText("13");
+    name = null;
+    requireRun = true;
+    rerender(createElement(Page));
+    expect(screen.queryByText("13")).not.toBeInTheDocument();
+    await screen.findByText("17");
+    expect(inputs[2]?.agentScope).toEqual({ requireRun: true });
     legacy = true;
     rerender(createElement(Page));
     await screen.findByText("Clear the Agent filter to view this widget.");
-    expect(inputs).toHaveLength(2);
-    name = null;
+    expect(inputs).toHaveLength(3);
+    requireRun = false;
     rerender(createElement(Page));
     await screen.findByText("41");
-    expect(inputs[2]?.agentScope).toBeUndefined();
+    expect(Object.hasOwn(inputs[3]!, "agentScope")).toBe(false);
+    expect(inputs.every((input) => input.planHistory === true)).toBe(true);
   } finally {
     fetchMock.mockRestore();
   }
 });
+it.each([
+  { surface: "Home and dashboards", keepsToPlanHistory: true, sent: true },
+  { surface: "any other page", keepsToPlanHistory: false, sent: undefined },
+])(
+  "asks for the plan's data history only on $surface",
+  async ({ keepsToPlanHistory, sent }) => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response("event: done\ndata: {}\n\n", {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      });
+    function Source() {
+      useScheduledDashboardExecuteQuery(
+        {
+          projectId: "history",
+          version: "v2",
+          query: {
+            view: "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00Z",
+            toTimestamp: "2026-01-02T00:00:00Z",
+            orderBy: null,
+          },
+        },
+        { queryId: "history", useSSE: true },
+      );
+      return createElement("span");
+    }
+    const Page = api.withTRPC(() => (
+      <DashboardQuerySchedulerProvider
+        store={createDashboardQuerySchedulerStore({ maxConcurrent: 1 })}
+        keepsToPlanHistory={keepsToPlanHistory}
+      >
+        <Source />
+      </DashboardQuerySchedulerProvider>
+    ));
+    const view = render(<Page />);
+    try {
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]!.planHistory).toBe(sent);
+    } finally {
+      view.unmount();
+      fetchMock.mockRestore();
+    }
+  },
+);

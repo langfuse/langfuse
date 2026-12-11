@@ -33,7 +33,9 @@ export function buildEventsTableTracePath({
           to: new Date(Math.max(dateRange.to.getTime(), clickedTime + 1)),
         }
       : dateRange;
-    url.searchParams.set("agent", agentScope.name);
+    if (agentScope.name) url.searchParams.set("agent", agentScope.name);
+    if (agentScope.requireRun === true)
+      url.searchParams.set("isAgentRun", "true");
     url.searchParams.set("dateRange", rangeToString(navigationRange));
   }
   return url.pathname + url.search;
@@ -55,6 +57,8 @@ function agentNavigationParams(url: URL) {
   const params = new URLSearchParams();
   const agent = url.searchParams.get("agent");
   if (agent) params.set("agent", agent);
+  if (url.searchParams.get("isAgentRun") === "true")
+    params.set("isAgentRun", "true");
   return params;
 }
 

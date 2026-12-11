@@ -11,7 +11,7 @@ import {
   type SeedSummary,
 } from "./types";
 import { countRows, escapeLike, traceLink } from "./verify";
-import { AGENT_SCOPE_METADATA_KEYS } from "../../../src/server/repositories/events-agent-scope";
+import { AGENT_SCOPE_METADATA_KEYS } from "../../../src/features/agentScope/server/agentScopeConditions";
 
 const AGENT_KEYS = [...AGENT_SCOPE_METADATA_KEYS];
 const LONG_NAME = `Researcher ${"x".repeat(189)}`;

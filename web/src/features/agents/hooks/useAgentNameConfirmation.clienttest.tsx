@@ -4,6 +4,8 @@ import { type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AGENT_NAME_KEYS } from "../lib/discovery";
 import { useAgentNameConfirmation } from "./useAgentNameConfirmation";
+import { useNativeAgentReader } from "./useNativeAgentReader";
+import { agentScopeSchema } from "@langfuse/shared";
 const { list, metadata } = vi.hoisted(() => ({
   list: vi.fn(),
   metadata: vi.fn(),
@@ -22,6 +24,53 @@ afterEach(() => {
   list.mockReset();
   metadata.mockReset();
 });
+it("keeps independent request scopes on native reads without adding filter columns", async () => {
+  const observation = {
+    id: "span",
+    traceId: "trace",
+    startTime: new Date("2026-12-05T00:00:00Z"),
+  };
+  list.mockImplementation(({ agentScope, filter }) => {
+    const parsedScope = agentScopeSchema.optional().parse(agentScope);
+    if (
+      filter.some((f: { column: string }) =>
+        ["agentName", "requireAgentRun"].includes(f.column),
+      )
+    )
+      throw new Error("Ordinary filters cannot carry agent selection");
+    return Promise.resolve({
+      observations: [{ ...observation, scope: parsedScope ?? "unscoped" }],
+      hasMore: false,
+    });
+  });
+  const { result } = renderHook(() => useNativeAgentReader());
+  const filter = [
+    {
+      type: "string" as const,
+      column: "traceId",
+      operator: "=" as const,
+      value: "trace",
+    },
+  ];
+  for (const scope of [
+    undefined,
+    { name: "Researcher" },
+    { requireRun: true },
+    { name: "Researcher", requireRun: true },
+  ]) {
+    const rows = await result.current.list(
+      "project",
+      filter,
+      12,
+      new AbortController().signal,
+      scope,
+    );
+    expect(rows.observations).toEqual([
+      { ...observation, scope: scope ?? "unscoped" },
+    ]);
+  }
+});
+
 it("confirms capped names only from bounded full-value native metadata and reports an incomplete sample", async () => {
   const prefix = "x".repeat(200),
     exact = prefix + " exact";
