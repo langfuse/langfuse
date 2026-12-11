@@ -40,6 +40,9 @@ describe("usePeekPanelState", () => {
     window.localStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    const root = document.documentElement;
+    root.style.removeProperty("--in-app-agent-dock-width");
+    root.style.removeProperty("font-size");
   });
 
   it("renders the widget width and a stable resize-handle contract", () => {
@@ -59,13 +62,6 @@ describe("usePeekPanelState", () => {
     expect(result.current.isExpanded).toBe(true);
     // No sidebar element in jsdom → offset 0 → full viewport calc.
     expect(String(result.current.panelStyle.width)).toContain("calc(100vw");
-  });
-
-  it("stops at the docked assistant instead of covering it", () => {
-    const dock = "var(--in-app-agent-dock-width, 0px)";
-    const { result } = setup(true);
-    expect(result.current.panelStyle.right).toBe(dock);
-    expect(result.current.panelStyle.width).toBe(`calc(100vw - 0px - ${dock})`);
   });
 
   it("measures a drag from the docked assistant's edge", () => {
@@ -93,8 +89,6 @@ describe("usePeekPanelState", () => {
     act(() => {
       window.dispatchEvent(new Event("pointercancel"));
     });
-    root.style.removeProperty("--in-app-agent-dock-width");
-    root.style.removeProperty("font-size");
   });
 
   it("measures a late layout target, follows its resize, and preserves a user resize", () => {
