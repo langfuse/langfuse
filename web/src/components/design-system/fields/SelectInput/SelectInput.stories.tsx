@@ -600,12 +600,12 @@ export const TestForwardsTriggerProps = meta.story({
   },
 });
 
-export const TestSmallWithSelectedBadge = meta.story({
-  name: "(Test) Small size truncates long label while keeping selected badge intact",
+export const TestInlineWithSelectedBadge = meta.story({
+  name: "(Test) Inline variant truncates long label while keeping selected badge intact",
   args: {
     value: "long-score",
     placeholder: "Select metric",
-    size: "sm",
+    variant: "inline",
     dropdownWidth: "wide",
     shouldShowSelectedBadges: true,
     options: [
@@ -667,6 +667,8 @@ export const TestSmallWithSelectedBadge = meta.story({
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("combobox");
+
+    await expect(getComputedStyle(trigger).borderTopWidth).toBe("0px");
 
     const label = within(trigger).getByText(
       "groundedness_factual_consistency_evaluation_v2",

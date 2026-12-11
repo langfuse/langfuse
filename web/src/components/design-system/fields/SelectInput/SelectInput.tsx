@@ -26,7 +26,7 @@ type SelectInputProps<V extends string> = Pick<
   | "aria-label"
   | "disabled"
   | "onBlur"
-  | "size"
+  | "variant"
   | "shouldShowSelectedBadges"
 > & {
   value: V;
@@ -64,7 +64,7 @@ export function SelectInput<V extends string>({
   error,
   prefix,
   clearAction,
-  size,
+  variant,
   shouldShowSelectedBadges = false,
   ref,
   ...triggerProps
@@ -115,7 +115,7 @@ export function SelectInput<V extends string>({
             error={error}
             disabled={triggerProps.disabled}
             prefix={prefix}
-            size={size}
+            variant={variant}
             clear={clear}
           >
             <button {...getTriggerProps()}>
@@ -209,7 +209,7 @@ export function SelectInput<V extends string>({
       }}
       error={error}
       prefix={prefix}
-      size={size}
+      variant={variant}
       shouldShowSelectedBadges={shouldShowSelectedBadges}
       clearAction={clear}
     />

@@ -41,7 +41,7 @@ export function ControlledSelectInput<V extends string>({
   error,
   prefix,
   clearAction,
-  size,
+  variant,
   shouldShowSelectedBadges = false,
   ref,
   ...triggerProps
@@ -57,7 +57,7 @@ export function ControlledSelectInput<V extends string>({
   | "onBlur"
 > & {
   prefix?: React.ComponentProps<typeof InputControl>["prefix"];
-  size?: React.ComponentProps<typeof SelectControl>["size"];
+  variant?: React.ComponentProps<typeof SelectControl>["variant"];
   shouldShowSelectedBadges?: boolean;
   /**
    * Shown in place of the caret. Pass it whenever clearing is allowed,
@@ -197,7 +197,7 @@ export function ControlledSelectInput<V extends string>({
           error={error}
           disabled={triggerProps.disabled}
           prefix={prefix}
-          size={size}
+          variant={variant}
           clear={
             clearAction
               ? { label: clearAction.label, onClear: clearAction.onClear }
