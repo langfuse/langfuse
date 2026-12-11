@@ -83,6 +83,19 @@ describe("zipObservationToolCalls", () => {
 });
 
 describe("mapEventEvalFilterColumnIdToField", () => {
+  it.each([
+    ["Type", { type: "generation" }, "GENERATION"],
+    ["Level", { level: "default" }, "DEFAULT"],
+    ["Environment", { environment: "production" }, "production"],
+  ])(
+    "resolves legacy %s filters against the current field definitions",
+    (column, fields, expected) => {
+      expect(
+        mapEventEvalFilterColumnIdToField(fields as ObservationForEval, column),
+      ).toBe(expected);
+    },
+  );
+
   it("maps filters backed directly by the evaluation payload", () => {
     const observation = {
       provided_model_name: "gpt-4o",
