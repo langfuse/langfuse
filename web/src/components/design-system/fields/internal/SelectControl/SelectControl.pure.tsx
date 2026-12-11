@@ -67,7 +67,7 @@ export function SelectControl({
     return (
       <div
         ref={ref}
-        className="relative inline-flex max-w-full min-w-0 items-center"
+        className="relative flex w-fit max-w-full min-w-0 items-center"
       >
         <Slot
           className={clsx(

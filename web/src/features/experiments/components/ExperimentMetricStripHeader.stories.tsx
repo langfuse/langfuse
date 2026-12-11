@@ -110,6 +110,21 @@ export const TestSwitchesChartTypeViaRadioMenu = meta.story({
     await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
 
     const chartTypeButton = canvas.getByRole("button", { name: "Chart type" });
+    const scoreChevron = canvasElement.querySelector<SVGSVGElement>(
+      "[data-select-indicator='caret'] svg",
+    );
+    const chartTypeChevron = chartTypeButton.querySelector("svg");
+    if (!scoreChevron || !chartTypeChevron) {
+      throw new Error("Expected both header dropdown chevrons to render");
+    }
+    const scoreRect = scoreChevron.getBoundingClientRect();
+    const chartTypeRect = chartTypeChevron.getBoundingClientRect();
+    const scoreCenterY = (scoreRect.top + scoreRect.bottom) / 2;
+    const chartTypeCenterY = (chartTypeRect.top + chartTypeRect.bottom) / 2;
+    await expect(Math.abs(scoreCenterY - chartTypeCenterY)).toBeLessThanOrEqual(
+      0.5,
+    );
+
     await userEvent.click(chartTypeButton);
 
     const lineItem = await body.findByRole("menuitemradio", { name: "Line" });
