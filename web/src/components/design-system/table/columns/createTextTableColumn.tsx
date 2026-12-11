@@ -1,4 +1,4 @@
-import { cva } from "class-variance-authority";
+import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
 import { InfoIcon, type IconComponent } from "@langfuse/icons";
 import { type CellContext, type RowData } from "@tanstack/react-table";
@@ -14,8 +14,6 @@ import {
   type TableColumnOptions,
 } from "./utils/createTableColumn";
 
-type TextVariant = "default" | "code";
-
 const textVariants = cva("min-w-0 truncate", {
   variants: {
     variant: {
@@ -27,6 +25,8 @@ const textVariants = cva("min-w-0 truncate", {
     variant: "default",
   },
 });
+
+type TextVariant = NonNullable<VariantProps<typeof textVariants>["variant"]>;
 
 type TextValueMapper<TData extends RowData, TValue> = (
   value: TValue | null | undefined,
