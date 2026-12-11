@@ -72,6 +72,9 @@ const EXPERIMENT_COLOR_STYLES = [
   }, // Comparison 10 - violet
 ] as const;
 
+export type ExperimentMarkerColor =
+  (typeof EXPERIMENT_COLOR_STYLES)[number]["markerColor"];
+
 export type ExperimentColorStyle = (typeof EXPERIMENT_COLOR_STYLES)[number] & {
   markerClass: (typeof markerColors)[keyof typeof markerColors];
 };

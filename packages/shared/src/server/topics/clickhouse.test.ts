@@ -126,6 +126,7 @@ const summaryFixture: TopicSummary = {
   unitStartTime: "2026-09-16T00:00:00.000Z",
   state: "complete",
   summary: "Requests an invoice",
+  labels: [],
   embedding: [0.1, 0.2],
   transcriptId: "poc",
   transcriptVersion: "poc",
