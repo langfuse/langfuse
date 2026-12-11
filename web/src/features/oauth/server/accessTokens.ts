@@ -44,9 +44,11 @@ export async function authenticateOAuthAccessToken(
     if (!userId || !clientId || !grantId) {
       return unauthorizedError("Invalid or expired OAuth access token");
     }
-    const [grant, client, binding] = await Promise.all([
+    // The client is not loaded: for one identified by its metadata document
+    // URL that could fetch the document. Deleting an application removes its
+    // grants' bindings, so the binding vouches for the client.
+    const [grant, binding] = await Promise.all([
       provider.Grant.find(grantId),
-      provider.Client.find(clientId),
       prisma.oAuthGrantOrganization.findUnique({ where: { grantId } }),
     ]);
     if (
@@ -54,8 +56,9 @@ export async function authenticateOAuthAccessToken(
       grant.isExpired ||
       grant.accountId !== userId ||
       grant.clientId !== clientId ||
-      !client ||
-      !binding
+      !binding ||
+      binding.userId !== userId ||
+      binding.clientId !== clientId
     ) {
       return unauthorizedError("Invalid or expired OAuth access token");
     }
