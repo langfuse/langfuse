@@ -191,8 +191,8 @@ export async function bench(opts: {
   const token = basicAuth(project.keys).slice("Basic ".length);
   const env: Record<string, string> = {
     LANGFUSE_MCP_TOKEN: token,
-    // The Halo agent (harbor/agents/) and the Langfuse plugin with a user per
-    // run and a session per question (harbor/plugin/).
+    // The Halo agent (HaloAgent) and the Langfuse plugin with a user per run
+    // and a session per question (McpBenchLangfusePlugin).
     PYTHONPATH: ["agents", "plugin"]
       .map((dir) => join(paths.harbor, dir))
       .join(":"),

@@ -107,6 +107,8 @@ function haloEnv(): NodeJS.ProcessEnv {
     // per org) would refuse runs above that many concurrent trials.
     LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_USER: "50",
     LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_ORG: "50",
+    // The worker runs 5 at once by default; queued runs time out after 5 minutes.
+    LANGFUSE_IN_APP_AGENT_RUN_QUEUE_PROCESSING_CONCURRENCY: "50",
     ...haloModelEnv(),
   };
 }
@@ -315,11 +317,14 @@ export async function up(opts: {
     "Written by `up`: local-only credentials of the mcp-bench stack.",
   );
   await enableAiFeatures(host);
-  log(
-    haloModelEnv().LANGFUSE_AI_MODEL
-      ? `Halo is on with ${haloModel()}${process.env.ANTHROPIC_BASE_URL ? ` at ${process.env.ANTHROPIC_BASE_URL}` : ""}.`
-      : "Halo has no model: set ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY and run `up` again to use the halo job.",
-  );
+  if (haloModelEnv().LANGFUSE_AI_MODEL) {
+    const baseUrl = process.env.ANTHROPIC_BASE_URL;
+    log(`Halo is on with ${haloModel()}${baseUrl ? ` at ${baseUrl}` : ""}.`);
+  } else {
+    log(
+      "Halo has no model: set ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY and run `up` again to use the halo job.",
+    );
+  }
   log(
     `Langfuse is up at ${host}: log in as ${LOCAL.user.email} / ${LOCAL.user.password}.`,
   );

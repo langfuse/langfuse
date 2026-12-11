@@ -2,7 +2,7 @@
 
 agents: [{import_path: "mcp_bench_halo:HaloAgent"}] (this directory on PYTHONPATH)
 
-Copies src/halo/runHalo.ts into the trial container and runs it with Node:
+Copies runHalo.ts into the trial container and runs it with Node:
 it signs in to the stack, starts a Halo run on the seeded project with the
 task's prompt, waits for the worker and writes the conversation to
 /logs/agent/trajectory.json, which the verifier grades.
@@ -28,7 +28,7 @@ from harbor.models.agent.context import AgentContext
 
 CLIENT = Path(__file__).resolve().parents[2] / "src" / "halo" / "runHalo.ts"
 REMOTE_DIR = "/halo"
-# Set by `bench` for the local stack; see haloTrialEnv() in src/stack.ts.
+# Set by `bench` for the local stack; see haloTrialEnv().
 ENV = ("HALO_HOST", "HALO_EMAIL", "HALO_PASSWORD", "HALO_PROJECT_ID")
 OPTIONAL_ENV = ("HALO_TRACES_PUBLIC_KEY", "HALO_TRACES_SECRET_KEY")
 

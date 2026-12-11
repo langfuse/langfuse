@@ -3,7 +3,7 @@
  * makes: sign in, start a run, wait for the worker, print the answer.
  *
  * Has no dependencies and runs with plain Node 24, so Harbor can copy it into
- * a trial container (harbor/agents/mcp_bench_halo.py). It signs in with email
+ * a trial container (HaloAgent). It signs in with email
  * and password, so the stack needs password sign-in and no Turnstile: the
  * local bench stack, a dev stack or a preview.
  *
@@ -28,7 +28,11 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const POLL_INTERVAL_MS = 1_500;
-/** Below the task's 600s agent timeout, so the run is cancelled before Harbor stops the container. */
+/**
+ * Below the task's 600s agent timeout, so the run is cancelled and the
+ * trajectory written before Harbor stops the container. Covers the run and
+ * the wait for its usage.
+ */
 const TIMEOUT_MS = 9 * 60_000;
 const TERMINAL_STATUSES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 
@@ -262,15 +266,16 @@ async function fetchGenerations(
  * Tokens and cost of a run, from the trace Halo writes of it when the stack
  * sets LANGFUSE_AI_FEATURES_PROJECT_ID. Ingestion is asynchronous, so this
  * waits until the trace's generations stop changing. Undefined when the
- * trace does not show up.
+ * trace does not show up by the deadline.
  */
 async function fetchUsage(
   host: string,
   traceId: string,
   keys: { publicKey: string; secretKey: string },
+  deadline: number,
 ): Promise<Usage | undefined> {
   let previous: string | undefined;
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 30 && Date.now() < deadline; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     const generations = await fetchGenerations(host, traceId, keys);
     if (!generations) {
@@ -279,15 +284,19 @@ async function fetchUsage(
     const sum = (key: string) =>
       generations.reduce((total, o) => total + (o.usageDetails?.[key] ?? 0), 0);
     const cached = sum("cache_read_input_tokens");
+    const costs = generations
+      .map((o) => o.totalCost)
+      .filter((cost): cost is number => typeof cost === "number");
     const usage: Usage = {
       total_prompt_tokens:
         sum("input") + cached + sum("cache_creation_input_tokens"),
       total_completion_tokens: sum("output"),
       total_cached_tokens: cached,
-      total_cost_usd: generations.reduce(
-        (total, o) => total + (o.totalCost ?? 0),
-        0,
-      ),
+      // Unpriced models report no cost: null, not a free run.
+      total_cost_usd:
+        costs.length > 0
+          ? costs.reduce((total, cost) => total + cost, 0)
+          : null,
     };
     const fingerprint = JSON.stringify([generations.length, usage]);
     if (generations.length > 0 && fingerprint === previous) {
@@ -305,7 +314,10 @@ async function langfuseVersion(session: LangfuseSession): Promise<string> {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
   const { values, positionals } = parseArgs({
+    // `pnpm run halo -- …` passes its `--` through.
+    args: args[0] === "--" ? args.slice(1) : args,
     allowPositionals: true,
     options: {
       approve: { type: "boolean", default: false },
@@ -415,10 +427,15 @@ async function main() {
     };
     const usage =
       tracesKeys.publicKey && tracesKeys.secretKey
-        ? await fetchUsage(session.host, traceId, {
-            publicKey: tracesKeys.publicKey,
-            secretKey: tracesKeys.secretKey,
-          })
+        ? await fetchUsage(
+            session.host,
+            traceId,
+            {
+              publicKey: tracesKeys.publicKey,
+              secretKey: tracesKeys.secretKey,
+            },
+            startedAt + TIMEOUT_MS,
+          )
         : undefined;
     if (!usage) {
       console.error(`No usage found for trace ${traceId}`);
