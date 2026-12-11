@@ -39,19 +39,20 @@ export function usePaymentBanner() {
 
   const hasBillingIssue =
     subscriptionStatus === "past_due" || subscriptionStatus === "unpaid";
-  const isVisible = Boolean(
-    organization && hasBillingIssue && canManageBilling,
-  );
 
   const basePath = env.NEXT_PUBLIC_BASE_PATH ?? "";
 
-  if (!isVisible || !organization) {
+  // Every member sees the banner; only members who can manage billing get the
+  // link to the billing settings, the others are asked to contact an owner.
+  if (!hasBillingIssue || !organization) {
     return null;
   }
 
   return {
     organizationName: organization.name,
-    billingSettingsHref: `${basePath}/organization/${organization.id}/settings/billing`,
+    billingSettingsHref: canManageBilling
+      ? `${basePath}/organization/${organization.id}/settings/billing`
+      : undefined,
     severity: subscriptionStatus === "unpaid" ? "critical" : "info",
   } as const;
 }

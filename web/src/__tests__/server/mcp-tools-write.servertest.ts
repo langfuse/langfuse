@@ -52,10 +52,10 @@ import { EvaluatorBlockReason, prisma, Role } from "@langfuse/shared/src/db";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
+  EvalTargetObject,
   LLMAdapter,
   PROMPT_LABELS_MAX_COUNT,
   SkillVersionSchema,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
@@ -1112,7 +1112,7 @@ describe("MCP Write Tools", () => {
           where: { id: traceRule.id },
           select: { targetObject: true },
         }),
-      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+      ).resolves.toEqual({ targetObject: EvalTargetObject.TRACE_TRANSCRIPT });
 
       const listedIds = async (target: "observation" | "trace") =>
         (
@@ -1186,7 +1186,9 @@ describe("MCP Write Tools", () => {
         setup.context,
       );
       expect(fetched).toMatchObject({ assignments: expectedReferences });
-      expect(JSON.stringify(fetched)).not.toContain(TopicsTargetObject);
+      expect(JSON.stringify(fetched)).not.toContain(
+        EvalTargetObject.TRACE_TRANSCRIPT,
+      );
 
       const listed = (await handleListEvaluators(
         { page: 1, limit: 50 },
@@ -1211,7 +1213,9 @@ describe("MCP Write Tools", () => {
         setup.context,
       );
       expect(updated).toMatchObject({ assignments: expectedReferences });
-      expect(JSON.stringify(updated)).not.toContain(TopicsTargetObject);
+      expect(JSON.stringify(updated)).not.toContain(
+        EvalTargetObject.TRACE_TRANSCRIPT,
+      );
     });
 
     it("rejects trace rules in legacy write mode", async () => {
@@ -1249,7 +1253,7 @@ describe("MCP Write Tools", () => {
         prisma.evaluationRule.count({
           where: {
             projectId: setup.projectId,
-            targetObject: TopicsTargetObject,
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           },
         }),
       ).resolves.toBe(0);

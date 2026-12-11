@@ -1,8 +1,5 @@
 import { memo, useMemo, useRef } from "react";
-import {
-  isTextAdapterDecisionModel,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, isTextAdapterDecisionModel } from "@langfuse/shared";
 import { useShallow } from "zustand/react/shallow";
 
 import { DecisionModelStateEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelStateEditor/DecisionModelStateEditor";
@@ -96,7 +93,7 @@ export function VariableMappingEditorContainer({
   else if (resolvedSample) lastCompletedSample.current = resolvedSample;
 
   const target =
-    state.targetObject === TopicsTargetObject
+    state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
       ? {
           displayedSample: traceSample.sourceObject,
           sourceUnavailableMessage: traceSample.unavailableReason

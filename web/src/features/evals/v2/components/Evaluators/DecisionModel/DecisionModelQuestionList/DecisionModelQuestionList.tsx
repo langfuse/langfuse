@@ -3,7 +3,6 @@ import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
   EvalTargetObject,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Sparkles } from "@langfuse/icons";
 
@@ -77,7 +76,7 @@ export const QUESTION_EXAMPLES: Record<
   QuestionExamples
 > = {
   [EvalTargetObject.EVENT]: OBSERVATION_QUESTION_EXAMPLES,
-  [TopicsTargetObject]: {
+  [EvalTargetObject.TRACE_TRANSCRIPT]: {
     [DecisionModelQuestionType.CHOICE]: {
       ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
       instructions: "Is the last reply in `messages` ready to send?",

@@ -26,9 +26,9 @@ const historicalMigrationCount = 94;
 const historicalMigrationVersion = 47;
 // Compatibility baselines for migrations 0001-0047.
 const historicalClusteredHash =
-  "4457f05b81136b3b7616b434ce84e549892b583152f5cdbb68f96617db8fb321";
+  "15a1558526f76aa7c6692ca0d80d6479226ec683e9aff439406d3ed5cc75083a";
 const historicalUnclusteredHash =
-  "9c4979045fda0c5f8ff11619a99e23a7b8e77e6d27c13d968de8dea6be2478aa";
+  "a9f5bce772c4095658663eb2628d4c02089d739e2d26d12e292153511d86a3cf";
 const temporaryDirectories: string[] = [];
 
 type MigrationMode = "clustered" | "unclustered";

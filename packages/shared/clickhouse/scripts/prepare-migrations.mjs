@@ -23,6 +23,8 @@ const anyHistoricalFinalNewlinesPattern =
 const clusteredOnlyPattern = /\{CLICKHOUSE_CLUSTERED_ONLY:([^{}]*)\}/g;
 const unclusteredOnlyPattern = /\{CLICKHOUSE_UNCLUSTERED_ONLY:([^{}]*)\}/g;
 const anyPlaceholderPattern = /\{CLICKHOUSE_[A-Z_]+(?::[^{}]*)?\}/;
+// A migration that runs no DDL: only `--` comment lines and `SELECT 1;`.
+const noOpMigrationPattern = /^(?:--[^\n]*\n)*SELECT 1;\n$/;
 const historicalByteCompatibilityVersion = 47;
 const deliveredModes = ["clustered", "unclustered"];
 
@@ -52,7 +54,7 @@ function renderMigration(
   const placeholderCount = countOccurrences(source, clusterClausePlaceholder);
   const historicalFinalNewlines = source.match(historicalFinalNewlinesPattern);
 
-  if (placeholderCount === 0) {
+  if (placeholderCount === 0 && !noOpMigrationPattern.test(source)) {
     throw new Error(`migration does not contain ${clusterClausePlaceholder}`);
   }
 

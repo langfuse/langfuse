@@ -1,7 +1,4 @@
-import {
-  isTraceTranscriptEvalType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, isTraceTranscriptEvalType } from "@langfuse/shared";
 
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
@@ -48,7 +45,7 @@ export function RuleEvaluatorsStep({
     (state) => state.selectedObservation,
   );
   const isTraceTranscript = useRuleSetupStore(
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
   const sourceColumns = useEvalVariableSourceColumns();
   const traceSample = useTraceSampleTranscript({

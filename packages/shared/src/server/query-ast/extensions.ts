@@ -54,6 +54,7 @@ import { type IntervalValue } from "./extensions/dates";
 export { typedValue } from "./extensions/values";
 export { utcDateTime } from "./extensions/values";
 export { literal } from "./extensions/values";
+export { literalInt } from "./extensions/values";
 export { aliasRef } from "./extensions/values";
 export { toBool } from "./extensions/values";
 export { toStringValue } from "./extensions/values";
@@ -87,6 +88,7 @@ export { lengthUTF8 } from "./extensions/strings";
 export { xxHash32 } from "./extensions/strings";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cityHash64 } from "./extensions/strings";
+export { array } from "./extensions/arrays";
 export { arrayLength } from "./extensions/arrays";
 export { arrayConcat } from "./extensions/arrays";
 export { arraySort } from "./extensions/arrays";

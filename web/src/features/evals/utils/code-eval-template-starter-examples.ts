@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  TopicsTargetObject,
-  type ToolCallForEval,
-} from "@langfuse/shared";
+import { EvalTargetObject, type ToolCallForEval } from "@langfuse/shared";
 
 // Compact contract metadata drives editor completions and type-checks hover-doc
 // coverage. Keep the executable declarations below readable for users.
@@ -679,11 +675,9 @@ export type CodeEvalSourceCodeLanguage = "PYTHON" | "TYPESCRIPT";
 
 export function getDefaultCodeEvalSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
-  targetObject:
-    | EvalTargetObject
-    | typeof TopicsTargetObject = EvalTargetObject.EVENT,
+  targetObject: EvalTargetObject = EvalTargetObject.EVENT,
 ) {
-  if (targetObject === TopicsTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
     return sourceCodeLanguage === "PYTHON"
       ? TRACE_PYTHON_CODE_EVAL_SOURCE
       : TRACE_TYPESCRIPT_CODE_EVAL_SOURCE;

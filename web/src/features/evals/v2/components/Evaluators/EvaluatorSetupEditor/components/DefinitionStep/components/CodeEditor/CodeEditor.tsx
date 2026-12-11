@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
 } from "@langfuse/shared";
 
@@ -27,7 +27,7 @@ export function CodeEditor({
       sourceCode: state.sourceCode,
       sourceCodeLanguage: state.sourceCodeLanguage,
       setSourceCode: state.actions.setSourceCode,
-      isTraceTarget: state.targetObject === TopicsTargetObject,
+      isTraceTarget: state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
     })),
   );
   // The ctx hover shows what evaluate() receives for the selected sample:

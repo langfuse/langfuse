@@ -1,13 +1,20 @@
+import { z } from "zod";
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
   BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_RULE_NAME,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   TOPICS_MAX_RULES,
+  topicFacetLabelValues,
+  topicFacetOutputDefinitionSchema,
+  topicFacetOutputConfigSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
   type TopicFacet,
+  type TopicFacetOutputDefinition,
+  type TopicFacetOutputConfig,
   type TopicFacetVersion,
   type TopicRun,
   type TopicRule,
@@ -22,7 +29,7 @@ import {
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
@@ -32,8 +39,40 @@ import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
-type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
+type FacetRow = Prisma.EvaluatorGetPayload<{
+  include: { versions: true; facetOutputConfig: true };
+}>;
+
+// Stored rows are partial overrides; a malformed part falls back to the defaults.
+const storedClusteringSchema = z
+  .object({ mode: z.enum(["per_label", "global"]).optional() })
+  .catch({});
+const storedDisplaySchema = z
+  .object({ hiddenLabels: z.array(z.string()).optional() })
+  .catch({});
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
+
+function parseFacetOutputDefinition(
+  raw: Prisma.JsonValue | null | undefined,
+): TopicFacetOutputDefinition | null {
+  const parsed = topicFacetOutputDefinitionSchema.safeParse(raw);
+  return parsed.success && parsed.data.labels ? parsed.data : null;
+}
+
+/** Only definitions with labels are kept; anything else is a plain facet. */
+function normalizeFacetOutputDefinition(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): TopicFacetOutputDefinition | null {
+  if (!outputDefinition) return null;
+  const parsed = topicFacetOutputDefinitionSchema.parse(outputDefinition);
+  return parsed.labels ? parsed : null;
+}
+
+export function serializeFacetOutputDefinition(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return normalizeFacetOutputDefinition(outputDefinition) ?? Prisma.DbNull;
+}
 
 function facetVersion(
   row: FacetVersionRow,
@@ -45,8 +84,65 @@ function facetVersion(
     facetId: row.evaluatorId,
     version: row.version,
     prompt: row.prompt,
+    outputDefinition: parseFacetOutputDefinition(row.outputDefinition),
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/** The stored output config over the built-in or plain defaults. */
+function facetOutputConfig(row: FacetRow): TopicFacetOutputConfig {
+  const newest = row.versions.reduce<FacetVersionRow | undefined>(
+    (max, version) => (!max || version.version > max.version ? version : max),
+    undefined,
+  );
+  const builtIn = row.isBuiltIn
+    ? BUILT_IN_TOPIC_FACETS.find(
+        ({ name }) => name === row.name,
+      )?.versions.find(({ version }) => version === newest?.version)
+        ?.outputConfig
+    : undefined;
+  const defaults = builtIn ?? DEFAULT_TOPIC_FACET_OUTPUT_CONFIG;
+  // Labels no option uses simply match nothing.
+  return {
+    clustering: {
+      ...defaults.clustering,
+      ...storedClusteringSchema.parse(row.facetOutputConfig?.clustering ?? {}),
+    },
+    display: {
+      ...defaults.display,
+      ...storedDisplaySchema.parse(row.facetOutputConfig?.display ?? {}),
+    },
+  };
+}
+
+/** Rejects an output config that names labels the facet version does not define. */
+function serializeFacetOutputConfig(
+  outputConfig: TopicFacetOutputConfig,
+  outputDefinition: TopicFacetOutputDefinition | null,
+): { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue } {
+  const parsed = topicFacetOutputConfigSchema.parse(outputConfig);
+  const values = topicFacetLabelValues(outputDefinition);
+  if (parsed.display.hiddenLabels.some((label) => !values.includes(label)))
+    throw new InvalidRequestError(
+      "The output config names a label the facet lacks.",
+    );
+  return { clustering: parsed.clustering, display: parsed.display };
+}
+
+async function upsertFacetOutputConfig(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; facetId: string },
+  config: { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue },
+) {
+  await tx.facetEvaluatorOutputConfig.upsert({
+    where: { evaluatorId: input.facetId },
+    create: {
+      evaluatorId: input.facetId,
+      projectId: input.projectId,
+      ...config,
+    },
+    update: config,
+  });
 }
 
 function topicFacet(row: FacetRow): TopicFacet {
@@ -59,6 +155,7 @@ function topicFacet(row: FacetRow): TopicFacet {
     versions: row.versions.map((version) =>
       facetVersion(version, row.projectId),
     ),
+    outputConfig: facetOutputConfig(row),
   };
 }
 
@@ -67,7 +164,10 @@ export async function listTopicFacets(
 ): Promise<TopicFacet[]> {
   const rows = await prisma.evaluator.findMany({
     where: { projectId, type: "FACET" },
-    include: { versions: { orderBy: { version: "desc" } } },
+    include: {
+      versions: { orderBy: { version: "desc" } },
+      facetOutputConfig: true,
+    },
     // A stable order keeps the Topics summary prompt (and its cache) identical across traces.
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -92,6 +192,10 @@ export async function getTopicFacetVersion(
 interface FacetVersionInput {
   projectId: string;
   prompt: string;
+  /** Undefined keeps the latest version's definition; null removes it. */
+  outputDefinition?: TopicFacetOutputDefinition | null;
+  /** Unversioned; undefined keeps the stored output config. */
+  outputConfig?: TopicFacetOutputConfig;
 }
 
 export async function createTopicFacet(
@@ -103,9 +207,30 @@ export async function createTopicFacet(
       type: "FACET",
       name: input.name.trim(),
       description: input.description.trim(),
-      versions: { create: { version: 1, prompt: input.prompt.trim() } },
+      ...(input.outputConfig
+        ? {
+            facetOutputConfig: {
+              create: {
+                project: { connect: { id: input.projectId } },
+                ...serializeFacetOutputConfig(
+                  input.outputConfig,
+                  normalizeFacetOutputDefinition(input.outputDefinition),
+                ),
+              },
+            },
+          }
+        : {}),
+      versions: {
+        create: {
+          version: 1,
+          prompt: input.prompt.trim(),
+          outputDefinition: serializeFacetOutputDefinition(
+            input.outputDefinition,
+          ),
+        },
+      },
     },
-    include: { versions: true },
+    include: { versions: true, facetOutputConfig: true },
   });
   return topicFacet(row);
 }
@@ -127,16 +252,60 @@ export async function createTopicFacetVersion(
       where: { evaluatorId: input.facetId },
       orderBy: { version: "desc" },
     });
-    if (last?.prompt === input.prompt.trim()) return last;
+    const prompt = input.prompt.trim();
+    const lastDefinition = parseFacetOutputDefinition(last?.outputDefinition);
+    const definition =
+      input.outputDefinition === undefined
+        ? lastDefinition
+        : normalizeFacetOutputDefinition(input.outputDefinition);
+    if (input.outputConfig)
+      await upsertFacetOutputConfig(
+        tx,
+        input,
+        serializeFacetOutputConfig(input.outputConfig, definition),
+      );
+    if (last?.prompt === prompt && isEqual(lastDefinition, definition))
+      return last;
     return tx.evaluatorVersion.create({
       data: {
         evaluatorId: input.facetId,
         version: (last?.version ?? 0) + 1,
-        prompt: input.prompt.trim(),
+        prompt,
+        outputDefinition: serializeFacetOutputDefinition(definition),
       },
     });
   });
   return facetVersion(row, input.projectId);
+}
+
+/** Saves a facet's unversioned output config, built-in facets included; the version stays. */
+export async function updateTopicFacetOutputConfig(input: {
+  projectId: string;
+  facetId: string;
+  outputConfig: TopicFacetOutputConfig;
+}): Promise<TopicFacet> {
+  const facet = await prisma.evaluator.findFirst({
+    where: { id: input.facetId, projectId: input.projectId, type: "FACET" },
+    include: { versions: { orderBy: { version: "desc" }, take: 1 } },
+  });
+  if (!facet)
+    throw new LangfuseNotFoundError("Facet not found in this project.");
+  await upsertFacetOutputConfig(
+    prisma,
+    input,
+    serializeFacetOutputConfig(
+      input.outputConfig,
+      parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
+    ),
+  );
+  const row = await prisma.evaluator.findUniqueOrThrow({
+    where: { id: facet.id },
+    include: {
+      versions: { orderBy: { version: "desc" } },
+      facetOutputConfig: true,
+    },
+  });
+  return topicFacet(row);
 }
 
 export async function ensureDefaultTopicFacets(
@@ -160,7 +329,7 @@ export async function ensureDefaultTopicFacets(
       select: { name: true },
     });
     for (const preset of presets) {
-      const latest = latestBuiltInTopicFacetVersion(preset);
+      const latest = latestReleasedBuiltInTopicFacetVersion(preset);
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
@@ -174,9 +343,9 @@ export async function ensureDefaultTopicFacets(
                 // Numbered like the catalog, so a version compares across projects.
                 version: latest.version,
                 prompt: latest.prompt,
-                outputDefinition: latest.outputDefinition as
-                  | Prisma.InputJsonValue
-                  | undefined,
+                outputDefinition: serializeFacetOutputDefinition(
+                  latest.outputDefinition,
+                ),
               },
             },
           },
@@ -368,7 +537,7 @@ export async function writeTopicRule(
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,
     sampling: config.sampling,
     delay: 0,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     timeScope: ["NEW"],
   };
   const assignments = facetIds.map((evaluatorId) => ({

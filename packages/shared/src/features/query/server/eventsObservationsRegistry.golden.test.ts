@@ -301,6 +301,7 @@ describe("v2 observations registry", () => {
       eventsObservationsView,
       {
         projectId: "project-1",
+        extraEventsConditions: [],
         version: "v2",
         chartConfig: undefined,
         enableSingleLevelOptimization: true,
@@ -340,6 +341,7 @@ describe("v2 observations registry", () => {
       eventsObservationsView,
       {
         projectId: "project-1",
+        extraEventsConditions: [],
         version: "v2",
         chartConfig: undefined,
         enableSingleLevelOptimization: true,
