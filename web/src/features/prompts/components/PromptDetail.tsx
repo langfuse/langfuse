@@ -540,25 +540,25 @@ export const PromptDetail = ({
                   }}
                   analyticsEventName="prompt_detail:test_in_playground_button_click"
                 >
-                  {({ Trigger, disabled, title }) => (
-                    <Trigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled}
-                        title={title}
-                        className={cn(
-                          "flex items-center gap-1",
-                          disabled
-                            ? "cursor-not-allowed opacity-50"
-                            : "cursor-pointer",
-                        )}
-                      >
-                        <Terminal size="base" color="default" />
-                        <span className="hidden md:inline">Playground</span>
-                        <DropdownIndicator size="sm" nudge />
-                      </Button>
-                    </Trigger>
+                  {({ getTriggerProps, disabled, title }) => (
+                    <Button
+                      {...getTriggerProps()}
+                      aria-label="Playground"
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      title={title}
+                      className={cn(
+                        "flex items-center gap-1",
+                        disabled
+                          ? "cursor-not-allowed opacity-50"
+                          : "cursor-pointer",
+                      )}
+                    >
+                      <Terminal size="base" color="default" />
+                      <span className="hidden md:inline">Playground</span>
+                      <DropdownIndicator size="sm" nudge />
+                    </Button>
                   )}
                 </JumpToPlaygroundDropdownMenuController>
                 {hasAccess && (
