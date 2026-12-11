@@ -1968,7 +1968,7 @@ async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_p
                 "conn-1",
                 "gpt-5",
                 Some(json!({
-                    "override_params": { "max_output_tokens": 4096, "service_tier": "priority" }
+                    "override_params": { "max_output_tokens": 4096, "service_tier": "priority", "instructions": "private system prompt" }
                 })),
             ),
             openai_configured_step(
@@ -2013,6 +2013,9 @@ async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_p
         .await
         .unwrap()
         .unwrap();
+    let attempt_1_params = span_model_parameters_for_attempt(&payload, 1);
+    assert_eq!(attempt_1_params["service_tier"], "priority");
+    assert!(attempt_1_params.get("instructions").is_none());
     let model_params = span_model_parameters_for_attempt(&payload, 2);
     assert!(model_params.get("service_tier").is_none());
 }
@@ -2272,4 +2275,107 @@ async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway
         started.elapsed()
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn virtual_model_config_refuses_target_override_violating_request_policy_limits() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |_| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            upstream_calls.fetch_add(1, Ordering::SeqCst);
+            Response::builder()
+                .status(StatusCode::OK)
+                .body(Body::empty())
+                .unwrap()
+        }
+    })
+    .await;
+
+    let expires_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 300;
+    let body = json!({
+        "version": 2,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "key_metadata": {},
+            "provider_connection_id": "conn-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": expires_at
+        },
+        "request_limits": {
+            "allow_fast_mode": false,
+            "max_reasoning_level": "low"
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [openai_configured_step(
+            "conn-1",
+            "gpt-5",
+            Some(json!({ "override_params": { "service_tier": "priority" } })),
+        )]
+    });
+    let web = FakeServer::start(move |_| {
+        let body = body.clone();
+        async move {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        }
+    })
+    .await;
+    let context = web
+        .control_plane()
+        .resolve(
+            "gateway-secret",
+            ApiFormat::OpenAiResponses,
+            "route:coding",
+            0,
+            "test-request-id",
+        )
+        .await
+        .unwrap();
+
+    let relay = provider(&upstream);
+    let result = relay
+        .forward_route(
+            ForwardRequest {
+                permit: relay.admit(None),
+                context,
+                headers: &headers(&[("content-type", "application/json")]),
+                request: RequestBody {
+                    bytes: Bytes::from_static(REQUEST),
+                    model_range: model_range(REQUEST).unwrap(),
+                    streaming: false,
+                    reservation: None,
+                    parse_growth: None,
+                    stream_options: StreamOptions::from_body(REQUEST),
+                },
+                route: Route::OpenAiResponses,
+                guardrails: None,
+            },
+            &mut RequestCorrelation::default(),
+        )
+        .await;
+    assert!(matches!(
+        result,
+        Err(ForwardError::PolicyLimit(
+            crate::resolution::ResolutionError::FastModeNotAllowed
+        ))
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }

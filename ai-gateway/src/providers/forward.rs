@@ -64,7 +64,7 @@ struct AttemptMeta {
 }
 
 type SendResult =
-    Result<(reqwest::Response, InFlight, AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
+    Result<(reqwest::Response, InFlight, AttemptMeta), (ForwardError, Box<AttemptMeta>)>;
 
 pub(super) async fn forward(
     transport: &ProviderTransport,
@@ -203,7 +203,7 @@ async fn dispatch_attempts(
         }
         Err((error, meta)) => {
             record_attempt_meta(*meta, correlation);
-            Err(error.into())
+            Err(error)
         }
     }
 }
@@ -548,6 +548,19 @@ async fn send_attempts(
         else {
             continue;
         };
+        if let Some(config) = request_config
+            && let Some(overrides) = &config.override_params
+            && let Err(error) = crate::policy_limits::check_override_params(
+                attempts.route,
+                execution.context.request_limits(),
+                overrides,
+                &config.drop_params,
+            )
+        {
+            let meta = current_attempt_meta(last_upstream, &execution);
+            execution.capture.finish(RelayOutcome::Cancelled);
+            return Err((ForwardError::PolicyLimit(error), Box::new(meta)));
+        }
         let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
         let edited_body = match attempts
             .prepare_edited_body(&execution.context, connection, request_config)
@@ -560,7 +573,7 @@ async fn send_attempts(
                     continue;
                 }
                 return Err((
-                    error,
+                    ForwardError::Provider(error),
                     Box::new(current_attempt_meta(last_upstream, &execution)),
                 ));
             }
@@ -577,7 +590,10 @@ async fn send_attempts(
                 execution.capture.record_client_disconnect();
                 let meta = current_attempt_meta(last_upstream, &execution);
                 execution.capture.finish(RelayOutcome::Cancelled);
-                return Err((ProviderError::Transport, Box::new(meta)));
+                return Err((
+                    ForwardError::Provider(ProviderError::Transport),
+                    Box::new(meta),
+                ));
             }
 
             match execute_single_attempt(
@@ -609,13 +625,13 @@ async fn send_attempts(
                 AttemptOutcome::Fatal(error) => {
                     observation.record_wait(Wait::ProviderHeaders, started.elapsed());
                     let meta = current_attempt_meta(last_upstream, &execution);
-                    return Err((error, Box::new(meta)));
+                    return Err((ForwardError::Provider(error), Box::new(meta)));
                 }
             }
         }
     }
     Err((
-        last_prepare_error.unwrap_or(ProviderError::Configuration),
+        ForwardError::Provider(last_prepare_error.unwrap_or(ProviderError::Configuration)),
         Box::new(current_attempt_meta(last_upstream, &execution)),
     ))
 }
@@ -870,7 +886,7 @@ async fn send_attempts_detached(
         },
         || {
             (
-                ProviderError::Transport,
+                ForwardError::Provider(ProviderError::Transport),
                 Box::new(AttemptMeta {
                     upstream: None,
                     generation_ids: None,

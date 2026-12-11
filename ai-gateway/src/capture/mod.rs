@@ -64,6 +64,14 @@ enum ProtocolCapture {
     AnthropicMessages(AnthropicMessagesCapture),
 }
 
+pub(super) fn is_scalar_parameter_value(value: &Value) -> bool {
+    value.is_number()
+        || value.is_boolean()
+        || value
+            .as_str()
+            .is_some_and(|text| text.len() <= MAX_FACT_STRING)
+}
+
 impl ProtocolCapture {
     fn new(
         api_format: ApiFormat,
@@ -118,6 +126,16 @@ impl ProtocolCapture {
             Self::OpenAiDecisions(capture) => &mut capture.facts,
             Self::OpenAiEmbeddings(capture) => &mut capture.facts,
             Self::AnthropicMessages(capture) => &mut capture.facts,
+        }
+    }
+
+    fn accepts_model_parameter(&self, key: &str, value: &Value) -> bool {
+        match self {
+            Self::OpenAiResponses(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiChatCompletions(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiDecisions(_) => false,
+            Self::OpenAiEmbeddings(capture) => capture.accepts_model_parameter(key),
+            Self::AnthropicMessages(capture) => capture.accepts_model_parameter(key, value),
         }
     }
 
@@ -532,7 +550,11 @@ impl ExecutionCapture {
         if let Some(config) = config
             && has_edits
         {
-            crate::providers::request_params::apply_param_edits_to_map(&mut effective, config);
+            crate::providers::request_params::apply_param_edits_to_map(
+                &mut effective,
+                config,
+                |key, value| protocol.accepts_model_parameter(key, value),
+            );
         }
         protocol.facts_mut().model_parameters = effective;
     }

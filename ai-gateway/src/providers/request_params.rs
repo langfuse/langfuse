@@ -96,13 +96,18 @@ pub(super) fn apply_param_edits(
 pub(crate) fn apply_param_edits_to_map(
     params: &mut Map<String, Value>,
     config: &TargetRequestConfig,
+    mut allow_insert: impl FnMut(&str, &Value) -> bool,
 ) {
     if let Some(overrides) = &config.override_params {
         for (key, override_value) in overrides {
             if is_reserved(key) {
                 continue;
             }
-            params.insert(key.clone(), override_value.clone());
+            if allow_insert(key, override_value) {
+                params.insert(key.clone(), override_value.clone());
+            } else {
+                params.remove(key);
+            }
         }
     }
 

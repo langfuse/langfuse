@@ -415,56 +415,16 @@ function BodyRuleRow({
           onChange={handleKeyChange}
         />
       </div>
-      {rule.op !== "remove" ? (
-        <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-stretch overflow-hidden rounded-md border focus-within:ring-3">
-          {rule.valueType === "boolean" ? (
-            <DropdownMenu
-              ariaLabel="Boolean parameter value"
-              items={booleanMenuItems}
-              placement="bottom-start"
-            >
-              {({ getTriggerProps }) => (
-                <button
-                  type="button"
-                  {...getTriggerProps()}
-                  aria-label={`Boolean parameter value: ${booleanValue}`}
-                  className="text-foreground hover:bg-accent/50 flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 border-0 bg-transparent px-2.5 font-mono text-sm leading-none outline-hidden transition-colors"
-                >
-                  <span>{booleanValue}</span>
-                  <ChevronDown size="sm" color="muted" aria-hidden />
-                </button>
-              )}
-            </DropdownMenu>
-          ) : (
-            <input
-              type="text"
-              inputMode={rule.valueType === "number" ? "decimal" : undefined}
-              aria-label={`${activeTypeMeta.label} parameter value`}
-              placeholder={activeTypeMeta.placeholder}
-              value={rule.value}
-              onChange={handleValueChange}
-              data-1p-ignore
-              className="ph-no-capture placeholder:text-muted-foreground text-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-sm outline-hidden"
-            />
-          )}
-          <DropdownMenu
-            ariaLabel="Value type"
-            items={typeMenuItems}
-            placement="bottom-end"
-          >
-            {({ getTriggerProps }) => (
-              <button
-                type="button"
-                {...getTriggerProps()}
-                aria-label={`Value type: ${activeTypeMeta.label}`}
-                className="border-input bg-muted/50 text-foreground-secondary hover:bg-accent hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 border-l px-2 outline-hidden transition-colors"
-              >
-                <ActiveTypeIcon size="sm" aria-hidden />
-                <ChevronDown size="sm" color="muted" aria-hidden />
-              </button>
-            )}
-          </DropdownMenu>
-        </div>
+      {rule.op === "set" ? (
+        <BodyRuleValueInput
+          rule={rule}
+          booleanValue={booleanValue}
+          booleanMenuItems={booleanMenuItems}
+          activeTypeMeta={activeTypeMeta}
+          ActiveTypeIcon={ActiveTypeIcon}
+          typeMenuItems={typeMenuItems}
+          onValueChange={handleValueChange}
+        />
       ) : null}
       <IconButton
         type="button"
@@ -474,6 +434,76 @@ function BodyRuleRow({
         size="sm"
         onClick={handleRemove}
       />
+    </div>
+  );
+}
+
+function BodyRuleValueInput({
+  rule,
+  booleanValue,
+  booleanMenuItems,
+  activeTypeMeta,
+  ActiveTypeIcon,
+  typeMenuItems,
+  onValueChange,
+}: {
+  rule: VirtualModelBodyRuleDraft;
+  booleanValue: "true" | "false";
+  booleanMenuItems: DropdownMenuItemDefinition[];
+  activeTypeMeta: { label: string; icon: IconComponent; placeholder: string };
+  ActiveTypeIcon: IconComponent;
+  typeMenuItems: DropdownMenuItemDefinition[];
+  onValueChange: (event: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-stretch overflow-hidden rounded-md border focus-within:ring-3">
+      {rule.valueType === "boolean" ? (
+        <DropdownMenu
+          ariaLabel="Boolean parameter value"
+          items={booleanMenuItems}
+          placement="bottom-start"
+        >
+          {({ getTriggerProps }) => (
+            <button
+              type="button"
+              {...getTriggerProps()}
+              aria-label={`Boolean parameter value: ${booleanValue}`}
+              className="text-foreground hover:bg-accent/50 flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 border-0 bg-transparent px-2.5 font-mono text-sm leading-none outline-hidden transition-colors"
+            >
+              <span>{booleanValue}</span>
+              <ChevronDown size="sm" color="muted" aria-hidden />
+            </button>
+          )}
+        </DropdownMenu>
+      ) : (
+        <input
+          type="text"
+          inputMode={rule.valueType === "number" ? "decimal" : undefined}
+          aria-label={`${activeTypeMeta.label} parameter value`}
+          placeholder={activeTypeMeta.placeholder}
+          value={rule.value}
+          onChange={onValueChange}
+          data-1p-ignore
+          className="ph-no-capture placeholder:text-muted-foreground text-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-sm outline-hidden"
+        />
+      )}
+      <DropdownMenu
+        ariaLabel="Value type"
+        items={typeMenuItems}
+        placement="bottom-end"
+      >
+        {({ getTriggerProps }) => (
+          <button
+            type="button"
+            {...getTriggerProps()}
+            aria-label={`Value type: ${activeTypeMeta.label}`}
+            className="border-input bg-muted/50 text-foreground-secondary hover:bg-accent hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 border-l px-2 outline-hidden transition-colors"
+          >
+            <ActiveTypeIcon size="sm" aria-hidden />
+            <ChevronDown size="sm" color="muted" aria-hidden />
+          </button>
+        )}
+      </DropdownMenu>
     </div>
   );
 }
