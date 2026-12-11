@@ -77,7 +77,9 @@ import {
 import { env } from "../../env";
 import {
   carryClaimedTopics,
+  type ClaimBase,
   type ClaimTopicState,
+  evaluateClaimBase,
   isCollapsedFit,
   matchTopicContinuity,
 } from "./continuity";
@@ -381,7 +383,7 @@ async function clusterFacet(
     const compatiblePrevious =
       previous !== null &&
       compatibleMap(scope.embeddingConfig, facet, previous);
-    const claimPrevious =
+    const claimDecision =
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
       previous !== null &&
       compatiblePrevious &&
@@ -390,13 +392,49 @@ async function clusterFacet(
       !previous.config.provisional &&
       !previous.config.exploratory &&
       // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
-      previous.config.collapsed === false;
+      previous.config.collapsed === false
+        ? evaluateClaimBase({
+            previousRunId: previous.id,
+            previousConfig: previous.config,
+            fittedRows: summaries.length,
+            numericVersion: numericConfig.numericVersion,
+          })
+        : null;
+    const claimPrevious = claimDecision?.carry === true;
+    const claimBase: ClaimBase = claimDecision?.carry
+      ? claimDecision.base
+      : {
+          cohort: summaries.length,
+          runId: run.id,
+          numericVersion: numericConfig.numericVersion,
+        };
+    if (previous !== null && claimDecision && !claimDecision.carry) {
+      getCurrentSpan()?.setAttribute(
+        "langfuse.topics.claim.rebase_reason",
+        claimDecision.reason,
+      );
+      logger.info("Topics claim rule rebased map", {
+        projectId: scope.projectId,
+        ruleId: scope.ruleId,
+        runId: run.id,
+        previousRunId: previous.id,
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        reason: claimDecision.reason,
+        fittedRows: summaries.length,
+        baseCohort: claimDecision.previousBase?.cohort ?? null,
+        baseRunId: claimDecision.previousBase?.runId ?? null,
+        baseNumericVersion: claimDecision.previousBase?.numericVersion ?? null,
+        numericVersion: numericConfig.numericVersion,
+      });
+    }
     // The published map is collapsed only when it is this fit's; a carried map never is.
     run = {
       ...run,
       config: {
         ...run.config,
         collapsed: !claimPrevious && isCollapsedFit(numeric.labels),
+        claimBase,
       },
     };
     if (prototypes.length === 0 && !claimPrevious) {
@@ -430,7 +468,7 @@ async function clusterFacet(
       radius: prototype.radius,
       metadata: {},
     }));
-    if (claimPrevious) {
+    if (claimPrevious && previous) {
       const carried = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),
         prototypes,
