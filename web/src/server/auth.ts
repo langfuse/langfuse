@@ -107,8 +107,12 @@ import {
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
-import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
-import { type UserPrincipal } from "@/src/features/auth/policy/types";
+import {
+  ContextResolver,
+  type SessionCredential,
+} from "@/src/features/auth/policy/contextResolver";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -989,7 +993,7 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          return authorizeSession({
+          return withAuthorizationContext({
             ...session,
             environment: {
               enableExperimentalFeatures:
@@ -1400,41 +1404,49 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** authorizeSession attaches the user's principal and policies to a built session, narrowing its projects to those the principal can read. */
-async function authorizeSession(
+/** withAuthorizationContext attaches the user's principal and policies to a built session, narrowing its projects to those the user can read. */
+async function withAuthorizationContext(
   session: Omit<Session, "principal" | "policies">,
 ): Promise<Session> {
-  const { user } = session;
-  if (!user) {
+  if (!isSignedIn(session)) {
     return { ...session, user: null, principal: undefined, policies: [] };
   }
   const resolved = await new ContextResolver().resolve({
     authorization: "session",
-    session: { ...session, user },
+    session,
   });
   if (!resolved.success) throw resolved.error;
-  const { principal, policies } = resolved.context;
-  if (principal.kind !== "user") {
-    throw new Error(`session resolved to a ${principal.kind} principal`);
+  const ctx = resolved.context;
+  if (ctx.principal.kind !== "user") {
+    throw new Error(`session resolved to a ${ctx.principal.kind} principal`);
   }
   return {
     ...session,
-    user: { ...user, organizations: readableOrganizations(user, principal) },
-    principal,
-    policies,
+    user: {
+      ...session.user,
+      organizations: readableOrganizations(ctx, session),
+    },
+    principal: ctx.principal,
+    policies: ctx.policies,
   };
 }
 
-/** readableOrganizations narrows each session org's projects to those the principal binds. */
+/** isSignedIn reports whether the session has a signed-in user. */
+function isSignedIn(
+  session: Omit<Session, "principal" | "policies">,
+): session is SessionCredential["session"] {
+  return session.user !== null && session.user !== undefined;
+}
+
+/** readableOrganizations narrows each session org's projects to those the context may read. */
 function readableOrganizations(
-  user: NonNullable<Session["user"]>,
-  principal: UserPrincipal,
-): NonNullable<Session["user"]>["organizations"] {
-  const readable = new Set(
-    principal.organizations.flatMap((org) => org.projectIds),
-  );
-  return user.organizations.map((org) => ({
+  ctx: AuthorizationContext,
+  session: SessionCredential["session"],
+): SessionCredential["session"]["user"]["organizations"] {
+  return session.user.organizations.map((org) => ({
     ...org,
-    projects: org.projects.filter((project) => readable.has(project.id)),
+    projects: org.projects.filter((project) =>
+      hasAccess({ ctx, action: "project:read", projectId: project.id }),
+    ),
   }));
 }

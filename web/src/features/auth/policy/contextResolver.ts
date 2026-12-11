@@ -392,13 +392,13 @@ export type EphemeralCredential = {
 /** SessionCredential is a signed-in session, built before its principal and policies are resolved. */
 export type SessionCredential = {
   authorization: "session";
-  session: Omit<Session, "principal" | "policies"> & { user: SessionUser };
+  session: Omit<Session, "principal" | "policies"> & {
+    user: NonNullable<Session["user"]>;
+  };
 };
 
 /** AdminCredential is the verified self-host admin key. */
 type AdminCredential = { authorization: "admin" };
-
-type SessionUser = NonNullable<Session["user"]>;
 
 /** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =
