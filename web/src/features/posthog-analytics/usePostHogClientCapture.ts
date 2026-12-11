@@ -440,7 +440,7 @@ const events = {
   members: ["invite_dialog_open", "invite_upgrade_click"],
   // Plan locks: what a lock showed and what was clicked. Props are typed in
   // PlanLockEventMap: lock and plan ids only.
-  plan_lock: ["shown", "action_clicked"],
+  plan_lock: ["shown", "opened", "action_clicked"],
   // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
   public_share: [
     "dialog_open",

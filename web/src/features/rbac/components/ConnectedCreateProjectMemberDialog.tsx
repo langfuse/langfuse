@@ -77,7 +77,10 @@ export function ConnectedCreateProjectMemberDialog({
   });
   const hasOnlySingleProjectAccess =
     !hasOrgAccess && hasProjectAccess && hasProjectRoleEntitlement;
-  const trackProjectRoleLock = usePlanLockTracking({
+  const {
+    onActionClick: trackProjectRoleLock,
+    onAfterRead: trackProjectRoleLockRead,
+  } = usePlanLockTracking({
     lockId: "project-roles",
     surface: "invite",
     // Counted only where the dialog shows the lock: to people who manage the
@@ -138,6 +141,7 @@ export function ConnectedCreateProjectMemberDialog({
               id: "project-roles",
               ...projectRoleLock,
               onActionClick: trackProjectRoleLock,
+              onAfterRead: trackProjectRoleLockRead,
             }
           : null
       }
