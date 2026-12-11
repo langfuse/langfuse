@@ -6,7 +6,7 @@ import {
 import { Button } from "@/src/components/design-system/Button/Button";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import { BlobStorageSettingsCard } from "@/src/features/blobstorage-integration/components/BlobStorageSettingsCard";
 import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
@@ -99,26 +99,29 @@ export function BlobStorageIntegrationFormView({
               exportSourceCtx={exportSourceCtx}
               onFieldChange={onFieldChange}
             />
-            <BlobStorageFormField
+            <FormField
               label="Gzip Compression"
               sublabel={
                 isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL
               }
               error={errors.compressed}
             >
-              <Switch
-                id="blob-storage-compressed"
-                aria-invalid={errors.compressed ? true : undefined}
-                aria-label="Compress exported files"
-                checked={Boolean(values.compressed)}
-                disabled={isParquet}
-                onCheckedChange={
-                  isParquet
-                    ? undefined
-                    : (checked) => onFieldChange("compressed", checked)
-                }
-              />
-            </BlobStorageFormField>
+              {({ id, inputDescribedById }) => (
+                <Switch
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={errors.compressed ? true : undefined}
+                  aria-label="Compress exported files"
+                  checked={Boolean(values.compressed)}
+                  disabled={isParquet}
+                  onCheckedChange={
+                    isParquet
+                      ? undefined
+                      : (checked) => onFieldChange("compressed", checked)
+                  }
+                />
+              )}
+            </FormField>
           </div>
         </BlobStorageSettingsCard>
         <ExportFieldGroupsField

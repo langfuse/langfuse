@@ -16,7 +16,7 @@ import {
   fieldControlProps,
   type BlobStorageFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
-import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 
 const ROLE_AUTH_SETUP_DESCRIPTION =
   "Let the Langfuse cross-account role assume your role with this external ID, then grant the role write access to the export prefix. If the bucket uses SSE-KMS, also allow the role to use kms:GenerateDataKey and kms:Decrypt on the key.";
@@ -162,22 +162,26 @@ export const StorageProviderFields = ({
 
   return (
     <>
-      <BlobStorageFormField
+      <FormField
         label="Storage Provider"
         sublabel="Choose your cloud storage provider"
         error={errors.type}
       >
-        <SelectInput
-          {...fieldControlProps("type", errors)}
-          aria-label="Storage Provider"
-          value={integrationType}
-          onValueChange={(value) => onFieldChange("type", value)}
-          placeholder="Select provider"
-          options={PROVIDER_OPTIONS}
-        />
-      </BlobStorageFormField>
+        {({ id, inputDescribedById }) => (
+          <SelectInput
+            {...fieldControlProps("type", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label="Storage Provider"
+            value={integrationType}
+            onValueChange={(value) => onFieldChange("type", value)}
+            placeholder="Select provider"
+            options={PROVIDER_OPTIONS}
+          />
+        )}
+      </FormField>
 
-      <BlobStorageFormField
+      <FormField
         label={
           integrationType === "AZURE_BLOB_STORAGE"
             ? "Container Name"
@@ -186,22 +190,28 @@ export const StorageProviderFields = ({
         sublabel={bucketNameSublabel(integrationType, isGcsDefaultCredentials)}
         error={errors.bucketName}
       >
-        <Input
-          {...fieldControlProps("bucketName", errors)}
-          aria-label={
-            integrationType === "AZURE_BLOB_STORAGE"
-              ? "Container Name"
-              : "Bucket Name"
-          }
-          name="bucketName"
-          noCapture
-          value={values.bucketName}
-          onChange={(event) => onFieldChange("bucketName", event.target.value)}
-        />
-      </BlobStorageFormField>
+        {({ id, inputDescribedById }) => (
+          <Input
+            {...fieldControlProps("bucketName", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label={
+              integrationType === "AZURE_BLOB_STORAGE"
+                ? "Container Name"
+                : "Bucket Name"
+            }
+            name="bucketName"
+            noCapture
+            value={values.bucketName}
+            onChange={(event) =>
+              onFieldChange("bucketName", event.target.value)
+            }
+          />
+        )}
+      </FormField>
 
       {integrationType !== "S3" && !isGcs ? (
-        <BlobStorageFormField
+        <FormField
           label="Endpoint URL"
           sublabel={
             integrationType === "AZURE_BLOB_STORAGE"
@@ -210,21 +220,25 @@ export const StorageProviderFields = ({
           }
           error={errors.endpoint}
         >
-          <Input
-            {...fieldControlProps("endpoint", errors)}
-            aria-label="Endpoint URL"
-            name="endpoint"
-            noCapture
-            value={values.endpoint || ""}
-            onChange={(event) =>
-              onFieldChange("endpoint", event.target.value || null)
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("endpoint", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Endpoint URL"
+              name="endpoint"
+              noCapture
+              value={values.endpoint || ""}
+              onChange={(event) =>
+                onFieldChange("endpoint", event.target.value || null)
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
       {integrationType !== "AZURE_BLOB_STORAGE" && !isGcs ? (
-        <BlobStorageFormField
+        <FormField
           label="Region"
           sublabel={
             integrationType === "S3"
@@ -233,73 +247,88 @@ export const StorageProviderFields = ({
           }
           error={errors.region}
         >
-          <Input
-            {...fieldControlProps("region", errors)}
-            aria-label="Region"
-            name="region"
-            value={values.region}
-            onChange={(event) => onFieldChange("region", event.target.value)}
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("region", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Region"
+              name="region"
+              value={values.region}
+              onChange={(event) => onFieldChange("region", event.target.value)}
+            />
+          )}
+        </FormField>
       ) : null}
 
       {integrationType === "S3_COMPATIBLE" ? (
-        <BlobStorageFormField
+        <FormField
           label="Force Path Style"
           sublabel="Enable for MinIO and some other S3 compatible providers"
           error={errors.forcePathStyle}
         >
-          <Switch
-            id="blob-storage-forcePathStyle"
-            aria-invalid={errors.forcePathStyle ? true : undefined}
-            aria-label="Force Path Style"
-            checked={Boolean(values.forcePathStyle)}
-            onCheckedChange={(checked) =>
-              onFieldChange("forcePathStyle", checked)
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-invalid={errors.forcePathStyle ? true : undefined}
+              aria-label="Force Path Style"
+              checked={Boolean(values.forcePathStyle)}
+              onCheckedChange={(checked) =>
+                onFieldChange("forcePathStyle", checked)
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
       {isGcs && isSelfHosted ? (
-        <BlobStorageFormField
+        <FormField
           label="Use Application Default Credentials (ADC)"
           sublabel="Write as this deployment's own GCP identity instead of a service account key. The bucket must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS."
         >
-          <Switch
-            aria-label="Use Application Default Credentials (ADC)"
-            checked={isGcsDefaultCredentials}
-            onCheckedChange={(checked) =>
-              onFieldChange(
-                "secretAccessKey",
-                checked ? GCS_USE_DEFAULT_CREDENTIALS : "",
-              )
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Use Application Default Credentials (ADC)"
+              checked={isGcsDefaultCredentials}
+              onCheckedChange={(checked) =>
+                onFieldChange(
+                  "secretAccessKey",
+                  checked ? GCS_USE_DEFAULT_CREDENTIALS : "",
+                )
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
       {isGcs && !isGcsDefaultCredentials ? (
-        <BlobStorageFormField
+        <FormField
           label="GCP Service Account Key (JSON)"
           sublabel="Stored encrypted. Leave empty to keep the saved key, unless you change the bucket. The key needs write access to the bucket."
           error={errors.secretAccessKey}
         >
-          <PasswordInput
-            {...fieldControlProps("secretAccessKey", errors)}
-            aria-label="GCP Service Account Key (JSON)"
-            name="secretAccessKey"
-            placeholder='{"type": "service_account", ...}'
-            value={values.secretAccessKey || ""}
-            onChange={(event) =>
-              onFieldChange("secretAccessKey", event.target.value)
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <PasswordInput
+              {...fieldControlProps("secretAccessKey", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="GCP Service Account Key (JSON)"
+              name="secretAccessKey"
+              placeholder='{"type": "service_account", ...}'
+              value={values.secretAccessKey || ""}
+              onChange={(event) =>
+                onFieldChange("secretAccessKey", event.target.value)
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
       {showAuthTypeSelect ? (
-        <BlobStorageFormField
+        <FormField
           label="Authentication"
           sublabel={
             isRoleOptionLocked
@@ -308,39 +337,47 @@ export const StorageProviderFields = ({
           }
           error={errors.authType}
         >
-          <SelectInput
-            {...fieldControlProps("authType", errors)}
-            aria-label="Authentication"
-            value={authType ?? "ACCESS_KEYS"}
-            onValueChange={(value) => onFieldChange("authType", value)}
-            placeholder="Select authentication"
-            options={[
-              {
-                value: "ACCESS_KEYS" as const,
-                label: "Access keys",
-              },
-              iamRoleSelectOption,
-            ]}
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <SelectInput
+              {...fieldControlProps("authType", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Authentication"
+              value={authType ?? "ACCESS_KEYS"}
+              onValueChange={(value) => onFieldChange("authType", value)}
+              placeholder="Select authentication"
+              options={[
+                {
+                  value: "ACCESS_KEYS" as const,
+                  label: "Access keys",
+                },
+                iamRoleSelectOption,
+              ]}
+            />
+          )}
+        </FormField>
       ) : null}
 
       {usesRole ? (
-        <BlobStorageFormField
+        <FormField
           label="Role ARN"
           sublabel="The role Langfuse assumes to write exports to your bucket"
           error={errors.roleArn}
         >
-          <Input
-            {...fieldControlProps("roleArn", errors)}
-            aria-label="Role ARN"
-            name="roleArn"
-            noCapture
-            placeholder="arn:aws:iam::123456789012:role/langfuse-export"
-            value={values.roleArn ?? ""}
-            onChange={(event) => onFieldChange("roleArn", event.target.value)}
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("roleArn", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Role ARN"
+              name="roleArn"
+              noCapture
+              placeholder="arn:aws:iam::123456789012:role/langfuse-export"
+              value={values.roleArn ?? ""}
+              onChange={(event) => onFieldChange("roleArn", event.target.value)}
+            />
+          )}
+        </FormField>
       ) : null}
 
       {usesRole && crossAccountRoleArn ? (
@@ -360,57 +397,69 @@ export const StorageProviderFields = ({
       ) : null}
 
       {!isGcs && !usesRole ? (
-        <BlobStorageFormField
+        <FormField
           label={accessKeyLabel}
           sublabel={accessKeyIdSublabel(integrationType, isSelfHosted)}
           error={errors.accessKeyId}
         >
-          <Input
-            {...fieldControlProps("accessKeyId", errors)}
-            aria-label={accessKeyLabel}
-            name="accessKeyId"
-            noCapture
-            value={values.accessKeyId}
-            onChange={(event) =>
-              onFieldChange("accessKeyId", event.target.value)
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("accessKeyId", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label={accessKeyLabel}
+              name="accessKeyId"
+              noCapture
+              value={values.accessKeyId}
+              onChange={(event) =>
+                onFieldChange("accessKeyId", event.target.value)
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
       {!isGcs && !usesRole ? (
-        <BlobStorageFormField
+        <FormField
           label={secretLabel}
           sublabel={secretAccessKeySublabel(integrationType, isSelfHosted)}
           error={errors.secretAccessKey}
         >
-          <PasswordInput
-            {...fieldControlProps("secretAccessKey", errors)}
-            aria-label={secretLabel}
-            name="secretAccessKey"
-            placeholder="********************"
-            value={values.secretAccessKey || ""}
-            onChange={(event) =>
-              onFieldChange("secretAccessKey", event.target.value)
-            }
-          />
-        </BlobStorageFormField>
+          {({ id, inputDescribedById }) => (
+            <PasswordInput
+              {...fieldControlProps("secretAccessKey", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label={secretLabel}
+              name="secretAccessKey"
+              placeholder="********************"
+              value={values.secretAccessKey || ""}
+              onChange={(event) =>
+                onFieldChange("secretAccessKey", event.target.value)
+              }
+            />
+          )}
+        </FormField>
       ) : null}
 
-      <BlobStorageFormField
+      <FormField
         label="Export Prefix"
         sublabel={exportPrefixSublabel(integrationType)}
         error={errors.prefix}
       >
-        <Input
-          {...fieldControlProps("prefix", errors)}
-          aria-label="Export Prefix"
-          name="prefix"
-          noCapture
-          value={values.prefix}
-          onChange={(event) => onFieldChange("prefix", event.target.value)}
-        />
-      </BlobStorageFormField>
+        {({ id, inputDescribedById }) => (
+          <Input
+            {...fieldControlProps("prefix", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label="Export Prefix"
+            name="prefix"
+            noCapture
+            value={values.prefix}
+            onChange={(event) => onFieldChange("prefix", event.target.value)}
+          />
+        )}
+      </FormField>
     </>
   );
 };

@@ -11,7 +11,7 @@ import {
   getExportSourceUnavailableMessage,
   shouldHideExportSourceSelector,
 } from "@/src/features/analytics-integrations/exportSource";
-import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
@@ -57,32 +57,38 @@ export const ExportSourceField = ({
           docsHref={EXPORT_SOURCE_DOCS}
         >
           {({ getTriggerProps }) => (
-            <BlobStorageFormField
+            <FormField
               label="Export Source"
               sublabel="Choose which data sources to export to blob storage. Scores are always included."
               error={errors.exportSource}
               registerLabelTooltip={getTriggerProps}
             >
-              <SelectInput
-                {...fieldControlProps("exportSource", errors)}
-                aria-label="Export Source"
-                disabled={exportSourceLocked}
-                onValueChange={(value) => onFieldChange("exportSource", value)}
-                value={watchedExportSource}
-                placeholder="Select data to export"
-                options={exportSourceOptions.map((option) => {
-                  if (option.unavailable) {
-                    return {
-                      value: option.value,
-                      label: `${option.label} (not available on this deployment)`,
-                      disabled: true as const,
-                      disabledReason: "Not available on this deployment.",
-                    };
+              {({ id, inputDescribedById }) => (
+                <SelectInput
+                  {...fieldControlProps("exportSource", errors)}
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-label="Export Source"
+                  disabled={exportSourceLocked}
+                  onValueChange={(value) =>
+                    onFieldChange("exportSource", value)
                   }
-                  return { value: option.value, label: option.label };
-                })}
-              />
-            </BlobStorageFormField>
+                  value={watchedExportSource}
+                  placeholder="Select data to export"
+                  options={exportSourceOptions.map((option) => {
+                    if (option.unavailable) {
+                      return {
+                        value: option.value,
+                        label: `${option.label} (not available on this deployment)`,
+                        disabled: true as const,
+                        disabledReason: "Not available on this deployment.",
+                      };
+                    }
+                    return { value: option.value, label: option.label };
+                  })}
+                />
+              )}
+            </FormField>
           )}
         </ExportSourceHelp>
       ) : null}
