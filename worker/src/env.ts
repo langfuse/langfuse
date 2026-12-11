@@ -731,7 +731,7 @@ const EnvSchema = z.object({
   // EVALS: trace and dataset LLM-as-a-Judge evaluators. New jobs are not created.
   LANGFUSE_V4_CUTOFF_EVALS: z.enum(["true", "false"]).default("false"),
   // Comma-separated project ids that skip every cutoff.
-  // Keep in sync with web/src/env.mjs.
+  // Keep in sync with web/src/env.mjs and packages/shared/src/env.ts.
   LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
     .string()
     .optional()
