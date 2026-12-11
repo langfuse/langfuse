@@ -27,8 +27,8 @@ const columns = [
   createTextTableColumn<Row>({
     id: "slug",
     accessorFn: (row) => row.slug,
-    header: "Monospace copyable ID",
-    variant: "mono",
+    header: "Copyable code",
+    variant: "code",
     trailingAction: {
       type: "copy-to-clipboard",
       tooltipLabel: "Copy model ID",

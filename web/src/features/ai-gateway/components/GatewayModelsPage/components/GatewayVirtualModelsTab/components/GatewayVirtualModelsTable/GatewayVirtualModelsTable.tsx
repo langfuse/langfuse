@@ -22,7 +22,7 @@ export type GatewayVirtualModelsTableProps = {
 const modelColumn = createTextTableColumn<GatewayVirtualModelRow>({
   accessorKey: "fullSlug",
   header: "Model",
-  variant: "mono",
+  variant: "code",
   size: 260,
   minSize: 180,
   enableResizing: false,

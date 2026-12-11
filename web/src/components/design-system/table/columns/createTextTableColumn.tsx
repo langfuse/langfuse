@@ -14,13 +14,13 @@ import {
   type TableColumnOptions,
 } from "./utils/createTableColumn";
 
-type TextVariant = "default" | "mono";
+type TextVariant = "default" | "code";
 
 const textVariants = cva("min-w-0 truncate", {
   variants: {
     variant: {
       default: "",
-      mono: "font-mono",
+      code: "font-mono",
     },
   },
   defaultVariants: {

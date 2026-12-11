@@ -51,7 +51,7 @@ const columns: LangfuseColumnDef<ReadOnlyVirtualModelRow>[] = [
     accessorFn: (row) => row.fullSlug,
     id: "name",
     header: "Model",
-    variant: "mono",
+    variant: "code",
     size: 280,
     minSize: 180,
     enableSorting: true,
