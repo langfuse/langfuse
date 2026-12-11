@@ -16,18 +16,16 @@ import { type User } from "@langfuse/shared/src/db";
 
 import { type Policy } from "@/src/features/rbac/types";
 
-/** PrincipalOrganization carries an org's static caps and its ingestion-suspension liveness state, enforced at the seam not the PDP. */
+/** PrincipalOrganization is an org the principal is bound to, with its plan, limits and projects */
 export type PrincipalOrganization = {
   orgId: string;
   organizationCreatedAt: string;
   plan: Plan;
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
-  /** projectIds lists the org's live projects the credential binds, only the readable ones for a session */
   projectIds: string[];
   isIngestionSuspended: boolean;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
   accessAuditLogEnabled?: boolean;
-  /** supportAccess marks an org reached through a support access grant rather than a membership; only sessions set it. */
   supportAccess?: boolean;
 };
 
