@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check } from "@langfuse/icons";
 import Link from "next/link";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog, DialogContent, DialogTitle } from "@/src/components/ui/dialog";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
@@ -22,11 +23,21 @@ const copy = {
       "Approve and remove models for entire company",
       "Record full traces, not just token counts",
     ],
+    features: [
+      "Your providers, one endpoint",
+      "Gateway keys",
+      "Spend dashboard",
+      "Budgets",
+      "Model controls",
+      "Guardrails",
+      "Native Langfuse integration",
+    ],
   },
   member: {
     title: "Get your own AI Gateway key",
     lead: "Access models across all connected providers with a single key you create yourself.",
     points: ["Create your own keys", "One key across all connected providers"],
+    features: [] as string[],
   },
 };
 
@@ -46,7 +57,7 @@ export function GatewayLaunchDialog({
   requestSetup,
 }: GatewayLaunchDialogProps) {
   const capture = usePostHogClientCapture();
-  const { title, lead, points } =
+  const { title, lead, points, features } =
     copy[state === "get-key" ? "member" : "admin"];
 
   const handleLearnMoreClick = () =>
@@ -95,6 +106,18 @@ export function GatewayLaunchDialog({
                   </li>
                 ))}
               </ul>
+              {features.length > 0 && (
+                <ul
+                  aria-label="Gateway features"
+                  className="mt-3 flex flex-wrap gap-1.5"
+                >
+                  {features.map((feature) => (
+                    <li key={feature} className="flex">
+                      <Badge size="lg" text={feature} />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 items-center justify-between border-t px-8 py-4">
