@@ -9,6 +9,7 @@ import {
   JobType,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  NonTranscriptEvalTargetObjectSchema,
   Prisma,
   type FilterState,
   type JobTimeScope,
@@ -55,12 +56,7 @@ const MANAGED_TEMPLATE_ID_PREFIX = "managed:";
  * default target of the legacy form, so leaving it out silently turned edits
  * and deletes of observation-level evaluators into no-ops.
  */
-const LEGACY_TARGET_OBJECTS = [
-  EvalTargetObject.TRACE,
-  EvalTargetObject.DATASET,
-  EvalTargetObject.EVENT,
-  EvalTargetObject.EXPERIMENT,
-];
+const LEGACY_TARGET_OBJECTS = NonTranscriptEvalTargetObjectSchema.options;
 
 const visibleRuleWhere = {
   assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
