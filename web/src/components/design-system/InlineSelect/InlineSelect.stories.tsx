@@ -15,7 +15,7 @@ const groupedOptions: ComponentProps<typeof InlineSelect<string>>["options"] = [
     options: [
       {
         value: "long-score",
-        label: "groundedness_factual_consistency_evaluation_v2",
+        label: "groundedness_score_v2",
         badges: [
           {
             text: "observation",
@@ -97,16 +97,14 @@ export const WithLongLabel = meta.story({
   render: (args) => {
     const [value, setValue] = useState(args.value);
     return (
-      <div className="w-56">
-        <InlineSelect
-          {...args}
-          value={value}
-          onValueChange={(next) => {
-            setValue(next);
-            args.onValueChange(next);
-          }}
-        />
-      </div>
+      <InlineSelect
+        {...args}
+        value={value}
+        onValueChange={(next) => {
+          setValue(next);
+          args.onValueChange(next);
+        }}
+      />
     );
   },
 });
@@ -123,8 +121,8 @@ export const Disabled = meta.story({
   },
 });
 
-export const TestTruncatesLongLabelAndPreservesBadge = meta.story({
-  name: "(Test) Truncates long label while keeping selected badge intact",
+export const TestLongLabelNeverTruncates = meta.story({
+  name: "(Test) Long label never truncates and badges collapse when space is tight",
   args: {
     "aria-label": "Chart metric",
     value: "long-score",
@@ -137,15 +135,28 @@ export const TestTruncatesLongLabelAndPreservesBadge = meta.story({
   render: (args) => {
     const [value, setValue] = useState(args.value);
     return (
-      <div className="w-56">
-        <InlineSelect
-          {...args}
-          value={value}
-          onValueChange={(next) => {
-            setValue(next);
-            args.onValueChange(next);
-          }}
-        />
+      <div className="flex flex-col gap-4">
+        <div data-testid="unconstrained">
+          <InlineSelect
+            {...args}
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              args.onValueChange(next);
+            }}
+          />
+        </div>
+        <div data-testid="tight-space" className="w-56">
+          <InlineSelect
+            {...args}
+            aria-label="Tight chart metric"
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              args.onValueChange(next);
+            }}
+          />
+        </div>
       </div>
     );
   },
@@ -153,16 +164,30 @@ export const TestTruncatesLongLabelAndPreservesBadge = meta.story({
     await canvasElement.ownerDocument.fonts.ready;
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("combobox", { name: "Chart metric" });
 
+    const trigger = canvas.getByRole("combobox", { name: "Chart metric" });
     await expect(getComputedStyle(trigger).borderTopWidth).toBe("0px");
 
-    const label = within(trigger).getByText(
-      "groundedness_factual_consistency_evaluation_v2",
+    const label = within(trigger).getByText("groundedness_score_v2");
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    const visibleBadge = trigger.querySelector<HTMLElement>(
+      "[data-overflow-visible-item='true']",
     );
-    const badge = within(trigger).getByText("observation");
-    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
-    await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+    if (!visibleBadge) {
+      throw new Error("Expected visible badge in unconstrained trigger");
+    }
+    await expect(within(visibleBadge).getByText("observation")).toBeVisible();
+
+    const tightTrigger = canvas.getByRole("combobox", {
+      name: "Tight chart metric",
+    });
+    const tightLabel = within(tightTrigger).getByText("groundedness_score_v2");
+    await expect(tightLabel.scrollWidth).toBeLessThanOrEqual(
+      tightLabel.clientWidth,
+    );
+    await waitFor(() =>
+      expect(within(tightTrigger).getByText("+1")).toBeVisible(),
+    );
 
     await userEvent.click(trigger);
     await waitFor(() =>
@@ -176,7 +201,17 @@ export const TestTruncatesLongLabelAndPreservesBadge = meta.story({
       body.getByRole("option", { name: /overall_run_pass_rate/ }),
     );
     await expect(args.onValueChange).toHaveBeenCalledWith("run-score");
-    await expect(within(trigger).getByText("experiment")).toBeVisible();
+    await waitFor(() => {
+      const nextVisibleBadge = trigger.querySelector<HTMLElement>(
+        "[data-overflow-visible-item='true']",
+      );
+      if (!nextVisibleBadge) {
+        throw new Error("Expected visible experiment badge after selection");
+      }
+      return expect(
+        within(nextVisibleBadge).getByText("experiment"),
+      ).toBeVisible();
+    });
   },
 });
 

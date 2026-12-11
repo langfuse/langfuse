@@ -5,6 +5,7 @@ import { cva } from "class-variance-authority";
 import * as React from "react";
 import { Badge } from "../Badge/Badge";
 import { DropdownIndicator } from "../DropdownIndicator/DropdownIndicator";
+import { OverflowList } from "../OverflowList/OverflowList";
 import { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
 
 const inlineSelectTriggerVariants = cva(
@@ -73,7 +74,7 @@ export function InlineSelect<V extends string>({
             {SelectedIcon && <SelectedIcon size="base" aria-hidden />}
             <span
               className={clsx(
-                "min-w-0 flex-1 truncate text-left",
+                "shrink-0 text-left whitespace-nowrap",
                 label === undefined && "text-muted-foreground",
               )}
               title={label}
@@ -81,25 +82,56 @@ export function InlineSelect<V extends string>({
               {label ?? placeholder}
             </span>
             {shouldShowSelectedBadges &&
-              selectedBadges &&
-              selectedBadges.length > 0 && (
-                <span className="flex shrink-0 items-center gap-1">
-                  {selectedBadges.map((badge, index) => (
-                    <Badge
-                      key={index}
-                      size="sm"
-                      {...badge}
-                      color={badge.color ?? "filled"}
-                    />
-                  ))}
-                </span>
-              )}
-            <span
-              data-select-indicator="caret"
-              className="flex shrink-0 items-center"
-            >
-              <DropdownIndicator size="sm" nudge />
-            </span>
+            selectedBadges &&
+            selectedBadges.length > 0 ? (
+              <span className="min-w-0 flex-1">
+                <OverflowList
+                  items={selectedBadges}
+                  additionalOverflowCount={0}
+                  spacing="tight"
+                  minVisible={0}
+                  getKey={(badge) => `${badge.text}-${badge.color ?? "filled"}`}
+                  renderItem={(badge, { getItemProps }) => (
+                    <span {...getItemProps()}>
+                      <Badge
+                        size="sm"
+                        {...badge}
+                        color={badge.color ?? "filled"}
+                      />
+                    </span>
+                  )}
+                  renderOverflow={({ hiddenItems, overflowItemCount }) => (
+                    <span
+                      className="flex shrink-0 items-center"
+                      title={hiddenItems
+                        .map((badge) => badge.title ?? badge.text)
+                        .join(", ")}
+                    >
+                      <Badge
+                        size="sm"
+                        color="filled"
+                        text={`+${overflowItemCount}`}
+                      />
+                    </span>
+                  )}
+                  trailingContent={
+                    <span
+                      data-select-indicator="caret"
+                      className="flex shrink-0 items-center"
+                    >
+                      <DropdownIndicator size="sm" nudge />
+                    </span>
+                  }
+                />
+              </span>
+            ) : (
+              <span
+                data-select-indicator="caret"
+                className="flex shrink-0 items-center"
+              >
+                <DropdownIndicator size="sm" nudge />
+              </span>
+            )}
           </button>
         </div>
       )}

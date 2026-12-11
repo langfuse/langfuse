@@ -10,8 +10,8 @@ const meta = preview.meta({
 
 const metricOptions: MetricOption[] = [
   {
-    id: "obs-score-numeric:groundedness_factual_consistency_evaluation_v2",
-    label: "groundedness_factual_consistency_evaluation_v2",
+    id: "obs-score-numeric:groundedness_score_v2",
+    label: "groundedness_score_v2",
     group: "Scores",
     level: "obs",
     valueKind: "numeric",
@@ -52,7 +52,7 @@ export const Default = meta.story({
     );
 
     return (
-      <div className="group/chart w-80 border">
+      <div className="group/chart w-96 border">
         <ExperimentMetricStripHeader
           {...args}
           metricId={metricId}
@@ -89,7 +89,7 @@ export const TestSwitchesChartTypeViaRadioMenu = meta.story({
     onRemove: fn(),
   },
   render: (args) => (
-    <div className="group/chart w-80 border">
+    <div className="group/chart w-96 border">
       <ExperimentMetricStripHeader {...args} />
     </div>
   ),
@@ -101,18 +101,24 @@ export const TestSwitchesChartTypeViaRadioMenu = meta.story({
     const metricTrigger = canvas.getByRole("combobox", {
       name: "Chart metric",
     });
-    const label = within(metricTrigger).getByText(
-      "groundedness_factual_consistency_evaluation_v2",
+    const label = within(metricTrigger).getByText("groundedness_score_v2");
+    const visibleBadge = metricTrigger.querySelector<HTMLElement>(
+      "[data-overflow-visible-item='true']",
     );
-    const badge = within(metricTrigger).getByText("observation");
+    if (!visibleBadge) {
+      throw new Error("Expected visible observation badge in header trigger");
+    }
+    const badge = within(visibleBadge).getByText("observation");
     await expect(getComputedStyle(metricTrigger).borderTopWidth).toBe("0px");
-    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
     await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
 
     const chartTypeButton = canvas.getByRole("button", { name: "Chart type" });
-    const scoreChevron = canvasElement.querySelector<SVGSVGElement>(
-      "[data-select-indicator='caret'] svg",
-    );
+    const scoreChevron = [
+      ...canvasElement.querySelectorAll<SVGSVGElement>(
+        "[data-select-indicator='caret'] svg",
+      ),
+    ].find((svg) => !svg.closest("[inert]"));
     const chartTypeChevron = chartTypeButton.querySelector("svg");
     if (!scoreChevron || !chartTypeChevron) {
       throw new Error("Expected both header dropdown chevrons to render");
