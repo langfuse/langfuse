@@ -155,28 +155,28 @@ export class GatewayMcpResolveService {
       name: params.serverName,
     });
     if (cached.hit) {
-      return cached.server?.status === "ENABLED" ? cached.server : null;
+      return cached.server.status === "ENABLED" ? cached.server : null;
     }
 
-    const servers = await this.repo.findAllForOrganization(
-      params.organizationId,
-    );
-    const cacheEntries: CachedMcpServer[] = servers.map((server) => ({
+    const server = await this.repo.findByName({
+      organizationId: params.organizationId,
+      name: params.serverName,
+    });
+    if (!server) return null;
+
+    const cacheEntry: CachedMcpServer = {
       id: server.id,
       name: server.name,
       url: server.url,
       status: server.status,
       authType: server.authType,
       disabledCapabilities: server.disabledCapabilities,
-    }));
-    await this.cache.setMcpServers({
+    };
+    await this.cache.setMcpServer({
       organizationId: params.organizationId,
-      servers: cacheEntries,
+      server: cacheEntry,
     });
 
-    const matched = cacheEntries.find(
-      (server) => server.name === params.serverName,
-    );
-    return matched?.status === "ENABLED" ? matched : null;
+    return cacheEntry.status === "ENABLED" ? cacheEntry : null;
   }
 }

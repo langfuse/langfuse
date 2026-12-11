@@ -69,12 +69,17 @@ export class GatewayMcpServerRepository {
     return { servers, totalCount };
   }
 
-  async findAllForOrganization(
-    organizationId: string,
-  ): Promise<GatewayMcpServerRecord[]> {
-    return this.prisma.gatewayMcpServer.findMany({
-      where: { organizationId },
-      orderBy: [{ name: "asc" }],
+  async findByName(params: {
+    organizationId: string;
+    name: string;
+  }): Promise<GatewayMcpServerRecord | null> {
+    return this.prisma.gatewayMcpServer.findUnique({
+      where: {
+        organizationId_name: {
+          organizationId: params.organizationId,
+          name: params.name,
+        },
+      },
       select: mcpServerSelect,
     });
   }

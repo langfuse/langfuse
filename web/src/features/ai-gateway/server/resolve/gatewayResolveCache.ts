@@ -142,8 +142,8 @@ const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
 const virtualModelsCacheKey = (organizationId: string) =>
   `${CACHE_PREFIX}:vm:${organizationId}`;
 
-const mcpServersCacheKey = (organizationId: string) =>
-  `${CACHE_PREFIX}:mcp:${organizationId}`;
+const mcpServerCacheKey = (organizationId: string, name: string) =>
+  `${CACHE_PREFIX}:mcp:${organizationId}:${name}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -324,26 +324,18 @@ export class GatewayResolveCache {
   async getMcpServer(params: {
     organizationId: string;
     name: string;
-  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer | null }> {
+  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer }> {
     if (!this.enabled) return { hit: false };
 
-    const key = mcpServersCacheKey(params.organizationId);
+    const key = mcpServerCacheKey(params.organizationId, params.name);
     try {
       const cached = await this.redis!.get(key);
       if (!cached) return { hit: false };
 
       const entry: unknown = JSON.parse(cached);
       if (entry === apiKeyCacheInvalidated) return { hit: false };
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-        await this.redis!.del(key);
-        return { hit: false };
-      }
-      const record = entry as Record<string, unknown>;
-      if (!Object.hasOwn(record, params.name)) {
-        return { hit: true, server: null };
-      }
 
-      const parsed = CachedMcpServerSchema.safeParse(record[params.name]);
+      const parsed = CachedMcpServerSchema.safeParse(entry);
       if (!parsed.success) {
         await this.redis!.del(key);
         return { hit: false };
@@ -355,29 +347,28 @@ export class GatewayResolveCache {
     }
   }
 
-  async setMcpServers(params: {
+  async setMcpServer(params: {
     organizationId: string;
-    servers: readonly CachedMcpServer[];
+    server: CachedMcpServer;
   }) {
     if (!this.enabled) return;
 
-    const key = mcpServersCacheKey(params.organizationId);
+    const key = mcpServerCacheKey(params.organizationId, params.server.name);
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
-    const byName: Record<string, CachedMcpServer> = Object.create(
-      null,
-    ) as Record<string, CachedMcpServer>;
-    for (const server of params.servers) {
-      byName[server.name] = server;
-    }
+    const index = organizationIndexKey(params.organizationId);
     try {
       // NX so a stale read cannot overwrite an invalidation marker.
-      await this.redis!.set(
-        key,
-        JSON.stringify(byName),
-        "EX",
-        configuredTtl,
-        "NX",
-      );
+      await Promise.all([
+        this.redis!.set(
+          key,
+          JSON.stringify(params.server),
+          "EX",
+          configuredTtl,
+          "NX",
+        ),
+        this.redis!.sadd(index, key),
+        this.redis!.expire(index, configuredTtl + invalidatedEntryTtlSeconds),
+      ]);
     } catch (error) {
       logger.error("Error writing gateway MCP server resolve cache", error);
     }
@@ -394,15 +385,16 @@ export class GatewayResolveCache {
     try {
       const index = organizationIndexKey(organizationId);
       const keys = await this.redis!.smembers(index);
+      const mcpKeys = keys.filter((key) =>
+        key.startsWith(`${CACHE_PREFIX}:mcp:${organizationId}:`),
+      );
+      const otherKeys = keys.filter((key) => !mcpKeys.includes(key));
       await Promise.all([
         this.redis!.del(index),
-        ...keys.map((key) => this.redis!.del(key)),
+        ...otherKeys.map((key) => this.redis!.del(key)),
         markCacheEntriesInvalidated(
           this.redis!,
-          [
-            virtualModelsCacheKey(organizationId),
-            mcpServersCacheKey(organizationId),
-          ],
+          [virtualModelsCacheKey(organizationId), ...mcpKeys],
           invalidatedEntryTtlSeconds,
         ),
       ]);
