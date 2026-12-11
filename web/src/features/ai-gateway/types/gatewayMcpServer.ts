@@ -11,7 +11,7 @@ export const GatewayMcpCapabilitySchema = z.enum(GATEWAY_MCP_CAPABILITIES);
 export type GatewayMcpCapability = z.infer<typeof GatewayMcpCapabilitySchema>;
 
 export const GatewayMcpAuthTypeSchema = z.enum(GATEWAY_MCP_AUTH_TYPES);
-type GatewayMcpAuthType = z.infer<typeof GatewayMcpAuthTypeSchema>;
+export type GatewayMcpAuthType = z.infer<typeof GatewayMcpAuthTypeSchema>;
 
 export const GatewayMcpServerNameSchema = z
   .string()
