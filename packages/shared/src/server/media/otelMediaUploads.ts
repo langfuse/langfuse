@@ -1,3 +1,4 @@
+/* oxlint-disable no-unmodified-loop-condition -- baseline before rule enablement */
 import { env } from "../../env";
 import { logger } from "../logger";
 import { MediaUploadPool } from "./MediaUploadPool";
