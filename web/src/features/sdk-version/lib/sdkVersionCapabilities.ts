@@ -63,14 +63,34 @@ export const sdkVersionNeedsRefresh = (
   );
 };
 
+// PEP 440 spells pre-releases without a separator (`4.0.0rc1`, `4.0.0.dev2`),
+// while `.post` and `.rev` describe a version after the release the core
+// names. A leading `+` is build metadata and never a pre-release.
+const PEP440_PRERELEASE =
+  /^(?:a|b|c|rc|alpha|beta|pre|preview|dev)(?:[.-]?\d+)?(?:[.+-].*)?$/i;
+
+const isPrereleaseSuffix = (suffix: string) => {
+  if (!suffix) return false;
+  if (suffix.startsWith("+")) return false;
+  if (suffix.startsWith("-")) return true;
+  return PEP440_PRERELEASE.test(suffix.replace(/^\./, ""));
+};
+
 const parseVersionCore = (version?: string | null) => {
   const match = version
     ?.trim()
-    .match(/^v?(\d+)\.(\d+)\.(\d+)(?:[-+.]?[0-9A-Za-z][0-9A-Za-z.-]*)?$/);
+    .match(/^v?(\d+)\.(\d+)\.(\d+)((?:[-+.]?[0-9A-Za-z][0-9A-Za-z.-]*)?)$/);
   if (!match) return null;
 
   const parsed = match.slice(1, 4).map(Number);
-  return parsed.every(Number.isSafeInteger) ? parsed : null;
+  if (!parsed.every(Number.isSafeInteger)) return null;
+
+  return {
+    core: parsed,
+    // `5.10.0-beta.1` and `4.0.0rc1` have not reached the `5.10.0`/`4.0.0`
+    // release yet; `+build` metadata does not change the version it describes.
+    prerelease: isPrereleaseSuffix(match[4] ?? ""),
+  };
 };
 
 export const getSdkVersionCapabilityStatus = (
@@ -80,17 +100,19 @@ export const getSdkVersionCapabilityStatus = (
   if (!sdk) return "unknown";
 
   const sdkName = normalizeIngestionSdkName(sdk.language);
-  const version = parseVersionCore(sdk.version);
-  if (!sdkName || !version) return "unknown";
+  const parsed = parseVersionCore(sdk.version);
+  if (!sdkName || !parsed) return "unknown";
 
   const minimum = SDK_VERSION_CAPABILITIES[capability][sdkName];
-  for (let index = 0; index < version.length; index++) {
-    if (version[index] !== minimum[index]) {
-      return version[index]! > minimum[index]! ? "supported" : "unsupported";
+  for (let index = 0; index < parsed.core.length; index++) {
+    if (parsed.core[index] !== minimum[index]) {
+      return parsed.core[index]! > minimum[index]!
+        ? "supported"
+        : "unsupported";
     }
   }
 
-  return "supported";
+  return parsed.prerelease ? "unsupported" : "supported";
 };
 
 export const getSdkVersionCapability = (
