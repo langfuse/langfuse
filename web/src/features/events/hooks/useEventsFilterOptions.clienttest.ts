@@ -199,6 +199,50 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(perColumn).toHaveLength(0);
   });
 
+  it("uses an explicit column list as the eager set in lazy mode", () => {
+    const scoresAvg = [{ value: "accuracy" }];
+    mocks.perColumnData.scores_avg = { scores_avg: scoresAvg };
+
+    const { result, rerender } = renderHook(
+      (props: {
+        lazy: boolean;
+        columns: ("environment" | "name" | "traceName" | "scores_avg")[];
+      }) =>
+        useEventsFilterOptions({
+          projectId: "p",
+          startTimeFilter: [START_TIME],
+          refiningFilter: [],
+          lazy: props.lazy,
+          columns: props.columns,
+        }),
+      {
+        initialProps: {
+          lazy: true,
+          columns: ["environment", "name", "traceName"],
+        },
+      },
+    );
+
+    const bulk = mocks.bulkInputs.at(-1);
+    expect(bulk.columns).toEqual(["environment", "name", "traceName"]);
+    expect(bulk.columns).not.toContain("scores_avg");
+    expect(mocks.perColumnInputs).toHaveLength(0);
+
+    act(() => result.current.requestColumns(["scores_avg", "name"]));
+
+    expect(mocks.perColumnInputs.map((q) => q.columns)).toEqual([
+      ["scores_avg"],
+    ]);
+    expect(result.current.filterOptions.scores_avg).toEqual(scoresAvg);
+
+    mocks.perColumnInputs = [];
+    rerender({
+      lazy: false,
+      columns: ["environment", "name", "traceName", "scores_avg"],
+    });
+    expect(mocks.perColumnInputs).toHaveLength(0);
+  });
+
   it("re-routes user-authored start-time conditions into startTimeFilter", () => {
     // A search-bar `startTime:>…` narrows the rows; the server ignores it in
     // `filter`, so it must reach the queries via the authoritative channel.
