@@ -115,8 +115,10 @@ function aggregateCategoricalScoreData(data: DatabaseRow[]): {
     const label = row["scoreValue"];
     if (typeof label === "string") {
       labels.push(label);
-      const currentBinCount = (row["count"] as number) ?? 0;
-      return { ...acc, [label]: currentBinCount };
+      // Rows sharing a label can come from several time buckets of one bar
+      // (e.g. hourly buckets under a day label), so their counts add up.
+      const rowCount = Number(row["count"] ?? 0);
+      return { ...acc, [label]: (acc[label] ?? 0) + rowCount };
     }
     return acc;
   }, {} as CategoryCounts);

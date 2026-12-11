@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
-import { createHistogramData } from "@/src/features/dashboard/lib/score-analytics-utils";
+import {
+  createHistogramData,
+  transformCategoricalScoresToChartData,
+} from "@/src/features/dashboard/lib/score-analytics-utils";
 
 const rows = (values: number[]): DatabaseRow[] =>
   values.map((value) => ({ value }) as unknown as DatabaseRow);
@@ -61,5 +64,31 @@ describe("createHistogramData", () => {
       chartData: [],
       chartLabels: [],
     });
+  });
+});
+
+describe("transformCategoricalScoresToChartData", () => {
+  it("sums the counts of every time bucket that falls on the same day", () => {
+    // A one-day range is queried in hourly buckets, but bars are labelled by
+    // day, so several buckets share a label and their counts must add up.
+    const hourly = (hour: number, scoreValue: string, count: number) =>
+      ({
+        time_dimension: new Date(2026, 6, 1, hour).toISOString(),
+        scoreValue,
+        count,
+      }) as unknown as DatabaseRow;
+
+    const { chartData } = transformCategoricalScoresToChartData(
+      [
+        hourly(9, "good", 3),
+        hourly(9, "bad", 1),
+        hourly(10, "good", 4),
+        hourly(11, "bad", 2),
+      ],
+      "time_dimension",
+      "last1Day",
+    );
+
+    expect(chartData).toEqual([{ binLabel: "7/1/26", good: 7, bad: 3 }]);
   });
 });
