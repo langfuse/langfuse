@@ -194,14 +194,15 @@ function validateDocumentProperties(
       message: "Document properties are too large.",
     });
   }
-  // PostgreSQL JSONB cannot represent NUL in a key or string.
+  // PostgreSQL JSONB rejects NUL and unpaired surrogates.
   const values: unknown[] = [properties];
   while (values.length > 0) {
     const value = values.pop();
-    if (typeof value === "string" && value.includes("\0")) {
+    if (typeof value === "string" && /[\0\uD800-\uDFFF]/u.test(value)) {
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message: "Document properties cannot contain NUL.",
+        message:
+          "Document properties contain an unsupported Unicode character.",
       });
     }
     if (value !== null && typeof value === "object") {
