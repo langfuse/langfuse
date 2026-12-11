@@ -57,9 +57,14 @@ export const ManyTraces = meta.story({
   play: async ({ canvas, canvasElement }) => {
     const track = canvas.getByRole("group", { name: "Session timeline" });
     expect(within(track).queryAllByRole("button")).toHaveLength(0);
-    await userEvent.hover(
-      within(track).getByRole("img", { name: /Trace 41 of 400/ }),
+    const bar = within(track).getByRole("img", { name: /Trace 41 of 400/ });
+    const box = bar.getBoundingClientRect();
+    const underPointer = canvasElement.ownerDocument.elementFromPoint(
+      box.left + 0.5,
+      box.top + box.height / 2,
     );
+    expect(bar.contains(underPointer)).toBe(true);
+    await userEvent.hover(bar);
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );

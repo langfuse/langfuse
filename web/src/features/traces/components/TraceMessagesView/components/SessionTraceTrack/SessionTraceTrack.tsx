@@ -19,6 +19,9 @@ const pieceClassName = {
 
 const clockClassName = "ph-no-capture absolute inset-y-0 flex items-center";
 
+const HOVER_REACH_PX = 4;
+const CELL_PADDING_PX = 1;
+
 export type SessionTraceTrackTrace = {
   id: string;
   name?: string | null;
@@ -47,6 +50,9 @@ export function SessionTraceTrack({
       tracePieces.map((piece) => piece.width),
       width,
     );
+  const totalWidth = pieces.reduce((sum, piece) => sum + piece.width, 0);
+  const flexiblePx = Math.max(0, width - 2 * CELL_PADDING_PX * pieces.length);
+  const pxPerWidth = totalWidth > 0 ? flexiblePx / totalWidth : 0;
 
   return (
     <div
@@ -73,6 +79,7 @@ export function SessionTraceTrack({
               traces.length,
               onSelect,
               edge,
+              hoverReach(pieces[index - 1], pieces[index + 1], pxPerWidth),
             )}
           </span>
         );
@@ -276,6 +283,7 @@ function renderPiece(
   total: number,
   onSelect: ((index: number) => void) | undefined,
   edge: "start" | "end" | undefined,
+  reach: HoverReach,
 ) {
   const trace = piece.trace;
   if (interactive && trace && onSelect) {
@@ -288,7 +296,11 @@ function renderPiece(
       />
     );
   }
-  if (trace) return <TraceSegment piece={piece} total={total} edge={edge} />;
+  if (trace) {
+    return (
+      <TraceSegment piece={piece} total={total} edge={edge} reach={reach} />
+    );
+  }
   if (piece.idle) return <IdleGap piece={piece} edge={edge} />;
   return <span className="h-full w-full min-w-0" data-edge={edge} />;
 }
@@ -328,15 +340,38 @@ function TraceSegmentButton({
   );
 }
 
+type HoverReach = { start: number; end: number };
+
+/**
+ * How far a trace's hover area extends past its thin bar: up to a third of
+ * the space to the next trace, so neighbouring areas never overlap.
+ */
+function hoverReach(
+  before: SessionTracePiece | undefined,
+  after: SessionTracePiece | undefined,
+  pxPerWidth: number,
+): HoverReach {
+  const reach = (neighbour: SessionTracePiece | undefined) => {
+    if (!neighbour) return HOVER_REACH_PX;
+    const gapCellPx = neighbour.trace
+      ? 0
+      : neighbour.width * pxPerWidth + 2 * CELL_PADDING_PX;
+    return Math.min(HOVER_REACH_PX, (gapCellPx + 2 * CELL_PADDING_PX) / 3);
+  };
+  return { start: reach(before), end: reach(after) };
+}
+
 /** A trace too narrow to click still shows its details on hover. */
 function TraceSegment({
   piece,
   total,
   edge,
+  reach,
 }: {
   piece: SessionTracePiece;
   total: number;
   edge?: "start" | "end";
+  reach: HoverReach;
 }) {
   const trace = piece.trace;
   const label = `Trace ${trace?.position} of ${total}, started ${trace?.clock}, ${trace?.durationLabel}`;
@@ -347,8 +382,7 @@ function TraceSegment({
           role="img"
           aria-label={label}
           className={cn(
-            // The pseudo-element widens the hover area beyond the thin bar.
-            "ph-no-capture relative h-full w-full min-w-0 before:absolute before:inset-y-0 before:-inset-x-1",
+            "ph-no-capture relative h-full w-full min-w-0",
             pieceClassName[piece.tone],
             piece.tone === "fill" && "min-w-1",
           )}
@@ -356,7 +390,13 @@ function TraceSegment({
           data-active={piece.tone === "fill" ? "" : undefined}
           {...getTriggerProps()}
           tabIndex={-1}
-        />
+        >
+          <span
+            aria-hidden
+            className="absolute inset-y-0"
+            style={{ left: -reach.start, right: -reach.end }}
+          />
+        </span>
       )}
     </CustomTooltip>
   );

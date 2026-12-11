@@ -171,7 +171,20 @@ function TraceViewTabBar({
   return (
     <div className="flex shrink-0 items-center border-b px-2">
       {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
-      <div className="shrink-0">
+      <div
+        className="shrink-0"
+        onClick={(event) => {
+          // A tab clicked with the pointer gives up focus, so the arrow keys step through the session, not the tabs.
+          const focused = document.activeElement;
+          if (
+            event.detail > 0 &&
+            focused instanceof HTMLElement &&
+            event.currentTarget.contains(focused)
+          ) {
+            focused.blur();
+          }
+        }}
+      >
         <Tabs.List variant="underline" divider="none" aria-label={label}>
           {tabs.map((tab) => (
             <Tabs.Trigger key={tab.value} {...tab} />
