@@ -1199,8 +1199,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   {screenContextNotice}
                 </span>
               </p>
+              {/* Keyed apart: a Stop click must not land on the submit button. */}
               {canStopRun ? (
                 <DsButton
+                  key="stop"
                   text={isCancellingRun ? "Stopping" : "Stop"}
                   variant="secondary"
                   icon={Square}
@@ -1211,12 +1213,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 />
               ) : (
                 <DsButton
+                  key="ask"
                   text="Ask"
+                  type="submit"
                   shortcut={WINDOW_SUBMIT_SHORTCUT}
                   disabled={isSubmitDisabled || !input.trim()}
-                  onClick={() => {
-                    submitInput(input);
-                  }}
                 />
               )}
             </div>
