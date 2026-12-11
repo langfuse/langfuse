@@ -98,3 +98,30 @@ export const Keyboard = meta.story({
     expect(previousCount).toBe(1);
   },
 });
+
+export const ArrowKeys = meta.story({
+  name: "(Test) Arrow keys select the adjacent trace",
+  play: async ({ canvasElement }) => {
+    previousCount = 0;
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(previousCount).toBe(1);
+    await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(previousCount).toBe(1);
+
+    const input = canvasElement.ownerDocument.createElement("input");
+    canvasElement.append(input);
+    input.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(previousCount).toBe(1);
+    input.remove();
+
+    const tab = canvasElement.ownerDocument.createElement("div");
+    tab.tabIndex = 0;
+    tab.setAttribute("role", "tab");
+    canvasElement.append(tab);
+    tab.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(previousCount).toBe(1);
+    tab.remove();
+  },
+});

@@ -2,9 +2,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
 import { ArrowLeft, ArrowRight, Clock } from "@langfuse/icons";
 import { HeaderActionButton } from "@/src/components/HeaderActionButton";
+import { type KeyboardKey } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
+import { sessionTraceKeyAction } from "./sessionTraceNavigationKeys";
 import {
   sessionContainsTrace,
   type SessionTraceSpan,
@@ -81,7 +83,7 @@ export function SessionTraceNavigationBar({
         <div className="flex shrink-0 items-center gap-0.5">
           <SessionArrow
             label="Previous trace in session"
-            shortcut={["Shift", "K"]}
+            shortcut={["ArrowLeft"]}
             icon={<ArrowLeft size="base" />}
             href={previousHref}
             shallow={previousShallow}
@@ -89,7 +91,7 @@ export function SessionTraceNavigationBar({
           />
           <SessionArrow
             label="Next trace in session"
-            shortcut={["Shift", "J"]}
+            shortcut={["ArrowRight"]}
             icon={<ArrowRight size="base" />}
             href={nextHref}
             shallow={nextShallow}
@@ -110,7 +112,7 @@ function SessionArrow({
   onClick,
 }: {
   label: string;
-  shortcut: readonly ["Shift", "K" | "J"];
+  shortcut: readonly [KeyboardKey, ...KeyboardKey[]];
   icon: ReactNode;
   href?: LinkProps["href"];
   shallow?: boolean;
@@ -161,17 +163,18 @@ function useSessionTraceNavigationKeys({
 }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      if (isTypingTarget(event.target) || foreignDialogOpen(rootRef.current)) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (key === "k" && onPrevious) {
+      const action = sessionTraceKeyAction(event, {
+        root: rootRef.current,
+        hasPrevious: Boolean(onPrevious),
+        hasNext: Boolean(onNext),
+        annotationQueuePage: window.location.pathname.includes(
+          "/annotation-queues/",
+        ),
+      });
+      if (action === "previous" && onPrevious) {
         event.preventDefault();
         onPrevious();
-      } else if (key === "j" && onNext) {
+      } else if (action === "next" && onNext) {
         event.preventDefault();
         onNext();
       }
@@ -179,25 +182,4 @@ function useSessionTraceNavigationKeys({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onNext, onPrevious, rootRef]);
-}
-
-function isTypingTarget(target: EventTarget | null) {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement &&
-      (target.isContentEditable || target.getAttribute("role") === "textbox"))
-  );
-}
-
-function foreignDialogOpen(root: HTMLElement | null) {
-  const dialogs = document.querySelectorAll('[role="dialog"]');
-  for (const dialog of dialogs) {
-    if (dialog.getAttribute("aria-hidden") === "true") continue;
-    if (dialog.getAttribute("data-state") === "closed") continue;
-    if (root && dialog.contains(root)) continue;
-    return true;
-  }
-  return false;
 }

@@ -1,8 +1,17 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from "react";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
 import { layoutSessionTracePieces } from "./fns/layoutSessionTracePieces";
-import { tracesFitHitTarget } from "./fns/tracesFitHitTarget";
+import {
+  layoutTraceHitBoxes,
+  type TraceHitBox,
+} from "./fns/layoutTraceHitBoxes";
 
 type SessionTracePiece = ReturnType<
   typeof layoutSessionTracePieces
@@ -38,14 +47,22 @@ export function SessionTraceTrack({
   const width = useElementWidth(trackRef);
   const layout = layoutSessionTracePieces(traces, activeIndex);
   const pieces = layout.pieces;
-  const tracePieces = pieces.filter((piece) => piece.trace);
-  const clickable =
-    Boolean(onSelect) &&
-    tracesFitHitTarget(
-      pieces.map((piece) => piece.width),
-      tracePieces.map((piece) => piece.width),
-      width,
-    );
+  const hits =
+    onSelect && width > 0
+      ? layoutTraceHitBoxes(
+          pieces.map((piece) => ({
+            width: piece.width,
+            traceIndex: piece.trace?.index ?? null,
+          })),
+          width,
+        )
+      : [];
+  const pieceByTrace = new Map(
+    pieces.flatMap((piece) =>
+      piece.trace ? [[piece.trace.index, piece] as const] : [],
+    ),
+  );
+  const clusters = hitClusters(hits);
 
   return (
     <div
@@ -55,27 +72,43 @@ export function SessionTraceTrack({
       className="bg-muted relative flex h-[22px] min-w-0 flex-1 overflow-hidden rounded-md p-0.5"
     >
       {pieces.map((piece, index) => {
-        const trace = piece.trace;
-        const interactive = clickable && trace && onSelect;
         let edge: "start" | "end" | undefined;
         if (index === 0) edge = "start";
         else if (index === pieces.length - 1) edge = "end";
         return (
           <span
-            key={trace ? trace.id : `${piece.tone}-${index}`}
+            key={piece.trace ? piece.trace.id : `${piece.tone}-${index}`}
             className="flex h-full min-w-0 px-px"
             style={{ flexGrow: piece.width, flexBasis: 0 }}
           >
-            {renderPiece(
-              piece,
-              Boolean(interactive),
-              traces.length,
-              onSelect,
-              edge,
-            )}
+            {renderPiece(piece, edge)}
           </span>
         );
       })}
+      {onSelect
+        ? clusters.map((cluster) => (
+            <NarrowTraceCluster
+              key={cluster[0].index}
+              cluster={cluster}
+              onSelect={onSelect}
+            />
+          ))
+        : null}
+      {onSelect
+        ? hits.map((hit) => {
+            const piece = pieceByTrace.get(hit.index);
+            if (!piece) return null;
+            return (
+              <TraceSegmentButton
+                key={hit.index}
+                piece={piece}
+                total={traces.length}
+                hit={hit}
+                onSelect={() => onSelect(hit.index)}
+              />
+            );
+          })
+        : null}
       <TrackTimes
         width={width}
         startClock={layout.startClock}
@@ -253,29 +286,71 @@ function boxOf(node: Element | null) {
   return node instanceof HTMLElement ? node.getBoundingClientRect() : undefined;
 }
 
+const TRACK_CONTENT_PAD_PX = 2;
+
+function hitClusters(hits: readonly TraceHitBox[]) {
+  const clusters: TraceHitBox[][] = [];
+  let current: TraceHitBox[] | null = null;
+  for (const hit of hits) {
+    if (hit.meetsTarget) {
+      current = null;
+      continue;
+    }
+    if (!current) {
+      current = [hit];
+      clusters.push(current);
+      continue;
+    }
+    current.push(hit);
+  }
+  return clusters;
+}
+
+function NarrowTraceCluster({
+  cluster,
+  onSelect,
+}: {
+  cluster: readonly TraceHitBox[];
+  onSelect: (index: number) => void;
+}) {
+  const first = cluster[0];
+  const last = cluster[cluster.length - 1];
+  return (
+    <div
+      data-narrow-traces=""
+      className="absolute top-0.5 bottom-0.5 z-1 cursor-pointer"
+      style={{
+        left: TRACK_CONTENT_PAD_PX + first.start,
+        width: Math.max(1, last.end - first.start),
+      }}
+      onClick={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const x = event.clientX - bounds.left;
+        let nearest = first;
+        let nearestDistance = Number.POSITIVE_INFINITY;
+        for (const hit of cluster) {
+          const center = (hit.start + hit.end) / 2 - first.start;
+          const distance = Math.abs(x - center);
+          if (distance < nearestDistance) {
+            nearest = hit;
+            nearestDistance = distance;
+          }
+        }
+        onSelect(nearest.index);
+      }}
+    />
+  );
+}
+
 function renderPiece(
   piece: SessionTracePiece,
-  interactive: boolean,
-  total: number,
-  onSelect: ((index: number) => void) | undefined,
   edge: "start" | "end" | undefined,
 ) {
-  const trace = piece.trace;
-  if (interactive && trace && onSelect) {
-    return (
-      <TraceSegmentButton
-        piece={piece}
-        total={total}
-        edge={edge}
-        onSelect={() => onSelect(trace.index)}
-      />
-    );
-  }
   if (piece.idle) return <IdleGap piece={piece} edge={edge} />;
   return (
     <span
       className={cn(
-        "h-full w-full min-w-0",
+        "pointer-events-none h-full w-full min-w-0",
         pieceClassName[piece.tone],
         piece.tone === "fill" && "min-w-1",
       )}
@@ -288,16 +363,20 @@ function renderPiece(
 function TraceSegmentButton({
   piece,
   total,
+  hit,
   onSelect,
-  edge,
 }: {
   piece: SessionTracePiece;
   total: number;
+  hit: TraceHitBox;
   onSelect: () => void;
-  edge?: "start" | "end";
 }) {
   const trace = piece.trace;
   const label = `Go to trace ${trace?.position} of ${total}, ${trace?.clock}`;
+  const box: CSSProperties = {
+    left: TRACK_CONTENT_PAD_PX + hit.start,
+    width: Math.max(1, hit.end - hit.start),
+  };
   return (
     <CustomTooltip
       content={
@@ -314,17 +393,20 @@ function TraceSegmentButton({
       {({ getTriggerProps }) => (
         <button
           type="button"
-          aria-label={label}
-          className={cn(
-            "ph-no-capture h-full w-full min-w-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-observation-trace-line",
-            piece.tone === "fill"
-              ? "bg-observation-trace-line hover:brightness-110 min-w-1 rounded-sm shadow-sm dark:shadow-none"
-              : "bg-observation-trace-line/20 hover:bg-observation-trace-line/30 rounded-sm",
-          )}
-          data-edge={edge}
-          data-active={piece.tone === "fill" ? "" : undefined}
-          onClick={onSelect}
-          {...getTriggerProps()}
+          {...getTriggerProps({
+            "aria-label": label,
+            className: cn(
+              "absolute top-0.5 bottom-0.5 z-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-observation-trace-line",
+              hit.meetsTarget
+                ? "cursor-pointer hover:bg-observation-trace-line/25"
+                : "pointer-events-none",
+            ),
+            style: box,
+            onClick: (event: MouseEvent<HTMLButtonElement>) => {
+              event.stopPropagation();
+              onSelect();
+            },
+          })}
         />
       )}
     </CustomTooltip>
