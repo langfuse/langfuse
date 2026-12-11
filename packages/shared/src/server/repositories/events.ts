@@ -4633,8 +4633,12 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
   fromTimestamp: Date;
   toTimestamp: Date;
   granularity: GatewayGuardrailTimeBucket;
-  prefix: string;
-  anyKey: string;
+  prefix:
+    | typeof AI_GATEWAY_GUARDRAIL_METADATA_PREFIX
+    | typeof AI_GATEWAY_MCP_SERVER_METADATA_PREFIX;
+  anyKey:
+    | typeof AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY
+    | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY;
   entityIds?: string[];
   groupByEntity?: boolean;
 }): Promise<{ timeDimension: string; entityId?: string; count: number }[]> => {
