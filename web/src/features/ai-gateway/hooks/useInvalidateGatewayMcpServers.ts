@@ -17,9 +17,15 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
     async (options?: InvalidateGatewayMcpServersOptions) => {
       if (options?.deletedServerId) {
         const input = { orgId: organizationId, id: options.deletedServerId };
-        await utils.aiGateway.mcp.getById.cancel(input);
+        await Promise.all([
+          utils.aiGateway.mcp.getById.cancel(input),
+          utils.aiGateway.mcp.listTools.cancel(input),
+        ]);
         queryClient.removeQueries({
           queryKey: getQueryKey(api.aiGateway.mcp.getById, input, "query"),
+        });
+        queryClient.removeQueries({
+          queryKey: getQueryKey(api.aiGateway.mcp.listTools, input, "query"),
         });
       }
 
@@ -28,6 +34,10 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
         ...(options?.updatedServerId
           ? [
               utils.aiGateway.mcp.getById.invalidate({
+                orgId: organizationId,
+                id: options.updatedServerId,
+              }),
+              utils.aiGateway.mcp.listTools.invalidate({
                 orgId: organizationId,
                 id: options.updatedServerId,
               }),

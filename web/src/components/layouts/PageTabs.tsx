@@ -8,6 +8,7 @@ import { type ParsedUrlQuery } from "querystring";
 type TabDefinition = {
   value: string;
   label: string;
+  count?: number;
   href: string;
   onClick?: () => void;
   querySelector?: (
@@ -51,6 +52,7 @@ export const PageTabs = ({
             disabled={tab.disabled}
             icon={tab.icon}
             label={tab.label}
+            count={tab.count}
           />
         ))}
       </Tabs.List>
