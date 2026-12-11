@@ -20,7 +20,6 @@ export const Empty = meta.story({
     initialValues: {
       name: "",
       url: "",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },
@@ -31,7 +30,6 @@ export const Filled = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: ["ELICITATION"],
     },
   },
@@ -43,7 +41,6 @@ export const WithError = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },
@@ -55,7 +52,6 @@ export const Submitting = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },

@@ -56,7 +56,6 @@ export function GatewayMcpServerFormDialog({
           onSubmit={handleSubmit}
         >
           <GatewayMcpServerFormFields
-            mode="create"
             form={form}
             endpointUrl={endpointUrl}
             errorMessage={errorMessage}

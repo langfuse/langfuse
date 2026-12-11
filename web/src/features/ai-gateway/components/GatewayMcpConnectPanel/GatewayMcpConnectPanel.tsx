@@ -215,9 +215,8 @@ function GatewayKeySection({
 }) {
   if (createdKey !== null) {
     return (
-      <div className="bg-light-green/35 border-dark-green/20 flex flex-col gap-2.5 rounded-lg border p-3.5">
+      <div className="bg-muted/30 flex flex-col gap-2.5 rounded-lg border p-3.5">
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="bg-dark-green size-2 shrink-0 rounded-full" />
           <span className="ph-no-capture font-bold">
             Key “{createdKey.name}” created
           </span>

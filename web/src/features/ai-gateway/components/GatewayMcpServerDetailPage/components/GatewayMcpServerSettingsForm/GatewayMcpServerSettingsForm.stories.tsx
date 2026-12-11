@@ -16,23 +16,21 @@ const meta = preview.meta({
   },
 });
 
-export const EditableEnabled = meta.story({
+export const Editable = meta.story({
   args: {
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },
 });
 
-export const EditableDisabledWithRestrictedCapabilities = meta.story({
+export const EditableWithRestrictedCapabilities = meta.story({
   args: {
     initialValues: {
       name: "internal-docs",
       url: "https://docs-mcp.internal.example.com/mcp",
-      status: "DISABLED",
       disabledCapabilities: ["PROMPTS", "ELICITATION"],
     },
   },
@@ -45,7 +43,6 @@ export const ReadOnlyMember = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: ["ELICITATION"],
     },
   },
@@ -57,7 +54,6 @@ export const SavedState = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },
@@ -69,7 +65,6 @@ export const WithSaveError = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      status: "ENABLED",
       disabledCapabilities: [],
     },
   },
