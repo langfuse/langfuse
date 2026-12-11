@@ -354,14 +354,20 @@ function BodyRuleRow({
       type: "item",
       id: "true",
       title: "true",
-      icon: booleanValue === "true" ? Check : undefined,
+      badge:
+        booleanValue === "true" ? (
+          <Check size="sm" aria-label="Selected" />
+        ) : undefined,
       onClick: () => handleBooleanSelect("true"),
     },
     {
       type: "item",
       id: "false",
       title: "false",
-      icon: booleanValue === "false" ? Check : undefined,
+      badge:
+        booleanValue === "false" ? (
+          <Check size="sm" aria-label="Selected" />
+        ) : undefined,
       onClick: () => handleBooleanSelect("false"),
     },
   ];
@@ -372,11 +378,14 @@ function BodyRuleRow({
     (typeKey) => {
       const meta = BODY_VALUE_TYPES[typeKey];
       return {
-        type: "entity",
+        type: "item",
         id: typeKey,
         title: meta.label,
         icon: meta.icon,
-        selected: rule.valueType === typeKey,
+        badge:
+          rule.valueType === typeKey ? (
+            <Check size="sm" aria-label="Selected" />
+          ) : undefined,
         onClick: () => handleValueTypeChange(typeKey),
       };
     },
