@@ -8,6 +8,7 @@ import {
   type Expression,
   type SqlBool,
 } from "kysely";
+import { QueryCompileError } from "../errors";
 import { TypedParam, assertValueType } from "../nodes";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { type ChExpression, functionCall } from "./builders";
@@ -53,15 +54,52 @@ export const utcDateTime = (date: Date): ChExpression<Date> =>
     "DateTime64(3, 'UTC')",
   );
 
+/** `never` when `T` is the wide type `Wide` rather than a literal type of it. */
+type NotWide<T, Wide> = Wide extends T ? never : T;
+
+/**
+ * `true` for a string member of `T` that more than one value inhabits:
+ * `string`, `` `x${string}` ``, `Uppercase<string>`, a branded string. A
+ * mapped type over such a key is an index signature, which `{}` satisfies.
+ */
+type OpenString<T> = T extends string
+  ? {} extends { [K in T]: 1 }
+    ? true
+    : never
+  : never;
+
+/** `never` unless every string member of `T` is one exact value. */
+type ExactStrings<T> = [OpenString<T>] extends [never] ? T : never;
+
 /**
  * A constant inlined into the SQL text rather than bound, so code-defined
- * constants (`level = 'ERROR'`, `span_id != ''`) render as literals. Never
- * pass user input; bind it instead. A string with a backslash throws when
- * compiled, as ClickHouse would read it as an escape.
+ * constants (`level = 'ERROR'`, `span_id != ''`) render as literals.
+ *
+ * Only a value of a literal type compiles: `"ERROR"`, a `const`, an
+ * `as const` array element, a union of literals such as `DateDiffUnit`.
+ * Any other string type (`string`, a template literal type, a branded
+ * string), `number` or `boolean` fails `tsc`; bind such a value instead. A
+ * computed integer goes through {@link literalInt}. A string with a
+ * backslash throws when compiled, as ClickHouse would read it as an escape.
  */
 export function literal<T extends string | number | boolean | null>(
-  value: T,
+  value: T & ExactStrings<T> & NotWide<T, number> & NotWide<T, boolean>,
 ): ChExpression<T> {
+  return new ExpressionWrapper(ValueNode.createImmediate(value));
+}
+
+/**
+ * A computed integer inlined into the SQL text, for code such as
+ * `PREFIX.length + 1` whose type widened to `number`. Throws
+ * `QueryCompileError` unless `value` is a safe integer, so the text is
+ * digits with an optional sign.
+ */
+export function literalInt(value: number): ChExpression<number> {
+  if (!Number.isSafeInteger(value)) {
+    throw new QueryCompileError(
+      `literalInt expects a safe integer, got ${value}.`,
+    );
+  }
   return new ExpressionWrapper(ValueNode.createImmediate(value));
 }
 

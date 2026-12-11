@@ -8,7 +8,9 @@ import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferenc
 
 export type TraceMessagesNeighbor = Pick<LinkProps, "href" | "shallow">;
 
-export function useTraceMessagesNavigation() {
+export function useTraceMessagesNavigation({
+  enabled = true,
+}: { enabled?: boolean } = {}) {
   const { trace, isPlaceholderData } = useSingleTraceData();
   const { isPeekMode, isAnnotationMode } = useViewPreferences();
   const router = useRouter();
@@ -16,7 +18,7 @@ export function useTraceMessagesNavigation() {
   const { data: sessionTraces } = api.sessions.tracesFromEvents.useQuery(
     { projectId: trace.projectId, sessionId: trace.sessionId ?? "" },
     {
-      enabled: Boolean(trace.sessionId),
+      enabled: enabled && Boolean(trace.sessionId),
       staleTime: (query) => {
         const latestTrace = query.state.data?.at(-1);
         if (!latestTrace) return 30 * 1_000;
@@ -41,7 +43,7 @@ export function useTraceMessagesNavigation() {
   const nextTrace =
     traceIndex >= 0 ? sessionTraces?.[traceIndex + 1] : undefined;
   useEffect(() => {
-    if (isPlaceholderData) return;
+    if (!enabled || isPlaceholderData) return;
     for (const neighbor of [previousTrace, nextTrace]) {
       if (!neighbor) continue;
       utils.events.transcriptByTraceId.prefetch(
@@ -54,14 +56,21 @@ export function useTraceMessagesNavigation() {
         { staleTime: 60 * 1_000 },
       );
     }
-  }, [isPlaceholderData, previousTrace, nextTrace, trace.projectId, utils]);
+  }, [
+    enabled,
+    isPlaceholderData,
+    previousTrace,
+    nextTrace,
+    trace.projectId,
+    utils,
+  ]);
+  const inSession = Boolean(trace.sessionId) && !isAnnotationMode;
   const sessionNavigation =
-    !trace.sessionId || isAnnotationMode || !sessionTraces || traceIndex < 0
+    !inSession || !sessionTraces || traceIndex < 0
       ? null
       : {
           position: traceIndex + 1,
           total: sessionTraces.length,
-          sessionHref: `/project/${trace.projectId}/sessions/${encodeURIComponent(trace.sessionId)}`,
           previous: neighborLink({
             target: previousTrace,
             isPeekMode,
@@ -93,7 +102,7 @@ export function useTraceMessagesNavigation() {
           })),
         };
 
-  return { messageTrace, sessionNavigation };
+  return { messageTrace, sessionNavigation, inSession };
 }
 
 function neighborLink({

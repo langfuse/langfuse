@@ -1,10 +1,11 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useState } from "react";
+import { useState, type ComponentProps, type MouseEvent } from "react";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { GitBranch } from "@langfuse/icons";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import {
   useTraceData,
@@ -71,9 +72,8 @@ function SingleTraceMessagesView({
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const { selectNode } = useSelection();
   const [, setTraceView] = useQueryParam("traceView", StringParam);
-  const router = useRouter();
   const { isEmbedded } = useTracePresentation();
-  const { messageTrace, sessionNavigation } = useTraceMessagesNavigation();
+  const { messageTrace } = useTraceMessagesNavigation();
   const { data, state } = useTraceMessagesTranscript(
     {
       context: "other",
@@ -122,28 +122,6 @@ function SingleTraceMessagesView({
       }
     >
       <div className="flex h-full min-h-0 w-full flex-col">
-        {/* An embed has its own way to step through traces. */}
-        {sessionNavigation && !isEmbedded ? (
-          <SessionTraceNavigationBar
-            position={sessionNavigation.position}
-            total={sessionNavigation.total}
-            sessionHref={sessionNavigation.sessionHref}
-            currentTraceId={sessionNavigation.currentTraceId}
-            timeline={sessionNavigation.timeline}
-            onSelectTrace={(traceId) => {
-              const selected = sessionNavigation.timeline.find(
-                (span) => span.id === traceId,
-              );
-              openNeighbor(router, selected?.link)?.();
-            }}
-            onPrevious={openNeighbor(router, sessionNavigation.previous)}
-            onNext={openNeighbor(router, sessionNavigation.next)}
-            previousHref={sessionNavigation.previous?.href}
-            nextHref={sessionNavigation.next?.href}
-            previousShallow={sessionNavigation.previous?.shallow}
-            nextShallow={sessionNavigation.next?.shallow}
-          />
-        ) : null}
         <div
           className={cn(
             "flex min-h-0 flex-1 flex-col gap-3",
@@ -172,6 +150,73 @@ function SingleTraceMessagesView({
       </div>
     </ErrorBoundary>
   );
+}
+
+function TraceViewTabBar({
+  label,
+  tabs,
+  sessionNavigation: showSessionNavigation,
+}: {
+  label: string;
+  tabs: (Pick<ComponentProps<typeof Tabs.Trigger>, "disabled"> & {
+    value: string;
+    label: string;
+  })[];
+  sessionNavigation: boolean;
+}) {
+  const router = useRouter();
+  const { sessionNavigation, inSession } = useTraceMessagesNavigation({
+    enabled: showSessionNavigation,
+  });
+  return (
+    <div className="flex shrink-0 items-center border-b px-2">
+      {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
+      <div
+        className="shrink-0"
+        onClick={inSession ? releasePointerFocus : undefined}
+      >
+        <Tabs.List variant="underline" divider="none" aria-label={label}>
+          {tabs.map((tab) => (
+            <Tabs.Trigger key={tab.value} {...tab} />
+          ))}
+        </Tabs.List>
+      </div>
+      {showSessionNavigation && sessionNavigation ? (
+        <div className="flex min-w-0 flex-1 items-center justify-end pl-6">
+          <SessionTraceNavigationBar
+            position={sessionNavigation.position}
+            total={sessionNavigation.total}
+            currentTraceId={sessionNavigation.currentTraceId}
+            timeline={sessionNavigation.timeline}
+            onSelectTrace={(traceId) => {
+              const selected = sessionNavigation.timeline.find(
+                (span) => span.id === traceId,
+              );
+              openNeighbor(router, selected?.link)?.();
+            }}
+            onPrevious={openNeighbor(router, sessionNavigation.previous)}
+            onNext={openNeighbor(router, sessionNavigation.next)}
+            previousHref={sessionNavigation.previous?.href}
+            nextHref={sessionNavigation.next?.href}
+            previousShallow={sessionNavigation.previous?.shallow}
+            nextShallow={sessionNavigation.next?.shallow}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** In a session, a tab clicked with the pointer gives up focus, so the arrow keys step through the session, not the tabs. */
+function releasePointerFocus(event: MouseEvent<HTMLElement>) {
+  const focused = document.activeElement;
+  if (
+    event.detail > 0 &&
+    focused instanceof HTMLElement &&
+    event.currentTarget.contains(focused)
+  ) {
+    focused.blur();
+  }
 }
 
 function openNeighbor(
@@ -211,3 +256,6 @@ function HiddenThreadsDivider({
     </div>
   );
 }
+
+/** The trace view tabs; the row can also step through the traces of the session. */
+TraceMessagesView.TabBar = TraceViewTabBar;

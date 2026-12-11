@@ -102,8 +102,9 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
       eb.ref("e.metadata_values"),
       key,
     );
-  const marked = (marker: { key: string; value: string }) =>
-    eb(valueOf(literal(marker.key)), "=", literal(marker.value));
+  const marked = (
+    marker: (typeof AGENT_RUN_MARKERS)[keyof typeof AGENT_RUN_MARKERS],
+  ) => eb(valueOf(literal(marker.key)), "=", literal(marker.value));
   const empty = literal("");
   const names = arrayFilter(
     (name) => eb(name, "!=", empty),
