@@ -187,7 +187,10 @@ import {
 import { usePendingTraceDeletions } from "@/src/features/traces/usePendingTraceDeletions";
 import { traceDeleteCandidateFromEventsRow } from "@/src/features/traces/pendingTraceDeletionMatch";
 import { MobileFullTextSearch } from "@/src/features/events/components/MobileFullTextSearch";
-import { CategoryPresetChips } from "@/src/features/events/components/CategoryPresetChips";
+import {
+  CategoryPresetChips,
+  useCategoryPresetChipsVisible,
+} from "@/src/features/events/components/CategoryPresetChips";
 import { TableViewPresetsDrawer } from "@/src/components/table/table-view-presets/components/data-table-view-presets-drawer";
 import { EventsChartView } from "@/src/features/chart-view/EventsChartView";
 import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
@@ -360,6 +363,7 @@ export default function ObservationsEventsTable({
     scope: "batchExports:create",
   });
   const canViewTopics = useCanViewTopics(projectId);
+  const showCategoryPresetChips = useCategoryPresetChipsVisible(projectId);
   const showTopicFilter = canViewTopics;
   const eventsFilterConfig = useMemo(() => {
     // Omitting `topics` without access also drops a topic filter arriving by URL or saved view.
@@ -2187,7 +2191,8 @@ export default function ObservationsEventsTable({
               }
               presets={
                 !showToolbar ||
-                tableStatePolicy.disableSavedViews ? undefined : (
+                tableStatePolicy.disableSavedViews ||
+                !showCategoryPresetChips ? undefined : (
                   <CategoryPresetChips
                     projectId={projectId}
                     // URL viewId only — the sessionStorage appliedViewId can
@@ -2461,16 +2466,18 @@ export default function ObservationsEventsTable({
                   !showToolbar ||
                   tableStatePolicy.disableSavedViews ? undefined : (
                     <div className="flex flex-wrap items-center gap-2">
-                      <CategoryPresetChips
-                        projectId={projectId}
-                        // URL viewId only — the sessionStorage appliedViewId
-                        // can go stale under explicit URL state and light the
-                        // wrong chip (see demoteViewOnUserFilterEdit).
-                        activeViewId={viewControllers.selectedViewId}
-                        onApplyView={viewControllers.handleSetViewId}
-                        applyViewState={viewControllers.applyViewState}
-                        onPreviewView={previewViewInSearchBar}
-                      />
+                      {showCategoryPresetChips ? (
+                        <CategoryPresetChips
+                          projectId={projectId}
+                          // URL viewId only — the sessionStorage appliedViewId
+                          // can go stale under explicit URL state and light the
+                          // wrong chip (see demoteViewOnUserFilterEdit).
+                          activeViewId={viewControllers.selectedViewId}
+                          onApplyView={viewControllers.handleSetViewId}
+                          applyViewState={viewControllers.applyViewState}
+                          onPreviewView={previewViewInSearchBar}
+                        />
+                      ) : null}
                       <TableViewPresetsDrawer
                         viewConfig={{
                           tableName:

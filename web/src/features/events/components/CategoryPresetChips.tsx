@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-null-render */
 import { useMemo, useRef } from "react";
 import {
   Check,
@@ -22,6 +21,7 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
+import { type RouterOutputs } from "@/src/utils/api";
 import { useViewData } from "@/src/components/table/table-view-presets/hooks/useViewData";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -63,6 +63,61 @@ const LOW_QUALITY_COMING_SOON: PresetItem = {
     "Surface low eval scores & negative feedback — e.g. faithfulness < 0.7, CSAT ≤ 3",
   disabled: true,
 };
+
+type TableViewPresetListItem =
+  RouterOutputs["TableViewPresets"]["getByTableName"][number];
+
+function buildPresetsByCategory(
+  TableViewPresetsList: TableViewPresetListItem[],
+) {
+  const grouped = new Map<SystemTableViewPresetCategory, PresetItem[]>();
+  for (const view of TableViewPresetsList) {
+    if (!view.category) continue;
+    const list = grouped.get(view.category) ?? [];
+    list.push({
+      id: view.id,
+      name: view.name,
+      description: view.description,
+      state: {
+        filters: view.filters,
+        orderBy: view.orderBy,
+        columnOrder: view.columnOrder,
+        columnVisibility: view.columnVisibility,
+        searchQuery: view.searchQuery,
+      },
+    });
+    grouped.set(view.category, list);
+  }
+  const errorsList = grouped.get(SystemTableViewPresetCategory.Errors);
+  if (errorsList) {
+    grouped.set(SystemTableViewPresetCategory.Errors, [
+      ...errorsList,
+      LOW_QUALITY_COMING_SOON,
+    ]);
+  }
+  return grouped;
+}
+
+function categoryPresetChipCategories(
+  presetsByCategory: Map<SystemTableViewPresetCategory, PresetItem[]>,
+) {
+  return SYSTEM_TABLE_VIEW_PRESET_CATEGORIES_ORDERED.filter(
+    (category) => (presetsByCategory.get(category)?.length ?? 0) > 0,
+  );
+}
+
+/** False while presets load or when no categorized chips would render. */
+export function useCategoryPresetChipsVisible(projectId: string) {
+  const { TableViewPresetsList } = useViewData({
+    tableName: TableViewPresetTableName.ObservationsEvents,
+    projectId,
+  });
+  return useMemo(() => {
+    if (!TableViewPresetsList) return false;
+    const presetsByCategory = buildPresetsByCategory(TableViewPresetsList);
+    return categoryPresetChipCategories(presetsByCategory).length > 0;
+  }, [TableViewPresetsList]);
+}
 
 type CategoryPresetChipsProps = {
   projectId: string;
@@ -136,49 +191,15 @@ export function CategoryPresetChips({
       outcomeRef.current = "previewed_only";
   };
 
-  const presetsByCategory = useMemo(() => {
-    // While the preset list is loading, render no chips at all (null below)
-    // rather than a lone Quality chip holding just the coming-soon placeholder
-    // — the other chips popping in on response would shift the toolbar row.
-    if (!TableViewPresetsList) return null;
-    const grouped = new Map<SystemTableViewPresetCategory, PresetItem[]>();
-    for (const view of TableViewPresetsList) {
-      if (!view.category) continue;
-      const list = grouped.get(view.category) ?? [];
-      list.push({
-        id: view.id,
-        name: view.name,
-        description: view.description,
-        state: {
-          filters: view.filters,
-          orderBy: view.orderBy,
-          columnOrder: view.columnOrder,
-          columnVisibility: view.columnVisibility,
-          searchQuery: view.searchQuery,
-        },
-      });
-      grouped.set(view.category, list);
-    }
-    // Quality lives under the Errors ("Quality & Errors") chip as a
-    // coming-soon placeholder for now — but only alongside real presets, so a
-    // catalog without categorized presets renders no chips (guard below).
-    const errorsList = grouped.get(SystemTableViewPresetCategory.Errors);
-    if (errorsList) {
-      grouped.set(SystemTableViewPresetCategory.Errors, [
-        ...errorsList,
-        LOW_QUALITY_COMING_SOON,
-      ]);
-    }
-    return grouped;
-  }, [TableViewPresetsList]);
+  const presetsByCategory = useMemo(
+    () =>
+      TableViewPresetsList
+        ? buildPresetsByCategory(TableViewPresetsList)
+        : new Map<SystemTableViewPresetCategory, PresetItem[]>(),
+    [TableViewPresetsList],
+  );
 
-  const categories = presetsByCategory
-    ? SYSTEM_TABLE_VIEW_PRESET_CATEGORIES_ORDERED.filter(
-        (category) => (presetsByCategory.get(category)?.length ?? 0) > 0,
-      )
-    : [];
-
-  if (!presetsByCategory || categories.length === 0) return null;
+  const categories = categoryPresetChipCategories(presetsByCategory);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
