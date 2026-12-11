@@ -1011,61 +1011,67 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         >
           <div
             className={cn(
-              "flex min-h-full w-full flex-col pt-4",
+              "flex min-h-full w-full flex-col px-3 pt-4",
               // The starters of an empty conversation sit close to the field.
               messages.length === 0 ? "pb-4.5" : "pb-4",
-              isExpanded && "mx-auto max-w-3xl",
-              isExpanded ? "px-0" : "px-3",
             )}
           >
-            {/* An empty transcript that is still loading is not an empty
+            {/* Same column as the composer, so both share edges at any width. */}
+            <div
+              className={cn(
+                "flex w-full flex-1 flex-col",
+                isExpanded && "mx-auto max-w-3xl",
+              )}
+            >
+              {/* An empty transcript that is still loading is not an empty
                   conversation. Offering the welcome screen and its quick actions
                   mid-switch flashes the wrong thing and invites a click that
                   would start a turn in the conversation being left behind. */}
-            {messages.length === 0 &&
-            isSelectedConversationHydrating ? null : messages.length === 0 ? (
-              <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
-                <div className="flex flex-col items-center gap-1.5 text-center">
-                  <HaloIcon variant="intro" />
-                  <h2 className="mt-2 text-xl font-bold">
-                    What do you want to know?
-                  </h2>
+              {messages.length === 0 &&
+              isSelectedConversationHydrating ? null : messages.length === 0 ? (
+                <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
+                  <div className="flex flex-col items-center gap-1.5 text-center">
+                    <HaloIcon variant="intro" />
+                    <h2 className="mt-2 text-xl font-bold">
+                      What do you want to know?
+                    </h2>
+                  </div>
+                  <div>
+                    <InAppAgentQuickActionPicker
+                      key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
+                      focusedActions={focusedQuickActions}
+                      initialContext={quickActionContext}
+                      isDisabled={isSubmitDisabled}
+                      onPreviewPrompt={(source, prompt) => {
+                        setStarterPreview((current) => ({
+                          ...current,
+                          [source]: prompt,
+                        }));
+                      }}
+                      onSelectAction={(action, context, position) => {
+                        capture("in_app_agent:quick_action_started", {
+                          quickActionKey: action.id,
+                          quickActionCategory: context,
+                          position,
+                        });
+                        submitInput(action.prompt);
+                      }}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <InAppAgentQuickActionPicker
-                    key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
-                    focusedActions={focusedQuickActions}
-                    initialContext={quickActionContext}
-                    isDisabled={isSubmitDisabled}
-                    onPreviewPrompt={(source, prompt) => {
-                      setStarterPreview((current) => ({
-                        ...current,
-                        [source]: prompt,
-                      }));
-                    }}
-                    onSelectAction={(action, context, position) => {
-                      capture("in_app_agent:quick_action_started", {
-                        quickActionKey: action.id,
-                        quickActionCategory: context,
-                        position,
-                      });
-                      submitInput(action.prompt);
-                    }}
-                  />
-                </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            <InAppAgentConversationMessages
-              displayItems={displayItems}
-              isExpanded={isExpanded}
-              isAwaitingApproval={isAwaitingApproval}
-              isConversationInteractionDisabled={
-                isConversationInteractionDisabled
-              }
-              activityOutcome={executionUi.activityOutcome}
-              onSubmitFeedback={onSubmitFeedback}
-            />
+              <InAppAgentConversationMessages
+                displayItems={displayItems}
+                isExpanded={isExpanded}
+                isAwaitingApproval={isAwaitingApproval}
+                isConversationInteractionDisabled={
+                  isConversationInteractionDisabled
+                }
+                activityOutcome={executionUi.activityOutcome}
+                onSubmitFeedback={onSubmitFeedback}
+              />
+            </div>
           </div>
         </ConversationScroller>
         {pendingToolCalls.length > 0 ? (
