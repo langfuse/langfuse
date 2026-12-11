@@ -200,7 +200,6 @@ const SessionControlsBar = ({
 export const SessionPage: React.FC<{
   sessionId: string;
   projectId: string;
-  pageLayout?: React.ComponentType<React.ComponentProps<typeof Page>>;
 }> = (props) => (
   <PublicShareDialogController kind="session">
     {({ openShareDialog }) => (
@@ -212,9 +211,8 @@ export const SessionPage: React.FC<{
 const LoadedSessionPage: React.FC<{
   sessionId: string;
   projectId: string;
-  pageLayout?: React.ComponentType<React.ComponentProps<typeof Page>>;
   openShareDialog: OpenPublicShareDialog;
-}> = ({ sessionId, projectId, pageLayout: Layout = Page, openShareDialog }) => {
+}> = ({ sessionId, projectId, openShareDialog }) => {
   const router = useRouter();
   const { setDetailPageList, detailPagelists } = useDetailPageLists();
   const userSession = useSession();
@@ -385,7 +383,7 @@ const LoadedSessionPage: React.FC<{
             : getCommentDrawerInitialStateFromUrl(router.query)
         }
       >
-        <Layout
+        <Page
           headerProps={{
             title: sessionId,
             hideTitleRow: true,
@@ -530,7 +528,7 @@ const LoadedSessionPage: React.FC<{
               </div>
             </div>
           </SessionReviewWorkspace>
-        </Layout>
+        </Page>
       </TraceReviewPanelProvider>
       <TablePeekViewTraceDetail
         itemType="TRACE"

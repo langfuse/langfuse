@@ -6,7 +6,6 @@ import { assertUnreachable } from "@/src/utils/types";
 import { type DelegatedReportBlock } from "../ReportDocument/ReportDocument";
 import { useReportLiveTable } from "./hooks/useReportLiveTable";
 import { useReportChart } from "./hooks/useReportChart";
-import { EvidenceEmbed } from "./components/EvidenceEmbed/EvidenceEmbed";
 
 export type Snapshot = Pick<
   RouterInputs["reports"]["liveTable"],
@@ -82,17 +81,5 @@ export function ConnectedReportBlock({
       <ReportBlock kind="table" state={{ ...block.props, type: "ready" }} />
     );
   }
-  if (block.schema === "embed@1")
-    return (
-      <ReportBlock
-        kind="embed"
-        content={
-          <EvidenceEmbed
-            projectId={snapshot.projectId}
-            target={block.props.target}
-          />
-        }
-      />
-    );
   return assertUnreachable(block);
 }

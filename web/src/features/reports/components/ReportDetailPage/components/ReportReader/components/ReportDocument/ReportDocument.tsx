@@ -10,7 +10,7 @@ import {
 
 export type DelegatedReportBlock = Extract<
   ReportBlockDefinition,
-  { schema: "chart@1" | "table@1" | "embed@1" }
+  { schema: "chart@1" | "table@1" }
 >;
 
 type RenderBlock = (block: DelegatedReportBlock) => ReactNode;

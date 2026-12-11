@@ -335,23 +335,6 @@ const StoredTableBlockSchema = z.strictObject({
   props: z.union([StaticTablePropsSchema, LiveTablePropsSchema]),
 });
 
-const StoredEmbedBlockSchema = z.strictObject({
-  id: ReportDocumentIdSchema,
-  schema: z.literal("embed@1"),
-  props: z.strictObject({
-    target: z.discriminatedUnion("kind", [
-      z.strictObject({
-        kind: z.literal("trace"),
-        id: z.string().min(1).max(2048),
-      }),
-      z.strictObject({
-        kind: z.literal("session"),
-        id: z.string().min(1).max(2048),
-      }),
-    ]),
-  }),
-});
-
 const RowBlockSchema = z.strictObject({
   id: ReportDocumentIdSchema,
   schema: z.literal("row@1"),
@@ -362,7 +345,6 @@ export type ReportBlock =
       | typeof StoredTextBlockSchema
       | typeof StoredChartBlockSchema
       | typeof StoredTableBlockSchema
-      | typeof StoredEmbedBlockSchema
     >
   | (z.infer<typeof RowBlockSchema> & {
       props: {
@@ -375,7 +357,6 @@ export const StoredReportBlockSchema: z.ZodType<ReportBlock> =
     StoredTextBlockSchema,
     StoredChartBlockSchema,
     StoredTableBlockSchema,
-    StoredEmbedBlockSchema,
     RowBlockSchema.extend({
       props: z.strictObject({
         get children(): z.ZodType<ReportBlock[]> {
