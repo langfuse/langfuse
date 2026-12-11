@@ -4,13 +4,22 @@ import { ArrowUpDown } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { type RouterOutputs } from "@/src/utils/api";
-import { ReportProperties } from "../ReportProperties/ReportProperties";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { cn } from "@/src/utils/tailwind";
 import { getReportProperties } from "../../fns/getReportProperties";
 
 type Report = RouterOutputs["reports"]["view"];
 type InboxLayout = Extract<Report["layout"], { kind: "inbox" }>;
 
-export function ReportInbox({
+const propertyBadgeColors = {
+  danger: "error",
+  neutral: "filled",
+  info: "info",
+  success: "success",
+  warning: "warning",
+} as const;
+
+export function ReportInboxSidebar({
   layout,
   documents,
   documentId,
@@ -97,9 +106,34 @@ export function ReportInbox({
                   {title}
                 </span>
                 {entries.length > 0 && (
-                  <div className="mt-1">
-                    <ReportProperties entries={entries} placement="inbox" />
-                  </div>
+                  <dl className="text-muted-foreground mt-1 flex min-h-5 items-center gap-2 overflow-hidden text-xs">
+                    {entries.map(({ key, label, text, tone, inboxAlign }) => (
+                      <div
+                        key={key}
+                        className={cn(
+                          "flex min-w-0 items-baseline gap-1",
+                          inboxAlign === "end" && "ml-auto shrink-0",
+                        )}
+                      >
+                        <dt className="text-muted-foreground shrink-0">
+                          {label}:
+                        </dt>
+                        <dd className="min-w-0 wrap-break-word">
+                          {tone ? (
+                            <Badge
+                              size="sm"
+                              text={text ?? ""}
+                              color={propertyBadgeColors[tone]}
+                            />
+                          ) : (
+                            <span className="block truncate" title={text}>
+                              {text}
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
                 )}
               </Link>
             </li>

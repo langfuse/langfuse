@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { ConnectedReportBlock } from "./components/ReportLiveBlock/ConnectedReportBlock";
+import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { useReportReader } from "./hooks/useReportReader";
 import { ReportReader } from "./ReportReader";
 
@@ -46,7 +46,7 @@ export function ConnectedReportReader({
       reportPath={reportPath}
       revision={revision}
       state={state}
-      renderLiveBlock={(block) =>
+      renderBlock={(block) =>
         state.type === "ready" && state.document ? (
           <ConnectedReportBlock
             block={block}

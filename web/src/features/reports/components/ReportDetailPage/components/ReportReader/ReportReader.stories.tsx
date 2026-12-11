@@ -1,6 +1,6 @@
+import { ReportBlock as ReportBlockView } from "./components/ReportBlock/ReportBlock";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
-import { ReportLiveBlock } from "./components/ReportLiveBlock/ReportLiveBlock";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { ReportReader } from "./ReportReader";
 
@@ -165,23 +165,30 @@ export const IssueTracker = meta.story({
             jsonl: issueBlocks.map((block) => JSON.stringify(block)).join("\n"),
           },
         }}
-        renderLiveBlock={(block) =>
-          block.schema === "chart@1" && (
-            <ReportLiveBlock
-              kind="chart"
-              block={block}
-              state={{
-                type: "ready",
-                rows: [
-                  [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
-                    (value, index) => ({
-                      time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
-                      p95_latency: value,
-                    }),
-                  ),
-                ],
-              }}
+        renderBlock={(block) =>
+          block.schema === "table@1" && !("source" in block.props) ? (
+            <ReportBlockView
+              kind="table"
+              state={{ ...block.props, type: "ready" }}
             />
+          ) : (
+            block.schema === "chart@1" && (
+              <ReportBlockView
+                kind="chart"
+                block={block}
+                state={{
+                  type: "ready",
+                  rows: [
+                    [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
+                      (value, index) => ({
+                        time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
+                        p95_latency: value,
+                      }),
+                    ),
+                  ],
+                }}
+              />
+            )
           )
         }
       />
@@ -307,23 +314,30 @@ export const ToolLoopRootCause = meta.story({
             .join("\n"),
         },
       }}
-      renderLiveBlock={(block) =>
-        block.schema === "chart@1" && (
-          <ReportLiveBlock
-            kind="chart"
-            block={block}
-            state={{
-              type: "ready",
-              rows: [
-                (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
-                  (count, index) => ({
-                    time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
-                    count_count: count,
-                  }),
-                ),
-              ],
-            }}
+      renderBlock={(block) =>
+        block.schema === "table@1" && !("source" in block.props) ? (
+          <ReportBlockView
+            kind="table"
+            state={{ ...block.props, type: "ready" }}
           />
+        ) : (
+          block.schema === "chart@1" && (
+            <ReportBlockView
+              kind="chart"
+              block={block}
+              state={{
+                type: "ready",
+                rows: [
+                  (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
+                    (count, index) => ({
+                      time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
+                      count_count: count,
+                    }),
+                  ),
+                ],
+              }}
+            />
+          )
         )
       }
     />
@@ -365,7 +379,7 @@ export const SortReplayPrivacy = meta.story({
             jsonl: "",
           },
         }}
-        renderLiveBlock={() => null}
+        renderBlock={() => null}
       />
     </>
   ),
@@ -448,7 +462,7 @@ export const RevisionDocumentLinks = meta.story({
         },
         document: { id: "issue", title: "Issue", jsonl: "" },
       }}
-      renderLiveBlock={() => null}
+      renderBlock={() => null}
     />
   ),
   play: async ({ canvas }) => {

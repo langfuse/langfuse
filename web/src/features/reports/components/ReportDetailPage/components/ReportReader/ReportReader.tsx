@@ -9,10 +9,18 @@ import { readingColumnClassName } from "@/src/components/layouts/reading-column"
 import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import { ReportDocument } from "./components/ReportDocument/ReportDocument";
-import { ReportInbox } from "./components/ReportInbox/ReportInbox";
-import { ReportProperties } from "./components/ReportProperties/ReportProperties";
+import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "./fns/getReportProperties";
-import { ReportRevisionHistory } from "./components/ReportRevisionHistory/ReportRevisionHistory";
+import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
+
+const propertyBadgeColors = {
+  danger: "error",
+  neutral: "filled",
+  info: "info",
+  success: "success",
+  warning: "warning",
+} as const;
 
 type Report = RouterOutputs["reports"]["view"];
 type Revision = RouterOutputs["reports"]["history"][number];
@@ -35,13 +43,13 @@ export function ReportReader({
   reportPath,
   revision,
   state,
-  renderLiveBlock,
+  renderBlock,
   reportsPath,
 }: {
   reportPath: string;
   revision?: number;
   state: ReaderState;
-  renderLiveBlock: ComponentProps<typeof ReportDocument>["renderLiveBlock"];
+  renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
   reportsPath?: string;
 }) {
   const headerActions = state.type === "ready" && state.history.length > 0 && (
@@ -49,7 +57,7 @@ export function ReportReader({
       <SheetTrigger asChild>
         <IconButton icon={History} label="Revision history" />
       </SheetTrigger>
-      <ReportRevisionHistory
+      <ReportRevisionHistorySheet
         reportPath={reportPath}
         revision={state.report.number}
         history={state.history}
@@ -96,7 +104,7 @@ export function ReportReader({
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             {state.report.layout.kind === "inbox" &&
               state.report.documents.length > 0 && (
-                <ReportInbox
+                <ReportInboxSidebar
                   layout={state.report.layout}
                   documents={state.report.documents}
                   documentId={state.document?.id}
@@ -122,17 +130,41 @@ export function ReportReader({
                         </h2>
                       )}
                       {properties.length > 0 && (
-                        <ReportProperties
-                          entries={properties}
-                          placement="header"
-                        />
+                        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                          {properties.map(({ key, label, text, tone }) => (
+                            <div
+                              key={key}
+                              className="flex min-w-0 items-baseline gap-1"
+                            >
+                              <dt className="text-muted-foreground shrink-0">
+                                {label}:
+                              </dt>
+                              <dd className="min-w-0 wrap-break-word">
+                                {tone ? (
+                                  <Badge
+                                    size="sm"
+                                    text={text ?? ""}
+                                    color={propertyBadgeColors[tone]}
+                                  />
+                                ) : (
+                                  <span
+                                    className="bg-muted rounded px-1.5"
+                                    title={text}
+                                  >
+                                    {text}
+                                  </span>
+                                )}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
                       )}
                     </header>
                   )}
                   <ReportDocument
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
-                    renderLiveBlock={renderLiveBlock}
+                    renderBlock={renderBlock}
                   />
                 </div>
               </article>

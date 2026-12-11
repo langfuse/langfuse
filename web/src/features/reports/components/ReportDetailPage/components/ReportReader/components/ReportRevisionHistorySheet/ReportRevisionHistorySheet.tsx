@@ -7,7 +7,7 @@ import {
   SheetTitle,
 } from "@/src/components/ui/sheet";
 
-export function ReportRevisionHistory({
+export function ReportRevisionHistorySheet({
   reportPath,
   revision,
   history,

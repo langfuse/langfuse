@@ -1,15 +1,97 @@
 import { decodeReportBlockLine } from "../../../../../../fns/decodeReportBlockLine";
+import { Fragment, createElement, type ReactNode } from "react";
+import { Card } from "@/src/components/ui/card";
+import { assertUnreachable } from "@/src/utils/types";
 import {
-  ReportBlock,
-  type RenderLiveBlock,
-} from "./components/ReportBlock/ReportBlock";
+  StoredReportBlockSchema,
+  type ReportBlock as ReportBlockDefinition,
+  type ReportTextNode,
+} from "../../../../../../schema";
+
+export type DelegatedReportBlock = Extract<
+  ReportBlockDefinition,
+  { schema: "button@1" | "chart@1" | "table@1" | "embed@1" }
+>;
+
+type RenderBlock = (block: DelegatedReportBlock) => ReactNode;
+
+function safeLink(href: string) {
+  try {
+    const url = new URL(href, "https://report.invalid");
+    if (url.protocol === "https:" || url.protocol === "http:") return href;
+  } catch {
+    return undefined;
+  }
+}
+
+function renderText(node: ReportTextNode): ReactNode {
+  const children =
+    "content" in node &&
+    node.content?.map((child, index) => (
+      <Fragment key={index}>{renderText(child)}</Fragment>
+    ));
+  switch (node.type) {
+    case "text":
+      return (
+        node.marks?.reduce<ReactNode>((text, mark) => {
+          switch (mark.type) {
+            case "link":
+              return (
+                <a
+                  href={safeLink(mark.attrs.href)}
+                  title={mark.attrs.title ?? undefined}
+                >
+                  {text}
+                </a>
+              );
+            case "bold":
+            case "strong":
+              return <strong>{text}</strong>;
+            case "em":
+              return <em>{text}</em>;
+            case "code":
+              return <code>{text}</code>;
+          }
+          return assertUnreachable(mark);
+        }, node.text) ?? node.text
+      );
+    case "paragraph":
+      return <p>{children}</p>;
+    case "heading":
+      return createElement(`h${node.attrs.level}`, {}, children);
+    case "code_block":
+      return (
+        <pre>
+          <code>{children}</code>
+        </pre>
+      );
+    case "horizontal_rule":
+      return <hr />;
+    case "hard_break":
+      return <br />;
+    case "image":
+      return (
+        <span>
+          Image unsupported{node.attrs.alt ? `: ${node.attrs.alt}` : "."}
+        </span>
+      );
+    case "blockquote":
+      return <blockquote>{children}</blockquote>;
+    case "bullet_list":
+      return <ul>{children}</ul>;
+    case "ordered_list":
+      return <ol start={node.attrs?.order}>{children}</ol>;
+    case "list_item":
+      return <li>{children}</li>;
+  }
+}
 
 export function ReportDocument({
   jsonl,
-  renderLiveBlock,
+  renderBlock,
 }: {
   jsonl: string;
-  renderLiveBlock: RenderLiveBlock;
+  renderBlock: RenderBlock;
 }) {
   return (
     <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6">
@@ -20,13 +102,99 @@ export function ReportDocument({
           return <p key={index}>Unsupported block.</p>;
         }
         return (
-          <ReportBlock
+          <DocumentBlock
             key={index}
             value={decoded.value}
-            renderLiveBlock={renderLiveBlock}
+            renderBlock={renderBlock}
           />
         );
       })}
     </div>
+  );
+}
+
+function DocumentBlock({
+  value,
+  renderBlock,
+  depth = 0,
+}: {
+  value: unknown;
+  renderBlock: RenderBlock;
+  depth?: number;
+}) {
+  if (depth > 64) return <p>Unsupported block.</p>;
+  const id =
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string"
+      ? value.id
+      : undefined;
+  const row =
+    typeof value === "object" &&
+    value !== null &&
+    "schema" in value &&
+    value.schema === "row@1" &&
+    "props" in value &&
+    typeof value.props === "object" &&
+    value.props !== null &&
+    "children" in value.props &&
+    Array.isArray(value.props.children)
+      ? value.props.children
+      : undefined;
+  const scrollToBlock = (element: HTMLElement | null) => {
+    if (id && window.location.hash === `#${id}`) element?.scrollIntoView();
+  };
+  if (row)
+    return (
+      <section
+        id={id}
+        ref={scrollToBlock}
+        className="flex min-w-0 scroll-mt-20 flex-wrap items-stretch gap-4"
+      >
+        {row.map((child, index) => (
+          <div
+            className="flex min-w-0 grow basis-[min(100%,20rem)] flex-col"
+            key={index}
+          >
+            <DocumentBlock
+              value={child}
+              renderBlock={renderBlock}
+              depth={depth + 1}
+            />
+          </div>
+        ))}
+      </section>
+    );
+  const parsed = StoredReportBlockSchema.safeParse(value);
+  return (
+    <section
+      id={id}
+      ref={scrollToBlock}
+      className="flex min-w-0 flex-1 scroll-mt-20 flex-col"
+    >
+      {parsed.success && parsed.data.schema !== "row@1" ? (
+        parsed.data.schema === "text@1" ? (
+          <div className="prose prose-sm dark:prose-invert prose-li:my-1 prose-li:[&>p]:my-1 max-w-none">
+            {parsed.data.content.map((node, index) => (
+              <Fragment key={index}>{renderText(node)}</Fragment>
+            ))}
+          </div>
+        ) : (
+          <Card
+            className={
+              parsed.data.schema === "button@1" ||
+              parsed.data.schema === "chart@1"
+                ? "min-w-0 flex-1 p-4"
+                : "min-w-0 flex-1 overflow-hidden"
+            }
+          >
+            {renderBlock(parsed.data)}
+          </Card>
+        )
+      ) : (
+        <p>Unsupported block.</p>
+      )}
+    </section>
   );
 }
