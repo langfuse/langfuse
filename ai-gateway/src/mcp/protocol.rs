@@ -400,25 +400,38 @@ pub(crate) fn check_request_capabilities(
             ));
         }
         if request.has_client_elicitation
-            && let Ok(mut value) = serde_json::from_slice::<Value>(&request.raw_body)
+            && let Some(rewritten) = strip_client_elicitation_lossless(&request.raw_body)
         {
-            if let Some(client_capabilities) = value
-                .get_mut("params")
-                .and_then(Value::as_object_mut)
-                .and_then(|params| params.get_mut("_meta"))
-                .and_then(Value::as_object_mut)
-                .and_then(|meta| meta.get_mut(META_CLIENT_CAPABILITIES_KEY))
-                .and_then(Value::as_object_mut)
-            {
-                client_capabilities.remove("elicitation");
-            }
-            if let Ok(rewritten) = serde_json::to_vec(&value) {
-                return CapabilityDecision::Forward(Bytes::from(rewritten));
-            }
+            return CapabilityDecision::Forward(rewritten);
         }
     }
 
     CapabilityDecision::Forward(request.raw_body.clone())
+}
+
+/// Removes `params._meta["io.modelcontextprotocol/clientCapabilities"].elicitation`
+/// while keeping `params.arguments` and all other fields as untouched `RawValue`
+/// bytes so arbitrary-precision numbers are never rounded through `f64`.
+fn strip_client_elicitation_lossless(raw_body: &[u8]) -> Option<Bytes> {
+    let mut top =
+        serde_json::from_slice::<std::collections::BTreeMap<String, Box<RawValue>>>(raw_body)
+            .ok()?;
+    let params_raw = top.get("params")?;
+    let mut params =
+        serde_json::from_str::<std::collections::BTreeMap<String, Box<RawValue>>>(params_raw.get())
+            .ok()?;
+    let meta_raw = params.get("_meta")?;
+    let mut meta = serde_json::from_str::<Value>(meta_raw.get()).ok()?;
+    let client_capabilities = meta
+        .as_object_mut()?
+        .get_mut(META_CLIENT_CAPABILITIES_KEY)?
+        .as_object_mut()?;
+    client_capabilities.remove("elicitation");
+    let new_meta = RawValue::from_string(serde_json::to_string(&meta).ok()?).ok()?;
+    params.insert("_meta".to_owned(), new_meta);
+    let new_params = RawValue::from_string(serde_json::to_string(&params).ok()?).ok()?;
+    top.insert("params".to_owned(), new_params);
+    serde_json::to_vec(&top).ok().map(Bytes::from)
 }
 
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {

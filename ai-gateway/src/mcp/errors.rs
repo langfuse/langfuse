@@ -1,14 +1,16 @@
+use std::time::Duration;
+
 use axum::{
     Json,
-    body::Bytes,
+    body::Body,
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
 
 use crate::{
-    correlation::RequestCorrelation, http::InferenceHttpError, observability::ErrorOrigin,
-    resolution::ResolutionError,
+    correlation::RequestCorrelation, http::InferenceHttpError, inference::MemoryReservation,
+    observability::ErrorOrigin, resolution::ResolutionError, transport,
 };
 
 use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER};
@@ -159,8 +161,16 @@ pub(super) fn json_mcp_response(status: StatusCode, body: Value) -> Response {
     response
 }
 
-pub(super) fn json_bytes_mcp_response(status: StatusCode, body: Vec<u8>) -> Response {
-    let mut response = (status, Bytes::from(body)).into_response();
+pub(super) fn json_bytes_mcp_response(
+    status: StatusCode,
+    body: Vec<u8>,
+    deadline: tokio::time::Instant,
+    stall_timeout: Duration,
+    reservation: MemoryReservation,
+) -> Response {
+    let body = transport::relay_buffered(body, deadline, stall_timeout, reservation);
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
@@ -175,10 +185,20 @@ pub(super) fn json_bytes_mcp_response(status: StatusCode, body: Vec<u8>) -> Resp
 
 pub(super) fn raw_mcp_response(
     status: StatusCode,
-    raw_bytes: Bytes,
+    raw_bytes: Vec<u8>,
     content_type: Option<HeaderValue>,
+    deadline: tokio::time::Instant,
+    stall_timeout: Duration,
+    reservation: MemoryReservation,
 ) -> Response {
-    let mut response = (status, raw_bytes).into_response();
+    let body = if raw_bytes.is_empty() {
+        drop(reservation);
+        Body::empty()
+    } else {
+        transport::relay_buffered(raw_bytes, deadline, stall_timeout, reservation)
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
     if let Some(content_type) = content_type {
         response
             .headers_mut()

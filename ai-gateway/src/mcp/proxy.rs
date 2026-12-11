@@ -271,7 +271,7 @@ async fn forward_mcp_request(
         reservation,
         telemetry_session,
         correlation,
-        execution_limits.max_execution_time,
+        execution_limits,
     )
     .await
 }
@@ -322,14 +322,16 @@ async fn handle_buffered_upstream_response(
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
-    max_execution_time: Duration,
+    execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
     let content_type = upstream_response
         .headers()
         .get(header::CONTENT_TYPE)
         .cloned();
-    let remaining_budget = max_execution_time.saturating_sub(telemetry_session.started().elapsed());
+    let remaining_budget = execution_limits
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
     let body_bytes =
         match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
             .await
@@ -347,12 +349,11 @@ async fn handle_buffered_upstream_response(
             }
         };
 
-    let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
     let include_content = telemetry_session.is_full_ingestion();
     let body_len = body_bytes.len();
     let method_owned = method.to_owned();
     let server_owned = server.clone();
-    let (processed, _reservation) = match inference
+    let (processed, reservation) = match inference
         .run_cpu(
             CpuJob::ParseRequest,
             CpuClass::Standard,
@@ -373,6 +374,38 @@ async fn handle_buffered_upstream_response(
         Err(error) => return resolution_error_response(&error, correlation),
     };
 
+    let delivery_deadline = tokio::time::Instant::now()
+        + execution_limits
+            .max_execution_time
+            .saturating_sub(telemetry_session.started().elapsed());
+
+    finalize_buffered_response(
+        processed,
+        upstream_status,
+        content_type,
+        telemetry_session,
+        correlation,
+        delivery_deadline,
+        execution_limits.stall_timeout,
+        reservation,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "emits telemetry and wraps buffered MCP response body with reservation"
+)]
+fn finalize_buffered_response(
+    processed: ProcessedUpstreamBody,
+    upstream_status: StatusCode,
+    content_type: Option<HeaderValue>,
+    telemetry_session: McpTelemetrySession,
+    correlation: &RequestCorrelation,
+    delivery_deadline: tokio::time::Instant,
+    stall_timeout: Duration,
+    reservation: MemoryReservation,
+) -> Response {
+    let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
     match processed {
         ProcessedUpstreamBody::Json {
             bytes,
@@ -389,7 +422,13 @@ async fn handle_buffered_upstream_response(
                 error_message,
                 output,
             );
-            json_bytes_mcp_response(upstream_status, bytes)
+            json_bytes_mcp_response(
+                upstream_status,
+                bytes,
+                delivery_deadline,
+                stall_timeout,
+                reservation,
+            )
         }
         ProcessedUpstreamBody::UnparseableFiltered => {
             let message = "Upstream MCP response could not be parsed for capability filtering";
@@ -413,7 +452,14 @@ async fn handle_buffered_upstream_response(
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
                 None,
             );
-            raw_mcp_response(upstream_status, raw_bytes, content_type)
+            raw_mcp_response(
+                upstream_status,
+                raw_bytes.to_vec(),
+                content_type,
+                delivery_deadline,
+                stall_timeout,
+                reservation,
+            )
         }
     }
 }

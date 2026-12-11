@@ -732,12 +732,13 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
                 .body(Body::empty())
                 .unwrap();
         }
-        assert!(body.contains("20000000000000000000000"));
+        assert!(body.contains("20000000000000000000001"));
+        assert!(!body.contains("\"elicitation\""));
         Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(
-                r#"{"jsonrpc":"2.0","id":1,"result":{"wei":20000000000000000000000}}"#,
+                r#"{"jsonrpc":"2.0","id":1,"result":{"wei":20000000000000000000001}}"#,
             ))
             .unwrap()
     })
@@ -781,11 +782,11 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
         .header(header::AUTHORIZATION, "Bearer lg_test_key")
         .header(header::CONTENT_TYPE, "application/json")
         .header("mcp-protocol-version", "2026-07-28")
-        .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wei_test","arguments":{"amount":20000000000000000000000}}}"#)
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wei_test","arguments":{"amount":20000000000000000000001},"_meta":{"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}},"roots":{}}}}}"#)
         .send()
         .await
         .unwrap();
     assert_eq!(precision_res.status(), StatusCode::OK);
     let raw = precision_res.text().await.unwrap();
-    assert!(raw.contains("20000000000000000000000"));
+    assert!(raw.contains("20000000000000000000001"));
 }
