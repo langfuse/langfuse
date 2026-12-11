@@ -14,6 +14,7 @@ import {
   type PresetSelectionActions,
   type PresetWidgetContext,
 } from "@/src/features/dashboard/components/home-preset-registry";
+import { withHomeTimeFilter } from "@/src/features/dashboard/lib/homeCardQueries";
 import { buildPresetExport } from "@/src/features/dashboard/utils/dashboard-import-export";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -154,25 +155,13 @@ export function PresetDashboardWidget({
       ? dateRange.from
       : new Date(new Date().getTime() - 1000);
     const toTimestamp = dateRange ? dateRange.to : new Date();
-    const timeFilter: FilterState = [
-      {
-        type: "datetime",
-        column: "startTime",
-        operator: ">",
-        value: fromTimestamp,
-      },
-      {
-        type: "datetime",
-        column: "startTime",
-        operator: "<",
-        value: toTimestamp,
-      },
-    ];
-
     return {
       projectId,
       globalFilterState: filterState,
-      mergedFilterState: [...filterState, ...timeFilter],
+      mergedFilterState: withHomeTimeFilter(filterState, {
+        from: fromTimestamp,
+        to: toTimestamp,
+      }),
       fromTimestamp,
       toTimestamp,
       agg:

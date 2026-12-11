@@ -13,6 +13,7 @@ import { api } from "@/src/utils/api";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import { cn } from "@/src/utils/tailwind";
 import { createTracesTimeFilter } from "@/src/features/dashboard/lib/dashboard-utils";
+import { homeScoresInput } from "@/src/features/dashboard/lib/homeCardQueries";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
 import {
   isBooleanDataType,
@@ -64,32 +65,11 @@ export const ScoresTableCard = ({
   );
 
   const metrics = api.dashboard.chart.useQuery(
-    {
+    homeScoresInput({
       projectId,
-      from: "traces_scores",
-      select: [
-        { column: "scoreName" },
-        { column: "scoreId", agg: "COUNT" },
-        { column: "value", agg: "AVG" },
-        { column: "scoreSource" },
-        { column: "scoreDataType" },
-      ],
-      filter: localFilters,
-      groupBy: [
-        { type: "string", column: "scoreName" },
-        {
-          type: "string",
-          column: "scoreSource",
-        },
-        {
-          type: "string",
-          column: "scoreDataType",
-        },
-      ],
-      orderBy: [{ column: "scoreId", direction: "DESC", agg: "COUNT" }],
-      queryName: "score-aggregate",
-      version: metricsVersion,
-    },
+      metricsVersion,
+      filterState: globalFilterState,
+    }),
     {
       trpc: {
         context: {
