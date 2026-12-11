@@ -21,6 +21,7 @@ const CREDENTIAL_MODELS = new Set([
 /**
  * tokenRecordId is the stored id of a credential: the salted hash API keys
  * use, which the AI gateway also derives from the token it is presented.
+ * @internal
  */
 export function tokenRecordId(token: string): string {
   return createShaHash(token, env.SALT);
