@@ -139,11 +139,55 @@ function createOpenAIInAppAgentLanguageModel(config: {
     apiKey: config.apiKey,
     ...(config.baseURL ? { baseURL: config.baseURL } : {}),
     ...extraHeaders,
+    ...(apiMode === "responses" && isAzureFoundryProjectEndpoint(config.baseURL)
+      ? { fetch: fetchWithExplicitMessageItemType }
+      : {}),
   });
 
   return apiMode === "responses"
     ? openai.responses(config.modelId)
     : openai.chat(config.modelId);
+}
+
+function isAzureFoundryProjectEndpoint(baseURL: string | undefined): boolean {
+  if (!baseURL || !URL.canParse(baseURL)) return false;
+  const url = new URL(baseURL);
+  return (
+    url.hostname.endsWith(".services.ai.azure.com") &&
+    /^\/api\/projects\/[^/]+\/openai\/v1\/?$/.test(url.pathname)
+  );
+}
+
+function fetchWithExplicitMessageItemType(
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+): ReturnType<typeof fetch> {
+  if (typeof init?.body !== "string") return fetch(input, init);
+
+  const body = JSON.parse(init.body) as { input?: unknown[] };
+  if (!Array.isArray(body.input)) return fetch(input, init);
+
+  return fetch(input, {
+    ...init,
+    body: JSON.stringify({
+      ...body,
+      input: body.input.map((item) => {
+        if (
+          item &&
+          typeof item === "object" &&
+          "role" in item &&
+          (item.role === "system" ||
+            item.role === "developer" ||
+            item.role === "user" ||
+            item.role === "assistant") &&
+          "content" in item
+        ) {
+          return { ...item, type: "message" };
+        }
+        return item;
+      }),
+    }),
+  });
 }
 
 // Adaptive thinking is the default for every Claude model so new generations

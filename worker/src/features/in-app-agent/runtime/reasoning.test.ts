@@ -141,6 +141,90 @@ describe("OpenAI Responses request shape", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["gpt-6.1-sol", "developer"],
+    ["gpt-4o", "system"],
+  ])(
+    "types %s message items after a tool step for Foundry project endpoints",
+    async (modelId, systemRole) => {
+      Object.assign(env, { LANGFUSE_AI_USE_RESPONSES_API: "true" });
+      const config = {
+        provider: "openai" as const,
+        modelId,
+        titleModelId: modelId,
+        apiKey: "sk-test",
+        baseURL:
+          "https://example.services.ai.azure.com/api/projects/test/openai/v1",
+      };
+      const { calls, fetch } = createCaptureFetch(OPENAI_RESPONSES_RESPONSE);
+      vi.stubGlobal("fetch", fetch);
+
+      const model = await createInAppAgentLanguageModel({ config });
+      await model.doGenerate({
+        prompt: [
+          { role: "system", content: "You are the Langfuse assistant." },
+          ...userPrompt(),
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "I'll check." },
+              {
+                type: "tool-call",
+                toolCallId: "call_1",
+                toolName: "lookup",
+                input: {},
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "call_1",
+                toolName: "lookup",
+                output: { type: "text", value: "done" },
+              },
+            ],
+          },
+          ...userPrompt(),
+        ],
+        providerOptions: getInAppAgentReasoningProviderOptions(config),
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.body.input).toEqual([
+        {
+          type: "message",
+          role: systemRole,
+          content: "You are the Langfuse assistant.",
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "hi" }],
+        },
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "I'll check." }],
+        },
+        {
+          type: "function_call",
+          call_id: "call_1",
+          name: "lookup",
+          arguments: "{}",
+        },
+        { type: "function_call_output", call_id: "call_1", output: "done" },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "hi" }],
+        },
+      ]);
+    },
+  );
+
   it("posts first-party OpenAI calls to the Responses API", async () => {
     const config = {
       provider: "openai" as const,
