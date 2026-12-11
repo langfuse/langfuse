@@ -46,8 +46,33 @@ export const FewTraces = meta.story({
   },
 });
 
+export const NarrowAmongWide = meta.story({
+  name: "(Test) A narrow trace stays clickable",
+  args: {
+    activeIndex: 0,
+    traces: [
+      trace("wide-start", 0, 20),
+      trace("narrow", 80, 0.01),
+      trace("wide-end", 140, 20),
+    ],
+  },
+  play: async ({ canvas }) => {
+    selected = -1;
+    const narrow = canvas.getByRole("button", { name: /Go to trace 2 of 3/ });
+    await waitFor(() => {
+      expect(narrow.getBoundingClientRect().width).toBeGreaterThanOrEqual(8);
+    });
+    await userEvent.click(narrow);
+    expect(selected).toBe(1);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Go to trace 3 of 3/ }),
+    );
+    expect(selected).toBe(2);
+  },
+});
+
 export const ManyTraces = meta.story({
-  name: "(Test) Many traces are not clickable",
+  name: "(Test) Dense traces select the nearest pill",
   args: {
     activeIndex: 40,
     traces: Array.from({ length: 400 }, (_, index) =>
@@ -55,8 +80,15 @@ export const ManyTraces = meta.story({
     ),
   },
   play: async ({ canvas }) => {
+    selected = -1;
     const track = canvas.getByRole("group", { name: "Session timeline" });
-    expect(within(track).queryAllByRole("button")).toHaveLength(0);
+    expect(within(track).getAllByRole("button").length).toBeGreaterThan(0);
+    const cluster = track.querySelector("[data-narrow-traces]");
+    if (!(cluster instanceof HTMLElement)) {
+      throw new TypeError("Missing nearest-trace target");
+    }
+    await userEvent.click(cluster);
+    expect(selected).toBeGreaterThanOrEqual(0);
   },
 });
 
@@ -89,6 +121,18 @@ export const WideActive = meta.story({
 export const ActiveEnd = meta.story({
   name: "Active at the end",
   args: { activeIndex: 2 },
+});
+
+export const NarrowTrace = meta.story({
+  name: "Narrow trace",
+  args: {
+    activeIndex: 0,
+    traces: [
+      trace("wide-start", 0, 20),
+      trace("narrow", 80, 0.01),
+      trace("wide-end", 140, 20),
+    ],
+  },
 });
 
 export const IdleTooltip = meta.story({
