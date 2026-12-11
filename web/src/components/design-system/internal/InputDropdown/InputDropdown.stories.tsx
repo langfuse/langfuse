@@ -8,7 +8,7 @@ const meta = preview.meta({});
 const runName = "Production baseline";
 
 type OptionProps = ComponentProps<
-  typeof InputDropdown.SingleSelectOptionContent
+  typeof InputDropdown.MultiSelectOptionContent
 >;
 
 const badges = [{ text: "BASELINE" }, { text: "LATEST" }] satisfies NonNullable<
@@ -20,7 +20,7 @@ const presence = [false, true];
 const variants = presence.flatMap((checked) =>
   presence.flatMap((hasMarker) =>
     presence.flatMap((hasRecency) =>
-      presence.map((hasBadges) => {
+      presence.flatMap((hasBadges) => {
         const name = [
           checked ? "Selected" : "Unselected",
           hasMarker && "Marker",
@@ -39,7 +39,13 @@ const variants = presence.flatMap((checked) =>
           badges: hasBadges ? badges : undefined,
         };
 
-        return { name, props };
+        const variant = { name, props };
+        if (hasMarker || hasRecency || hasBadges) return [variant];
+
+        return [
+          variant,
+          { name: `${name} with count`, props: { ...props, count: 42 } },
+        ];
       }),
     ),
   ),
@@ -110,6 +116,56 @@ const stressCases: typeof variants = [
       ],
     },
   },
+  {
+    name: "Long label, recency, and count",
+    props: {
+      label: longTitle,
+      title: longTitle,
+      checked: true,
+      secondaryLabel: "Recent",
+      count: 12802,
+    },
+  },
+  {
+    name: "Zero count",
+    props: {
+      label: "No matches",
+      title: "No matches",
+      checked: false,
+      count: 0,
+    },
+  },
+  {
+    name: "Marker and single-digit count",
+    props: {
+      label: runName,
+      title: runName,
+      checked: false,
+      markerColor: "teal",
+      count: 7,
+    },
+  },
+  {
+    name: "Marker, badge, and large count",
+    props: {
+      label: runName,
+      title: runName,
+      checked: true,
+      markerColor: "violet",
+      badges: [{ text: "BASELINE" }],
+      count: 1234567,
+    },
+  },
+  {
+    name: "Secondary text and zero count",
+    props: {
+      label: "Archived run",
+      title: "Archived run",
+      checked: false,
+      secondaryLabel: "Yesterday",
+      count: 0,
+    },
+  },
 ];
 
 export const VariantMatrix = meta.story({
@@ -147,7 +203,7 @@ export const VariantMatrix = meta.story({
             <tr key={name}>
               <th
                 scope="row"
-                className="text-muted-foreground text-xs font-medium"
+                className="text-muted-foreground text-xs font-bold"
               >
                 {name}
               </th>

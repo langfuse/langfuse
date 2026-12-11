@@ -51,25 +51,9 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
   `{CLICKHOUSE_CLUSTER_CLAUSE}` at every cluster-aware DDL position. Use
   `{CLICKHOUSE_REPLICATION_PREFIX}` only for engines that deliberately differ
   by mode; some tables intentionally stay non-replicated in both modes.
-- Every metadata `ALTER` (`ADD/DROP/MODIFY COLUMN`, `ADD/DROP INDEX`) in a new
-  canonical migration must include
-  `{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2}`, and every
-  mutation-creating `ALTER` (`MATERIALIZE …`, `UPDATE`, `DELETE`) must include
-  `{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS mutations_sync = 2}`.
-  This applies to a file holding a single `ALTER` too — the race is across
-  migration files, not within one. `alter_sync` defaults to `1`, so the
-  statement returns as soon as the initiating replica has bumped the table's
-  metadata version in Keeper; golang-migrate then opens the next file
-  immediately, and its first `ALTER` on that table can land on a replica still
-  on the previous version. ClickHouse refuses to queue it and aborts the whole
-  run with `code 517` because the replica metadata version is behind the common
-  metadata version. Note that `mutations_sync` does not substitute for `alter_sync`: it
-  governs when mutations finish, not metadata propagation. The renderer omits
-  these fragments for unclustered `MergeTree` migrations. Use
-  `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only for a deliberate mode-specific
-  difference. Do not retrofit synchronization settings into already-shipped
-  migrations merely to normalize them; the historical compatibility test
-  intentionally protects their existing output.
+- In new migrations, put literal `SETTINGS alter_sync = 2` on column and index metadata ALTERs for tables that can be replicated. Unclustered migration SQL can run against replicated tables. A later ALTER on the same table can reach a replica that still has the old schema, even across migration files or during rollback.
+- Use `mutations_sync = 2` when a later step needs a mutation to finish. Keep intentionally deferred index builds asynchronous.
+- For shipped migrations, change historical SQL only for a verified fix. Check the rendered diff in both modes before updating a frozen checksum.
 - Never use `CREATE OR REPLACE VIEW` (nor `CREATE OR REPLACE TABLE` /
   `EXCHANGE TABLES`) in ClickHouse migrations. The atomic replace requires
   `renameat2` filesystem support, which NFS-backed self-hosted deployments
@@ -85,16 +69,7 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
   re-run after `migrate force`. Readers hitting the view inside the
   drop→create window fail transiently — acceptable for the `analytics_*`
   export views, so keep plain views off product hot paths.
-- Never drop-and-recreate a materialized view whose source table receives live
-  inserts: every row inserted between `DROP` and `CREATE` is silently and
-  permanently missing from the target table. Change an MV's SELECT with
-  `ALTER TABLE <mv> {CLICKHOUSE_CLUSTER_CLAUSE} MODIFY QUERY <select>`, which swaps
-  the transformation without interrupting ingestion. When the change adds
-  columns, `ALTER` the target table(s) first (`ADD COLUMN IF NOT EXISTS …`),
-  then `MODIFY QUERY`; those target-table `ALTER`s must carry the
-  clustered-only `alter_sync` template fragment so no host applies the new MV
-  query before its target replica has the new columns. `MODIFY QUERY` is only
-  viable for TO-table MVs (all Langfuse MVs use `TO`).
+- For materialized views with a `TO` table, change the SELECT with `ALTER TABLE <mv> {CLICKHOUSE_CLUSTER_CLAUSE} MODIFY QUERY <select>`. Dropping and recreating a live view loses rows inserted in between. When the new SELECT reads or writes new columns, wait for both the source and destination ALTERs before switching the query. A stale destination can accept an insert and silently omit the new fields.
 
 ---
 
@@ -121,9 +96,10 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
 - [ ] LowCardinality applied to appropriate string columns
 - [ ] Partition key cardinality bounded (100-1,000 values)
 - [ ] ReplacingMergeTree has version column if used
-- [ ] Every metadata ALTER in a new canonical migration includes `{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2}` — including files with a single ALTER, since the next migration file is what breaks — and every `MATERIALIZE …` / `UPDATE` / `DELETE` includes the corresponding `mutations_sync` fragment; `mutations_sync` is not a substitute for `alter_sync`; do not normalize already-shipped migration output; both rendered modes pass `prepareMigrations.test.ts`
+- [ ] New column and index metadata ALTERs on replicated tables render `alter_sync = 2` in both modes. Dependent steps wait for any required mutations.
+- [ ] Both renders pass `prepareMigrations.test.ts`. Any change to frozen SQL matches the verified fix.
 - [ ] No `CREATE OR REPLACE VIEW/TABLE` or `EXCHANGE TABLES` in migrations (breaks NFS/EFS self-hosting); plain views are redefined via `DROP VIEW IF EXISTS` + `CREATE VIEW` in the same file
-- [ ] Materialized views are never dropped and recreated while their source table takes inserts; SELECT changes go through `ALTER TABLE <mv> MODIFY QUERY` after the target-table `ALTER`s
+- [ ] Materialized views are never dropped and recreated while their source table takes inserts; SELECT changes go through `ALTER TABLE <mv> MODIFY QUERY` after the source and destination replicas have applied the required ALTERs
 
 ### For Query Reviews (SELECT, JOIN, aggregations)
 

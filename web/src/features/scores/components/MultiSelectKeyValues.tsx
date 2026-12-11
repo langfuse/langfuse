@@ -5,13 +5,12 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 
 import { cn } from "@/src/utils/tailwind";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button, type ButtonProps } from "@/src/components/ui/button";
+import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -47,15 +46,8 @@ type MultiSelectKeyValuesProps<
   placeholder?: string;
   groupedOptions?: MultiSelectGroup[];
   className?: string;
-  disabled?: boolean;
-  items?: string;
-  align?: "center" | "end" | "start";
   controlButtons?: React.ReactNode;
-  hideClearButton?: boolean;
   iconLeft?: React.ReactNode;
-  iconRight?: React.ReactNode;
-  variant?: ButtonProps["variant"];
-  showSelectedValueStrings?: boolean;
 };
 
 export function MultiSelectKeyValues<
@@ -68,15 +60,8 @@ export function MultiSelectKeyValues<
   options,
   groupedOptions,
   className,
-  disabled,
-  items = "items",
-  align = "center",
   controlButtons,
-  hideClearButton = false,
   iconLeft,
-  iconRight,
-  variant = "secondary",
-  showSelectedValueStrings = true,
 }: MultiSelectKeyValuesProps<T>) {
   const [isOpen, setIsOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -84,7 +69,6 @@ export function MultiSelectKeyValues<
   const selectedValueKeys = new Set(
     values.map((value) => (typeof value === "string" ? value : value.key)),
   );
-  const showClearItems = selectedValueKeys.size > 0 && !hideClearButton;
 
   function formatFilterValues(): T[] {
     if (values.length > 0 && typeof values[0] === "string") {
@@ -130,7 +114,7 @@ export function MultiSelectKeyValues<
           }
           const filterValues = formatFilterValues();
           onValueChange(
-            filterValues.length ? filterValues : [],
+            filterValues.length > 0 ? filterValues : [],
             value,
             selectedValueKeys,
           );
@@ -175,16 +159,14 @@ export function MultiSelectKeyValues<
     >
       <DropdownMenuTrigger asChild>
         <Button
-          variant={variant}
+          variant="outline"
           className={cn(
-            "ring-offset-background placeholder:text-muted-foreground focus:ring-ring flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "placeholder:text-muted-foreground flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
-          disabled={disabled}
         >
           {iconLeft}
           {title}
-          {iconRight}
           <DropdownIndicator nudge />
           {selectedValueKeys.size > 0 && (
             <>
@@ -197,30 +179,18 @@ export function MultiSelectKeyValues<
                 />
               </span>
               <div className="hidden space-x-1 overflow-x-auto lg:flex">
-                {selectedValueKeys.size > 2 || !showSelectedValueStrings ? (
-                  <Badge
-                    color="filled"
-                    size="md"
-                    text={String(selectedValueKeys.size)}
-                  />
-                ) : (
-                  options
-                    .filter((option) =>
-                      selectedValueKeys.has(option.key ?? option.value),
-                    )
-                    .map((option) => (
-                      <span key={option.key} className="capitalize">
-                        <Badge color="filled" size="md" text={option.value} />
-                      </span>
-                    ))
-                )}
+                <Badge
+                  color="filled"
+                  size="md"
+                  text={String(selectedValueKeys.size)}
+                />
               </div>
             </>
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align={align}
+        align="center"
         className="w-[200px]"
         onPointerDownOutside={() => setIsOpen(false)}
       >
@@ -279,19 +249,6 @@ export function MultiSelectKeyValues<
               </div>
             )}
 
-          {showClearItems && !searchQuery && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={(e) => {
-                  e.preventDefault();
-                  onValueChange([]);
-                }}
-              >
-                Clear {items}
-              </DropdownMenuItem>
-            </>
-          )}
           {controlButtons && (
             <>
               <DropdownMenuSeparator />

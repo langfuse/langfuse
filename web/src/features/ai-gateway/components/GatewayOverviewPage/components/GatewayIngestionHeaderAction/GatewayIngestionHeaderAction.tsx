@@ -1,5 +1,4 @@
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { IngestionDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/IngestionDialogController/IngestionDialogController";
 import { useGatewayConfig } from "@/src/features/ai-gateway/components/GatewaySetupPage/hooks/useGatewayConfig";
 import type { GatewayProject } from "@/src/features/ai-gateway/components/GatewaySetupPage/types/gatewaySetup";
@@ -17,7 +16,7 @@ export function GatewayIngestionHeaderAction({
 }: GatewayIngestionHeaderActionProps) {
   const gatewayConfig = useGatewayConfig(organizationId);
   if (gatewayConfig.status !== "success") {
-    return <Skeleton className="h-8 w-36" />;
+    return <div className="bg-skeleton h-8 w-36 rounded-md" />;
   }
 
   const ingestionMode = GATEWAY_INGESTION_MODES.find(

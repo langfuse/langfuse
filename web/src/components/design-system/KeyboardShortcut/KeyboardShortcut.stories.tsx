@@ -1,4 +1,3 @@
-/* eslint-disable @repo/storybook-play-no-implementation-detail-assertions */
 import { Keyboard, Play } from "@langfuse/icons";
 import { expect, within } from "storybook/test";
 
@@ -32,6 +31,7 @@ export const VariantMatrix = meta.story({
         <KeyboardShortcut keys={["K"]} />
         <KeyboardShortcut variant="subtle" keys={["K"]} />
         <KeyboardShortcut variant="inverse" keys={["K"]} />
+        <KeyboardShortcut variant="inherit" keys={["K"]} />
         <KeyboardShortcut variant="keycap" keys={["K"]} />
         <KeyboardShortcut variant="keycap" keys={["Mod", "Enter"]} />
       </div>
@@ -112,8 +112,6 @@ export const TestRendersMultipleKeys = meta.story({
     const shortcut = canvas.getByText(modLabel).closest("kbd");
 
     await expect(shortcut).toBeInTheDocument();
-    await expect(shortcut).toHaveClass("inline-flex");
-    await expect(shortcut).not.toHaveClass("hidden");
     await expect(shortcut).toHaveTextContent(`${modLabel}↵`);
     await expect(shortcut?.querySelectorAll("span")).toHaveLength(2);
   },

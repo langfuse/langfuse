@@ -98,9 +98,9 @@ import { filterOperators } from "../../interfaces/filters";
 import {
   EVENTS_CORE_TRUNCATION_LIMIT,
   metadataFilterIsEventsCoreSafe,
-} from "../queries/clickhouse-sql/events-core-truncation";
+} from "../clickhouse/eventsCoreTruncation";
 import { QueryCompileError } from "./errors";
-import { arrayMap, leftUTF8 } from "./extensions";
+import { arrayMap, leftUTF8, lengthUTF8 } from "./extensions";
 import {
   ArrayIndexNode,
   FinalTableNode,
@@ -692,12 +692,11 @@ function cutTruncatedColumn(
         new ExpressionWrapper<never, never, string>(reference),
       ).toOperationNode();
     case "elements":
-      return arrayMap(
-        cutText,
+      return arrayMap(cutText, [
         new ExpressionWrapper<never, never, string[]>(reference),
-      ).toOperationNode();
+      ]).toOperationNode();
     case "length":
-      return FunctionNode.create("lengthUTF8", [
+      return lengthUTF8(
         cutText(
           new ExpressionWrapper<never, never, string>(
             ReferenceNode.create(
@@ -705,8 +704,8 @@ function cutTruncatedColumn(
               reference.table,
             ),
           ),
-        ).toOperationNode(),
-      ]);
+        ),
+      ).toOperationNode();
   }
 }
 

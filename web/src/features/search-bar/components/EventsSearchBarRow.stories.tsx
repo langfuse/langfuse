@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { useState } from "react";
 import { useStore } from "zustand";
 import { type Session } from "next-auth";
@@ -30,6 +31,7 @@ const session: Session = {
     id: "storybook-user",
     canCreateOrganizations: false,
     featureFlags: {
+      ...testFeatureFlags(),
       templateFlag: false,
       v4BetaToggleVisible: false,
       experimentsV4Enabled: false,
@@ -140,6 +142,7 @@ function DeferredAiExample({
                 tableName="observations"
                 store={store}
                 commit={() => store.getState().draft}
+                hiddenFilters={[]}
                 observed={{}}
                 onApplyFilters={(filters) => {
                   applied(filters);

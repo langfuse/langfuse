@@ -25,6 +25,7 @@ import {
   logger,
   mapLegacyLLMCompletionParams,
   processEventBatch,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   QueueJobs,
   redis,
@@ -101,7 +102,6 @@ async function processItem(
     validKey: true as const,
     scope: {
       projectId: config.projectId,
-      accessLevel: "project" as const,
     },
   };
 
@@ -236,7 +236,7 @@ async function processLLMCall(
     ...(config.structuredOutputSchema
       ? { output: createLLMOutput(config.structuredOutputSchema) }
       : config.tools.length > 0
-        ? { tools: createLLMToolSet(config.tools) }
+        ? { tools: { ...llmParams.tools, ...createLLMToolSet(config.tools) } }
         : {}),
     trace: traceSinkParams,
   }).catch(() => undefined); // catch errors and do not retry
@@ -278,7 +278,7 @@ async function getItemsToProcess(
       };
     });
 
-  if (!validatedDatasetItems.length) {
+  if (validatedDatasetItems.length === 0) {
     logger.info(
       `No Dataset ${datasetId} item input matches expected prompt variable format`,
     );
@@ -483,7 +483,6 @@ async function createAllDatasetRunItemsWithConfigError(
       validKey: true as const,
       scope: {
         projectId,
-        accessLevel: "project" as const,
       },
     };
 

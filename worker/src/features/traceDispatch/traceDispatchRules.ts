@@ -1,9 +1,9 @@
 import {
+  EvalTargetObject,
   coerceLegacyEmptyMetadataFilters,
   EvalTemplateType,
   mapEventEvalFilterColumnIdToField,
   evalFilterEmptyEqualsNullColumns,
-  TopicsTargetObject,
   traceTranscriptFilterDefinition,
   validateEvaluatorFiltersForTarget,
   type FilterState,
@@ -67,7 +67,7 @@ export async function prepareTraceDispatchRules(
       return [];
     }
     const validation = validateEvaluatorFiltersForTarget({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: coerceLegacyEmptyMetadataFilters(rule.filter),
     });
     if (!validation.isValid) {

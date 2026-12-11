@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  EvalTargetObjectSchema,
+  EvalTargetObject,
   singleFilterList,
   type langfuseObjects,
   TimeScopeSchema,
@@ -14,7 +14,12 @@ export { getJsonPathCompatibilityWarning } from "@/src/features/evals/utils/json
 export const evalConfigFormSchema = z
   .object({
     scoreName: z.string(),
-    target: EvalTargetObjectSchema,
+    target: z.enum([
+      EvalTargetObject.TRACE,
+      EvalTargetObject.DATASET,
+      EvalTargetObject.EVENT,
+      EvalTargetObject.EXPERIMENT,
+    ]),
     filter: singleFilterList.nullable(),
     mapping: z.array(wipVariableMapping),
     sampling: z.coerce.number().gt(0).lte(1),
@@ -91,6 +96,7 @@ export const RETIRED_TRACE_FILTER_COLUMNS = ["bookmarked", "⭐️"] as const;
 export const getTargetDisplayName = (target: string): string => {
   switch (target) {
     case "trace":
+    case EvalTargetObject.TRACE_TRANSCRIPT:
       return "traces";
     case "event":
       return "observations";

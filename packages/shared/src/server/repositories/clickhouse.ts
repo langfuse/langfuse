@@ -7,7 +7,10 @@ import {
   EXCEPTION_TAG_HEADER_NAME,
   resolveClickhouseService,
 } from "../clickhouse/client";
-import { ClickhouseExecExceptionTagTransform } from "./clickhouseExecExceptionTag";
+import {
+  ClickhouseExecExceptionTagTransform,
+  trackExceptionTrailer,
+} from "./clickhouseExecExceptionTag";
 import { logger } from "../logger";
 import { getTracer, instrumentAsync } from "../instrumentation";
 import { randomUUID } from "crypto";
@@ -267,22 +270,7 @@ export async function upsertClickhouse<
       span.setAttribute("ch.queryId", res.query_id);
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }
@@ -485,20 +473,31 @@ export async function queryClickhouseExecRaw(
 
     // Failures reject into the outer catch, which enriches with the query_id
     // and wraps resource errors exactly once.
-    const res = await context.with(trace.setSpan(context.active(), span), () =>
-      clickhouseClient(
-        opts.clickhouseConfigs,
-        opts.preferredClickhouseService,
-      ).exec({
-        query: queryWithFormat,
-        query_params: opts.params,
-        use_multipart_params_auto: opts.useMultipartParamsAuto,
-        query_id: queryId,
-        clickhouse_settings: {
-          ...opts.clickhouseSettings,
-          log_comment: JSON.stringify(normalizedTags),
-        },
-      }),
+    const res = await context.with(
+      trace.setSpan(context.active(), span),
+      async () => {
+        const client = clickhouseClient(
+          opts.clickhouseConfigs,
+          opts.preferredClickhouseService,
+        );
+        // `exec()` resolves on response headers; compare with `ch.elapsed_ns`.
+        const startedAt = performance.now();
+        const res = await client.exec({
+          query: queryWithFormat,
+          query_params: opts.params,
+          use_multipart_params_auto: opts.useMultipartParamsAuto,
+          query_id: queryId,
+          clickhouse_settings: {
+            ...opts.clickhouseSettings,
+            log_comment: JSON.stringify(normalizedTags),
+          },
+        });
+        span.setAttribute(
+          "ch.client.time_to_headers_ms",
+          performance.now() - startedAt,
+        );
+        return res;
+      },
     );
     for (const [key, value] of Object.entries(normalizedTags)) {
       span.setAttribute(`ch.tag.${key}`, value);
@@ -513,27 +512,22 @@ export async function queryClickhouseExecRaw(
       | string
       | undefined;
 
+    const wrapError = (error: Error) =>
+      ClickHouseResourceError.wrapIfResourceError(
+        enrichWithQueryId(error, queryId),
+        normalizedTags,
+      );
     const guardedStream = res.stream.pipe(
-      new ClickhouseExecExceptionTagTransform({
-        exceptionTag,
-        wrapError: (error) =>
-          ClickHouseResourceError.wrapIfResourceError(
-            enrichWithQueryId(error, queryId),
-            normalizedTags,
-          ),
-      }),
+      new ClickhouseExecExceptionTagTransform({ exceptionTag, wrapError }),
     );
+    const serverError = trackExceptionTrailer(res.stream, exceptionTag);
 
     // The span outlives this function (it covers the consumer's read). Forward
     // source errors (e.g. mid-transfer connection resets) so the consumer sees
-    // them, enriched like the other error paths of this function.
+    // them, enriched like the other error paths of this function. A connection
+    // dropped after an exception trailer surfaces as the server's error.
     res.stream.on("error", (error) =>
-      guardedStream.destroy(
-        ClickHouseResourceError.wrapIfResourceError(
-          enrichWithQueryId(error, queryId),
-          normalizedTags,
-        ),
-      ),
+      guardedStream.destroy(wrapError(serverError() ?? error)),
     );
     // `.pipe()` only wires src→dest, so destroying guardedStream (e.g. the
     // worker's pipeline aborting on an upload failure) would leave the live CH
@@ -639,14 +633,14 @@ function parseClickHouseSummary(
   }
 }
 
-function recordSummaryOnSpan(
+export function recordSummaryOnSpan(
   span: Span,
   responseHeaders: Record<string, string | string[] | undefined>,
 ): void {
   const summary = parseClickHouseSummary(responseHeaders);
   if (!summary) return;
-  for (const key in summary) {
-    span.setAttribute(`ch.${key}`, summary[key]);
+  for (const [key, value] of Object.entries(summary)) {
+    span.setAttribute(`ch.${key}`, value);
   }
 }
 
@@ -672,10 +666,13 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
   abortSignal?: AbortSignal;
 }) {
   const normalizedTags = normalizeClickHouseQueryTags(opts.tags);
-  const res = await clickhouseClient(
+  const client = clickhouseClient(
     opts.clickhouseConfigs,
     opts.preferredClickhouseService,
-  ).query({
+  );
+  // `query()` resolves on response headers; compare with `ch.elapsed_ns`.
+  const startedAt = performance.now();
+  const res = await client.query({
     query: opts.query,
     format: opts.format,
     query_params: opts.params,
@@ -687,6 +684,10 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
       log_comment: JSON.stringify(normalizedTags),
     },
   });
+  opts.span.setAttribute(
+    "ch.client.time_to_headers_ms",
+    performance.now() - startedAt,
+  );
 
   if (env.NODE_ENV === "development") {
     logger.info(`clickhouse:query ${res.query_id} ${opts.query}`);
@@ -1218,22 +1219,7 @@ export async function commandClickhouse(opts: {
       }
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }

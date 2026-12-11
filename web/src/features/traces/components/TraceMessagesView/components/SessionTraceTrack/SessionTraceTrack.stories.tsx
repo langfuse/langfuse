@@ -1,8 +1,9 @@
-import { expect, userEvent, within } from "storybook/test";
+import { type ComponentProps } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { SessionTraceTrack } from "./SessionTraceTrack";
 
-const start = Date.parse("2026-03-14T14:00:00.000Z");
+const start = new Date(2026, 2, 14, 14).getTime();
 const minute = 60_000;
 
 function trace(id: string, startMinute: number, durationMinute: number) {
@@ -21,6 +22,15 @@ const few = [
 ];
 
 let selected = -1;
+
+/** As wide as the track gets in the trace tab row. */
+function atTabRowWidth(args: ComponentProps<typeof SessionTraceTrack>) {
+  return (
+    <div className="flex w-80">
+      <SessionTraceTrack {...args} />
+    </div>
+  );
+}
 
 const meta = preview.meta({
   component: SessionTraceTrack,
@@ -47,16 +57,49 @@ export const FewTraces = meta.story({
 });
 
 export const ManyTraces = meta.story({
-  name: "(Test) Many traces are not clickable",
+  name: "(Test) Many traces stay on the track and show their details",
   args: {
     activeIndex: 40,
     traces: Array.from({ length: 400 }, (_, index) =>
       trace(`trace-${index + 1}`, index, 0.2),
     ),
   },
-  play: async ({ canvas }) => {
+  render: atTabRowWidth,
+  play: async ({ canvas, canvasElement }) => {
     const track = canvas.getByRole("group", { name: "Session timeline" });
     expect(within(track).queryAllByRole("button")).toHaveLength(0);
+    const last = within(track).getByRole("img", { name: /Trace 400 of 400/ });
+    expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(
+      track.getBoundingClientRect().right + 1,
+    );
+    await userEvent.hover(
+      within(track).getByRole("img", { name: /Trace 41 of 400/ }),
+    );
+    const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
+      "tooltip",
+    );
+    await expect(tooltip).toHaveTextContent("trace-41");
+    await expect(tooltip).toHaveTextContent("Started");
+  },
+});
+
+export const CrowdedTraces = meta.story({
+  name: "(Test) A crowded trace is what the pointer hits",
+  args: {
+    activeIndex: 0,
+    traces: Array.from({ length: 40 }, (_, index) =>
+      trace(`trace-${index + 1}`, index, 1),
+    ),
+  },
+  render: atTabRowWidth,
+  play: async ({ canvas, canvasElement }) => {
+    const bar = canvas.getByRole("img", { name: /Trace 20 of 40/ });
+    const box = bar.getBoundingClientRect();
+    const underPointer = canvasElement.ownerDocument.elementFromPoint(
+      box.right - 1,
+      box.top + box.height / 2,
+    );
+    expect(bar.contains(underPointer)).toBe(true);
   },
 });
 
@@ -78,10 +121,11 @@ export const WideActive = meta.story({
       throw new Error("Missing active segment");
     track.style.flex = "0 0 280px";
     track.style.width = "280px";
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const segment = active.getBoundingClientRect();
-    const text = label.getBoundingClientRect();
-    expect(Math.abs(text.left - segment.left - 6)).toBeLessThan(2);
+    await waitFor(() => {
+      const segment = active.getBoundingClientRect();
+      const text = label.getBoundingClientRect();
+      expect(Math.abs(text.left - segment.left - 6)).toBeLessThan(2);
+    });
   },
 });
 

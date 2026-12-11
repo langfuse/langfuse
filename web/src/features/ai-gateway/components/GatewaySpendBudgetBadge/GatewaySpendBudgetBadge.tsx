@@ -1,11 +1,7 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import type { GatewaySpendBudgetInterval } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetIntervalOptions";
-import {
-  getGatewaySpendLimitWindowEnd,
-  getGatewaySpendLimitWindowStart,
-} from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
 import { formatGatewayBudgetUsd } from "@/src/features/ai-gateway/fns/formatGatewayBudgetUsd";
 import { formatGatewaySpendBudget } from "@/src/features/ai-gateway/fns/formatGatewaySpendBudget";
+import { formatGatewaySpendBudgetResetsAt } from "@/src/features/ai-gateway/fns/formatGatewaySpendBudgetResetsAt";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 import { GatewaySpendBudgetStatusDot } from "@/src/features/ai-gateway/components/GatewaySpendBudgetStatusDot/GatewaySpendBudgetStatusDot";
 import { getGatewaySpendBudgetStatus } from "@/src/features/ai-gateway/fns/getGatewaySpendBudgetStatus";
@@ -13,6 +9,7 @@ import { getGatewaySpendBudgetStatus } from "@/src/features/ai-gateway/fns/getGa
 const requestsBySubject = {
   key: "Requests with this key",
   user: "Requests with this user's keys",
+  group: "Requests from members of this group",
   organization: "Requests in this organization",
 } as const;
 
@@ -55,7 +52,7 @@ export function GatewaySpendBudgetBadge({
     <CustomTooltip
       content={
         <span className="flex flex-col gap-0.5">
-          <span className="font-medium">{title}</span>
+          <span className="font-bold">{title}</span>
           <span className="text-muted-foreground text-xs">{description}</span>
         </span>
       }
@@ -86,7 +83,7 @@ function describeBudget(
         "Spend is counted only while gateway requests are recorded, so only the budget is shown.",
     };
   }
-  const resetsAt = formatResetsAt(interval);
+  const resetsAt = formatGatewaySpendBudgetResetsAt(interval);
   if (spentUsd >= limitUsd) {
     return {
       title: "Budget reached",
@@ -105,11 +102,4 @@ function describeBudget(
       ? `${used} It resets on ${resetsAt}.`
       : `${used} It never resets.`,
   };
-}
-
-function formatResetsAt(interval: GatewaySpendBudgetInterval) {
-  return getGatewaySpendLimitWindowEnd(
-    interval,
-    getGatewaySpendLimitWindowStart(interval),
-  )?.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

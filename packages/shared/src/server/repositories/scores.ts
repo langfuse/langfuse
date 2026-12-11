@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { z } from "zod";
 import { subHours } from "date-fns";
@@ -30,10 +31,14 @@ import type { APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas
 import type { ScoreFieldGroupV3 } from "../../features/scores/interfaces/api/v3/endpoints";
 import { filterAndValidateV3GetScoreList } from "../../features/scores/interfaces/api/v3/validation";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   type ClickhouseQueryOpts,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   upsertClickhouse,
@@ -41,16 +46,24 @@ import {
   clickhouseCompliantRandomCharacters,
 } from "./clickhouse";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   NumberFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreOnlyFiltersAreSeekEligible } from "../queries/clickhouse-sql/score-seek-eligibility";
 import { FilterCondition, FilterState, TimeFilter } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createFilterFromFilterState,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getProjectIdDefaultFilter,
 } from "../queries/clickhouse-sql/factory";
 import { OrderByState } from "../../interfaces/orderBy";
@@ -83,11 +96,14 @@ import { logger } from "../logger";
 import { prisma } from "../../db";
 import { scoresColumnsTableUiColumnDefinitions } from "../tableMappings/mapScoresColumnsTable";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsTraceMetadata,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperimentTraceIds,
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { queryClickhouseAst } from "../query-ast/exec";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   limitBy,
@@ -534,26 +550,18 @@ export const getScoresForExperimentItems = async (
 > => {
   if (experimentIds.length === 0) return [];
 
-  const compiled = compileClickhouseQuery(
+  const rows = await queryClickhouseAst(
     scoresForExperimentItemsQuery(
       experimentIds,
       experimentsStartTime,
       shouldSkipScoresDedup(projectId),
     ),
-    projectId,
+    {
+      projectId,
+      tags: { route: "scores.getScoresForExperimentItems" },
+      preferredClickhouseService: "EventsReadOnly",
+    },
   );
-
-  const rows = await queryClickhouse<
-    Omit<ScoreRecordReadType, "metadata"> & {
-      has_metadata: 0 | 1;
-      experiment_id: string;
-    }
-  >({
-    query: compiled.sql,
-    params: compiled.params,
-    tags: { projectId, route: "scores.getScoresForExperimentItems" },
-    preferredClickhouseService: "EventsReadOnly",
-  });
 
   const includeMetadataPayload = false;
   return rows.map((row) => ({
@@ -1008,7 +1016,7 @@ export const getScoresGroupedByNameSourceType = async ({
   );
 
   let eventsCTE = "";
-  let eventsCTEParams: Record<string, unknown> = {};
+  const eventsCTEParams: Record<string, unknown> = {};
   const hasEventsFilters = eventFilterState.length > 0;
 
   let eventsFilterRes;
@@ -2455,27 +2463,21 @@ export const getAggregatedScoresForPromptsFromEvents = async (
   fetchScoreRelation: "observation" | "trace",
   timeWindow: { fromTimestamp?: Date; toTimestamp?: Date } = {},
 ) => {
-  const { query, params } = buildAggregatedScoresForPromptsFromEventsQuery(
-    projectId,
-    promptIds,
-    fetchScoreRelation,
-    timeWindow,
-  );
-
-  const rows = await queryClickhouse<
-    ScoreAggregation & {
-      prompt_id: string;
-      has_metadata: 0 | 1;
-    }
-  >({
-    query,
-    params,
-    tags: {
+  const rows = await queryClickhouseAst(
+    aggregatedScoresForPromptsFromEventsQuery(
+      promptIds,
+      fetchScoreRelation,
+      timeWindow,
+      shouldSkipScoresDedup(projectId),
+    ),
+    {
       projectId,
-      route: "scores.getAggregatedScoresForPromptsFromEvents",
+      tags: {
+        route: "scores.getAggregatedScoresForPromptsFromEvents",
+      },
+      preferredClickhouseService: "EventsReadOnly",
     },
-    preferredClickhouseService: "EventsReadOnly",
-  });
+  );
 
   return rows.map((row) => ({
     ...convertScoreAggregation<ListableScoreDataType>(row),

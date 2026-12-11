@@ -78,7 +78,7 @@ export function convertNumericRecord(
   if (!record) return {};
   const result: Record<string, number> = {};
   for (const key in record) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) {
+    if (Object.hasOwn(record, key)) {
       result[key] = Number(record[key]);
     }
   }

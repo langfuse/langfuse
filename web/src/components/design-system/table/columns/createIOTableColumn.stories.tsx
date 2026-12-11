@@ -329,10 +329,10 @@ export const TestLoadingCellBackgrounds = meta.story({
     await expect(inputCell).toHaveClass("bg-muted/50");
     await expect(outputCell).toHaveClass("bg-surface-section");
     await expect(inputCell).toHaveClass(
-      "[&_[data-slot=skeleton]]:bg-muted-foreground/20",
+      "[&_.bg-skeleton]:bg-muted-foreground/20",
     );
     await expect(outputCell).toHaveClass(
-      "[&_[data-slot=skeleton]]:bg-muted-foreground/20",
+      "[&_.bg-skeleton]:bg-muted-foreground/20",
     );
   },
 });

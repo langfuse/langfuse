@@ -4,23 +4,22 @@ import { promisify } from "util";
 import {
   ClickhouseExecExceptionTagTransform,
   EXCEPTION_TRAILER_MARKER,
+  trackExceptionTrailer,
 } from "./clickhouseExecExceptionTag";
 
 const pipelineAsync = promisify(pipeline);
 
-// Build a valid ClickHouse >= 25.11 end-of-stream exception trailer for a given
-// tag + single-line message, matching the layout that the client's
-// extractErrorAtTheEndOfChunk parses:
-//   `\r\n__exception__\r\n<tag>` <message> `\n<len> __exception__\r\n<tag>\r\n`
-// where <len> is the byte length of `<message>\n`. The leading marker is what
-// the Transform scans for; the trailing portion is what the parser reads.
+// Build a ClickHouse >= 25.11 end-of-stream exception trailer for a given tag
+// and single-line message:
+//   `\r\n__exception__\r\n<tag>\r\n<message>\n<len> <tag>\r\n__exception__\r\n`
+// where <len> is the byte length of `<message>\n`.
 function buildExceptionTrailer(tag: string, message: string): Buffer {
   const messageWithNewline = message + "\n";
   const len = Buffer.byteLength(messageWithNewline, "utf-8");
   return Buffer.concat([
-    Buffer.from(`\r\n__exception__\r\n${tag}`, "utf-8"),
+    Buffer.from(`\r\n__exception__\r\n${tag}\r\n`, "utf-8"),
     Buffer.from(messageWithNewline, "utf-8"),
-    Buffer.from(`${len} __exception__\r\n${tag}\r\n`, "utf-8"),
+    Buffer.from(`${len} ${tag}\r\n__exception__\r\n`, "utf-8"),
   ]);
 }
 
@@ -140,5 +139,57 @@ describe("ClickhouseExecExceptionTagTransform", () => {
         wrapError: (e) => new WrappedError(e.message),
       }),
     ).rejects.toBeInstanceOf(WrappedError);
+  });
+
+  it("errors with a generic message when the trailer is cut off", async () => {
+    const cutOff = Buffer.concat([
+      Buffer.from("leading"),
+      EXCEPTION_TRAILER_MARKER,
+      Buffer.from(`${TAG}\nb`),
+    ]);
+    await expect(collect([cutOff], { exceptionTag: TAG })).rejects.toThrow(
+      /could not be parsed/,
+    );
+  });
+});
+
+describe("trackExceptionTrailer", () => {
+  const TAG = "FOOBAR";
+
+  // A body that received `chunks`, left them unread, then lost its connection.
+  const droppedBody = (chunks: Buffer[]) => {
+    const body = new Readable({ read() {} });
+    body.on("error", () => {});
+    const serverError = trackExceptionTrailer(body, TAG);
+    for (const chunk of chunks) body.push(chunk);
+    body.destroy(new Error("aborted"));
+    return serverError;
+  };
+
+  it("returns the server's error from a trailer left unread in the body", () => {
+    const serverError = droppedBody([
+      Buffer.from("rows"),
+      buildExceptionTrailer(TAG, "Code: 159. DB::Exception: Timeout exceeded"),
+    ]);
+    expect(serverError()?.message).toMatch(/Timeout exceeded/);
+  });
+
+  it("returns undefined for a cut-off trailer", () => {
+    // Two bytes past the tag, where the client's parser never returns.
+    const serverError = droppedBody([
+      Buffer.concat([
+        Buffer.from("rows"),
+        EXCEPTION_TRAILER_MARKER,
+        Buffer.from(`${TAG}\nb`),
+      ]),
+    ]);
+    expect(serverError()).toBeUndefined();
+  });
+
+  it("returns undefined without an exception tag", () => {
+    const body = new Readable({ read() {} });
+    const serverError = trackExceptionTrailer(body, undefined);
+    body.push(buildExceptionTrailer(TAG, "Code: 159. DB::Exception: x"));
+    expect(serverError()).toBeUndefined();
   });
 });

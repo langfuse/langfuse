@@ -606,6 +606,32 @@ describe("syncOrgPlanChangeToSfdc — plan-change gate for billing updates", () 
       convertedToPaidAt: CONVERTED_AT_ISO_DATE,
     });
     expect(body).not.toHaveProperty("userId");
+    // Stripe orgs have no ClickHouse billing org — the key must be absent so
+    // Mulesoft leaves any existing Billing_Organization__c link untouched.
+    expect(body).not.toHaveProperty("clickhouseOrgId");
+  });
+
+  it("sends clickhouseOrgId when a ClickHouse-billed org changes plan", async () => {
+    const clickhouseOrgId = "4f88def8-7ed7-4629-9b40-591c83c14315";
+    fetchMock.mockResolvedValueOnce(emptyOkResponse());
+    await syncOrgPlanChangeToSfdc({
+      orgBeforeUpdate: orgBefore(null),
+      updatedCloudConfig: {
+        clickhouse: {
+          organizationId: clickhouseOrgId,
+          planCode: "LANGFUSE_PRO",
+        },
+      },
+      billingCycleAnchor: CONVERTED_AT,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).toMatchObject({
+      type: "updateOrg",
+      orgId: "org-1",
+      plan: "Pro",
+      clickhouseOrgId,
+    });
   });
 
   it("pushes tier switches between paid plans, keeping the conversion date", async () => {

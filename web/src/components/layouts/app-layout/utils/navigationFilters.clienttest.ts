@@ -8,7 +8,6 @@ import { applyNavigationFilters } from "./navigationFilters";
 import type { NavigationFilterContext } from "./navigationFilters.types";
 
 it.each([
-  { flag: "traceTranscriptEvals", enableExperimentalFeatures: true },
   { flag: "sessionViewV2", enableExperimentalFeatures: false },
 ] as const)(
   "keeps $flag hidden without opt-in",
@@ -115,6 +114,26 @@ it.each([
   },
 );
 
+it("hides Book a call only when the booking link is NONE", () => {
+  const route = ROUTES.find((route) => route.title === "Book a call")!;
+  const context: NavigationFilterContext = {
+    routerProjectId: "project-1",
+    routerOrganizationId: undefined,
+    session: createSession({ user: { featureFlags: testFeatureFlags() } }),
+    enableExperimentalFeatures: false,
+    internalFeaturesEnabled: false,
+    entitlements: ["self-host-ui-customization"],
+    uiCustomization: { visibleModules: [], bookACallHref: "NONE" },
+    isLangfuseCloud: false,
+    hasActiveCloudIncident: false,
+    forceV3Experience: false,
+  };
+
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
+  context.uiCustomization = { visibleModules: [] };
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([route]);
+});
+
 it.each<{
   title: string;
   role: Role;
@@ -212,3 +231,44 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Settings",
   ]);
 });
+
+it.each([
+  { role: "OWNER", visible: true },
+  { role: "ADMIN", visible: false },
+  { role: "MEMBER", visible: false },
+] as const)(
+  "shows Upgrade plan on a project page only to roles that manage billing ($role)",
+  ({ role, visible }) => {
+    const route = ROUTES.find(
+      (route) =>
+        route.title === "Upgrade plan" && route.href.startsWith("/project/"),
+    )!;
+    const session = createSession({
+      organizations: [
+        {
+          id: "org-1",
+          role,
+          plan: "cloud:hobby",
+          projects: [{ id: "project-1" }],
+        },
+      ],
+    });
+    const organization = session.user.organizations[0]!;
+    const context: NavigationFilterContext = {
+      routerProjectId: "project-1",
+      routerOrganizationId: undefined,
+      session,
+      enableExperimentalFeatures: false,
+      internalFeaturesEnabled: false,
+      entitlements: ["cloud-billing"],
+      uiCustomization: null,
+      isLangfuseCloud: true,
+      hasActiveCloudIncident: false,
+      forceV3Experience: false,
+    };
+
+    expect(applyNavigationFilters([route], context, organization)).toEqual(
+      visible ? [route] : [],
+    );
+  },
+);

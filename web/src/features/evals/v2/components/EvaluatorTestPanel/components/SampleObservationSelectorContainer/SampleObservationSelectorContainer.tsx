@@ -1,4 +1,3 @@
-import { useStore } from "zustand";
 import type { FilterState } from "@langfuse/shared";
 
 import useLocalStorage from "@/src/components/useLocalStorage";
@@ -6,15 +5,13 @@ import { EVALUATOR_FILTER_EXPERIENCE_STORAGE_KEY } from "@/src/features/evals/v2
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { EvaluatorSampleObservationSelector } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleObservationSelector/EvaluatorSampleObservationSelector";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 export function SampleObservationSelectorContainer({
-  store,
   projectId,
   timeRange,
   onOpenTrace,
 }: {
-  store: EvaluatorSetupStore;
   projectId: string;
   timeRange: Parameters<
     typeof EvaluatorSampleObservationSelector
@@ -23,12 +20,11 @@ export function SampleObservationSelectorContainer({
     typeof EvaluatorSampleObservationSelector
   >[0]["onOpenTrace"];
 }) {
-  const selectedObservationId = useStore(
-    store,
+  const selectedObservationId = useEvaluatorSetupStore(
     (state) => state.selectedObservation?.id ?? null,
   );
-  const filterState = useStore(store, (state) => state.sampleFilter);
-  const actions = store.getState().actions;
+  const filterState = useEvaluatorSetupStore((state) => state.sampleFilter);
+  const actions = useEvaluatorSetupStore((state) => state.actions);
   const onboardingAnalytics = useEvalOnboardingAnalytics();
   const [filterExperience] = useLocalStorage<EvaluatorFilterExperience>(
     EVALUATOR_FILTER_EXPERIENCE_STORAGE_KEY,
@@ -38,8 +34,7 @@ export function SampleObservationSelectorContainer({
     // The search bar can re-commit an unchanged filter; only a real change is
     // a step.
     const hasChanged =
-      JSON.stringify(nextFilterState) !==
-      JSON.stringify(store.getState().sampleFilter);
+      JSON.stringify(nextFilterState) !== JSON.stringify(filterState);
     actions.setSampleFilter(nextFilterState);
     if (hasChanged) {
       onboardingAnalytics?.completeStep({

@@ -10,6 +10,8 @@ import {
   AzureMark,
   GeminiColorMark,
   GoogleCloudColorMark,
+  HaloMark,
+  LakeraMark,
   LangfuseMark,
   OpenRouterMark,
   XaiMark,
@@ -21,6 +23,7 @@ test("semantic sizes apply across icon libraries", () => {
     SiGithub,
     TbBrandAzure,
     LangfuseMark,
+    LakeraMark,
     OpenRouterMark,
     XaiMark,
     AzureMark,
@@ -28,6 +31,7 @@ test("semantic sizes apply across icon libraries", () => {
     AwsColorMark,
     GoogleCloudColorMark,
     GeminiColorMark,
+    HaloMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -57,6 +61,7 @@ test("icons do not shrink in flex layouts by default", () => {
     SiGithub,
     TbBrandAzure,
     LangfuseMark,
+    LakeraMark,
     OpenRouterMark,
     XaiMark,
     AzureMark,
@@ -64,6 +69,7 @@ test("icons do not shrink in flex layouts by default", () => {
     AwsColorMark,
     GoogleCloudColorMark,
     GeminiColorMark,
+    HaloMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }

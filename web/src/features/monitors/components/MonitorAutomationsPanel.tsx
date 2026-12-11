@@ -98,7 +98,6 @@ export function MonitorAutomationsPanel({
               mounted when the first automation turns the empty state into a list. */}
           <AddAutomationDropdown
             projectId={projectId}
-            fullWidth
             isDisabled={!hasAccess}
             onAutomationCreated={selectCreatedAutomation}
           />
@@ -244,12 +243,10 @@ function RowCheckbox({ checked }: { checked: boolean }) {
  */
 function AddAutomationDropdown({
   projectId,
-  fullWidth,
   isDisabled,
   onAutomationCreated,
 }: {
   projectId: string;
-  fullWidth?: boolean;
   isDisabled?: boolean;
   onAutomationCreated: (automationId: string) => void;
 }) {
@@ -264,7 +261,7 @@ function AddAutomationDropdown({
         <DropdownMenu
           disabled={isDisabled}
           placement="bottom-end"
-          matchTriggerWidth={fullWidth}
+          matchTriggerWidth
           items={actionTypes.map((actionType) => ({
             type: "item" as const,
             id: actionType,
@@ -278,7 +275,7 @@ function AddAutomationDropdown({
               variant="outline"
               size="lg"
               disabled={isDisabled}
-              className={cn(fullWidth && "w-full", "gap-2")}
+              className="w-full gap-2"
               {...getTriggerProps()}
             >
               <Plus size="base" color="default" />

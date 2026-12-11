@@ -3,6 +3,8 @@ import {
   type EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
   type EvalTemplate,
+  type LegacyEvalTargetObject,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 
 export const isCodeEvalTemplate = (
@@ -34,7 +36,9 @@ export const shouldShowEvalTemplate = (
 export const CODE_EVAL_ESCAPE_CONFIRM_MESSAGE =
   "Close code editor? Unsaved changes will be lost.";
 
-export function resolveCodeEvalTarget(target: EvalTargetObject) {
+export function resolveCodeEvalTarget(
+  target: LegacyEvalTargetObject | ObservationEvalTargetObject,
+): ObservationEvalTargetObject {
   if (target === EvalTargetObject.TRACE) return EvalTargetObject.EVENT;
   if (target === EvalTargetObject.DATASET) return EvalTargetObject.EXPERIMENT;
   return target;

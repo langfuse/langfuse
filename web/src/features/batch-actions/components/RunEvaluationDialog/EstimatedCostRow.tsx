@@ -1,7 +1,6 @@
 import { InfoIcon } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
 import { usdFormatter } from "@/src/utils/numbers";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
 type EstimatedCostRowProps = {
@@ -31,7 +30,7 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
         <span className="text-muted-foreground shrink-0">
           Est. LLM API Key Cost:
         </span>
-        <Skeleton className="h-4 w-16" />
+        <div className="bg-skeleton h-4 w-16 rounded-md" />
       </div>
     );
   }

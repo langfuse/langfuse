@@ -5,7 +5,6 @@ import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavi
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 import {
   type PreviewData,
@@ -20,6 +19,7 @@ import {
   EvalTargetObject,
   type EvalTemplate,
   getCodeEvalVariableMapping,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import {
   SquareArrowOutUpRight,
@@ -54,7 +54,7 @@ export function CodeEvalTestRunCard({
 }: {
   projectId: string;
   evalTemplate: EvalTemplate;
-  target: typeof EvalTargetObject.EVENT | typeof EvalTargetObject.EXPERIMENT;
+  target: ObservationEvalTargetObject;
   scoreName: EvalFormType["scoreName"];
   enableExecutionTracePeek?: boolean;
 }) {
@@ -231,7 +231,7 @@ function CodeEvalTestRunInputPreview({
     return (
       <div className="grid gap-2">
         {Array.from({ length: skeletonCount }).map((_, index) => (
-          <Skeleton key={index} className="h-24 w-full" />
+          <div key={index} className="bg-skeleton h-24 w-full rounded-md" />
         ))}
       </div>
     );

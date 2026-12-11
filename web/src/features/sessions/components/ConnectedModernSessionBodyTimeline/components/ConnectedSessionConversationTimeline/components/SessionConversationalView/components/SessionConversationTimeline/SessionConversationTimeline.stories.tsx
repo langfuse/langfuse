@@ -1,7 +1,10 @@
 import preview from "@/.storybook/preview";
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { expect, fn, userEvent, waitFor } from "storybook/test";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 
 function SessionConversationTimelineStory({
@@ -74,7 +77,11 @@ function SessionConversationTimelineStory({
   const controller = useSessionConversationTimelineController(traces);
   return (
     <div className="h-[200px]">
-      <SessionConversationTimeline traces={traces} controller={controller} />
+      <SessionConversationTimeline
+        variant="ready"
+        traces={traces}
+        controller={controller}
+      />
     </div>
   );
 }
@@ -87,7 +94,7 @@ export default meta;
 
 function SingleTraceLoadingStory() {
   const [isLoading, setIsLoading] = useState(true);
-  const traces: ComponentProps<typeof SessionConversationTimeline>["traces"] = [
+  const traces: SessionConversationTimelineTraceItem[] = [
     {
       trace: { id: "trace-1", name: "Loading trace" },
       turnNumber: 1,
@@ -103,7 +110,11 @@ function SingleTraceLoadingStory() {
     <div>
       <button onClick={() => setIsLoading(false)}>Finish loading</button>
       <div className="h-[600px]">
-        <SessionConversationTimeline traces={traces} controller={controller} />
+        <SessionConversationTimeline
+          variant="ready"
+          traces={traces}
+          controller={controller}
+        />
       </div>
     </div>
   );

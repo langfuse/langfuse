@@ -1,7 +1,7 @@
 import { Pencil, TextCursorInput, Trash2, X } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
-import { CollapsibleCard } from "@/src/features/evals/v2/components/CollapsibleCard/CollapsibleCard";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import {
   VariableMappingCardHeaderContent,
   type VariableDisplay,

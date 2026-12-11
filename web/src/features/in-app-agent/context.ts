@@ -6,6 +6,8 @@ type InAppAgentContext = AgUiContext;
 
 export type InAppAgentScreenContextDescription =
   | { type: "page" }
+  | { type: "home" }
+  | { type: "dashboard" }
   | { type: "observation" }
   | { type: "trace" }
   | {
@@ -39,8 +41,8 @@ const USER_CONTEXT_DESCRIPTIONS = new Set([
   "browser_languages",
 ]);
 
-// Entity-granular classifier of a project URL, used for the screen-context
-// banner and focused quick actions. getInAppAgentQuickActionContext() in
+// Entity-granular classifier of a project URL, used for the page tag and
+// focused quick actions. getInAppAgentQuickActionContext() in
 // quickActions.ts classifies the same URL coarsely by section for the picker.
 export function getInAppAgentScreenContextDescription(
   currentUrl: string,
@@ -55,6 +57,11 @@ export function getInAppAgentScreenContextDescription(
 
   const section = routeSegments[0];
   const detailId = routeSegments[1];
+
+  if (!section) {
+    return { type: "home" };
+  }
+
   const peekId = parsedUrl.searchParams.get("peek");
   const observationId = parsedUrl.searchParams.get("observation");
 
@@ -65,7 +72,7 @@ export function getInAppAgentScreenContextDescription(
     return { type: "observation" };
   }
 
-  if (section === "traces" && ((detailId && detailId !== "setup") || peekId)) {
+  if (section === "traces" && (detailId || peekId)) {
     return { type: "trace" };
   }
 
@@ -142,6 +149,10 @@ export function getInAppAgentScreenContextDescription(
 
   if (section === "topics") {
     return { type: "topics" };
+  }
+
+  if (section === "dashboards" && detailId) {
+    return { type: "dashboard" };
   }
 
   return { type: "page" };

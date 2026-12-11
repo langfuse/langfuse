@@ -13,6 +13,7 @@ type TopicStage =
   | "clustering"
   | "naming"
   | "assignment"
+  | "clustering_step"
   | "storage";
 export type TopicResult =
   | "generated"
@@ -50,6 +51,7 @@ export function topicFailureOwner(
       "configuration",
       "rate_limit",
       "content_filter",
+      "context_length_exceeded",
       "input_too_large",
       "invalid_output",
     ].includes(reason)
@@ -140,6 +142,12 @@ export function recordTopicModelCall(
   else if (httpStatus >= 400 && httpStatus < 500) status = "4xx";
   else if (httpStatus >= 500 && httpStatus < 600) status = "5xx";
   recordIncrement("langfuse.topics.llm_calls", 1, { stage, adapter, status });
+  if (reason === "context_length_exceeded") {
+    recordIncrement("langfuse.topics.context_length_exceeded", 1, {
+      stage,
+      adapter,
+    });
+  }
 }
 
 /** Request body size of one model call, counted when it is sent, whether or not it succeeds. */
@@ -259,6 +267,18 @@ export class TopicMetrics {
     const tags = { dimensions: String(dimensions) };
     recordIncrement("langfuse.topics.clustering_vectors", vectors, tags);
     recordDistribution("langfuse.topics.clustering_cohort_size", vectors, tags);
+  }
+
+  /** Native fit step durations, tagged by step, apart from the total clustering stage. */
+  clusteringSteps(steps: Record<string, number>, outcome: string): void {
+    for (const [step, durationMs] of Object.entries(steps))
+      recordDistribution("langfuse.topics.stage_duration_ms", durationMs, {
+        ...this.tags,
+        stage: "clustering_step",
+        step,
+        outcome,
+        unit: "milliseconds",
+      });
   }
 
   async measure<T>(

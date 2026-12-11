@@ -151,7 +151,7 @@ describe("TypeScript SDK deprecations", () => {
           ({ generatedPath, methodName }) =>
             `${generatedPath.replaceAll(path.sep, "/")}:${methodName}`,
         ),
-    ).toEqual([]);
+    ).toEqual(["api/resources/prompts/client/Client.ts:list"]);
     expect(
       deprecations
         .filter((entry) => entry.kind === "property")

@@ -59,7 +59,8 @@ const filters = {
 
   /**
    * Filter routes based on UI customization settings (enterprise feature)
-   * Hides routes if their product module is not in visible modules list
+   * Hides routes if their product module is not in visible modules list,
+   * and hides "Book a call" while its booking link loads or when it is NONE
    */
   uiCustomization: (
     route: Route,
@@ -69,6 +70,13 @@ const filters = {
       route.productModule &&
       ctx.uiCustomization &&
       !ctx.uiCustomization.visibleModules.includes(route.productModule)
+    ) {
+      return null;
+    }
+    if (
+      route.id === "book-a-call" &&
+      ctx.entitlements.includes("self-host-ui-customization") &&
+      (!ctx.uiCustomization || ctx.uiCustomization.bookACallHref === "NONE")
     ) {
       return null;
     }
@@ -150,17 +158,20 @@ const filters = {
   },
 
   /**
-   * Filter routes based on organization-level RBAC scope
+   * Filter routes based on organization-level RBAC scope; on project pages,
+   * the scope is checked in the project's organization
    */
   organizationRbac: (
     route: Route,
     ctx: NavigationFilterContext,
+    organization: Organization,
   ): Route | null => {
-    if (!route.organizationRbacScope || !ctx.routerOrganizationId) return route;
+    const organizationId = ctx.routerOrganizationId ?? organization?.id;
+    if (!route.organizationRbacScope || !organizationId) return route;
 
     const hasScope = hasOrganizationAccess({
       session: ctx.session,
-      organizationId: ctx.routerOrganizationId,
+      organizationId,
       scope: route.organizationRbacScope,
     });
 
@@ -218,7 +229,7 @@ function applyFiltersToRoute(
     filters.featureFlags,
     filters.entitlements,
     filters.projectRbac,
-    filters.organizationRbac,
+    (r: Route) => filters.organizationRbac(r, ctx, organization),
     (r: Route) => filters.customShow(r, ctx, organization),
   ];
 
