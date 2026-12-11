@@ -64,7 +64,6 @@ import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gat
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
   type GatewayVirtualModelConfig,
-  GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelStepStrategy,
   GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -250,19 +249,9 @@ export class GatewayApiKeyAuthenticator {
       rows.length > GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION;
     const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
       const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
-      if (!steps || steps.length === 0) return [];
-      const parsedConfig =
-        row.config != null
-          ? GatewayVirtualModelConfigSchema.safeParse(row.config).data
-          : undefined;
-      return [
-        {
-          id: row.id,
-          slug: row.slug,
-          steps,
-          ...(parsedConfig ? { config: parsedConfig } : {}),
-        },
-      ];
+      return steps && steps.length > 0
+        ? [{ id: row.id, slug: row.slug, steps }]
+        : [];
     });
     if (!isTruncated) {
       await this.cache.setVirtualModels({
@@ -280,17 +269,8 @@ export class GatewayApiKeyAuthenticator {
     const exactSteps = exact
       ? GatewayVirtualModelStepsSchema.safeParse(exact.steps).data
       : undefined;
-    const exactConfig =
-      exact?.config != null
-        ? GatewayVirtualModelConfigSchema.safeParse(exact.config).data
-        : undefined;
     return exact && exactSteps && exactSteps.length > 0
-      ? {
-          id: exact.id,
-          slug: exact.slug,
-          steps: exactSteps,
-          ...(exactConfig ? { config: exactConfig } : {}),
-        }
+      ? { id: exact.id, slug: exact.slug, steps: exactSteps }
       : null;
   }
 
@@ -346,7 +326,6 @@ export class GatewayApiKeyAuthenticator {
           policySlug: fullSlug,
           steps: buildVirtualModelRouteSteps(
             virtualModel.steps,
-            virtualModel.config,
             context.connections,
             apiFormat,
           ),
@@ -705,7 +684,6 @@ function evaluateModelAccessPolicy(params: {
 
 function buildVirtualModelRouteSteps(
   virtualModelSteps: CachedVirtualModel["steps"],
-  virtualModelConfig: CachedVirtualModel["config"],
   connections: CachedResolveContext["connections"],
   apiFormat: GatewayApiFormat,
 ): GatewayVirtualModelResolvedStep[] {
@@ -727,8 +705,7 @@ function buildVirtualModelRouteSteps(
       ) {
         continue;
       }
-      const requestConfig = GatewayVirtualModelService.mergeConfig(
-        virtualModelConfig,
+      const requestConfig = GatewayVirtualModelService.normalizeConfig(
         target.config,
       );
       targets.push({

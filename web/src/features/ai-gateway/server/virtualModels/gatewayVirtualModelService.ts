@@ -22,9 +22,7 @@ import {
 } from "./getServerVirtualModelTargetApiFormats";
 import {
   type GatewayVirtualModelConfig,
-  GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelHeaderConfig,
-  type GatewayVirtualModelJsonValue,
   type GatewayVirtualModelRow,
   type GatewayVirtualModelStep,
   GatewayVirtualModelStepsSchema,
@@ -86,7 +84,9 @@ export class GatewayVirtualModelService {
       ...(config.ttftTimeoutMs !== undefined
         ? { ttftTimeoutMs: config.ttftTimeoutMs }
         : {}),
-      ...(config.retries !== undefined ? { retries: config.retries } : {}),
+      ...(config.retries !== undefined && config.retries > 0
+        ? { retries: config.retries }
+        : {}),
       ...(fallbackStatusCodes && fallbackStatusCodes.length > 0
         ? { fallbackStatusCodes }
         : {}),
@@ -94,35 +94,6 @@ export class GatewayVirtualModelService {
     };
 
     return Object.keys(normalized).length > 0 ? normalized : undefined;
-  }
-
-  /**
-   * Merges virtual-model defaults with target-specific overrides into one
-   * effective per-target config. Target settings take precedence over virtual
-   * model defaults; returns `undefined` when neither sets any option.
-   */
-  static mergeConfig(
-    virtualModelConfig: GatewayVirtualModelConfig | undefined,
-    targetConfig: GatewayVirtualModelConfig | undefined,
-  ): GatewayVirtualModelConfig | undefined {
-    const vm = GatewayVirtualModelService.normalizeConfig(virtualModelConfig);
-    const target = GatewayVirtualModelService.normalizeConfig(targetConfig);
-    if (!vm) return target;
-    if (!target) return vm;
-
-    return GatewayVirtualModelService.normalizeConfig({
-      defaultParams: mergeParamObjects(vm.defaultParams, target.defaultParams),
-      overrideParams: mergeParamObjects(
-        vm.overrideParams,
-        target.overrideParams,
-      ),
-      dropParams: mergeUniqueLists(vm.dropParams, target.dropParams),
-      timeoutMs: target.timeoutMs ?? vm.timeoutMs,
-      ttftTimeoutMs: target.ttftTimeoutMs ?? vm.ttftTimeoutMs,
-      retries: target.retries ?? vm.retries,
-      fallbackStatusCodes: target.fallbackStatusCodes ?? vm.fallbackStatusCodes,
-      headers: mergeHeaders(vm.headers, target.headers),
-    });
   }
 
   async list(params: {
@@ -155,14 +126,10 @@ export class GatewayVirtualModelService {
     organizationId: string;
     slug: string;
     steps: GatewayVirtualModelStep[];
-    config?: GatewayVirtualModelConfig;
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
     const normalizedSteps = normalizeSteps(params.steps);
-    const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
-      params.config,
-    );
-    this.assertValidMergedConfigs(normalizedConfig, normalizedSteps);
+    this.assertTotalConfigSize(normalizedSteps);
     const [existingCount, connectionById] = await Promise.all([
       this.repository.countByOrganization(params.organizationId),
       this.verifyConnectionsBelongToOrganization(
@@ -187,9 +154,6 @@ export class GatewayVirtualModelService {
         organizationId: params.organizationId,
         slug: params.slug,
         steps: normalizedSteps as unknown as Prisma.InputJsonValue,
-        config: normalizedConfig
-          ? (normalizedConfig as unknown as Prisma.InputJsonValue)
-          : Prisma.DbNull,
         createdBy: params.session.user.id,
       });
     } catch (error) {
@@ -209,7 +173,6 @@ export class GatewayVirtualModelService {
       after: {
         slug: created.slug,
         steps: normalizedSteps,
-        ...(normalizedConfig ? { config: normalizedConfig } : {}),
       },
     });
 
@@ -221,14 +184,10 @@ export class GatewayVirtualModelService {
     id: string;
     slug: string;
     steps: GatewayVirtualModelStep[];
-    config?: GatewayVirtualModelConfig;
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
     const normalizedSteps = normalizeSteps(params.steps);
-    const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
-      params.config,
-    );
-    this.assertValidMergedConfigs(normalizedConfig, normalizedSteps);
+    this.assertTotalConfigSize(normalizedSteps);
     const [existing, connectionById] = await Promise.all([
       this.repository.findById({
         organizationId: params.organizationId,
@@ -254,9 +213,6 @@ export class GatewayVirtualModelService {
         id: existing.id,
         slug: params.slug,
         steps: normalizedSteps as unknown as Prisma.InputJsonValue,
-        config: normalizedConfig
-          ? (normalizedConfig as unknown as Prisma.InputJsonValue)
-          : Prisma.DbNull,
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -266,7 +222,6 @@ export class GatewayVirtualModelService {
     }
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    const existingConfig = parseStoredConfig(existing.config);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -277,12 +232,10 @@ export class GatewayVirtualModelService {
         slug: existing.slug,
         steps:
           GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
-        ...(existingConfig ? { config: existingConfig } : {}),
       },
       after: {
         slug: updated.slug,
         steps: normalizedSteps,
-        ...(normalizedConfig ? { config: normalizedConfig } : {}),
       },
     });
 
@@ -304,7 +257,6 @@ export class GatewayVirtualModelService {
 
     await this.repository.delete(existing.id);
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    const existingConfig = parseStoredConfig(existing.config);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -315,39 +267,21 @@ export class GatewayVirtualModelService {
         slug: existing.slug,
         steps:
           GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
-        ...(existingConfig ? { config: existingConfig } : {}),
       },
     });
 
     return { deletedId: existing.id };
   }
 
-  private assertValidMergedConfigs(
-    virtualModelConfig: GatewayVirtualModelConfig | undefined,
-    steps: GatewayVirtualModelStep[],
-  ) {
-    let totalEffectiveBytes = 0;
+  private assertTotalConfigSize(steps: GatewayVirtualModelStep[]) {
+    let totalBytes = 0;
     for (const step of steps) {
       for (const target of step.targets) {
-        const effective = GatewayVirtualModelService.mergeConfig(
-          virtualModelConfig,
-          target.config,
-        );
-        if (!effective) continue;
-        const parsed = GatewayVirtualModelConfigSchema.safeParse(effective);
-        if (!parsed.success) {
-          throw new InvalidRequestError(
-            parsed.error.issues[0]?.message ??
-              "Combined virtual model and target configuration exceeds limits",
-          );
-        }
-        totalEffectiveBytes += utf8Encoder.encode(
-          JSON.stringify(effective),
+        if (!target.config) continue;
+        totalBytes += utf8Encoder.encode(
+          JSON.stringify(target.config),
         ).byteLength;
-        if (
-          totalEffectiveBytes >
-          GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES
-        ) {
+        if (totalBytes > GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES) {
           throw new InvalidRequestError(
             `Combined request configuration across all targets must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES} bytes`,
           );
@@ -474,23 +408,12 @@ function normalizeSteps(
   }));
 }
 
-function parseStoredConfig(
-  raw: unknown,
-): GatewayVirtualModelConfig | undefined {
-  if (raw == null) return undefined;
-  const parsed = GatewayVirtualModelConfigSchema.safeParse(raw);
-  return parsed.success
-    ? GatewayVirtualModelService.normalizeConfig(parsed.data)
-    : undefined;
-}
-
 function toVirtualModelRow(
   record: GatewayVirtualModelRecord,
   connectionById: ConnectionLookup,
 ): GatewayVirtualModelRow {
   const steps =
     GatewayVirtualModelStepsSchema.safeParse(record.steps).data ?? [];
-  const config = parseStoredConfig(record.config);
   return {
     id: record.id,
     slug: record.slug,
@@ -516,7 +439,6 @@ function toVirtualModelRow(
         };
       }),
     })),
-    ...(config ? { config } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -560,82 +482,6 @@ function normalizeUniqueStrings(
     result.push(normalized);
   }
   return result.length > 0 ? result : undefined;
-}
-
-function isPlainObject(
-  value: GatewayVirtualModelJsonValue | undefined,
-): value is { [key: string]: GatewayVirtualModelJsonValue } {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function mergeParamObjects(
-  base: Record<string, GatewayVirtualModelJsonValue> | undefined,
-  override: Record<string, GatewayVirtualModelJsonValue> | undefined,
-): Record<string, GatewayVirtualModelJsonValue> | undefined {
-  if (!base) return override;
-  if (!override) return base;
-
-  const merged: Record<string, GatewayVirtualModelJsonValue> = { ...base };
-  for (const [key, value] of Object.entries(override)) {
-    const existing = merged[key];
-    if (isPlainObject(existing) && isPlainObject(value)) {
-      merged[key] = mergeParamObjects(existing, value) ?? value;
-    } else {
-      merged[key] = value;
-    }
-  }
-  return merged;
-}
-
-function mergeHeaders(
-  base: GatewayVirtualModelHeaderConfig | undefined,
-  override: GatewayVirtualModelHeaderConfig | undefined,
-): GatewayVirtualModelHeaderConfig | undefined {
-  if (!base) return override;
-  if (!override) return base;
-
-  const overrideRemoveSet = new Set(
-    (override.remove ?? []).map((name) => name.toLowerCase()),
-  );
-  const overrideSetKeys = new Set(
-    Object.keys(override.set ?? {}).map((name) => name.toLowerCase()),
-  );
-
-  // Target-level `remove` cancels inherited VM-level `set`, while target-level
-  // `set` cancels inherited VM-level `remove`.
-  const mergedSet: Record<string, string> = {};
-  for (const [name, value] of Object.entries(base.set ?? {})) {
-    const lower = name.toLowerCase();
-    if (!overrideRemoveSet.has(lower)) {
-      mergedSet[lower] = value;
-    }
-  }
-  for (const [name, value] of Object.entries(override.set ?? {})) {
-    mergedSet[name.toLowerCase()] = value;
-  }
-
-  const mergedRemove = mergeUniqueLists(
-    (base.remove ?? []).filter(
-      (name) => !overrideSetKeys.has(name.toLowerCase()),
-    ),
-    override.remove,
-  );
-  const mergedForward = mergeUniqueLists(base.forward, override.forward);
-
-  return {
-    ...(Object.keys(mergedSet).length > 0 ? { set: mergedSet } : {}),
-    ...(mergedRemove ? { remove: mergedRemove } : {}),
-    ...(mergedForward ? { forward: mergedForward } : {}),
-  };
-}
-
-function mergeUniqueLists(
-  base: readonly string[] | undefined,
-  override: readonly string[] | undefined,
-): string[] | undefined {
-  const combined = [...(base ?? []), ...(override ?? [])];
-  if (combined.length === 0) return undefined;
-  return [...new Set(combined)];
 }
 
 function isUniqueConstraintError(error: unknown): boolean {

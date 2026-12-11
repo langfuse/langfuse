@@ -274,75 +274,50 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     }
   });
 
-  it("merges virtual-model defaults with target overrides cleanly", () => {
-    const merged = GatewayVirtualModelService.mergeConfig(
-      {
-        defaultParams: {
-          max_tokens: 4096,
-          output_config: { format: "json", effort: "low" },
-        },
-        overrideParams: { temperature: 0 },
-        dropParams: ["legacy"],
-        timeoutMs: 30_000,
-        ttftTimeoutMs: 6_000,
-        retries: 2,
-        fallbackStatusCodes: [429, 503],
-        headers: {
-          set: {
-            "anthropic-beta": "context-1m-2025-08-07",
-            "x-env": "prod",
-          },
-          remove: ["x-old"],
-          forward: ["x-tenant-id"],
-        },
-      },
-      {
-        defaultParams: { output_config: { effort: "medium" } },
-        dropParams: ["thinking"],
+  it("normalizes target configs and rejects virtual models exceeding the aggregate size cap", async () => {
+    expect(
+      GatewayVirtualModelService.normalizeConfig({
+        dropParams: [" thinking ", "thinking", "output_config"],
         retries: 0,
+        fallbackStatusCodes: [503, 429, 503],
         headers: {
-          set: { "x-old": "re-enabled" },
-          remove: ["anthropic-beta"],
-          forward: ["x-correlation-id"],
+          set: { "Anthropic-Beta": "context-1m-2025-08-07" },
+          remove: [" X-Legacy ", "x-legacy"],
+          forward: ["X-Tenant-Id"],
         },
-      },
-    );
-
-    expect(merged).toEqual({
-      defaultParams: {
-        max_tokens: 4096,
-        output_config: { format: "json", effort: "medium" },
-      },
-      overrideParams: { temperature: 0 },
-      dropParams: ["legacy", "thinking"],
-      timeoutMs: 30_000,
-      ttftTimeoutMs: 6_000,
-      retries: 0,
+      }),
+    ).toEqual({
+      dropParams: ["thinking", "output_config"],
       fallbackStatusCodes: [429, 503],
       headers: {
-        set: {
-          "x-env": "prod",
-          "x-old": "re-enabled",
-        },
-        remove: ["anthropic-beta"],
-        forward: ["x-tenant-id", "x-correlation-id"],
+        set: { "anthropic-beta": "context-1m-2025-08-07" },
+        remove: ["x-legacy"],
+        forward: ["x-tenant-id"],
       },
     });
-  });
 
-  it("rejects saving a virtual model whose combined effective target configs exceed the aggregate size cap", async () => {
     const prisma = {
       gatewayVirtualModel: { count: vi.fn().mockResolvedValue(0) },
       gatewayAiConnection: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as PrismaClient;
 
-    // 14 KB virtual-model defaultParams repeated across 10 targets = ~140 KB > 128 KiB cap.
+    // 10 targets each carrying ~14 KB of defaultParams = ~140 KB > 128 KiB cap.
     const largeValue = "a".repeat(14_000);
     const steps = Array.from({ length: 5 }, () => ({
       strategy: "weighted" as const,
       targets: [
-        { connectionId: "conn-1", model: "gpt-5", weight: 50 },
-        { connectionId: "conn-2", model: "gpt-4.1", weight: 50 },
+        {
+          connectionId: "conn-1",
+          model: "gpt-5",
+          weight: 50,
+          config: { defaultParams: { big: largeValue } },
+        },
+        {
+          connectionId: "conn-2",
+          model: "gpt-4.1",
+          weight: 50,
+          config: { defaultParams: { big: largeValue } },
+        },
       ],
     }));
 
@@ -351,7 +326,6 @@ describe("virtual model schemas, API format compatibility, and access policy pat
         organizationId: "org-1",
         slug: "oversized-config",
         steps,
-        config: { defaultParams: { big: largeValue } },
         session: { user: { id: "user-1" } } as never,
       }),
     ).rejects.toMatchObject({

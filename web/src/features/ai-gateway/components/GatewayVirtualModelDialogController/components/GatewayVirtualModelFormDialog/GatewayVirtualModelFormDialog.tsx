@@ -17,20 +17,15 @@ import {
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
-  type GatewayVirtualModelConfig,
   GatewayVirtualModelSlugSchema,
   type GatewayVirtualModelStep,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
-import { VirtualModelConfigEditor } from "./components/VirtualModelConfigEditor/VirtualModelConfigEditor";
 import {
   VirtualModelStepCard,
   type VirtualModelSelectableOption,
   type VirtualModelStepDraft,
 } from "./components/VirtualModelStepCard/VirtualModelStepCard";
-import {
-  emptyVirtualModelConfigDraft,
-  type VirtualModelConfigDraft,
-} from "./fns/emptyVirtualModelConfigDraft";
+import { emptyVirtualModelConfigDraft } from "./fns/emptyVirtualModelConfigDraft";
 import {
   parseVirtualModelConfigDraft,
   type ParsedVirtualModelConfigDraft,
@@ -56,13 +51,11 @@ const FULL_API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
 export type GatewayVirtualModelFormValues = {
   slug: string;
   steps: GatewayVirtualModelStep[];
-  config?: GatewayVirtualModelConfig;
 };
 
 type FormDraftValues = {
   slug: string;
   steps: VirtualModelStepDraft[];
-  configDraft: VirtualModelConfigDraft;
 };
 
 export type GatewayVirtualModelFormDialogProps = {
@@ -91,7 +84,6 @@ export function GatewayVirtualModelFormDialog({
   const slugValue = form.watch("slug").trim().toLowerCase();
   const displaySlug = slugValue || "coding-v2";
   const watchedSteps = form.watch("steps");
-  const watchedConfigDraft = form.watch("configDraft");
 
   const optionFormatsByKey = useMemo(
     () =>
@@ -107,11 +99,6 @@ export function GatewayVirtualModelFormDialog({
   const { sharedApiFormats, targetApiErrors } = useMemo(
     () => analyzeTargetApiCompatibility(watchedSteps, optionFormatsByKey),
     [watchedSteps, optionFormatsByKey],
-  );
-
-  const parsedVmConfig = useMemo(
-    () => parseVirtualModelConfigDraft(watchedConfigDraft),
-    [watchedConfigDraft],
   );
 
   const parsedTargetConfigs = useMemo(
@@ -130,14 +117,10 @@ export function GatewayVirtualModelFormDialog({
     slug: slugValue,
     steps: watchedSteps,
     hasIncompatibleApiFormats,
-    parsedVmConfig,
     parsedTargetConfigs,
   });
 
   const handleFormSubmit = form.handleSubmit((draftValues) => {
-    const vmParsed = parseVirtualModelConfigDraft(draftValues.configDraft);
-    if (vmParsed.hasErrors) return;
-
     const steps: GatewayVirtualModelStep[] = [];
     for (const step of draftValues.steps) {
       const targets: GatewayVirtualModelStep["targets"] = [];
@@ -157,7 +140,6 @@ export function GatewayVirtualModelFormDialog({
     onSubmit({
       slug: draftValues.slug.trim().toLowerCase(),
       steps,
-      ...(vmParsed.config ? { config: vmParsed.config } : {}),
     });
   });
 
@@ -325,21 +307,6 @@ export function GatewayVirtualModelFormDialog({
             }}
           />
 
-          <Controller
-            control={form.control}
-            name="configDraft"
-            render={({ field }) => (
-              <VirtualModelConfigEditor
-                title="Request configuration"
-                description="Defaults for parameters, timeouts, retries, and headers applied to every target unless overridden."
-                draft={field.value}
-                errors={parsedVmConfig.errors}
-                configuredCount={parsedVmConfig.configuredCount}
-                onChange={field.onChange}
-              />
-            )}
-          />
-
           {errorMessage ? (
             <Banner variant="error">{errorMessage}</Banner>
           ) : null}
@@ -401,7 +368,6 @@ function toFormDraftValues(
         configDraft: toVirtualModelConfigDraft(target.config),
       })),
     })),
-    configDraft: toVirtualModelConfigDraft(values.config),
   };
 }
 
@@ -458,7 +424,6 @@ function getSubmitDisabledReason(params: {
   slug: string;
   steps: readonly VirtualModelStepDraft[];
   hasIncompatibleApiFormats: boolean;
-  parsedVmConfig: ParsedVirtualModelConfigDraft;
   parsedTargetConfigs: readonly (readonly ParsedVirtualModelConfigDraft[])[];
 }): string | undefined {
   if (!params.slug) {
@@ -493,12 +458,9 @@ function getSubmitDisabledReason(params: {
     const targetStates = params.parsedTargetConfigs[stepIndex] ?? [];
     for (const targetState of targetStates) {
       if (targetState.hasErrors) {
-        return `Fix invalid target overrides in ${stepLabel}`;
+        return `Fix invalid request configuration in ${stepLabel}`;
       }
     }
-  }
-  if (params.parsedVmConfig.hasErrors) {
-    return "Fix invalid fields in Request configuration";
   }
   if (params.hasIncompatibleApiFormats) {
     return "All selected models must share a common API format";

@@ -692,7 +692,6 @@ model GatewayVirtualModel {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   slug           String
   steps          Json         @default("[]") @db.JsonB
-  config         Json?        @db.JsonB
   createdBy      String?      @map("created_by")
   createdByUser  User?        @relation("GatewayVirtualModelCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
   createdAt      DateTime     @default(now()) @map("created_at")

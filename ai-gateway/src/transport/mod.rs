@@ -35,26 +35,27 @@ pub enum ProviderError {
     Transport,
 }
 
+fn is_hop_by_hop(source: &HeaderMap, name: &str) -> bool {
+    source.get_all(header::CONNECTION).iter().any(|value| {
+        value.to_str().map_or(true, |value| {
+            value
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case(name))
+        })
+    })
+}
+
 // An allowlist prevents gateway credentials, tenant routing overrides and cookies
 // from crossing the boundary. Headers nominated by `Connection` are never end-to-end.
 // Prefixes admit a provider's own evolving header family without naming each member.
 fn selected_headers(source: &HeaderMap, allowed: &[&str], prefixes: &[&str]) -> HeaderMap {
-    let hop_by_hop = |name: &str| {
-        source.get_all(header::CONNECTION).iter().any(|value| {
-            value.to_str().map_or(true, |value| {
-                value
-                    .split(',')
-                    .any(|token| token.trim().eq_ignore_ascii_case(name))
-            })
-        })
-    };
     let mut selected = HeaderMap::new();
     for (name, value) in source {
         let admitted = allowed.contains(&name.as_str())
             || prefixes
                 .iter()
                 .any(|prefix| name.as_str().starts_with(prefix));
-        if admitted && !hop_by_hop(name.as_str()) {
+        if admitted && !is_hop_by_hop(source, name.as_str()) {
             selected.append(name.clone(), value.clone());
         }
     }
@@ -92,15 +93,6 @@ pub(crate) fn forward_allowlisted_headers(
     if allowlist.is_empty() {
         return;
     }
-    let hop_by_hop = |name: &str| {
-        source.get_all(header::CONNECTION).iter().any(|value| {
-            value.to_str().map_or(true, |value| {
-                value
-                    .split(',')
-                    .any(|token| token.trim().eq_ignore_ascii_case(name))
-            })
-        })
-    };
     for (name, value) in source {
         let lower = name.as_str();
         let allowed = allowlist
@@ -108,7 +100,7 @@ pub(crate) fn forward_allowlisted_headers(
             .any(|candidate| candidate.eq_ignore_ascii_case(lower));
         if allowed
             && crate::resolution::valid_virtual_model_header_name(lower)
-            && !hop_by_hop(lower)
+            && !is_hop_by_hop(source, lower)
         {
             dest.append(name.clone(), value.clone());
         }

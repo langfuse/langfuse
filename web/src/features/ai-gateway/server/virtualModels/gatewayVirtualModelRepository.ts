@@ -13,7 +13,6 @@ const virtualModelSelect = {
   organizationId: true,
   slug: true,
   steps: true,
-  config: true,
   createdBy: true,
   createdAt: true,
   updatedAt: true,
@@ -89,7 +88,6 @@ export class GatewayVirtualModelRepository {
     organizationId: string;
     slug: string;
     steps: Prisma.InputJsonValue;
-    config?: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
     createdBy: string | null;
   }): Promise<GatewayVirtualModelRecord> {
     return this.db.gatewayVirtualModel.create({
@@ -97,7 +95,6 @@ export class GatewayVirtualModelRepository {
         organizationId: params.organizationId,
         slug: params.slug,
         steps: params.steps,
-        ...(params.config !== undefined ? { config: params.config } : {}),
         createdBy: params.createdBy,
       },
       select: virtualModelSelect,
@@ -108,14 +105,12 @@ export class GatewayVirtualModelRepository {
     id: string;
     slug: string;
     steps: Prisma.InputJsonValue;
-    config?: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
   }): Promise<GatewayVirtualModelRecord> {
     return this.db.gatewayVirtualModel.update({
       where: { id: params.id },
       data: {
         slug: params.slug,
         steps: params.steps,
-        ...(params.config !== undefined ? { config: params.config } : {}),
       },
       select: virtualModelSelect,
     });

@@ -1,4 +1,4 @@
-import { type ChangeEvent, useId, useState } from "react";
+import { type ChangeEvent, type ReactNode, useId, useState } from "react";
 import { Plus, Trash2 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -24,6 +24,7 @@ import type {
 import type { VirtualModelConfigDraftErrors } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/parseVirtualModelConfigDraft";
 
 type ConfigTabValue = "parameters" | "reliability" | "headers";
+type TextDraftField = Exclude<keyof VirtualModelConfigDraft, "setHeaders">;
 
 export type VirtualModelConfigEditorProps = {
   title: string;
@@ -72,10 +73,7 @@ export function VirtualModelConfigEditor({
     }
   };
 
-  const handleFieldChange = (
-    field: Exclude<keyof VirtualModelConfigDraft, "setHeaders">,
-    value: string,
-  ) => {
+  const handleFieldChange = (field: TextDraftField, value: string) => {
     onChange({ ...draft, [field]: value });
   };
 
@@ -86,26 +84,24 @@ export function VirtualModelConfigEditor({
   return (
     <Card>
       <div className="flex flex-col gap-2 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <ExpandToggle
-              expanded={isExpanded}
-              onExpandedChange={setIsExpanded}
-              label={title}
-              expandedLabel={title}
-              variant="icon"
-              iconPosition="left"
-              size="sm"
-              emphasis="strong"
-              controls={controlsId}
-            />
-            {configuredCount > 0 ? (
-              <Badge color="filled" size="sm" text={`${configuredCount} set`} />
-            ) : null}
-            {hasAnyError ? (
-              <Badge color="error" size="sm" text="Invalid" />
-            ) : null}
-          </div>
+        <div className="flex items-center gap-2">
+          <ExpandToggle
+            expanded={isExpanded}
+            onExpandedChange={setIsExpanded}
+            label={title}
+            expandedLabel={title}
+            variant="icon"
+            iconPosition="left"
+            size="sm"
+            emphasis="strong"
+            controls={controlsId}
+          />
+          {configuredCount > 0 ? (
+            <Badge color="filled" size="sm" text={`${configuredCount} set`} />
+          ) : null}
+          {hasAnyError ? (
+            <Badge color="error" size="sm" text="Invalid" />
+          ) : null}
         </div>
 
         {isExpanded ? (
@@ -164,10 +160,28 @@ export function VirtualModelConfigEditor({
   );
 }
 
-type FieldChangeHandler = (
-  field: Exclude<keyof VirtualModelConfigDraft, "setHeaders">,
-  value: string,
-) => void;
+function ConfigField({
+  label,
+  description,
+  error,
+  children,
+}: {
+  label: string;
+  description?: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-foreground text-xs font-bold">{label}</span>
+      {description ? (
+        <span className="text-muted-foreground text-xs">{description}</span>
+      ) : null}
+      {children}
+      {error ? <FormError message={error} /> : null}
+    </div>
+  );
+}
 
 function ParametersTabPanel({
   draft,
@@ -176,7 +190,7 @@ function ParametersTabPanel({
 }: {
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
-  onFieldChange: FieldChangeHandler;
+  onFieldChange: (field: TextDraftField, value: string) => void;
 }) {
   const handleDefaultParamsChange = (
     event: ChangeEvent<HTMLTextAreaElement>,
@@ -196,51 +210,37 @@ function ParametersTabPanel({
 
   return (
     <div className="flex flex-col gap-3 pt-3">
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Default parameters (JSON)
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Applied when omitted by the caller. Reserved keys (model, stream) are
-          blocked.
-        </span>
+      <ConfigField
+        label="Default parameters (JSON)"
+        description="Applied when omitted by the caller. Reserved keys (model, stream) are blocked."
+        error={errors.defaultParams}
+      >
         <Textarea
           aria-label="Default parameters JSON"
           placeholder='{"max_tokens": 4096}'
           value={draft.defaultParamsText}
           onChange={handleDefaultParamsChange}
         />
-        {errors.defaultParams ? (
-          <FormError message={errors.defaultParams} />
-        ) : null}
-      </div>
+      </ConfigField>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Override parameters (JSON)
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Always replaces caller values. Nested JSON objects merge cleanly.
-        </span>
+      <ConfigField
+        label="Override parameters (JSON)"
+        description="Always replaces caller values. Nested JSON objects merge cleanly."
+        error={errors.overrideParams}
+      >
         <Textarea
           aria-label="Override parameters JSON"
           placeholder='{"temperature": 0, "output_config": {"effort": "medium"}}'
           value={draft.overrideParamsText}
           onChange={handleOverrideParamsChange}
         />
-        {errors.overrideParams ? (
-          <FormError message={errors.overrideParams} />
-        ) : null}
-      </div>
+      </ConfigField>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Drop parameters
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Comma-separated fields or nested paths to remove after defaults and
-          overrides.
-        </span>
+      <ConfigField
+        label="Drop parameters"
+        description="Comma-separated fields or nested paths to remove after defaults and overrides."
+        error={errors.dropParams}
+      >
         <Input
           aria-label="Drop parameters"
           placeholder="thinking, output_config, tools[*].function.strict"
@@ -248,8 +248,7 @@ function ParametersTabPanel({
           error={Boolean(errors.dropParams)}
           onChange={handleDropParamsChange}
         />
-        {errors.dropParams ? <FormError message={errors.dropParams} /> : null}
-      </div>
+      </ConfigField>
     </div>
   );
 }
@@ -261,7 +260,7 @@ function ReliabilityTabPanel({
 }: {
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
-  onFieldChange: FieldChangeHandler;
+  onFieldChange: (field: TextDraftField, value: string) => void;
 }) {
   const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
     onFieldChange("timeoutMsText", event.target.value);
@@ -284,10 +283,7 @@ function ReliabilityTabPanel({
   return (
     <div className="flex flex-col gap-3 pt-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-foreground text-xs font-bold">
-            Request timeout (ms)
-          </span>
+        <ConfigField label="Request timeout (ms)" error={errors.timeoutMs}>
           <Input
             type="number"
             inputMode="numeric"
@@ -299,13 +295,12 @@ function ReliabilityTabPanel({
             error={Boolean(errors.timeoutMs)}
             onChange={handleTimeoutChange}
           />
-          {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
-        </div>
+        </ConfigField>
 
-        <div className="flex flex-col gap-1">
-          <span className="text-foreground text-xs font-bold">
-            First-token timeout (ms)
-          </span>
+        <ConfigField
+          label="First-token timeout (ms)"
+          error={errors.ttftTimeoutMs}
+        >
           <Input
             type="number"
             inputMode="numeric"
@@ -317,15 +312,9 @@ function ReliabilityTabPanel({
             error={Boolean(errors.ttftTimeoutMs)}
             onChange={handleTtftTimeoutChange}
           />
-          {errors.ttftTimeoutMs ? (
-            <FormError message={errors.ttftTimeoutMs} />
-          ) : null}
-        </div>
+        </ConfigField>
 
-        <div className="flex flex-col gap-1">
-          <span className="text-foreground text-xs font-bold">
-            Same-target retries
-          </span>
+        <ConfigField label="Same-target retries" error={errors.retries}>
           <Input
             type="number"
             inputMode="numeric"
@@ -337,8 +326,7 @@ function ReliabilityTabPanel({
             error={Boolean(errors.retries)}
             onChange={handleRetriesChange}
           />
-          {errors.retries ? <FormError message={errors.retries} /> : null}
-        </div>
+        </ConfigField>
       </div>
 
       <p className="text-muted-foreground text-xs">
@@ -347,14 +335,11 @@ function ReliabilityTabPanel({
         Retry-After up to 5s.
       </p>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Fallback status codes
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Comma-separated HTTP status codes (400–599) that trigger retry or
-          fallback. Leave blank for defaults (401, 402, 403, 408, 429, 5xx).
-        </span>
+      <ConfigField
+        label="Fallback status codes"
+        description="Comma-separated HTTP status codes (400–599) that trigger retry or fallback. Leave blank for defaults (401, 402, 403, 408, 429, 5xx)."
+        error={errors.fallbackStatusCodes}
+      >
         <Input
           aria-label="Fallback status codes"
           placeholder="408, 429, 500, 502, 503, 529"
@@ -362,10 +347,7 @@ function ReliabilityTabPanel({
           error={Boolean(errors.fallbackStatusCodes)}
           onChange={handleFallbackStatusCodesChange}
         />
-        {errors.fallbackStatusCodes ? (
-          <FormError message={errors.fallbackStatusCodes} />
-        ) : null}
-      </div>
+      </ConfigField>
     </div>
   );
 }
@@ -378,7 +360,7 @@ function HeadersTabPanel({
 }: {
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
-  onFieldChange: FieldChangeHandler;
+  onFieldChange: (field: TextDraftField, value: string) => void;
   onSetHeadersChange: (nextRows: VirtualModelHeaderDraftRow[]) => void;
 }) {
   const canAddHeader =
@@ -427,38 +409,36 @@ function HeadersTabPanel({
         credentials, framing headers, and Langfuse control headers are blocked.
       </p>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-foreground text-xs font-bold">Set headers</span>
-        {draft.setHeaders.map((row) => (
-          <HeaderOverrideRow
-            key={row.id}
-            row={row}
-            onUpdate={handleUpdateHeader}
-            onRemove={handleRemoveHeaderRow}
-          />
-        ))}
-        {canAddHeader ? (
-          <div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              icon={Plus}
-              text="Add header"
-              onClick={handleAddHeader}
+      <ConfigField label="Set headers" error={errors.setHeaders}>
+        <div className="flex flex-col gap-2">
+          {draft.setHeaders.map((row) => (
+            <HeaderOverrideRow
+              key={row.id}
+              row={row}
+              onUpdate={handleUpdateHeader}
+              onRemove={handleRemoveHeaderRow}
             />
-          </div>
-        ) : null}
-        {errors.setHeaders ? <FormError message={errors.setHeaders} /> : null}
-      </div>
+          ))}
+          {canAddHeader ? (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={Plus}
+                text="Add header"
+                onClick={handleAddHeader}
+              />
+            </div>
+          ) : null}
+        </div>
+      </ConfigField>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Remove headers
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Comma-separated headers to strip before signing and sending upstream.
-        </span>
+      <ConfigField
+        label="Remove headers"
+        description="Comma-separated headers to strip before signing and sending upstream."
+        error={errors.removeHeaders}
+      >
         <Input
           aria-label="Remove headers"
           placeholder="anthropic-beta"
@@ -466,19 +446,13 @@ function HeadersTabPanel({
           error={Boolean(errors.removeHeaders)}
           onChange={handleRemoveHeadersTextChange}
         />
-        {errors.removeHeaders ? (
-          <FormError message={errors.removeHeaders} />
-        ) : null}
-      </div>
+      </ConfigField>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-foreground text-xs font-bold">
-          Forward caller headers
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Comma-separated allowlist of additional caller headers to forward
-          upstream.
-        </span>
+      <ConfigField
+        label="Forward caller headers"
+        description="Comma-separated allowlist of additional caller headers to forward upstream."
+        error={errors.forwardHeaders}
+      >
         <Input
           aria-label="Forward caller headers"
           placeholder="x-tenant-id, x-correlation-id"
@@ -486,10 +460,7 @@ function HeadersTabPanel({
           error={Boolean(errors.forwardHeaders)}
           onChange={handleForwardHeadersTextChange}
         />
-        {errors.forwardHeaders ? (
-          <FormError message={errors.forwardHeaders} />
-        ) : null}
-      </div>
+      </ConfigField>
     </div>
   );
 }

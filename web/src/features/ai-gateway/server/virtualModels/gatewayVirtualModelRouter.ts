@@ -7,7 +7,6 @@ import {
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import {
-  GatewayVirtualModelConfigSchema,
   GatewayVirtualModelSlugSchema,
   GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -50,7 +49,6 @@ export const gatewayVirtualModelRouter = createTRPCRouter({
       organizationInput.extend({
         slug: GatewayVirtualModelSlugSchema,
         steps: GatewayVirtualModelStepsSchema,
-        config: GatewayVirtualModelConfigSchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -59,7 +57,6 @@ export const gatewayVirtualModelRouter = createTRPCRouter({
         organizationId: input.orgId,
         slug: input.slug,
         steps: input.steps,
-        config: input.config,
         session: ctx.session,
       });
     }),
@@ -69,7 +66,6 @@ export const gatewayVirtualModelRouter = createTRPCRouter({
       virtualModelIdInput.extend({
         slug: GatewayVirtualModelSlugSchema,
         steps: GatewayVirtualModelStepsSchema,
-        config: GatewayVirtualModelConfigSchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -79,7 +75,6 @@ export const gatewayVirtualModelRouter = createTRPCRouter({
         id: input.id,
         slug: input.slug,
         steps: input.steps,
-        config: input.config,
         session: ctx.session,
       });
     }),

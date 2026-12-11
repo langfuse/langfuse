@@ -419,8 +419,8 @@ function VirtualModelTargetRow({
       </div>
       {targetError ? <FormError message={targetError} /> : null}
       <VirtualModelConfigEditor
-        title="Target overrides"
-        description="Overrides virtual model defaults for this specific model target."
+        title="Request configuration"
+        description="Parameters, timeouts, retries, and headers for this target."
         draft={target.configDraft}
         errors={configState?.errors ?? {}}
         configuredCount={configState?.configuredCount ?? 0}

@@ -1,4 +1,3 @@
-import { getVirtualModelHeaderError } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelHeaderError";
 import {
   type GatewayVirtualModelConfig,
   GatewayVirtualModelConfigSchema,
@@ -160,25 +159,19 @@ function parseSetHeaders(
   );
   if (nonEmpty.length === 0) return undefined;
 
+  // Catch case-insensitive duplicates before mapping into a plain object;
+  // GatewayVirtualModelConfigSchema validates header name/value rules.
   const result: Record<string, string> = {};
   const seen = new Set<string>();
   for (const row of nonEmpty) {
     const trimmedName = row.name.trim();
-    const error = getVirtualModelHeaderError({
-      name: trimmedName,
-      value: row.value,
-    });
-    if (error) {
-      errors.setHeaders = error;
-      return undefined;
-    }
     const lower = trimmedName.toLowerCase();
-    if (seen.has(lower)) {
+    if (trimmedName && seen.has(lower)) {
       errors.setHeaders = `Duplicate header name: ${trimmedName}`;
       return undefined;
     }
-    seen.add(lower);
-    result[lower] = row.value;
+    if (trimmedName) seen.add(lower);
+    result[trimmedName] = row.value;
   }
   return result;
 }

@@ -4,15 +4,10 @@
 //! on the zero-copy `[prefix, model, suffix]` forwarding path. Top-level JSON members
 //! not touched by any edit remain unparsed `RawValue` slices so large conversation
 //! histories (`messages`, `input`) are never materialized as `serde_json::Value` trees.
-use std::fmt;
-
 use axum::body::Bytes;
-use serde::{
-    Deserialize, Deserializer,
-    de::{MapAccess, Visitor},
-};
 use serde_json::{Map, Value, value::RawValue};
 
+use super::chat_completions::{Members, object_bytes};
 use crate::{resolution::TargetRequestConfig, transport::ProviderError};
 
 const RESERVED_PARAM_KEYS: &[&str] = &["model", "stream"];
@@ -50,7 +45,7 @@ pub(super) fn apply_param_edits(
         apply_drop_path(&mut members, path)?;
     }
 
-    let serialized = serialize_object(&members, body.len())?;
+    let serialized = object_bytes(&members, body.len()).ok_or(ProviderError::Configuration)?;
     Ok(Bytes::from(serialized))
 }
 
@@ -290,47 +285,6 @@ fn merge_overrides_into_value(target: &mut Value, override_value: &Value) {
                 target_map.insert(key.clone(), value.clone());
             }
         }
-    }
-}
-
-fn serialize_object(
-    members: &[(String, Box<RawValue>)],
-    capacity: usize,
-) -> Result<Vec<u8>, ProviderError> {
-    let mut bytes = Vec::with_capacity(capacity);
-    bytes.push(b'{');
-    for (index, (key, raw)) in members.iter().enumerate() {
-        if index > 0 {
-            bytes.push(b',');
-        }
-        serde_json::to_writer(&mut bytes, key).map_err(|_| ProviderError::Configuration)?;
-        bytes.push(b':');
-        bytes.extend_from_slice(raw.get().as_bytes());
-    }
-    bytes.push(b'}');
-    Ok(bytes)
-}
-
-/// A top-level JSON object in source order, with each value left unparsed.
-struct Members(Vec<(String, Box<RawValue>)>);
-
-impl<'de> Deserialize<'de> for Members {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MembersVisitor;
-        impl<'de> Visitor<'de> for MembersVisitor {
-            type Value = Members;
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a JSON object")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Members, A::Error> {
-                let mut members = Vec::with_capacity(map.size_hint().unwrap_or(0));
-                while let Some(member) = map.next_entry()? {
-                    members.push(member);
-                }
-                Ok(Members(members))
-            }
-        }
-        deserializer.deserialize_map(MembersVisitor)
     }
 }
 

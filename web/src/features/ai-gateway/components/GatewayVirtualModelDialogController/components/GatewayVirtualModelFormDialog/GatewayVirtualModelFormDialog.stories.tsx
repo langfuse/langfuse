@@ -172,17 +172,6 @@ export const WithRequestConfiguration = meta.story({
     mode: "edit",
     initialValues: {
       slug: "coding-agent",
-      config: {
-        defaultParams: { max_tokens: 8192 },
-        timeoutMs: 30000,
-        ttftTimeoutMs: 6000,
-        retries: 1,
-        fallbackStatusCodes: [408, 429, 500, 502, 503],
-        headers: {
-          set: { "anthropic-beta": "context-1m-2025-08-07" },
-          forward: ["x-tenant-id"],
-        },
-      },
       steps: [
         {
           strategy: "weighted",
@@ -192,7 +181,16 @@ export const WithRequestConfiguration = meta.story({
               model: "claude-sonnet-4-5",
               weight: 100,
               config: {
+                defaultParams: { max_tokens: 8192 },
                 overrideParams: { output_config: { effort: "medium" } },
+                timeoutMs: 30000,
+                ttftTimeoutMs: 6000,
+                retries: 1,
+                fallbackStatusCodes: [408, 429, 500, 502, 503],
+                headers: {
+                  set: { "anthropic-beta": "context-1m-2025-08-07" },
+                  forward: ["x-tenant-id"],
+                },
               },
             },
           ],

@@ -132,7 +132,6 @@ export class GatewayResolveRepository {
         id: true,
         slug: true,
         steps: true,
-        config: true,
       },
     });
   }
@@ -149,7 +148,6 @@ export class GatewayResolveRepository {
         id: true,
         slug: true,
         steps: true,
-        config: true,
       },
     });
   }

@@ -14,8 +14,7 @@ const meta = preview.meta({
 export const CollapsedEmpty = meta.story({
   args: {
     title: "Request configuration",
-    description:
-      "Default parameters, timeouts, retries, and headers applied to every target unless overridden.",
+    description: "Parameters, timeouts, retries, and headers for this target.",
     draft: emptyVirtualModelConfigDraft(),
     errors: {},
     configuredCount: 0,
@@ -26,8 +25,7 @@ export const CollapsedEmpty = meta.story({
 export const ExpandedWithValues = meta.story({
   args: {
     title: "Request configuration",
-    description:
-      "Default parameters, timeouts, retries, and headers applied to every target unless overridden.",
+    description: "Parameters, timeouts, retries, and headers for this target.",
     draft: {
       defaultParamsText: JSON.stringify({ max_tokens: 8192 }, null, 2),
       overrideParamsText: JSON.stringify(

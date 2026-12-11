@@ -55,7 +55,6 @@ const CachedVirtualModelSchema = z.object({
   id: z.string(),
   slug: z.string(),
   steps: z.array(CachedVirtualModelStepSchema),
-  config: GatewayVirtualModelConfigSchema.optional(),
 });
 export type CachedVirtualModel = z.infer<typeof CachedVirtualModelSchema>;
 

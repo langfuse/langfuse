@@ -413,54 +413,41 @@ export type GatewayResolveTargetRequestConfig = z.infer<
   typeof GatewayResolveTargetRequestConfigSchema
 >;
 
-const GatewayResolveStepsSchema = z
-  .array(
-    z
-      .object({
-        strategy: GatewayVirtualModelStepStrategySchema,
-        targets: z
-          .array(
-            z
-              .object({
-                connection: GatewayResolveConnectionSchema,
-                pricing: GatewayResolvePricingSchema,
-                weight: z.number().int().min(1),
-              })
-              .strict(),
-          )
-          .min(1)
-          .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
-      })
-      .strict(),
-  )
-  .min(1)
-  .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
+const GatewayResolveTargetSchema = z
+  .object({
+    connection: GatewayResolveConnectionSchema,
+    pricing: GatewayResolvePricingSchema,
+    weight: z.number().int().min(1),
+  })
+  .strict();
+
+function createResolveStepsSchema<T extends z.ZodType>(targetSchema: T) {
+  return z
+    .array(
+      z
+        .object({
+          strategy: GatewayVirtualModelStepStrategySchema,
+          targets: z
+            .array(targetSchema)
+            .min(1)
+            .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
+        })
+        .strict(),
+    )
+    .min(1)
+    .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
+}
+
+const GatewayResolveStepsSchema = createResolveStepsSchema(
+  GatewayResolveTargetSchema,
+);
 export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
 
-const GatewayResolveStepsV3Schema = z
-  .array(
-    z
-      .object({
-        strategy: GatewayVirtualModelStepStrategySchema,
-        targets: z
-          .array(
-            z
-              .object({
-                connection: GatewayResolveConnectionSchema,
-                pricing: GatewayResolvePricingSchema,
-                weight: z.number().int().min(1),
-                request_config:
-                  GatewayResolveTargetRequestConfigSchema.optional(),
-              })
-              .strict(),
-          )
-          .min(1)
-          .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
-      })
-      .strict(),
-  )
-  .min(1)
-  .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
+const GatewayResolveStepsV3Schema = createResolveStepsSchema(
+  GatewayResolveTargetSchema.extend({
+    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
+  }).strict(),
+);
 export type GatewayResolveStepsV3 = z.infer<typeof GatewayResolveStepsV3Schema>;
 
 const gatewayResolveResponseBaseFields = {

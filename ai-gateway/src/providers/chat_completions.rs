@@ -87,7 +87,10 @@ pub(super) fn stream_usage_edit(
     Some((range, replacement))
 }
 
-fn object_bytes(members: &[(String, Box<RawValue>)], capacity: usize) -> Option<Vec<u8>> {
+pub(super) fn object_bytes(
+    members: &[(String, Box<RawValue>)],
+    capacity: usize,
+) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(capacity);
     bytes.push(b'{');
     for (index, (key, raw)) in members.iter().enumerate() {
@@ -114,7 +117,7 @@ fn member<'a>(members: &'a [(String, Box<RawValue>)], name: &str) -> Option<&'a 
 }
 
 /// A top-level JSON object in source order, with each value left unparsed.
-struct Members(Vec<(String, Box<RawValue>)>);
+pub(super) struct Members(pub(super) Vec<(String, Box<RawValue>)>);
 
 impl<'de> Deserialize<'de> for Members {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

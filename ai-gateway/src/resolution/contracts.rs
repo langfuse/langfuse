@@ -332,31 +332,18 @@ const RESERVED_EXTRA_HEADERS: &[&str] = &[
     "x-api-key",
 ];
 
-/// Headers that virtual-model header overrides (`set`/`remove`) and caller
-/// header forwarding (`forward`) must never touch: auth, provider credentials,
-/// HTTP framing, cookies, cloud metadata, and Langfuse control headers.
-const FORBIDDEN_VIRTUAL_MODEL_HEADERS: &[&str] = &[
-    "accept-encoding",
+/// Additional headers (beyond `RESERVED_EXTRA_HEADERS`) that virtual-model
+/// header overrides (`set`/`remove`) and caller forwarding (`forward`) must
+/// never touch: provider credentials, body framing, cookies, and cloud metadata.
+const VIRTUAL_MODEL_EXTRA_FORBIDDEN_HEADERS: &[&str] = &[
     "api-key",
-    "authorization",
-    "connection",
     "content-encoding",
-    "content-length",
     "content-type",
     "cookie",
     "forwarded",
-    "host",
-    "keep-alive",
     "metadata",
     "metadata-flavor",
-    "proxy-authorization",
-    "proxy-connection",
     "set-cookie",
-    "te", // codespell:ignore
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-    "x-api-key",
     "x-goog-api-key",
 ];
 
@@ -396,7 +383,8 @@ pub(crate) fn valid_virtual_model_header_name(name: &str) -> bool {
     }
     axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|parsed| {
         let lower = parsed.as_str();
-        !FORBIDDEN_VIRTUAL_MODEL_HEADERS.contains(&lower)
+        !RESERVED_EXTRA_HEADERS.contains(&lower)
+            && !VIRTUAL_MODEL_EXTRA_FORBIDDEN_HEADERS.contains(&lower)
             && !FORBIDDEN_VIRTUAL_MODEL_HEADER_PREFIXES
                 .iter()
                 .any(|prefix| lower.starts_with(prefix))
