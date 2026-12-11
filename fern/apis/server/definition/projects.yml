@@ -93,6 +93,9 @@ service:
             expiresAt:
               type: optional<nullable<datetime>>
               docs: Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
+            role:
+              type: optional<nullable<string>>
+              docs: Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
             publicKey:
               type: optional<string>
               docs: Optional predefined public key. Must start with 'pk-lf-'. If provided, secretKey must also be provided.
@@ -168,6 +171,9 @@ types:
         docs: Deprecated alias for name. Contains the same value as name.
       publicKey: string
       displaySecretKey: string
+      role:
+        type: optional<nullable<string>>
+        docs: Permission set assigned to the API key, such as APPLICATION or LEGACY_PROJECT_API_KEY. Null if the key does not have exactly one permission set.
 
   ApiKeyResponse:
     docs: Response for API key creation
@@ -189,6 +195,9 @@ types:
           status: deprecated
           message: Use name instead.
         docs: Deprecated alias for name. Contains the same value as name.
+      role:
+        type: optional<string>
+        docs: Permission set assigned to the API key. LEGACY_PROJECT_API_KEY if no role was requested.
 
   ApiKeyDeletionResponse:
     docs: Response for API key deletion
