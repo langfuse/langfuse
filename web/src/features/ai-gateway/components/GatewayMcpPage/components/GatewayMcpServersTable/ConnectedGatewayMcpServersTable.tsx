@@ -69,7 +69,7 @@ export function ConnectedGatewayMcpServersTable({
         id: row.id,
       });
       table.clampPageAfterDelete(1);
-      await invalidateMcpServers(row.id);
+      await invalidateMcpServers({ deletedServerId: row.id });
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-mcp-servers");
       throw error;

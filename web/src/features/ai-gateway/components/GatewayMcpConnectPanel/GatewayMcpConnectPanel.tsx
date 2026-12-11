@@ -115,6 +115,7 @@ export function GatewayMcpConnectPanel({
           keyName={keyName}
           canCreateKey={canCreateKey}
           createdKey={createdKey}
+          snippetUsesCreatedKey={snippetHasPlaceholder}
           isCreatingKey={isCreatingKey}
           createKeyError={createKeyError}
           manageApiKeysHref={manageApiKeysHref}
@@ -194,6 +195,7 @@ function GatewayKeySection({
   keyName,
   canCreateKey,
   createdKey,
+  snippetUsesCreatedKey,
   isCreatingKey,
   createKeyError,
   manageApiKeysHref,
@@ -204,6 +206,7 @@ function GatewayKeySection({
   keyName: string;
   canCreateKey: boolean;
   createdKey: { name: string; secretKey: string } | null;
+  snippetUsesCreatedKey: boolean;
   isCreatingKey: boolean;
   createKeyError: string | null;
   manageApiKeysHref: string;
@@ -224,7 +227,9 @@ function GatewayKeySection({
         </div>
         <MaskedGatewayKey secretKey={createdKey.secretKey} />
         <p className="text-muted-foreground text-xs">
-          The snippet below already uses it.{" "}
+          {snippetUsesCreatedKey
+            ? "The snippet below already uses it. "
+            : "Export it as LANGFUSE_GATEWAY_KEY in your shell before starting your client. "}
           <Link
             href={manageApiKeysHref}
             className="text-foreground font-bold hover:underline"

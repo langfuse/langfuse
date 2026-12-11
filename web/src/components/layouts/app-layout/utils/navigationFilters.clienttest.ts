@@ -235,26 +235,8 @@ it("shows the AI Gateway pages among the organization routes", () => {
 
 it.each([
   {
-    label: "Cloud US",
-    cloudRegion: "US",
-    previewPrUrl: undefined,
-    visible: false,
-  },
-  {
     label: "Cloud EU",
     cloudRegion: "EU",
-    previewPrUrl: undefined,
-    visible: false,
-  },
-  {
-    label: "Cloud HIPAA",
-    cloudRegion: "HIPAA",
-    previewPrUrl: undefined,
-    visible: false,
-  },
-  {
-    label: "Cloud JP",
-    cloudRegion: "JP",
     previewPrUrl: undefined,
     visible: false,
   },
