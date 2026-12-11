@@ -508,11 +508,20 @@ pub(crate) fn extract_response_outcome(
     include_content: bool,
 ) -> (bool, Option<String>, Option<Value>) {
     if let Some(error) = value.get_mut("error") {
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .or_else(|| Some("JSON-RPC error".to_owned()));
+        let message = if include_content {
+            error
+                .get("message")
+                .and_then(Value::as_str)
+                .map(|text| text.chars().take(512).collect::<String>())
+                .filter(|text| !text.is_empty())
+                .or_else(|| Some("JSON-RPC error".to_owned()))
+        } else {
+            let code = error.get("code").and_then(Value::as_i64);
+            Some(match code {
+                Some(code) => format!("JSON-RPC error ({code})"),
+                None => "JSON-RPC error".to_owned(),
+            })
+        };
         let output = include_content.then(|| error.take());
         return (true, message, output);
     }

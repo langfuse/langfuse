@@ -38,6 +38,7 @@ import {
   AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../features/ai-gateway/constants";
 import { compileClickhouseQuery } from "../query-ast/compile";
@@ -4736,8 +4737,9 @@ export const getGatewayGuardrailFlaggedTimeSeriesFromEvents = async (params: {
 
 /**
  * Bucketed count of MCP gateway calls over `[fromTimestamp, toTimestamp]`,
- * gap-filled in ClickHouse via `WITH FILL`. Filters `events_core` using
- * `idx_metadata_names` on `langfuse.gateway.mcp.server.id`.
+ * gap-filled in ClickHouse via `WITH FILL`. Reads `events_core` via
+ * `idx_metadata_names` (`langfuse.gateway.mcp.servers.<id>`) without touching
+ * `metadata_values` or `events_full`.
  */
 export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
   projectId: string;
@@ -4759,39 +4761,37 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
   });
 
   if (params.groupByServer && params.serverIds !== undefined) {
-    const serverIds = params.serverIds;
+    const keyToServerId = new Map(
+      params.serverIds.map((id) => [
+        `${AI_GATEWAY_MCP_SERVER_METADATA_PREFIX}${id}`,
+        id,
+      ]),
+    );
+    const serverKeys = [...keyToServerId.keys()];
+
     const builder = getClickhouseKysely()
       .selectFrom("events as e")
+      .$call(
+        arrayJoin((eb) => ({
+          server_key: arrayDistinct(eb.ref("e.metadata_names")),
+        })),
+      )
       .select((eb) => [
         bucket(eb.ref("e.start_time")).as("time_dimension"),
-        firstMetadataValue(
-          eb.ref("e.metadata_names"),
-          eb.ref("e.metadata_values"),
-          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
-        ).as("server_id"),
+        aliasRef<string>("server_key").as("server_key"),
         count().as("count"),
       ])
       .where("e.start_time", ">=", params.fromTimestamp)
       .where("e.start_time", "<=", params.toTimestamp)
       .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
       .where((eb) =>
-        has(
+        hasAny(
           eb.ref("e.metadata_names"),
-          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+          typedValue<string[]>(serverKeys, "Array(String)"),
         ),
       )
-      .where((eb) =>
-        eb(
-          firstMetadataValue(
-            eb.ref("e.metadata_names"),
-            eb.ref("e.metadata_values"),
-            literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
-          ),
-          "in",
-          serverIds,
-        ),
-      )
-      .groupBy([aliasRef("time_dimension"), aliasRef("server_id")])
+      .where((eb) => eb(aliasRef<string>("server_key"), "in", serverKeys))
+      .groupBy([aliasRef("time_dimension"), aliasRef("server_key")])
       .orderBy(aliasRef("time_dimension"), "asc")
       .$call(fill);
 
@@ -4802,12 +4802,16 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
 
     return rows.map((row) => ({
       timeDimension: row.time_dimension,
-      serverId: row.server_id || undefined,
+      serverId: keyToServerId.get(row.server_key),
       count: Number(row.count),
     }));
   }
 
-  let builder = getClickhouseKysely()
+  const serverKeys = params.serverIds?.map(
+    (id) => `${AI_GATEWAY_MCP_SERVER_METADATA_PREFIX}${id}`,
+  );
+
+  const builder = getClickhouseKysely()
     .selectFrom("events as e")
     .select((eb) => [
       bucket(eb.ref("e.start_time")).as("time_dimension"),
@@ -4817,33 +4821,21 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
     .where("e.start_time", "<=", params.toTimestamp)
     .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
     .where((eb) =>
-      has(
-        eb.ref("e.metadata_names"),
-        literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
-      ),
-    );
-
-  if (params.serverIds !== undefined) {
-    const serverIds = params.serverIds;
-    builder = builder.where((eb) =>
-      eb(
-        firstMetadataValue(
-          eb.ref("e.metadata_names"),
-          eb.ref("e.metadata_values"),
-          literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
-        ),
-        "in",
-        serverIds,
-      ),
-    );
-  }
-
-  const finalBuilder = builder
+      serverKeys
+        ? hasAny(
+            eb.ref("e.metadata_names"),
+            typedValue<string[]>(serverKeys, "Array(String)"),
+          )
+        : has(
+            eb.ref("e.metadata_names"),
+            literal(AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY),
+          ),
+    )
     .groupBy(aliasRef("time_dimension"))
     .orderBy(aliasRef("time_dimension"), "asc")
     .$call(fill);
 
-  const rows = await queryClickhouseAst(finalBuilder, {
+  const rows = await queryClickhouseAst(builder, {
     projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
   });

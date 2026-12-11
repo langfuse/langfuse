@@ -19,7 +19,9 @@ import {
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 
 const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v1";
+const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
+const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
 const MCP_PROTOCOL_VERSION = "2026-07-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -61,7 +63,10 @@ export async function invalidateGatewayMcpToolsCache(
 ): Promise<void> {
   if (!redis) return;
   try {
-    await safeMultiDel(redis, [toolsCacheKey(organizationId, serverId)]);
+    await safeMultiDel(redis, [
+      toolsCacheKey(organizationId, serverId),
+      `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${organizationId}:${serverId}`,
+    ]);
   } catch (error) {
     logger.warn("Failed to invalidate AI Gateway MCP tools cache", {
       organizationId,
@@ -114,6 +119,18 @@ export class GatewayMcpToolCatalogService {
         syncedAt: cached.syncedAt,
         error: null,
       };
+    }
+
+    if (!params.forceRefresh) {
+      const claimed = await this.claimRefresh(params.organizationId, server.id);
+      if (!claimed) {
+        return {
+          tools: [],
+          syncedAt: null,
+          error:
+            "Upstream tool discovery recently ran. Try refreshing in a moment.",
+        };
+      }
     }
 
     try {
@@ -261,6 +278,26 @@ export class GatewayMcpToolCatalogService {
       );
     } catch {
       // Redis is optional; tool discovery still succeeds when caching fails.
+    }
+  }
+
+  /** Cross-instance guard so read-only cache misses trigger at most one upstream call per refresh window. */
+  private async claimRefresh(
+    organizationId: string,
+    serverId: string,
+  ): Promise<boolean> {
+    if (!this.redis) return true;
+    try {
+      const claimed = await this.redis.set(
+        `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${organizationId}:${serverId}`,
+        "1",
+        "EX",
+        MCP_TOOLS_REFRESH_WINDOW_SECONDS,
+        "NX",
+      );
+      return claimed === "OK";
+    } catch {
+      return true;
     }
   }
 }

@@ -205,6 +205,10 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
         json!(facts.server_id),
     );
     metadata.insert(
+        format!("langfuse.gateway.mcp.servers.{}", facts.server_id),
+        json!(facts.server_name),
+    );
+    metadata.insert(
         "langfuse.gateway.mcp.server.name".into(),
         json!(facts.server_name),
     );

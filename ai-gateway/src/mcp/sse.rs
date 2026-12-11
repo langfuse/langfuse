@@ -164,6 +164,9 @@ struct FilteredSseState<S> {
     buffer: Vec<u8>,
     reserved_capacity: usize,
     scanned: usize,
+    bom_checked: bool,
+    bom_prefix: Vec<u8>,
+    pending_cr: bool,
     pending: VecDeque<Bytes>,
     done: bool,
 }
@@ -185,6 +188,9 @@ where
         buffer: Vec::new(),
         reserved_capacity: 0,
         scanned: 0,
+        bom_checked: false,
+        bom_prefix: Vec::with_capacity(3),
+        pending_cr: false,
         pending: VecDeque::new(),
         done: false,
     };
@@ -199,24 +205,10 @@ where
             }
             match state.upstream.as_mut().next().await {
                 Some(Ok(chunk)) => {
-                    let Some(total) = state.buffer.len().checked_add(chunk.len()) else {
-                        state.done = true;
-                        return Some((Err(ProviderError::Transport), state));
-                    };
-                    if total > MAX_SSE_EVENT_BYTES
-                        || reserve_buffer_capacity(
-                            &mut state.buffer,
-                            total,
-                            MAX_SSE_EVENT_BYTES,
-                            &mut state.reservation,
-                            &mut state.reserved_capacity,
-                        )
-                        .is_err()
-                    {
+                    if append_normalized_sse_chunk(&mut state, &chunk).is_err() {
                         state.done = true;
                         return Some((Err(ProviderError::Transport), state));
                     }
-                    state.buffer.extend_from_slice(&chunk);
                     while let Some(frame) =
                         take_next_sse_frame(&mut state.buffer, &mut state.scanned)
                     {
@@ -230,6 +222,13 @@ where
                 }
                 None => {
                     state.done = true;
+                    if !state.bom_checked && !state.bom_prefix.is_empty() {
+                        let prefix = std::mem::take(&mut state.bom_prefix);
+                        state.bom_checked = true;
+                        if append_normalized_bytes(&mut state, &prefix).is_err() {
+                            return Some((Err(ProviderError::Transport), state));
+                        }
+                    }
                     if !state.buffer.is_empty() {
                         let tail = std::mem::take(&mut state.buffer);
                         let transformed = transform_sse_frame(&tail, &state.method, &state.server);
@@ -242,6 +241,61 @@ where
     })
 }
 
+fn append_normalized_sse_chunk<S>(state: &mut FilteredSseState<S>, chunk: &[u8]) -> Result<(), ()> {
+    let mut slice = chunk;
+    if !state.bom_checked {
+        let needed = 3usize.saturating_sub(state.bom_prefix.len());
+        let take = needed.min(slice.len());
+        let (head, rest) = slice.split_at(take);
+        state.bom_prefix.extend_from_slice(head);
+        slice = rest;
+        if state.bom_prefix.len() < 3 {
+            return Ok(());
+        }
+        state.bom_checked = true;
+        let prefix = std::mem::take(&mut state.bom_prefix);
+        if prefix.as_slice() != b"\xEF\xBB\xBF" {
+            append_normalized_bytes(state, &prefix)?;
+        }
+    }
+    append_normalized_bytes(state, slice)
+}
+
+fn append_normalized_bytes<S>(state: &mut FilteredSseState<S>, bytes: &[u8]) -> Result<(), ()> {
+    let Some(total) = state.buffer.len().checked_add(bytes.len()) else {
+        return Err(());
+    };
+    if total > MAX_SSE_EVENT_BYTES
+        || reserve_buffer_capacity(
+            &mut state.buffer,
+            total,
+            MAX_SSE_EVENT_BYTES,
+            &mut state.reservation,
+            &mut state.reserved_capacity,
+        )
+        .is_err()
+    {
+        return Err(());
+    }
+    // Normalize WHATWG SSE line endings (\r\n and bare \r -> \n) on ingest so
+    // framing and field parsing cannot disagree with downstream SSE clients.
+    for &byte in bytes {
+        if state.pending_cr {
+            state.pending_cr = false;
+            if byte == b'\n' {
+                continue;
+            }
+        }
+        if byte == b'\r' {
+            state.buffer.push(b'\n');
+            state.pending_cr = true;
+        } else {
+            state.buffer.push(byte);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> Option<Vec<u8>> {
     let start = scanned.saturating_sub(3).min(buffer.len());
     let slice = buffer.get(start..)?;
@@ -249,17 +303,18 @@ pub(super) fn take_next_sse_frame(buffer: &mut Vec<u8>, scanned: &mut usize) -> 
         .windows(2)
         .position(|window| window == b"\n\n")
         .map(|pos| start + pos + 2);
+    let cr_pos = slice
+        .windows(2)
+        .position(|window| window == b"\r\r")
+        .map(|pos| start + pos + 2);
     let crlf_pos = slice
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
         .map(|pos| start + pos + 4);
-    let end = match (lf_pos, crlf_pos) {
-        (Some(lf), Some(crlf)) => lf.min(crlf),
-        (Some(end), None) | (None, Some(end)) => end,
-        (None, None) => {
-            *scanned = buffer.len();
-            return None;
-        }
+    let end = [lf_pos, cr_pos, crlf_pos].into_iter().flatten().min();
+    let Some(end) = end else {
+        *scanned = buffer.len();
+        return None;
     };
     *scanned = 0;
     Some(buffer.drain(..end).collect())
@@ -272,41 +327,56 @@ fn unparseable_sse_error_frame() -> Vec<u8> {
 }
 
 fn transform_sse_frame(frame: &[u8], method: &str, server: &McpServerTarget) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(frame) else {
+    let Ok(raw_text) = std::str::from_utf8(frame) else {
         return unparseable_sse_error_frame();
     };
+    let normalized = raw_text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(raw_text)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+
     let mut non_data_lines = Vec::new();
     let mut data_lines = Vec::new();
-    for line in text.split('\n') {
-        let stripped = line.strip_suffix('\r').unwrap_or(line);
-        if stripped.is_empty() {
+    for line in normalized.split('\n') {
+        if line.is_empty() {
             continue;
         }
-        if let Some(rest) = stripped.strip_prefix("data:") {
+        if let Some(rest) = line.strip_prefix("data:") {
             data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
-        } else {
-            non_data_lines.push(stripped);
+        } else if line == "data" {
+            data_lines.push("");
+        } else if line.starts_with(':')
+            || line.starts_with("event:")
+            || line.starts_with("id:")
+            || line.starts_with("retry:")
+        {
+            non_data_lines.push(line);
         }
     }
     if data_lines.is_empty() {
-        return frame.to_vec();
+        return render_sse_lines(&non_data_lines, None);
     }
     let payload = data_lines.join("\n");
     let Ok(mut json_value) = serde_json::from_str::<Value>(&payload) else {
         return unparseable_sse_error_frame();
     };
 
-    if !filter_upstream_json_response(&mut json_value, method, server) {
-        return frame.to_vec();
-    }
+    filter_upstream_json_response(&mut json_value, method, server);
+    render_sse_lines(&non_data_lines, Some(&json_value.to_string()))
+}
 
+fn render_sse_lines(non_data_lines: &[&str], data: Option<&str>) -> Vec<u8> {
     let mut rendered = String::new();
     for line in non_data_lines {
         rendered.push_str(line);
         rendered.push('\n');
     }
-    rendered.push_str("data: ");
-    rendered.push_str(&json_value.to_string());
-    rendered.push_str("\n\n");
+    if let Some(data) = data {
+        rendered.push_str("data: ");
+        rendered.push_str(data);
+        rendered.push('\n');
+    }
+    rendered.push('\n');
     rendered.into_bytes()
 }

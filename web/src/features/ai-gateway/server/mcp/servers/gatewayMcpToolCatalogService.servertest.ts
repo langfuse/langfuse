@@ -25,13 +25,20 @@ function createFakeRedis() {
   const store = new Map<string, string>();
   const redis = {
     get: vi.fn(async (key: string) => store.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes("NX") && store.has(key)) {
+        return null;
+      }
+      store.set(key, value);
+      return "OK";
+    }),
     setex: vi.fn(async (key: string, _ttl: number, value: string) => {
       store.set(key, value);
       return "OK";
     }),
-    del: vi.fn(async (...keys: string[]) => {
+    del: vi.fn(async (...keys: (string | string[])[]) => {
       let deleted = 0;
-      for (const key of keys) {
+      for (const key of keys.flat()) {
         if (store.delete(key)) deleted++;
       }
       return deleted;
@@ -290,7 +297,8 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(failedRefresh.tools.map((t) => t.name)).toEqual(["v1_tool"]);
     expect(failedRefresh.syncedAt).toBe(initial.syncedAt);
 
-    // Server URL updated -> updatedAt changed -> cache ignored & fresh tools fetched.
+    // Server URL updated -> updatedAt changed -> cache invalidated & fresh tools fetched.
+    await invalidateGatewayMcpToolsCache("org-1", "srv-1", redis);
     setServer({
       ...BASE_SERVER,
       url: "https://mcp-v2.example.com/v1",
@@ -302,8 +310,6 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(afterUpdate.error).toBeNull();
     expect(afterUpdate.tools.map((t) => t.name)).toEqual(["v2_tool"]);
-
-    await invalidateGatewayMcpToolsCache("org-1", "srv-1", redis);
     expect(redis.del).toHaveBeenCalledTimes(1);
   });
 

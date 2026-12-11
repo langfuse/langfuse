@@ -890,3 +890,113 @@ async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_w
     );
     assert!(span_string_attr(span, "langfuse.observation.status_message").is_none());
 }
+
+#[tokio::test]
+async fn filters_cr_and_bom_sse_elicitations_and_redacts_jsonrpc_error_in_usage_mode() {
+    let uploaded_spans: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let spans_for_sink = Arc::clone(&uploaded_spans);
+
+    let upstream = FakeServer::start(|req| async move {
+        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let name = body["params"]["name"].as_str().unwrap_or("");
+        match name {
+            "bom_cr_elicit" => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .body(Body::from(
+                    "\u{feff}event: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"input_required\"}}\r\r",
+                ))
+                .unwrap(),
+            _ => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"secret-caller-arg leaked"}}"#,
+                ))
+                .unwrap(),
+        }
+    })
+    .await;
+
+    let upstream_url = upstream.url.clone();
+    let web = FakeServer::start(move |req| {
+        let upstream_url = upstream_url.clone();
+        let spans = Arc::clone(&spans_for_sink);
+        async move {
+            match req.uri().path() {
+                "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                    let payload = mcp_resolve_payload(&upstream_url, &["elicitation"], "usage");
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap()
+                }
+                "/api/public/otel/v1/traces" => {
+                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                    spans.lock().unwrap().push(upload_json(&bytes));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let mut gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    let sse_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "bom_cr_elicit", "arguments": {}}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(sse_res.status(), StatusCode::OK);
+    let sse_text = sse_res.text().await.unwrap();
+    assert!(!sse_text.contains("input_required"));
+    assert!(sse_text.contains("-32021"));
+
+    let err_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rpc_err", "arguments": {}}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(err_res.status(), StatusCode::OK);
+
+    if let Some(telemetry) = gateway.telemetry.take() {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+
+    let batches = uploaded_spans.lock().unwrap();
+    let err_span = batches
+        .iter()
+        .filter_map(|b| b.pointer("/resourceSpans/0/scopeSpans/0/spans")?.as_array())
+        .flatten()
+        .find(|s| s["name"].as_str() == Some("rpc_err"))
+        .expect("rpc_err span should be recorded");
+    assert_eq!(
+        span_string_attr(err_span, "langfuse.observation.status_message"),
+        Some("JSON-RPC error (-32602)")
+    );
+    assert!(span_string_attr(err_span, "langfuse.observation.output").is_none());
+}

@@ -59,4 +59,23 @@ describe("GatewayMcpServerService", () => {
       }),
     ).rejects.toThrow(InvalidRequestError);
   });
+
+  it("rejects loopback, link-local metadata, and private RFC1918 URLs", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
+
+    for (const blockedUrl of [
+      "http://127.0.0.1:8080/mcp",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.1/mcp",
+    ]) {
+      await expect(
+        service.create({
+          organizationId: "org-1",
+          name: "docs",
+          url: blockedUrl,
+          session: testSession,
+        }),
+      ).rejects.toThrow(InvalidRequestError);
+    }
+  });
 });
