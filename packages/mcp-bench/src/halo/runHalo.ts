@@ -28,12 +28,13 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const POLL_INTERVAL_MS = 1_500;
+/** How long a run may take before it is cancelled. */
+const TIMEOUT_MS = 8 * 60_000;
 /**
- * Below the task's 600s agent timeout, so the run is cancelled and the
- * trajectory written before Harbor stops the container. Covers the run and
- * the wait for its usage.
+ * Below the task's 600s agent timeout, so the trajectory is written before
+ * Harbor stops the container. The time past TIMEOUT_MS is for the usage wait.
  */
-const TIMEOUT_MS = 9 * 60_000;
+const DEADLINE_MS = 9.5 * 60_000;
 const TERMINAL_STATUSES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 
 /** The parts of the AG-UI messages in a conversation snapshot used here. */
@@ -265,8 +266,8 @@ async function fetchGenerations(
 /**
  * Tokens and cost of a run, from the trace Halo writes of it when the stack
  * sets LANGFUSE_AI_FEATURES_PROJECT_ID. Ingestion is asynchronous, so this
- * waits until the trace's generations stop changing. Undefined when the
- * trace does not show up by the deadline.
+ * waits until the trace's generations stop changing. At the deadline it keeps
+ * the last read; undefined when the trace never showed up.
  */
 async function fetchUsage(
   host: string,
@@ -275,6 +276,7 @@ async function fetchUsage(
   deadline: number,
 ): Promise<Usage | undefined> {
   let previous: string | undefined;
+  let latest: Usage | undefined;
   for (let attempt = 0; attempt < 30 && Date.now() < deadline; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     const generations = await fetchGenerations(host, traceId, keys);
@@ -299,12 +301,15 @@ async function fetchUsage(
           : null,
     };
     const fingerprint = JSON.stringify([generations.length, usage]);
-    if (generations.length > 0 && fingerprint === previous) {
-      return usage;
+    if (generations.length > 0) {
+      if (fingerprint === previous) {
+        return usage;
+      }
+      latest = usage;
     }
     previous = fingerprint;
   }
-  return undefined;
+  return latest;
 }
 
 async function langfuseVersion(session: LangfuseSession): Promise<string> {
@@ -434,7 +439,7 @@ async function main() {
               publicKey: tracesKeys.publicKey,
               secretKey: tracesKeys.secretKey,
             },
-            startedAt + TIMEOUT_MS,
+            startedAt + DEADLINE_MS,
           )
         : undefined;
     if (!usage) {
