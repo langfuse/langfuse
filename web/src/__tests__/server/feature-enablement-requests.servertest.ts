@@ -204,12 +204,16 @@ describe("featureEnablementRequests.requestFromAdmins", () => {
     projectOnlyAdminUser = await seedUser("proj-admin", Role.NONE);
   });
 
+  async function clearDebounceKeys() {
+    const client = redis;
+    if (!client) return;
+    await Promise.all(debounceKeys.map((key) => client.del(key)));
+  }
+
   beforeEach(async () => {
     sendFeatureEnablementRequestEmail.mockReset();
     sendFeatureEnablementRequestEmail.mockResolvedValue(true);
-    if (redis) {
-      await redis.del(...debounceKeys);
-    }
+    await clearDebounceKeys();
     await prisma.gatewayConfig.deleteMany({ where: { organizationId: orgId } });
   });
 
@@ -220,9 +224,7 @@ describe("featureEnablementRequests.requestFromAdmins", () => {
       ...originalAllowlist,
     );
     Object.assign(env, { LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed });
-    if (redis) {
-      await redis.del(...debounceKeys);
-    }
+    await clearDebounceKeys();
     await prisma.organization.deleteMany({ where: { id: orgId } });
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
   });
