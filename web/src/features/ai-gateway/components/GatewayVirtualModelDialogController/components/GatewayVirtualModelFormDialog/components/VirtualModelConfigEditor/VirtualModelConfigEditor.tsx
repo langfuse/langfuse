@@ -285,7 +285,7 @@ function BodyRulesSection({
       {
         id: crypto.randomUUID(),
         op: "override",
-        path: "",
+        key: "",
         valueType: "string",
         value: "",
       },
@@ -332,8 +332,8 @@ function BodyRuleRow({
     onPatch(rule.id, { op });
   };
 
-  const handlePathChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onPatch(rule.id, { path: event.target.value });
+  const handleKeyChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onPatch(rule.id, { key: event.target.value });
   };
 
   const handleValueChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -407,11 +407,10 @@ function BodyRuleRow({
       </div>
       <div className="min-w-0 flex-1">
         <Input
-          aria-label="Parameter path"
-          prefix={{ label: "$.", appearance: "segmented" }}
-          placeholder="output_config.effort"
-          value={rule.path}
-          onChange={handlePathChange}
+          aria-label="Parameter name"
+          placeholder="max_tokens"
+          value={rule.key}
+          onChange={handleKeyChange}
         />
       </div>
       {rule.op !== "remove" ? (

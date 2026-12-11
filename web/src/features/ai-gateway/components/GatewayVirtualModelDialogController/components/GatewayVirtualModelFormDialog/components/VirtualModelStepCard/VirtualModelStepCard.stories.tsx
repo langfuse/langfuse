@@ -64,14 +64,14 @@ const bedrockFallbackDraft = {
     {
       id: "r1",
       op: "default" as const,
-      path: "max_tokens",
+      key: "max_tokens",
       valueType: "number" as const,
       value: "4096",
     },
     {
       id: "r2",
       op: "remove" as const,
-      path: "thinking",
+      key: "thinking",
       valueType: "string" as const,
       value: "",
     },

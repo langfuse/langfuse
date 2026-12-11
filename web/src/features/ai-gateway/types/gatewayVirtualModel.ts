@@ -1,8 +1,6 @@
 import { z } from "zod/v4";
 
 import {
-  GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN,
-  GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH,
   GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS,
   GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
@@ -18,6 +16,7 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE,
   GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
+  GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
   GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS,
   GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN,
   GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,
@@ -72,13 +71,20 @@ const GatewayVirtualModelParamsMapSchema = z
           code: "custom",
           path: [key],
           message:
-            "Parameter keys must be non-empty without surrounding spaces",
+            "Parameter names must be non-empty without surrounding spaces",
         });
       } else if (key.length > GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH) {
         ctx.addIssue({
           code: "custom",
           path: [key],
-          message: `Parameter key must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
+          message: `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
+        });
+      } else if (!GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message:
+            "Use a top-level parameter name (for example, max_tokens or thinking)",
         });
       } else if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
         ctx.addIssue({
@@ -102,21 +108,20 @@ const GatewayVirtualModelParamsMapSchema = z
 const GatewayVirtualModelDropParamSchema = z
   .string()
   .trim()
-  .min(1, "Parameter path cannot be empty")
+  .min(1, "Parameter name cannot be empty")
   .max(
-    GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH,
-    `Parameter path must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH} characters`,
+    GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH,
+    `Parameter name must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
   )
   .regex(
-    GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN,
-    "Use dot-separated parameter names with optional [*] array wildcards",
+    GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
+    "Use a top-level parameter name (for example, thinking or reasoning)",
   )
-  .superRefine((path, ctx) => {
-    const rootSegment = path.split(".")[0]?.replace(/\[\*\]$/, "") ?? "";
-    if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(rootSegment)) {
+  .superRefine((key, ctx) => {
+    if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
       ctx.addIssue({
         code: "custom",
-        message: `The "${rootSegment}" parameter cannot be dropped`,
+        message: `The "${key}" parameter cannot be dropped`,
       });
     }
   });

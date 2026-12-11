@@ -11,7 +11,7 @@ export type VirtualModelBodyValueType =
 export type VirtualModelBodyRuleDraft = {
   id: string;
   op: VirtualModelBodyRuleOp;
-  path: string;
+  key: string;
   valueType: VirtualModelBodyValueType;
   value: string;
 };

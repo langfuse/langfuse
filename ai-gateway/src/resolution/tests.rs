@@ -2328,7 +2328,7 @@ fn decodes_v3_request_config() {
         &serde_json::json!({
             "default_params": { "max_tokens": 4096 },
             "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
-            "drop_params": ["thinking", "tools[*].function.strict"],
+            "drop_params": ["thinking", "service_tier"],
             "timeout_ms": 15000,
             "ttft_timeout_ms": 5000,
             "retries": 2,

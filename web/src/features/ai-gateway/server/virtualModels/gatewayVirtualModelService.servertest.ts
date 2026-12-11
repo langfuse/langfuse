@@ -200,7 +200,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     const valid = GatewayVirtualModelConfigSchema.safeParse({
       defaultParams: { max_tokens: 4096 },
       overrideParams: { output_config: { effort: "medium" } },
-      dropParams: ["thinking", "tools[*].function.strict"],
+      dropParams: ["thinking", "service_tier"],
       timeoutMs: 15_000,
       ttftTimeoutMs: 5_000,
       retries: 2,
@@ -261,8 +261,12 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     for (const invalid of [
       { defaultParams: { model: "other" } },
       { overrideParams: { stream: false } },
+      { overrideParams: { "output_config.effort": "medium" } },
+      { overrideParams: { "$.max_tokens": 100 } },
       { dropParams: ["model"] },
       { dropParams: ["stream"] },
+      { dropParams: ["output_config.effort"] },
+      { dropParams: ["tools[*].function.strict"] },
       { timeoutMs: 500 },
       { ttftTimeoutMs: 200_000 },
       { timeoutMs: 5_000, ttftTimeoutMs: 10_000 },

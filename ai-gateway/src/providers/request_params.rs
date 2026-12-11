@@ -1,11 +1,12 @@
-//! Per-target request body parameter shaping (`default_params` -> `override_params` -> `drop_params`).
+//! Per-target top-level request body parameter shaping
+//! (`default_params` -> `override_params` -> `drop_params`).
 //!
 //! Only called when a target configures parameter edits; targets without edits stay
 //! on the zero-copy `[prefix, model, suffix]` forwarding path. When edits apply,
 //! top-level JSON members are deserialized as borrowed `&RawValue` slices into the
-//! original `Bytes` buffer and emitted as zero-copy `Bytes::slice` chunks so large
-//! untouched fields (`messages`, `input`, `tools`) are never copied or materialized
-//! into `serde_json::Value` trees (~1x memory usage).
+//! original `Bytes` buffer and emitted as zero-copy `Bytes::slice` chunks so untouched
+//! fields (`messages`, `input`, `tools`) are never copied or parsed into `Value` trees
+//! (~1x memory usage).
 use std::fmt;
 
 use axum::body::Bytes;
@@ -18,8 +19,6 @@ use serde_json::{Map, Value, value::RawValue};
 use crate::{resolution::TargetRequestConfig, transport::ProviderError};
 
 const RESERVED_PARAM_KEYS: &[&str] = &["model", "stream"];
-/// Caps deserialization of a single mutated top-level JSON member into a `Value` tree.
-const MAX_MUTATED_MEMBER_BYTES: usize = 2 * 1024 * 1024;
 /// Untouched borrowed members at or above this size are emitted as zero-copy
 /// `Bytes::slice` chunks instead of copied into the small glue buffer.
 const ZERO_COPY_SLICE_THRESHOLD: usize = 1024;
@@ -36,17 +35,9 @@ enum MemberValue<'a> {
     Owned(Box<RawValue>),
 }
 
-impl MemberValue<'_> {
-    fn as_str(&self) -> &str {
-        match self {
-            Self::Borrowed(raw) => raw.get(),
-            Self::Owned(raw) => raw.get(),
-        }
-    }
-}
-
-/// Applies `model` rewrite plus `default_params` -> `override_params` -> `drop_params`
-/// to `base_body`, returning zero-copy `Bytes` slices for untouched large members.
+/// Applies `model` rewrite plus top-level `default_params` -> `override_params` ->
+/// `drop_params` to `base_body`, returning zero-copy `Bytes` slices for untouched
+/// large members.
 pub(super) fn apply_param_edits(
     base_body: &Bytes,
     provider_model: &str,
@@ -74,7 +65,12 @@ pub(super) fn apply_param_edits(
             if is_reserved(key) {
                 continue;
             }
-            apply_default_member(&mut members, key, default_value)?;
+            if !members.iter().any(|(name, _)| name == key) {
+                members.push((
+                    key.clone(),
+                    MemberValue::Owned(to_raw_value(default_value)?),
+                ));
+            }
         }
     }
 
@@ -83,20 +79,29 @@ pub(super) fn apply_param_edits(
             if is_reserved(key) {
                 continue;
             }
-            apply_override_member(&mut members, key, override_value)?;
+            // Remove any existing (or duplicate) entries for `key` so upstream
+            // never sees ambiguous duplicate keys.
+            members.retain(|(name, _)| name != key);
+            members.push((
+                key.clone(),
+                MemberValue::Owned(to_raw_value(override_value)?),
+            ));
         }
     }
 
-    for path in &config.drop_params {
-        apply_drop_path(&mut members, path)?;
+    for key in &config.drop_params {
+        if is_reserved(key) {
+            continue;
+        }
+        members.retain(|(name, _)| name != key);
     }
 
     build_chunked_object(base_body, &members)
 }
 
-/// Applies the same `default_params` -> `override_params` -> `drop_params` edits to
-/// an in-memory `model_parameters` map so telemetry and spend-limit tier matching
-/// reflect the actual parameters sent on the serving attempt.
+/// Applies the same top-level `default_params` -> `override_params` -> `drop_params`
+/// edits to an in-memory `model_parameters` map so telemetry and spend-limit tier
+/// matching reflect the actual parameters sent on the serving attempt.
 pub(crate) fn apply_param_edits_to_map(
     params: &mut Map<String, Value>,
     config: &TargetRequestConfig,
@@ -106,12 +111,9 @@ pub(crate) fn apply_param_edits_to_map(
             if is_reserved(key) {
                 continue;
             }
-            match params.get_mut(key) {
-                Some(existing) => merge_defaults_into_value(existing, default_value),
-                None => {
-                    params.insert(key.clone(), default_value.clone());
-                }
-            }
+            params
+                .entry(key.clone())
+                .or_insert_with(|| default_value.clone());
         }
     }
 
@@ -120,32 +122,15 @@ pub(crate) fn apply_param_edits_to_map(
             if is_reserved(key) {
                 continue;
             }
-            match params.get_mut(key) {
-                Some(existing) => merge_overrides_into_value(existing, override_value),
-                None => {
-                    params.insert(key.clone(), override_value.clone());
-                }
-            }
+            params.insert(key.clone(), override_value.clone());
         }
     }
 
-    for path in &config.drop_params {
-        let segments = parse_drop_segments(path);
-        let Some((first, rest)) = segments.split_first() else {
-            continue;
-        };
-        if is_reserved(first.key) {
+    for key in &config.drop_params {
+        if is_reserved(key) {
             continue;
         }
-        if rest.is_empty() && !first.wildcard {
-            params.remove(first.key);
-        } else if let Some(value) = params.get_mut(first.key) {
-            if first.wildcard {
-                drop_from_array(value, rest);
-            } else {
-                drop_from_value(value, rest);
-            }
-        }
+        params.remove(key);
     }
 }
 
@@ -155,195 +140,6 @@ fn is_reserved(key: &str) -> bool {
 
 fn to_raw_value(value: &Value) -> Result<Box<RawValue>, ProviderError> {
     serde_json::value::to_raw_value(value).map_err(|_| ProviderError::Configuration)
-}
-
-fn parse_member_str(raw: &str) -> Result<Value, ProviderError> {
-    if raw.len() > MAX_MUTATED_MEMBER_BYTES {
-        return Err(ProviderError::Configuration);
-    }
-    serde_json::from_str(raw).map_err(|_| ProviderError::Configuration)
-}
-
-fn apply_default_member(
-    members: &mut Vec<(String, MemberValue<'_>)>,
-    key: &str,
-    default_value: &Value,
-) -> Result<(), ProviderError> {
-    let existing_index = members.iter().rposition(|(name, _)| name == key);
-    let Some(index) = existing_index else {
-        members.push((
-            key.to_owned(),
-            MemberValue::Owned(to_raw_value(default_value)?),
-        ));
-        return Ok(());
-    };
-    if !default_value.is_object() {
-        return Ok(());
-    }
-    let Some((_, existing_val)) = members.get(index) else {
-        return Ok(());
-    };
-    let raw = existing_val.as_str();
-    if !raw.trim_start().starts_with('{') {
-        return Ok(());
-    }
-    let mut parsed = parse_member_str(raw)?;
-    merge_defaults_into_value(&mut parsed, default_value);
-    let updated = to_raw_value(&parsed)?;
-    if let Some((_, slot)) = members.get_mut(index) {
-        *slot = MemberValue::Owned(updated);
-    }
-    Ok(())
-}
-
-fn apply_override_member(
-    members: &mut Vec<(String, MemberValue<'_>)>,
-    key: &str,
-    override_value: &Value,
-) -> Result<(), ProviderError> {
-    // Only parse/merge the existing member when overriding with a JSON object;
-    // scalar/array overrides replace directly without touching existing bytes.
-    let merged_object = if override_value.is_object() {
-        members
-            .iter()
-            .rposition(|(name, _)| name == key)
-            .and_then(|index| members.get(index))
-            .map(|(_, val)| val.as_str())
-            .filter(|raw| raw.trim_start().starts_with('{'))
-            .map(parse_member_str)
-            .transpose()?
-    } else {
-        None
-    };
-
-    // Remove any existing (or duplicate) entries for `key` so upstream never
-    // sees ambiguous duplicate keys.
-    members.retain(|(name, _)| name != key);
-    let next_raw = match merged_object {
-        Some(mut parsed) => {
-            merge_overrides_into_value(&mut parsed, override_value);
-            to_raw_value(&parsed)?
-        }
-        None => to_raw_value(override_value)?,
-    };
-    members.push((key.to_owned(), MemberValue::Owned(next_raw)));
-    Ok(())
-}
-
-fn apply_drop_path(
-    members: &mut Vec<(String, MemberValue<'_>)>,
-    path: &str,
-) -> Result<(), ProviderError> {
-    let segments = parse_drop_segments(path);
-    let Some((first, rest)) = segments.split_first() else {
-        return Ok(());
-    };
-    if is_reserved(first.key) {
-        return Ok(());
-    }
-    if rest.is_empty() && !first.wildcard {
-        members.retain(|(name, _)| name != first.key);
-        return Ok(());
-    }
-    for (name, value) in members.iter_mut() {
-        if name != first.key {
-            continue;
-        }
-        let mut parsed = parse_member_str(value.as_str())?;
-        if first.wildcard {
-            drop_from_array(&mut parsed, rest);
-        } else {
-            drop_from_value(&mut parsed, rest);
-        }
-        *value = MemberValue::Owned(to_raw_value(&parsed)?);
-    }
-    Ok(())
-}
-
-struct DropSegment<'a> {
-    key: &'a str,
-    wildcard: bool,
-}
-
-fn parse_drop_segments(path: &str) -> Vec<DropSegment<'_>> {
-    path.split('.')
-        .filter(|segment| !segment.is_empty())
-        .map(|segment| match segment.strip_suffix("[*]") {
-            Some(key) => DropSegment {
-                key,
-                wildcard: true,
-            },
-            None => DropSegment {
-                key: segment,
-                wildcard: false,
-            },
-        })
-        .collect()
-}
-
-fn drop_from_array(value: &mut Value, rest: &[DropSegment<'_>]) {
-    let Some(items) = value.as_array_mut() else {
-        return;
-    };
-    if rest.is_empty() {
-        items.clear();
-        return;
-    }
-    for item in items {
-        drop_from_value(item, rest);
-    }
-}
-
-fn drop_from_value(value: &mut Value, segments: &[DropSegment<'_>]) {
-    let Some((first, rest)) = segments.split_first() else {
-        return;
-    };
-    let Some(object) = value.as_object_mut() else {
-        return;
-    };
-    if rest.is_empty() && !first.wildcard {
-        object.remove(first.key);
-        return;
-    }
-    if let Some(child) = object.get_mut(first.key) {
-        if first.wildcard {
-            drop_from_array(child, rest);
-        } else {
-            drop_from_value(child, rest);
-        }
-    }
-}
-
-fn merge_defaults_into_value(target: &mut Value, default_value: &Value) {
-    let (Some(target_map), Some(default_map)) = (target.as_object_mut(), default_value.as_object())
-    else {
-        return;
-    };
-    for (key, value) in default_map {
-        match target_map.get_mut(key) {
-            Some(existing) => merge_defaults_into_value(existing, value),
-            None => {
-                target_map.insert(key.clone(), value.clone());
-            }
-        }
-    }
-}
-
-fn merge_overrides_into_value(target: &mut Value, override_value: &Value) {
-    let (Some(target_map), Some(override_map)) =
-        (target.as_object_mut(), override_value.as_object())
-    else {
-        *target = override_value.clone();
-        return;
-    };
-    for (key, value) in override_map {
-        match target_map.get_mut(key) {
-            Some(existing) => merge_overrides_into_value(existing, value),
-            None => {
-                target_map.insert(key.clone(), value.clone());
-            }
-        }
-    }
 }
 
 fn build_chunked_object(
@@ -451,23 +247,20 @@ mod tests {
     fn executes_default_then_override_then_drop_and_zero_copy_slices_large_members() {
         let large_text = "a".repeat(ZERO_COPY_SLICE_THRESHOLD + 256);
         let raw_json = format!(
-            r#"{{"model":"route:coding","messages":[{{"role":"user","content":"1.0e2 \u00e9 {large_text}"}}],"temperature":0.7,"output_config":{{"format":"json"}},"thinking":{{"type":"enabled","budget_tokens":4000}},"tools":[{{"type":"function","function":{{"name":"lookup","strict":true}}}}]}}"#
+            r#"{{"model":"route:coding","messages":[{{"role":"user","content":"1.0e2 \u00e9 {large_text}"}}],"temperature":0.7,"output_config":{{"format":"json"}},"thinking":{{"type":"enabled","budget_tokens":4000}}}}"#
         );
         let raw = Bytes::from(raw_json);
         let config: TargetRequestConfig = serde_json::from_value(json!({
             "default_params": {
                 "max_tokens": 8192,
                 "temperature": 0.1,
-                "output_config": { "effort": "low", "format": "text" }
+                "output_config": { "effort": "low" }
             },
             "override_params": {
                 "output_config": { "effort": "medium" },
                 "service_tier": "priority"
             },
-            "drop_params": [
-                "thinking",
-                "tools[*].function.strict"
-            ]
+            "drop_params": ["thinking"]
         }))
         .unwrap();
 
@@ -491,18 +284,16 @@ mod tests {
         assert_eq!(parsed["model"], "claude-sonnet-4-6");
         assert_eq!(parsed["max_tokens"], 8192);
         assert_eq!(parsed["temperature"], 0.7);
-        assert_eq!(parsed["output_config"]["format"], "json");
-        assert_eq!(parsed["output_config"]["effort"], "medium");
+        // Top-level override replaces the whole top-level key without deep merging.
+        assert_eq!(parsed["output_config"], json!({ "effort": "medium" }));
         assert_eq!(parsed["service_tier"], "priority");
         assert!(parsed.get("thinking").is_none());
-        assert!(parsed["tools"][0]["function"].get("strict").is_none());
-        assert_eq!(parsed["tools"][0]["function"]["name"], "lookup");
     }
 
     #[test]
     fn drop_params_wins_over_override_params_and_preserves_reserved_keys() {
         let raw = Bytes::from_static(
-            br#"{"model":"route:coding","stream":true,"reasoning":{"effort":"high","summary":"auto"}}"#,
+            br#"{"model":"route:coding","stream":true,"reasoning":{"effort":"high"}}"#,
         );
         let config: TargetRequestConfig = serde_json::from_value(json!({
             "override_params": {
@@ -510,7 +301,7 @@ mod tests {
                 "stream": false,
                 "reasoning": { "effort": "max" }
             },
-            "drop_params": ["model", "stream", "reasoning.effort"]
+            "drop_params": ["model", "stream", "reasoning"]
         }))
         .unwrap();
 
@@ -519,7 +310,6 @@ mod tests {
         let parsed: Value = serde_json::from_slice(&mutated).unwrap();
         assert_eq!(parsed["model"], "gpt-5");
         assert_eq!(parsed["stream"], true);
-        assert!(parsed["reasoning"].get("effort").is_none());
-        assert_eq!(parsed["reasoning"]["summary"], "auto");
+        assert!(parsed.get("reasoning").is_none());
     }
 }

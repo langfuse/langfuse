@@ -1,5 +1,6 @@
 import {
   GATEWAY_VIRTUAL_MODEL_DEFAULT_FALLBACK_TAGS,
+  GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
   GATEWAY_VIRTUAL_MODEL_SERVER_ERROR_FALLBACK_CODES,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
@@ -13,11 +14,7 @@ import type {
   VirtualModelHeaderRuleDraft,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
 
-const FORBIDDEN_PATH_SEGMENTS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
+const FORBIDDEN_PARAM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export type VirtualModelConfigDraftErrors = {
   body?: string;
@@ -109,8 +106,6 @@ function isDefaultFallbackTags(tags: readonly string[]): boolean {
   );
 }
 
-type ParamTree = Map<string, ParamTree | GatewayVirtualModelJsonValue>;
-
 function parseBodyRules(
   rules: readonly VirtualModelBodyRuleDraft[],
   errors: VirtualModelConfigDraftErrors,
@@ -119,64 +114,75 @@ function parseBodyRules(
   overrideParams?: Record<string, GatewayVirtualModelJsonValue>;
   dropParams: string[];
 } {
-  const defaultTree: ParamTree = new Map();
-  const overrideTree: ParamTree = new Map();
+  const defaultMap = new Map<string, GatewayVirtualModelJsonValue>();
+  const overrideMap = new Map<string, GatewayVirtualModelJsonValue>();
   const dropParams: string[] = [];
 
   for (const rule of rules) {
-    const path = rule.path.trim();
+    const key = rule.key.trim();
     const rawValue = rule.value.trim();
-    if (!path && !rawValue) continue;
-    if (!path) {
-      if (!errors.body) errors.body = "Parameter path is required";
+    if (!key && !rawValue) continue;
+    if (!key) {
+      if (!errors.body) errors.body = "Parameter name is required";
+      continue;
+    }
+    if (
+      FORBIDDEN_PARAM_KEYS.has(key) ||
+      !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
+    ) {
+      if (!errors.body) {
+        errors.body =
+          "Use a top-level parameter name (for example, max_tokens or thinking)";
+      }
       continue;
     }
     if (rule.op === "remove") {
-      dropParams.push(path);
+      dropParams.push(key);
       continue;
     }
-    const parsedRule = parseTypedBodyValue(rule, path);
+    const parsedRule = parseTypedBodyValue(rule, key);
     if (!parsedRule.ok) {
       if (!errors.body) errors.body = parsedRule.error;
       continue;
     }
-    const targetTree = rule.op === "default" ? defaultTree : overrideTree;
-    const pathError = insertIntoParamTree(targetTree, path, parsedRule.value);
-    if (pathError && !errors.body) {
-      errors.body = pathError;
+    const targetMap = rule.op === "default" ? defaultMap : overrideMap;
+    if (targetMap.has(key)) {
+      if (!errors.body) errors.body = `Duplicate parameter rule: ${key}`;
+      continue;
     }
+    targetMap.set(key, parsedRule.value);
   }
 
   return {
     defaultParams:
-      defaultTree.size > 0 ? paramTreeToRecord(defaultTree) : undefined,
+      defaultMap.size > 0 ? Object.fromEntries(defaultMap) : undefined,
     overrideParams:
-      overrideTree.size > 0 ? paramTreeToRecord(overrideTree) : undefined,
+      overrideMap.size > 0 ? Object.fromEntries(overrideMap) : undefined,
     dropParams,
   };
 }
 
 function parseTypedBodyValue(
   rule: VirtualModelBodyRuleDraft,
-  path: string,
+  key: string,
 ):
   | { ok: true; value: GatewayVirtualModelJsonValue }
   | { ok: false; error: string } {
   switch (rule.valueType) {
     case "string": {
       if (rule.value.length === 0) {
-        return { ok: false, error: `Enter a value for ${path}` };
+        return { ok: false, error: `Enter a value for ${key}` };
       }
       return { ok: true, value: rule.value };
     }
     case "number": {
       const trimmed = rule.value.trim();
       if (!trimmed) {
-        return { ok: false, error: `Enter a number for ${path}` };
+        return { ok: false, error: `Enter a number for ${key}` };
       }
       const num = Number(trimmed);
       if (!Number.isFinite(num)) {
-        return { ok: false, error: `Value for ${path} must be a valid number` };
+        return { ok: false, error: `Value for ${key} must be a valid number` };
       }
       return { ok: true, value: num };
     }
@@ -186,7 +192,7 @@ function parseTypedBodyValue(
     case "json": {
       const trimmed = rule.value.trim();
       if (!trimmed) {
-        return { ok: false, error: `Enter a JSON value for ${path}` };
+        return { ok: false, error: `Enter a JSON value for ${key}` };
       }
       try {
         return {
@@ -194,61 +200,10 @@ function parseTypedBodyValue(
           value: JSON.parse(trimmed) as GatewayVirtualModelJsonValue,
         };
       } catch {
-        return { ok: false, error: `Value for ${path} must be valid JSON` };
+        return { ok: false, error: `Value for ${key} must be valid JSON` };
       }
     }
   }
-}
-
-function insertIntoParamTree(
-  root: ParamTree,
-  path: string,
-  value: GatewayVirtualModelJsonValue,
-): string | null {
-  const segments = path.split(".");
-  if (
-    segments.some(
-      (segment) =>
-        segment.length === 0 ||
-        /\s/.test(segment) ||
-        segment.includes("[") ||
-        segment.includes("]") ||
-        FORBIDDEN_PATH_SEGMENTS.has(segment),
-    )
-  ) {
-    return `Invalid parameter path: ${path}`;
-  }
-  let current = root;
-  for (let index = 0; index < segments.length - 1; index++) {
-    const segment = segments[index]!;
-    const existing = current.get(segment);
-    if (existing === undefined) {
-      const next: ParamTree = new Map();
-      current.set(segment, next);
-      current = next;
-    } else if (existing instanceof Map) {
-      current = existing;
-    } else {
-      return `Conflicting rules for parameter path: ${path}`;
-    }
-  }
-  const leaf = segments[segments.length - 1]!;
-  if (current.get(leaf) instanceof Map) {
-    return `Conflicting rules for parameter path: ${path}`;
-  }
-  current.set(leaf, value);
-  return null;
-}
-
-function paramTreeToRecord(
-  tree: ParamTree,
-): Record<string, GatewayVirtualModelJsonValue> {
-  return Object.fromEntries(
-    Array.from(tree.entries(), ([key, node]) => [
-      key,
-      node instanceof Map ? paramTreeToRecord(node) : node,
-    ]),
-  );
 }
 
 function parseOptionalInteger(

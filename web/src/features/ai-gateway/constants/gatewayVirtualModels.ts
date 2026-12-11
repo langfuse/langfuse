@@ -21,9 +21,7 @@ export const GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES = 16 * 1024;
  */
 export const GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES = 128 * 1024;
 export const GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS = 32;
-export const GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH = 128;
-export const GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN =
-  /^[^.[\]\s]+(?:\[\*\])?(?:\.[^.[\]\s]+(?:\[\*\])?)*$/;
+export const GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN = /^[^\s.[\]$]+$/;
 
 /** Aligned with `ai-gateway` defaults (`DEFAULT_MAX_EXECUTION_SECONDS` = 600s, `DEFAULT_STALL_TIMEOUT_SECONDS` = 120s); runtime further clamps to the gateway's configured limits. */
 export const GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS = 1_000;

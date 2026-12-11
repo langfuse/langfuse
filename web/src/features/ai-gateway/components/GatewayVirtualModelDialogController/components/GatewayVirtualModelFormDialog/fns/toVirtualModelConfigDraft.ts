@@ -24,12 +24,12 @@ export function toVirtualModelConfigDraft(
   const nextId = (prefix: string) => `${prefix}-${ruleCounter++}`;
 
   const bodyRules: VirtualModelBodyRuleDraft[] = [
-    ...flattenParamRules(config.defaultParams, "default", nextId),
-    ...flattenParamRules(config.overrideParams, "override", nextId),
-    ...(config.dropParams ?? []).map((path) => ({
+    ...mapParamRules(config.defaultParams, "default", nextId),
+    ...mapParamRules(config.overrideParams, "override", nextId),
+    ...(config.dropParams ?? []).map((key) => ({
       id: nextId("drop"),
       op: "remove" as const,
-      path,
+      key,
       valueType: "string" as const,
       value: "",
     })),
@@ -68,36 +68,22 @@ export function toVirtualModelConfigDraft(
   };
 }
 
-function flattenParamRules(
+function mapParamRules(
   params: Record<string, GatewayVirtualModelJsonValue> | undefined,
   op: Exclude<VirtualModelBodyRuleOp, "remove">,
   nextId: (prefix: string) => string,
-  prefix = "",
 ): VirtualModelBodyRuleDraft[] {
   if (!params) return [];
-  const rules: VirtualModelBodyRuleDraft[] = [];
-  for (const [key, value] of Object.entries(params)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (
-      value !== null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      Object.keys(value).length > 0 &&
-      !key.includes(".")
-    ) {
-      rules.push(...flattenParamRules(value, op, nextId, path));
-    } else {
-      const typed = toTypedRuleValue(value);
-      rules.push({
-        id: nextId(op),
-        op,
-        path,
-        valueType: typed.valueType,
-        value: typed.value,
-      });
-    }
-  }
-  return rules;
+  return Object.entries(params).map(([key, value]) => {
+    const typed = toTypedRuleValue(value);
+    return {
+      id: nextId(op),
+      op,
+      key,
+      valueType: typed.valueType,
+      value: typed.value,
+    };
+  });
 }
 
 function toTypedRuleValue(value: GatewayVirtualModelJsonValue): {
