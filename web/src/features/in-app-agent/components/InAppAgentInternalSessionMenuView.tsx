@@ -149,7 +149,6 @@ export function InAppAgentInternalSessionMenuView({
   return (
     <DropdownMenu
       ariaLabel="Internal session actions"
-      internal
       items={items}
       placement="bottom-start"
     >
