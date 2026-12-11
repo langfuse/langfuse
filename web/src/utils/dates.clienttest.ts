@@ -37,6 +37,11 @@ describe("formatIntervalSeconds", () => {
     expect(formatIntervalSeconds(59.4, 1)).toBe("59.4s");
   });
 
+  it("promotes sub-minute durations that round up to a minute", () => {
+    expect(formatIntervalSeconds(59.996)).toBe("1m 00s");
+    expect(formatIntervalSeconds(59.96, 1)).toBe("1m 00s");
+  });
+
   it("zero-pads single-digit minute/second components", () => {
     // pad() previously sliced from the front ("005".slice(2) === "5"), so
     // single-digit components rendered unpadded ("20m 0s", "1h 5m 3s").
