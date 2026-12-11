@@ -27,7 +27,7 @@ export type GatewayMcpServerRecord = Prisma.GatewayMcpServerGetPayload<{
 export class GatewayMcpServerRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async findPage(params: {
+  async list(params: {
     organizationId: string;
     searchQuery?: string;
     page: number;

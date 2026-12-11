@@ -39,7 +39,7 @@ export class GatewayMcpServerService {
     page: number;
     limit: number;
   }): Promise<{ servers: GatewayMcpServerRow[]; totalCount: number }> {
-    const { servers, totalCount } = await this.repo.findPage(params);
+    const { servers, totalCount } = await this.repo.list(params);
     return {
       servers: servers.map(toRow),
       totalCount,
