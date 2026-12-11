@@ -182,3 +182,37 @@ it("completes the canonical field and observed exact names through the native pl
     expect.objectContaining({ kind: "value", value: "Researcher" }),
   );
 });
+
+it("does not promote legacy virtual filters into scope when the pilot is unavailable", () => {
+  const ordinary = {
+    type: "stringOptions" as const,
+    column: "level",
+    operator: "any of" as const,
+    value: ["ERROR"],
+  };
+  const legacy = [
+    {
+      type: "stringOptions" as const,
+      column: "agentName",
+      operator: "any of" as const,
+      value: ["Researcher"],
+    },
+    {
+      type: "boolean" as const,
+      column: "requireAgentRun",
+      operator: "=" as const,
+      value: true,
+    },
+    ordinary,
+  ];
+  const denied = splitAgentSearchFilters(legacy, false);
+  expect(denied).toEqual({ filters: [ordinary], agentName: null });
+  expect(
+    agentScopeFromSelection(denied.agentName, denied.requireRun),
+  ).toBeUndefined();
+  expect(splitAgentSearchFilters(legacy, true)).toEqual({
+    filters: [ordinary],
+    agentName: "Researcher",
+    requireRun: true,
+  });
+});

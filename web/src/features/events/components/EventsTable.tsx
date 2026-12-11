@@ -723,10 +723,12 @@ export default function ObservationsEventsTable({
     eventsFilterConfig,
     filterStateOptions,
   );
+  const canViewAgents = useCanViewAgents(projectId);
   // Older pilot links may store the virtual run selection in `filter`.
   // Absorb it into the request scope before any native filter reaches a read.
   const legacyAgentSelection = splitAgentSearchFilters(
     externalFilterState ?? filterCore.filterState,
+    canViewAgents,
   );
   const effectiveAgentScope = agentScopeFromSelection(
     agentScope?.name ?? legacyAgentSelection.agentName,
@@ -867,7 +869,6 @@ export default function ObservationsEventsTable({
   // (full-text search — bare text and content:/input:/output: — goes inline in
   // the bar); the sidebar and time/refresh controls stay.
   const searchBarMode = showSearchBar && !externalFilterState;
-  const canViewAgents = useCanViewAgents(projectId);
   const agentSearchEnabled = canViewAgents && Boolean(onAgentScopeChange);
   const searchRegistry = useMemo(() => {
     const base = eventsSearchRegistry(

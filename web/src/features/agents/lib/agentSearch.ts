@@ -133,11 +133,19 @@ export function projectAgentSearchFilters(
 }
 
 /** Only validated grammar commits reach this boundary; the server never receives the virtual column. */
-export function splitAgentSearchFilters(filters: FilterState): {
+export function splitAgentSearchFilters(
+  filters: FilterState,
+  allowScope = true,
+): {
   filters: FilterState;
   agentName: string | null;
   requireRun?: true;
 } {
+  const ordinaryFilters = filters.filter(
+    (filter) =>
+      filter.column !== AGENT_FIELD && !RUN_COLUMNS.has(filter.column),
+  );
+  if (!allowScope) return { filters: ordinaryFilters, agentName: null };
   const [error] = agentScopeErrors(filters);
   if (error) throw new Error(error);
   const runs = filters.filter((filter) => RUN_COLUMNS.has(filter.column));
@@ -154,10 +162,7 @@ export function splitAgentSearchFilters(filters: FilterState): {
     );
   const agent = filters.find((filter) => filter.column === AGENT_FIELD);
   return {
-    filters: filters.filter(
-      (filter) =>
-        filter.column !== AGENT_FIELD && !RUN_COLUMNS.has(filter.column),
-    ),
+    filters: ordinaryFilters,
     agentName: agent?.type === "stringOptions" ? agent.value[0] : null,
     ...(runs.length > 0 ? { requireRun: true as const } : {}),
   };
