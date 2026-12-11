@@ -10,6 +10,7 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
+import { ROUTES } from "@/src/components/layouts/routes";
 import {
   getInAppAgentScreenContextDescription,
   type InAppAgentScreenContextDescription,
@@ -71,6 +72,19 @@ const PAGES: Record<
   topics: listPage("topics", Grid2X2),
 };
 
+// The sidebar entry that is active on a project section, e.g. "evals".
+function findSidebarEntry(section: string, path: string) {
+  const sectionPathname = `/project/[projectId]/${section}`;
+
+  return ROUTES.find(
+    (route) =>
+      route.href.startsWith("/project/[projectId]/") &&
+      (route.isActive
+        ? route.isActive(sectionPathname, path)
+        : route.href === sectionPathname),
+  );
+}
+
 function isProjectHome(path: string) {
   try {
     const segments = new URL(path, "https://langfuse.local").pathname
@@ -117,17 +131,21 @@ export function getInAppAgentPageContext(
     return entityPage("dashboard", LayoutDashboard);
   }
 
-  // Other sections are named by their route, e.g. "annotation-queues".
+  // Other sections are named as the sidebar names them, or by their route
+  // where the sidebar has no entry.
+  const sidebarEntry =
+    path && section ? findSidebarEntry(section, path) : undefined;
   const sectionName =
-    section && /^[a-z][a-z-]*$/.test(section)
+    sidebarEntry?.title ??
+    (section && /^[a-z][a-z-]*$/.test(section)
       ? capitalize(section.replaceAll("-", " "))
-      : undefined;
+      : undefined);
 
   return {
     tag: {
       label: sectionName ?? "Page",
       currentLabel: sectionName ?? "This page",
-      icon: AppWindow,
+      icon: sidebarEntry?.icon ?? AppWindow,
     },
     placeholder: "Ask about this page…",
   };

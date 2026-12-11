@@ -898,6 +898,30 @@ describe("InAppAgentWindow composer", () => {
     );
   });
 
+  it("names a page without its own name as the sidebar does", () => {
+    render(
+      windowElement({
+        currentPagePath: "/project/project-1/annotation-queues",
+        screenContextDescription: { type: "page" },
+        messages: [
+          {
+            id: "user-1",
+            role: "user",
+            askedFrom: "/project/project-1/evals",
+            content: { type: "text", text: "Which evaluators are failing?" },
+          },
+        ],
+      }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*Human annotation$/);
+    expect(screen.getByText("Asked from").parentElement).toHaveTextContent(
+      "Asked from Evaluators",
+    );
+  });
+
   it("does not settle mid-turn assistant text while the run is still working", () => {
     render(
       windowElement({
