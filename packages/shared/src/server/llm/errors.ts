@@ -141,10 +141,10 @@ export function getLLMErrorInfo(error: unknown): LLMErrorInfo | null {
     return {
       kind: "timeout",
       message: timeoutError.message,
-      // Interactive callers (playground, eval preflight) treat timeouts as
-      // operational, not internal 500s. Semantic AI SDK errors have no HTTP
-      // status either; 400 is the same "client/provider operational" bucket.
-      statusCode: 400,
+      // The request reached us but the provider did not respond in time.
+      // 504 is the gateway-timeout status; 400 would mislabel this as
+      // invalid client input.
+      statusCode: 504,
       isRetryable: false,
       error,
       retryError,
