@@ -1,4 +1,4 @@
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -9,7 +9,7 @@ import { ConnectedReportReader } from "./components/ReportReader/ConnectedReport
 import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 
 export default function ReportDetailPage() {
-  const internal = useIsFeatureEnabled("internalFeatures");
+  const internal = useInternalFeaturesEnabled();
   const router = useRouter();
   const route = useReadyRouteParams(["projectId", "reportId"]);
   const { readPath } = useReadPath();
