@@ -174,6 +174,7 @@ function dispatchTrace(
           : jobs.filter(({ consumer }) => consumer.enqueueWhenTranscriptNull);
         if (dispatched.length === 0)
           return finish({ outcome: "skipped", reason: "no_transcript" });
+        const root = rootObservation(observations);
         stored = await inputStorage.put(reference, {
           transcript: context?.transcript ?? null,
           executionIssues: context?.executionIssues ?? [],
@@ -183,6 +184,16 @@ function dispatchTrace(
             environment: latest.environment,
             traceName: newestTraceName(observations),
           },
+          ...(root
+            ? {
+                root: {
+                  observationId: root.id,
+                  name: root.name ?? null,
+                  input: root.input ?? null,
+                  output: root.output ?? null,
+                },
+              }
+            : {}),
         });
       } catch (error) {
         traceException(error, span);
@@ -197,6 +208,11 @@ function dispatchTrace(
         "langfuse.events_dispatch.transcript_json_characters",
         stored.jsonLength,
       );
+      // Root I/O is dropped whole, not shortened, when it would push the envelope over the limit.
+      if (stored.outcome === "stored" && stored.rootDropped) {
+        span.setAttribute("langfuse.events_dispatch.root_dropped", true);
+        recordIncrement("langfuse.events_dispatch.root_dropped", 1);
+      }
       if (stored.outcome === "too_large") {
         logger.warn("Events dispatch skipped oversized trace transcript", {
           projectId,
@@ -454,6 +470,22 @@ function recordOutcomes(outcomes: TraceOutcome[]): Record<string, number> {
  * recorded rules select. Per-trace failures return to Redis; a failed read
  * throws so BullMQ retries the whole job.
  */
+
+/** The trace's root: the earliest observation without a parent. */
+function rootObservation(
+  observations: TraceEventObservation[],
+): TraceEventObservation | undefined {
+  return observations
+    .filter((observation) => !observation.parentObservationId)
+    .reduce<TraceEventObservation | undefined>(
+      (earliest, observation) =>
+        !earliest || observation.startTime < earliest.startTime
+          ? observation
+          : earliest,
+      undefined,
+    );
+}
+
 export async function processEventsDispatchJob(
   event: z.infer<typeof EventsDispatchEventSchema>,
 ): Promise<Record<string, number>> {

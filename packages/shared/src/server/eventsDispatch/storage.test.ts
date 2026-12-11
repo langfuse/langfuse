@@ -184,6 +184,40 @@ describe("trace transcript storage", () => {
     },
   );
 
+  it("stores root I/O whole and drops it, not the transcript, when the envelope would be too large", async () => {
+    const root = {
+      observationId: "root",
+      name: "agent",
+      input: { question: "When does order 42 ship?" },
+      output: { answer: "Monday" },
+    };
+    const kept = await inputStorage.put(reference, {
+      transcript: transcript(),
+      executionIssues: [],
+      traceContext,
+      root,
+    });
+    expect(kept).not.toHaveProperty("rootDropped");
+    const uploaded = storage.uploadFile.mock.calls[0][0].data as Readable;
+    const json = (await uploaded.toArray()).join("");
+    storage.download.mockResolvedValue(json);
+    expect((await inputStorage.get("key")).root).toEqual(root);
+
+    mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS =
+      json.length - 1;
+    const dropped = await inputStorage.put(reference, {
+      transcript: transcript(),
+      executionIssues: [],
+      traceContext,
+      root,
+    });
+    expect(dropped).toMatchObject({ outcome: "stored", rootDropped: true });
+    const withoutRoot = (
+      await (storage.uploadFile.mock.calls[1][0].data as Readable).toArray()
+    ).join("");
+    expect(JSON.parse(withoutRoot)).not.toHaveProperty("root");
+  });
+
   it("reports the stored envelope length and flags the limit for reuse off the storage path", () => {
     const value = transcript("");
     const overhead = serializeTraceTranscriptInputs({
