@@ -278,9 +278,9 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("bypasses stale cache when server updatedAt changes or forceRefresh is set, and retains cached tools on refresh error", async () => {
+  it("bypasses stale cache when server URL changes or forceRefresh is set, and retains cached tools on refresh error", async () => {
     const { prisma, setServer } = createFakePrisma();
-    const { redis } = createFakeRedis();
+    const { redis, store } = createFakeRedis();
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -334,8 +334,9 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(failedRefresh.tools.map((t) => t.name)).toEqual(["v1_tool"]);
     expect(failedRefresh.syncedAt).toBe(initial.syncedAt);
 
-    // Server URL updated -> updatedAt changed -> cache invalidated & fresh tools fetched.
+    // Server URL updated -> cache and refresh lock invalidated & fresh tools fetched.
     await invalidateGatewayMcpToolsCache("org-1", "srv-1", redis);
+    expect(store.size).toBe(0);
     setServer({
       ...BASE_SERVER,
       url: "https://mcp-v2.example.com/v1",
@@ -347,7 +348,6 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(afterUpdate.error).toBeNull();
     expect(afterUpdate.tools.map((t) => t.name)).toEqual(["v2_tool"]);
-    expect(redis.del).toHaveBeenCalledTimes(1);
   });
 
   it("throws LangfuseNotFoundError when server does not exist and surfaces JSON-RPC errors cleanly", async () => {
