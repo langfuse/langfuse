@@ -96,6 +96,8 @@ const keyboardShortcutVariants = cva(
         default: "bg-transparent text-foreground-tertiary",
         subtle: "bg-transparent text-foreground-tertiary",
         inverse: "bg-transparent text-primary-foreground",
+        // Takes the surrounding text color, for a label on a fill.
+        inherit: "bg-transparent",
         keycap: "border bg-muted px-1 text-muted-foreground",
       },
       size: {
