@@ -107,16 +107,21 @@ function categoryPresetChipCategories(
 }
 
 /** False while presets load or when no categorized chips would render. */
-export function useCategoryPresetChipsVisible(projectId: string) {
+export function useCategoryPresetChipsVisible(
+  projectId: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   const { TableViewPresetsList } = useViewData({
     tableName: TableViewPresetTableName.ObservationsEvents,
     projectId,
+    enabled,
   });
   return useMemo(() => {
+    if (!enabled) return false;
     if (!TableViewPresetsList) return false;
     const presetsByCategory = buildPresetsByCategory(TableViewPresetsList);
     return categoryPresetChipCategories(presetsByCategory).length > 0;
-  }, [TableViewPresetsList]);
+  }, [enabled, TableViewPresetsList]);
 }
 
 type CategoryPresetChipsProps = {

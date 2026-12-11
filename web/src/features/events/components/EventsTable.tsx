@@ -358,12 +358,21 @@ export default function ObservationsEventsTable({
   showAllEnvironments = false,
 }: EventsTableProps) {
   const peekContext = usePeekTableState();
+  const tableStatePolicy = getEventsTableStatePolicy({
+    hideControls: !showToolbar,
+    isolateTableState,
+    hasParentScope: Boolean(
+      peekContext || userId || promptName || promptVersion,
+    ),
+  });
   const hasBatchExportAccess = useHasProjectAccess({
     projectId,
     scope: "batchExports:create",
   });
   const canViewTopics = useCanViewTopics(projectId);
-  const showCategoryPresetChips = useCategoryPresetChipsVisible(projectId);
+  const showCategoryPresetChips = useCategoryPresetChipsVisible(projectId, {
+    enabled: showToolbar && !tableStatePolicy.disableSavedViews,
+  });
   const showTopicFilter = canViewTopics;
   const eventsFilterConfig = useMemo(() => {
     // Omitting `topics` without access also drops a topic filter arriving by URL or saved view.
@@ -386,13 +395,6 @@ export default function ObservationsEventsTable({
   const [isolatedSearchType, setIsolatedSearchType] = useState<
     TracingSearchType[]
   >(["id"]);
-  const tableStatePolicy = getEventsTableStatePolicy({
-    hideControls: !showToolbar,
-    isolateTableState,
-    hasParentScope: Boolean(
-      peekContext || userId || promptName || promptVersion,
-    ),
-  });
   const searchQuery = tableStatePolicy.useIsolatedSearch
     ? isolatedSearchQuery
     : urlSearch.searchQuery;
