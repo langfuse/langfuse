@@ -11,7 +11,6 @@ import {
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 
 export type OrganizationSettingsTileState =
   | "noProjects"
@@ -25,7 +24,6 @@ export type OrganizationSettingsTileProps = {
   orgId: string;
   orgName: string;
   state: OrganizationSettingsTileState;
-  requestGatewaySetup?: FeatureEnablementRequestState;
 };
 
 /** OrganizationSettingsTile shows a member without projects their next step in the org */
@@ -33,9 +31,8 @@ export function OrganizationSettingsTile({
   orgId,
   orgName,
   state,
-  requestGatewaySetup,
 }: OrganizationSettingsTileProps) {
-  const actions = tileActions(state, orgId, requestGatewaySetup);
+  const actions = tileActions(state, orgId);
   return (
     <Card>
       <CardHeader>
@@ -72,7 +69,7 @@ function tileDescription(
     case "noProjectAccess":
       return "You don't have access to any projects in this organization.";
     case "gatewaySetupPending":
-      return `The AI Gateway of ${orgName} isn't set up yet. Ask an organization admin to set it up before you can create a gateway key.`;
+      return `The AI Gateway of ${orgName} isn't ready yet. Your admin is still setting it up, so check back soon.`;
     case "gatewayNoKey":
       return `You've been invited to use the AI Gateway of ${orgName}. Create your personal gateway key to start using your team's AI models.`;
     case "gatewayHasKey":
@@ -80,11 +77,7 @@ function tileDescription(
   }
 }
 
-function tileActions(
-  state: OrganizationSettingsTileState,
-  orgId: string,
-  requestGatewaySetup?: OrganizationSettingsTileProps["requestGatewaySetup"],
-) {
+function tileActions(state: OrganizationSettingsTileState, orgId: string) {
   const settingsButton = (
     <Button
       variant="secondary"
@@ -119,19 +112,7 @@ function tileActions(
     case "gatewayLoading":
       return null;
     case "gatewaySetupPending":
-      return (
-        <>
-          {requestGatewaySetup ? (
-            <Button
-              text={requestGatewaySetup.label}
-              loading={requestGatewaySetup.isPending}
-              disabled={requestGatewaySetup.isRequested}
-              onClick={requestGatewaySetup.request}
-            />
-          ) : null}
-          {docsButton}
-        </>
-      );
+      return docsButton;
     case "gatewayNoKey":
       return (
         <>

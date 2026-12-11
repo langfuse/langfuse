@@ -309,26 +309,8 @@ const OrganizationActionButtons = ({ orgId }: { orgId: string }) => {
 /** ConnectedGatewayMemberTile loads the member's gateway status into the tile */
 const ConnectedGatewayMemberTile = ({ org }: { org: Organization }) => {
   const state = useGatewayMemberStatus(org.id);
-  const canManageGateway = useHasOrganizationAccess({
-    organizationId: org.id,
-    scope: "gateway:manage",
-  });
-  const gatewaySetupRequest = useRequestFeatureFromAdmins({
-    organizationId:
-      !canManageGateway && state === "gatewaySetupPending" ? org.id : undefined,
-    feature: "aiGateway",
-  });
   return (
-    <OrganizationSettingsTile
-      orgId={org.id}
-      orgName={org.name}
-      state={state}
-      requestGatewaySetup={
-        !canManageGateway && state === "gatewaySetupPending"
-          ? gatewaySetupRequest
-          : undefined
-      }
-    />
+    <OrganizationSettingsTile orgId={org.id} orgName={org.name} state={state} />
   );
 };
 
