@@ -391,6 +391,16 @@ paths:
                     Optional expiration timestamp in ISO 8601 format. Must be in
                     the future. Omit or set to null for a key that does not
                     expire.
+                role:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional permission set for the API key, one of OWNER,
+                    ADMIN, MEMBER, VIEWER, APPLICATION, SCORES_INGEST, or
+                    AI_GATEWAY_INFERENCE. Rejected unless role selection is
+                    enabled on the deployment. Omit or set to null for the
+                    default organization API key permissions
+                    (LEGACY_ORGANIZATION_API_KEY).
   /api/admin/organizations/{organizationId}/apiKeys/{apiKeyId}:
     delete:
       description: Delete an API key for an organization
@@ -636,6 +646,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as ADMIN or
+            LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly
+            one permission set.
       required:
         - id
         - createdAt
@@ -673,6 +690,12 @@ components:
           nullable: true
           description: Deprecated alias for name. Contains the same value as name.
           deprecated: true
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key. LEGACY_ORGANIZATION_API_KEY
+            if no role was requested.
       required:
         - id
         - createdAt
