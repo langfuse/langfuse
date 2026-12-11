@@ -55,6 +55,7 @@ export const AskAdmin = meta.story({
     requestSetup: {
       isRequested: false,
       isPending: false,
+      label: "Ask admins to set up",
       request: fn(),
     },
   },

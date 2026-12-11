@@ -18,9 +18,7 @@ export function ConnectedGatewayNotSetUpNotice() {
   return (
     <GatewayNotSetUpNotice
       organizationName={organization?.name}
-      onRequestSetup={canRequestSetup ? adminRequest.request : undefined}
-      isRequestPending={adminRequest.isPending}
-      isRequested={adminRequest.isRequested}
+      requestSetup={canRequestSetup ? adminRequest : undefined}
     />
   );
 }

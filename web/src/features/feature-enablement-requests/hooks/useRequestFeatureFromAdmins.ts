@@ -4,10 +4,11 @@ import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import {
-  FEATURE_REQUESTED_BUTTON_LABEL,
   type RequestableFeature,
   requestableFeatures,
 } from "@/src/features/feature-enablement-requests/features";
+
+const REQUESTED_BUTTON_LABEL = "Admins notified";
 
 const statusMessages = {
   sent: {
@@ -81,7 +82,7 @@ export function useRequestFeatureFromAdmins({
   const isRequested =
     organizationId !== undefined && requestedOrgId === organizationId;
   const label = isRequested
-    ? FEATURE_REQUESTED_BUTTON_LABEL
+    ? REQUESTED_BUTTON_LABEL
     : requestableFeatures[feature].requestButtonLabel;
 
   return {

@@ -30,6 +30,7 @@ export const GatewaySetupPending = meta.story({
     requestGatewaySetup: {
       isRequested: false,
       isPending: false,
+      label: "Ask admins to set up",
       request: fn(),
     },
   },
@@ -41,6 +42,7 @@ export const GatewaySetupPendingRequested = meta.story({
     requestGatewaySetup: {
       isRequested: true,
       isPending: false,
+      label: "Admins notified",
       request: fn(),
     },
   },

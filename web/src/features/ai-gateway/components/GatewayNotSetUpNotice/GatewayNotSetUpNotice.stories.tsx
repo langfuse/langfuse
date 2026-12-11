@@ -11,22 +11,35 @@ const meta = preview.meta({
 export const Default = meta.story({
   args: {
     organizationName: "Acme",
-    onRequestSetup: fn(),
+    requestSetup: {
+      isRequested: false,
+      isPending: false,
+      label: "Ask admins to set up",
+      request: fn(),
+    },
   },
 });
 
 export const RequestPending = meta.story({
   args: {
     organizationName: "Acme",
-    onRequestSetup: fn(),
-    isRequestPending: true,
+    requestSetup: {
+      isRequested: false,
+      isPending: true,
+      label: "Ask admins to set up",
+      request: fn(),
+    },
   },
 });
 
 export const Requested = meta.story({
   args: {
     organizationName: "Acme",
-    onRequestSetup: fn(),
-    isRequested: true,
+    requestSetup: {
+      isRequested: true,
+      isPending: false,
+      label: "Admins notified",
+      request: fn(),
+    },
   },
 });

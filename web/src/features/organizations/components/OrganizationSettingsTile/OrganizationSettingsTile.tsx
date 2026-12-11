@@ -11,7 +11,6 @@ import {
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import { RequestFeatureFromAdminsButton } from "@/src/features/feature-enablement-requests/components/RequestFeatureFromAdminsButton/RequestFeatureFromAdminsButton";
 import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 
 export type OrganizationSettingsTileState =
@@ -26,10 +25,7 @@ export type OrganizationSettingsTileProps = {
   orgId: string;
   orgName: string;
   state: OrganizationSettingsTileState;
-  requestGatewaySetup?: Pick<
-    FeatureEnablementRequestState,
-    "isRequested" | "isPending" | "request"
-  >;
+  requestGatewaySetup?: FeatureEnablementRequestState;
 };
 
 /** OrganizationSettingsTile shows a member without projects their next step in the org */
@@ -126,11 +122,11 @@ function tileActions(
       return (
         <>
           {requestGatewaySetup ? (
-            <RequestFeatureFromAdminsButton
-              feature="aiGateway"
-              isRequested={requestGatewaySetup.isRequested}
-              isPending={requestGatewaySetup.isPending}
-              onRequest={requestGatewaySetup.request}
+            <Button
+              text={requestGatewaySetup.label}
+              loading={requestGatewaySetup.isPending}
+              disabled={requestGatewaySetup.isRequested}
+              onClick={requestGatewaySetup.request}
             />
           ) : null}
           {docsButton}

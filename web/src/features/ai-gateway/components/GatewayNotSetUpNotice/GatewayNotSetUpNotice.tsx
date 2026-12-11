@@ -2,21 +2,17 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
-import { RequestFeatureFromAdminsButton } from "@/src/features/feature-enablement-requests/components/RequestFeatureFromAdminsButton/RequestFeatureFromAdminsButton";
+import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 
 export type GatewayNotSetUpNoticeProps = {
   organizationName: string | undefined;
-  onRequestSetup?: () => void;
-  isRequestPending?: boolean;
-  isRequested?: boolean;
+  requestSetup?: FeatureEnablementRequestState;
 };
 
 /** Shown to members who cannot set up the gateway while no admin has done so. */
 export function GatewayNotSetUpNotice({
   organizationName,
-  onRequestSetup,
-  isRequestPending = false,
-  isRequested = false,
+  requestSetup,
 }: GatewayNotSetUpNoticeProps) {
   return (
     <GatewayPlaceholder.Frame
@@ -38,12 +34,12 @@ export function GatewayNotSetUpNotice({
           text="Learn more about AI Gateway"
           href={GATEWAY_OVERVIEW_DOCS_URL}
         />
-        {onRequestSetup ? (
-          <RequestFeatureFromAdminsButton
-            feature="aiGateway"
-            isPending={isRequestPending}
-            isRequested={isRequested}
-            onRequest={onRequestSetup}
+        {requestSetup ? (
+          <Button
+            text={requestSetup.label}
+            loading={requestSetup.isPending}
+            disabled={requestSetup.isRequested}
+            onClick={requestSetup.request}
           />
         ) : null}
       </GatewayPlaceholder.Actions>

@@ -1,5 +1,3 @@
-export const FEATURE_REQUESTED_BUTTON_LABEL = "Admins notified";
-
 type RequestableFeatureConfig = {
   name: string;
   actionVerb: "enable" | "set up";

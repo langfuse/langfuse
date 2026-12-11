@@ -8,7 +8,6 @@ import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDia
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { type GatewayLaunchState } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
-import { RequestFeatureFromAdminsButton } from "@/src/features/feature-enablement-requests/components/RequestFeatureFromAdminsButton/RequestFeatureFromAdminsButton";
 import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
@@ -36,10 +35,7 @@ export type GatewayLaunchDialogProps = {
   state: GatewayLaunchState;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  requestSetup?: Pick<
-    FeatureEnablementRequestState,
-    "isRequested" | "isPending" | "request"
-  >;
+  requestSetup?: FeatureEnablementRequestState;
 };
 
 export function GatewayLaunchDialog({
@@ -137,10 +133,7 @@ function GatewayLaunchDialogAction({
   state: GatewayLaunchState;
   onSetupClick: () => void;
   onGetKeyClick: () => void;
-  requestSetup?: Pick<
-    FeatureEnablementRequestState,
-    "isRequested" | "isPending" | "request"
-  >;
+  requestSetup?: FeatureEnablementRequestState;
 }) {
   switch (state) {
     case "setup":
@@ -166,11 +159,12 @@ function GatewayLaunchDialogAction({
     case "ask-admin":
       if (requestSetup) {
         return (
-          <RequestFeatureFromAdminsButton
-            feature="aiGateway"
-            isRequested={requestSetup.isRequested}
-            isPending={requestSetup.isPending}
-            onRequest={requestSetup.request}
+          <Button
+            variant="primary"
+            text={requestSetup.label}
+            loading={requestSetup.isPending}
+            disabled={requestSetup.isRequested}
+            onClick={requestSetup.request}
           />
         );
       }
