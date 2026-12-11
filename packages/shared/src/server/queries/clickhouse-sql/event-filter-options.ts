@@ -499,7 +499,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
 export const buildEventsFilterOptionsForColumnsQuery = (params: {
   projectId: string;
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -517,7 +517,7 @@ export const buildEventsFilterOptionsForColumnsQuery = (params: {
   const { queryBuilder: aggregatedOptionsBuilder } =
     buildEventsObservationRowSelection({
       projectId: params.projectId,
-      extraConditions: params.extraConditions,
+      extraEventsConditions: params.extraEventsConditions,
       filter: withoutPositionInTrace(params.filter),
     });
 

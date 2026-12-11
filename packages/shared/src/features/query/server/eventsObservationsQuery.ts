@@ -75,7 +75,7 @@ const observationsEb = expressionBuilder<ObservationsDb, "e">();
  * predicate lowering.
  *
  * Rows: the observations in the query window, one inner row per
- * observation, narrowed by `ctx.extraConditions`. Rows flagged deleted
+ * observation, narrowed by `ctx.extraEventsConditions`. Rows flagged deleted
  * are read, as the SQL-text builder does.
  *
  * Relations: those of the output; `scores` joins for the score measure.
@@ -108,7 +108,7 @@ export const eventsObservationsAstView = defineAstView<
     astObservationsSource({
       window,
       filters,
-      extraConditions: ctx.extraConditions,
+      extraEventsConditions: ctx.extraEventsConditions,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
       pairDimension: plan.pairDimension,
@@ -146,14 +146,14 @@ function lowerObservationsFilter(
 function astObservationsSource({
   window: { from, to },
   filters,
-  extraConditions,
+  extraEventsConditions,
   joinsScores,
   skipScoresFinal,
   pairDimension,
 }: {
   window: TimeWindow;
   filters: ObservationsFilter[];
-  extraConditions: readonly Condition[];
+  extraEventsConditions: readonly Condition[];
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
@@ -161,7 +161,7 @@ function astObservationsSource({
   const db = getClickhouseKysely();
   // from events_truncated as e where [<extra conditions> and] <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
-  for (const condition of extraConditions) {
+  for (const condition of extraEventsConditions) {
     events = events.where(condition);
   }
   const eventsEb = expressionBuilder(events);

@@ -180,7 +180,7 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
   it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
     await getEventsFilterOptionsForColumns({
       projectId: FIXED_PROJECT_ID,
-      extraConditions: agentScopeConditions({ name: "Researcher" }),
+      extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
       filter: NATIVE_FILTER,
       columns: COLUMNS,
     });

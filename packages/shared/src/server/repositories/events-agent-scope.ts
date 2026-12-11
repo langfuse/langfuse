@@ -127,7 +127,7 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
 };
 
 /**
- * `scope` as row conditions over `e`, for the hosts' `extraConditions`,
+ * `scope` as row conditions over `e`, for the hosts' `extraEventsConditions`,
  * ANDed:
  * - `name`: the rows carrying that exact name under any of
  *   {@link AGENT_SCOPE_METADATA_KEYS};

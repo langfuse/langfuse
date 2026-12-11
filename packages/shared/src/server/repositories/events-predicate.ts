@@ -130,7 +130,7 @@ const SEARCH_PARAM_PREFIX = "evsearch_";
 /**
  * A builder typed like the one of `selectFrom("events as e")`, detached from
  * any query. The bridge hands each conjunct it builds to its own `where`;
- * a caller builds `extraConditions` with it (e.g. `agentScopeConditions`).
+ * a caller builds `extraEventsConditions` with it (e.g. `agentScopeConditions`).
  * Those conditions must be `e.`-qualified and contain no subqueries.
  */
 export const eventsExpressionBuilder = (): EventsExpressionBuilder =>
@@ -152,7 +152,7 @@ const eventsConditionQuery = () =>
  * builders. The SQL, in order:
  * - the project condition the tenancy pass injects;
  * - the `FilterList` text of the predicate's conjuncts;
- * - `extraConditions`, built over `e` by the caller.
+ * - `extraEventsConditions`, built over `e` by the caller.
  *
  * With neither, `true`: never empty, so callers splice `AND ${sql}`. Placeholders are named
  * `evpred_<n>`; `requiresEventsFull` is the routing pass's verdict.
@@ -160,11 +160,11 @@ const eventsConditionQuery = () =>
 export function compileEventsPredicate(
   predicate: Predicate,
   projectId: string,
-  extraConditions: readonly Condition[] = [],
+  extraEventsConditions: readonly Condition[] = [],
 ): CompiledEventsCondition {
   const parts = [
     ...lowerNode(eventsExpressionBuilder(), predicate),
-    ...extraConditions,
+    ...extraEventsConditions,
   ];
   // One `where` per conjunct chains them with AND and no enclosing
   // parentheses, like `FilterList`. An empty conjunction still needs a WHERE

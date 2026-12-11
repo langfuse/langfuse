@@ -237,7 +237,7 @@ describeWithClickhouseLocal("agent scope row selection", () => {
       compileEventsRowConditions({
         projectId: PROJECT_ID,
         filter,
-        extraConditions: agentScopeConditions(scope),
+        extraEventsConditions: agentScopeConditions(scope),
       });
     const select = (
       scope: AgentScope | undefined,
@@ -349,7 +349,7 @@ describeWithClickhouseFormat("agent scope dashboard SQL", () => {
     ["name+run", NAME_AND_RUN],
   ] as const)("build agentScope=%s", async (_name, scope) => {
     await executeQuery(PROJECT_ID, DASHBOARD_QUERY, "v2", true, {
-      extraConditions: agentScopeConditions(scope),
+      extraEventsConditions: agentScopeConditions(scope),
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

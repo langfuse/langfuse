@@ -1724,7 +1724,7 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: NATIVE_FILTER,
-        extraConditions: agentScopeConditions({ name: "Researcher" }),
+        extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -1740,7 +1740,7 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: NATIVE_FILTER,
-        extraConditions: agentScopeConditions(scope),
+        extraEventsConditions: agentScopeConditions(scope),
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();

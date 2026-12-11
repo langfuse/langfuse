@@ -83,10 +83,10 @@ const BASE: QueryType = {
 async function golden(
   overrides: Partial<QueryType>,
   singleLevel = true,
-  extraConditions?: readonly Condition[],
+  extraEventsConditions?: readonly Condition[],
 ) {
   await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel, {
-    extraConditions,
+    extraEventsConditions,
   });
   return normalizeCapturedQueries(capturedQueries);
 }

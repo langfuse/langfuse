@@ -75,7 +75,7 @@ export const eventSearchCondition = (opts: {
 export type EventsObservationRowSelectionInput = {
   projectId: string;
   /** Row conditions over `e`, ANDed after the events filters. */
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -208,13 +208,13 @@ export const rowConditionClause = (
  */
 export const compileEventsRowConditions = ({
   projectId,
-  extraConditions = [],
+  extraEventsConditions = [],
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -225,8 +225,8 @@ export const compileEventsRowConditions = ({
     searchType,
   });
   const events =
-    predicate.children.length > 0 || extraConditions.length > 0
-      ? compileEventsPredicate(predicate, projectId, extraConditions)
+    predicate.children.length > 0 || extraEventsConditions.length > 0
+      ? compileEventsPredicate(predicate, projectId, extraEventsConditions)
       : undefined;
   const compiledSearch = search
     ? compileEventsSearch(search, projectId)
@@ -314,7 +314,7 @@ const compileScoreRowConditions = ({
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
-  extraConditions,
+  extraEventsConditions,
   filter,
   searchQuery,
   searchType,
@@ -330,7 +330,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
-    extraConditions,
+    extraEventsConditions,
     filter: filterGroups.events,
     searchQuery,
     searchType,

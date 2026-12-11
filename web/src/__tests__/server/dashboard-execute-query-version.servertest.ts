@@ -143,7 +143,9 @@ describe("dashboard.executeQuery version contract", () => {
           cost: Number(row.sum_totalCost),
         }));
     for (const singleLevel of [false, true]) {
-      const options = { extraConditions: agentScopeConditions(agentScope) };
+      const options = {
+        extraEventsConditions: agentScopeConditions(agentScope),
+      };
       expect(
         summarize(
           await executeQuery(

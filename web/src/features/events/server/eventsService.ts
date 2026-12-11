@@ -272,7 +272,7 @@ const toScoreTimestampFilters = (
 export async function getEventList(params: GetObservationsListParams) {
   const queryOpts = {
     projectId: params.projectId,
-    extraConditions: agentScopeConditions(params.agentScope),
+    extraEventsConditions: agentScopeConditions(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -292,7 +292,7 @@ export async function getEventListCursor(
 ) {
   const page = await getEventListPage(params, {
     projectId: params.projectId,
-    extraConditions: agentScopeConditions(params.agentScope),
+    extraEventsConditions: agentScopeConditions(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -454,7 +454,7 @@ async function getEventListPage(
 export async function getEventCount(params: GetObservationsCountParams) {
   const queryOpts = {
     projectId: params.projectId,
-    extraConditions: agentScopeConditions(params.agentScope),
+    extraEventsConditions: agentScopeConditions(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -811,7 +811,7 @@ export async function getEventFilterOptions(
     eventColumns.length > 0
       ? getEventsFilterOptionsForColumns({
           projectId,
-          extraConditions: agentScopeConditions(scopedParams.agentScope),
+          extraEventsConditions: agentScopeConditions(scopedParams.agentScope),
           filter: refinedEventsFilter,
           columns: eventColumns,
           // Only the eager bulk request sets includeApproxCount, so the

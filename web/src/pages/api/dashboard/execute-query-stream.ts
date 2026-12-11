@@ -137,7 +137,7 @@ export default async function handler(
   try {
     const prepared = await prepareExecuteQuery({
       projectId,
-      extraConditions: agentScopeConditions(agentScope),
+      extraEventsConditions: agentScopeConditions(agentScope),
       query: planHistory
         ? clampQueryToDataAccess(query, sessionProject.organization.plan)
         : query,

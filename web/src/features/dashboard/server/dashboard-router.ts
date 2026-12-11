@@ -505,7 +505,7 @@ export const dashboardRouter = createTRPCRouter({
             : input.query,
           input.version,
           input.version === "v2",
-          { extraConditions: agentScopeConditions(input.agentScope) },
+          { extraEventsConditions: agentScopeConditions(input.agentScope) },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {

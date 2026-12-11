@@ -76,9 +76,8 @@ export type BuildContext = {
   /**
    * Row conditions over the events rows `e`, built by the caller; empty for
    * most calls. Only a view whose spec sets `takesEventsConditions` reads
-   * them; the driver rejects them for any other.
-   */
-  extraConditions: readonly Condition[];
+   * them; the driver rejects them for any other.   */
+  extraEventsConditions: readonly Condition[];
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;
@@ -155,7 +154,7 @@ export type AstView<
   serves: readonly ViewDeclarationType[];
   /**
    * The source reads one row per events row as `e` and ANDs
-   * `ctx.extraConditions` into its WHERE. Unset: the driver throws
+   * `ctx.extraEventsConditions` into its WHERE. Unset: the driver throws
    * `QueryCompileError` for a call with extra conditions, so a view that
    * would ignore them never returns unconditioned rows.
    */
@@ -297,16 +296,16 @@ export function astViewsByDeclaration(
 }
 
 /**
- * Throws `QueryCompileError` for non-empty `extraConditions` on a view that
+ * Throws `QueryCompileError` for non-empty `extraEventsConditions` on a view that
  * does not take them (`takes`), which would return rows without them.
  */
-export function assertTakesExtraConditions(
+export function assertTakesExtraEventsConditions(
   takes: boolean,
   view: ViewDeclarationType,
   version: ViewVersion,
-  extraConditions: readonly Condition[],
+  extraEventsConditions: readonly Condition[],
 ): void {
-  if (extraConditions.length > 0 && !takes) {
+  if (extraEventsConditions.length > 0 && !takes) {
     throw new QueryCompileError(
       `View "${view.name}" (${version}) takes no extra row conditions.`,
     );
@@ -315,7 +314,7 @@ export function assertTakesExtraConditions(
 
 /**
  * The SQL and parameters of `query` on `view`, built with `spec`. Throws
- * `QueryCompileError` for `ctx.extraConditions` on a spec without
+ * `QueryCompileError` for `ctx.extraEventsConditions` on a spec without
  * `takesEventsConditions`. The steps, in order:
  * 1. Map the query's dimensions and metrics, apply the bucket, add the
  *    dimensions a metric requires.
@@ -347,11 +346,11 @@ function buildAstViewQuery<
   view: ViewDeclarationType,
   ctx: BuildContext,
 ): { query: string; parameters: Record<string, unknown> } {
-  assertTakesExtraConditions(
+  assertTakesExtraEventsConditions(
     spec.takesEventsConditions === true,
     view,
     ctx.version,
-    ctx.extraConditions,
+    ctx.extraEventsConditions,
   );
   const requestedDimensions = mapDimensions(query.dimensions, view);
   const metrics = mapMetrics(query.metrics, view);

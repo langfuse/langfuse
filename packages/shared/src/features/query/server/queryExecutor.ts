@@ -28,7 +28,7 @@ export type PreparedQuery = {
 export async function prepareExecuteQuery(opts: {
   projectId: string;
   /** Row conditions over the events rows, for `QueryBuilder.build`. */
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   query: QueryType;
   version?: ViewVersion;
   enableSingleLevelOptimization?: boolean;
@@ -50,7 +50,7 @@ export async function prepareExecuteQuery(opts: {
     projectId,
     enableSingleLevelOptimization ||
       env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION === "true",
-    opts.extraConditions,
+    opts.extraEventsConditions,
   );
 
   // v2 score views are score-based, but can add events_core joins for
@@ -111,7 +111,7 @@ export async function executeQuery(
   version: ViewVersion = "v1",
   enableSingleLevelOptimization = false,
   options?: Pick<ClickhouseQueryOpts, "clickhouseSettings"> & {
-    extraConditions?: readonly Condition[];
+    extraEventsConditions?: readonly Condition[];
   },
 ): Promise<Array<Record<string, unknown>>> {
   const prepared = await prepareExecuteQuery({
@@ -119,7 +119,7 @@ export async function executeQuery(
     query,
     version,
     enableSingleLevelOptimization,
-    extraConditions: options?.extraConditions,
+    extraEventsConditions: options?.extraEventsConditions,
   });
 
   const chOpts = toClickhouseQueryOpts(prepared);

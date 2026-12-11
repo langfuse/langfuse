@@ -19,7 +19,7 @@ import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import { eventsTracesAstView } from "./eventsTracesQuery";
 import { buildSqlText } from "./sqlTextQuery";
 import {
-  assertTakesExtraConditions,
+  assertTakesExtraEventsConditions,
   astViewsByDeclaration,
   type BuildContext,
 } from "./astViewQuery";
@@ -58,11 +58,11 @@ export class QueryBuilder {
   private astContext(
     projectId: string,
     enableSingleLevelOptimization: boolean,
-    extraConditions: readonly Condition[],
+    extraEventsConditions: readonly Condition[],
   ): BuildContext {
     return {
       projectId,
-      extraConditions,
+      extraEventsConditions,
       version: this.version,
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
@@ -82,19 +82,19 @@ export class QueryBuilder {
    * declarations in {@link AST_VIEWS} compile through the query AST; every
    * other v1 view is assembled as SQL text ({@link buildSqlText}).
    *
-   * `extraConditions` are row conditions over the events rows `e`, ANDed
+   * `extraEventsConditions` are row conditions over the events rows `e`, ANDed
    * into the source's WHERE; only an AST view whose spec sets
    * `takesEventsConditions` takes them.
    *
    * Errors: `InvalidRequestError` for a query the schema or the view rejects;
    * `QueryCompileError` for a v2 declaration missing from {@link AST_VIEWS},
-   * or for `extraConditions` on a view that does not take them.
+   * or for `extraEventsConditions` on a view that does not take them.
    */
   public async build(
     query: QueryType,
     projectId: string,
     enableSingleLevelOptimization = false,
-    extraConditions: readonly Condition[] = [],
+    extraEventsConditions: readonly Condition[] = [],
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
     const parseResult = queryModel.safeParse(query);
     if (!parseResult.success) {
@@ -111,11 +111,16 @@ export class QueryBuilder {
         this.astContext(
           projectId,
           enableSingleLevelOptimization,
-          extraConditions,
+          extraEventsConditions,
         ),
       );
     }
-    assertTakesExtraConditions(false, view, this.version, extraConditions);
+    assertTakesExtraEventsConditions(
+      false,
+      view,
+      this.version,
+      extraEventsConditions,
+    );
     // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return buildSqlText(
       query,

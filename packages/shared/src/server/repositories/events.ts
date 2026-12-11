@@ -357,7 +357,7 @@ type ObservationToolCounts = {
 export type EventsToolData = "full" | "counts" | "none";
 
 type EventsObservationQuery = ObservationTableQuery & {
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
 };
 
 type EventsObservationListQuery = EventsObservationQuery & {
@@ -1055,7 +1055,7 @@ async function getObservationsFromEventsTableInternal<T>(
   const { queryBuilder, filterGroups, rowConditions } =
     buildEventsObservationRowSelection({
       projectId,
-      extraConditions: opts.extraConditions,
+      extraEventsConditions: opts.extraEventsConditions,
       filter: baseFilter,
       searchQuery: opts.searchQuery,
       searchType: opts.searchType,
@@ -2835,7 +2835,7 @@ const queryEventsFilterOptionRows = async (
 
 const queryEventsFilterOptionsForColumns = async (params: {
   projectId: string;
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -2844,7 +2844,7 @@ const queryEventsFilterOptionsForColumns = async (params: {
 }) => {
   const queryWithParams = buildEventsFilterOptionsForColumnsQuery({
     projectId: params.projectId,
-    extraConditions: params.extraConditions,
+    extraEventsConditions: params.extraEventsConditions,
     filter: params.filter,
     columns: params.columns,
     limit: params.limit,
@@ -2893,7 +2893,7 @@ const queryEventsFilterOptionColumn = async (params: {
 
 export const getEventsFilterOptionsForColumns = async (params: {
   projectId: string;
-  extraConditions?: readonly Condition[];
+  extraEventsConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   topN?: number;

@@ -93,7 +93,7 @@ describe("AST view dispatch", () => {
         billableUnitsView,
         {
           projectId: "project",
-          extraConditions: [],
+          extraEventsConditions: [],
           version: "v2",
           chartConfig: undefined,
           enableSingleLevelOptimization: false,
