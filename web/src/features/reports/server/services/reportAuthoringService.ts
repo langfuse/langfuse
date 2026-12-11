@@ -231,19 +231,20 @@ export async function getReportDocumentSlice(
   };
 }
 
-export async function patchReportDraft(
-  {
-    layout,
-    documents: edits,
-    ...input
-  }: z.output<typeof reportDraftPatchSchema>,
-  owner: ReportOwner,
-  actor: AuditLogActor,
+type DraftPatch = z.output<typeof reportDraftPatchSchema>;
+type CurrentDraft = Awaited<ReturnType<typeof readLatestDraft>>;
+type DocumentPatch = Extract<
+  NonNullable<DraftPatch["documents"]>[number],
+  { op: "upsert" }
+>;
+
+function checkPatch(
+  current: CurrentDraft | undefined,
+  baseRevision: DraftPatch["baseRevision"],
+  layout: DraftPatch["layout"],
+  edits: DraftPatch["documents"],
 ) {
-  const current = input.reportId
-    ? await readLatestDraft({ ...owner, reportId: input.reportId })
-    : undefined;
-  if (current && input.baseRevision !== current.number) {
+  if (current && baseRevision !== current.number) {
     throw new TRPCError({
       code: "CONFLICT",
       message: "The report has changed. Reload before patching.",
@@ -264,6 +265,46 @@ export async function patchReportDraft(
       message: "Default layouts cannot specify documentIds or propertyDisplay.",
     });
   }
+}
+
+function applyBlockEdits(
+  documentId: string,
+  jsonl: string,
+  changes: DocumentPatch["blocks"],
+) {
+  if ((changes?.length ?? 0) === 0) return jsonl;
+  const lines = new Map<string, string>();
+  for (const line of jsonl.split("\n")) {
+    const decoded = decodeReportBlockLine(line);
+    if (decoded.kind === "empty") continue;
+    const block = blockIdentity.safeParse(
+      decoded.kind === "decoded" ? decoded.value : undefined,
+    );
+    if (!block.success || lines.has(block.data.id)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Document '${documentId}' contains invalid block data.`,
+      });
+    }
+    lines.set(block.data.id, line);
+  }
+  for (const change of changes ?? []) {
+    if (change.op === "upsert") {
+      lines.set(change.block.id, JSON.stringify(change.block));
+    } else if (!lines.delete(change.blockId)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Top-level block '${change.blockId}' does not exist in '${documentId}'.`,
+      });
+    }
+  }
+  return [...lines.values()].join("\n");
+}
+
+function applyDocumentEdits(
+  current: CurrentDraft | undefined,
+  edits: DraftPatch["documents"],
+) {
   const documents = new Map(
     current?.documents.map(
       ({ documentId, title, properties, blocks }) =>
@@ -297,35 +338,11 @@ export async function patchReportDraft(
         message: `New document '${documentId}' requires a title.`,
       });
     }
-    let jsonl = previous?.jsonl ?? "";
-    if (edit.blocks && edit.blocks.length > 0) {
-      const lines = new Map<string, string>();
-      for (const line of jsonl.split("\n")) {
-        const decoded = decodeReportBlockLine(line);
-        if (decoded.kind === "empty") continue;
-        const block = blockIdentity.safeParse(
-          decoded.kind === "decoded" ? decoded.value : undefined,
-        );
-        if (!block.success || lines.has(block.data.id)) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Document '${documentId}' contains invalid block data.`,
-          });
-        }
-        lines.set(block.data.id, line);
-      }
-      for (const change of edit.blocks) {
-        if (change.op === "upsert") {
-          lines.set(change.block.id, JSON.stringify(change.block));
-        } else if (!lines.delete(change.blockId)) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Top-level block '${change.blockId}' does not exist in '${documentId}'.`,
-          });
-        }
-      }
-      jsonl = [...lines.values()].join("\n");
-    }
+    const jsonl = applyBlockEdits(
+      documentId,
+      previous?.jsonl ?? "",
+      edit.blocks,
+    );
     const document = ReportDocumentSchema.parse({
       documentId,
       title,
@@ -334,21 +351,41 @@ export async function patchReportDraft(
     });
     documents.set(documentId, document);
   }
-  const draftLayout = (() => {
-    if (!layout) return current?.layout ?? { kind: "default" };
-    if (layout.kind === "default") {
-      return { kind: "default", propertySchema: layout.propertySchema };
-    }
-    return {
-      kind: "inbox",
-      documents: layout.documentIds,
-      propertyDisplay: layout.propertyDisplay,
-      propertySchema: layout.propertySchema,
-    };
-  })();
+  return [...documents.values()];
+}
+
+function resolvePatchLayout(
+  layout: DraftPatch["layout"],
+  previousLayout: CurrentDraft["layout"] | undefined,
+) {
+  if (!layout) return previousLayout ?? { kind: "default" };
+  if (layout.kind === "default") {
+    return { kind: "default", propertySchema: layout.propertySchema };
+  }
+  return {
+    kind: "inbox",
+    documents: layout.documentIds,
+    propertyDisplay: layout.propertyDisplay,
+    propertySchema: layout.propertySchema,
+  };
+}
+
+export async function patchReportDraft(
+  {
+    layout,
+    documents: edits,
+    ...input
+  }: z.output<typeof reportDraftPatchSchema>,
+  owner: ReportOwner,
+  actor: AuditLogActor,
+) {
+  const current = input.reportId
+    ? await readLatestDraft({ ...owner, reportId: input.reportId })
+    : undefined;
+  checkPatch(current, input.baseRevision, layout, edits);
   const draft = ReportDraftSchema.parse({
-    layout: draftLayout,
-    documents: [...documents.values()],
+    layout: resolvePatchLayout(layout, current?.layout),
+    documents: applyDocumentEdits(current, edits),
   });
   const result = await saveDraft({
     ...input,
