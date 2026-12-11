@@ -30,7 +30,7 @@ export const Filled = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      disabledCapabilities: ["ELICITATION"],
+      disabledCapabilities: ["PROMPTS"],
     },
   },
 });

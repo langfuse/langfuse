@@ -31,7 +31,7 @@ export const EditableWithRestrictedCapabilities = meta.story({
     initialValues: {
       name: "internal-docs",
       url: "https://docs-mcp.internal.example.com/mcp",
-      disabledCapabilities: ["PROMPTS", "ELICITATION"],
+      disabledCapabilities: ["PROMPTS", "RESOURCES"],
     },
   },
 });
@@ -43,7 +43,7 @@ export const ReadOnlyMember = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
-      disabledCapabilities: ["ELICITATION"],
+      disabledCapabilities: ["RESOURCES"],
     },
   },
 });

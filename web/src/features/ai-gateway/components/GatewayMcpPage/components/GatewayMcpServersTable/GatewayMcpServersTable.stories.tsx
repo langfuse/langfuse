@@ -30,7 +30,7 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
     name: "deepwiki",
     url: "https://mcp.deepwiki.com/mcp",
     authType: "NONE",
-    disabledCapabilities: ["PROMPTS", "ELICITATION"],
+    disabledCapabilities: ["PROMPTS"],
     createdBy: "user-1",
     createdAt: new Date("2026-12-07T12:00:00Z"),
     updatedAt: new Date("2026-12-07T12:00:00Z"),
