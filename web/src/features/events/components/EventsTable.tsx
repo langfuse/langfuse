@@ -2161,10 +2161,7 @@ export default function ObservationsEventsTable({
                   <MobileFullTextSearch
                     currentQuery={searchQuery ?? undefined}
                     updateQuery={handleSearchQueryChange}
-                    tableAllowsFullTextSearch
-                    metadataSearchFields={["ID", "Name", "Trace Name", "Model"]}
                     tableName={eventsFilterConfig.tableName}
-                    isV4
                   />
                 ))
               }

@@ -16,7 +16,11 @@ import {
   TOPICS_TEXT_VERSION,
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
-import { topicExecutionInputSchema } from "@langfuse/shared/topics";
+import {
+  topicExecutionInputSchema,
+  topicFacetLabels,
+} from "@langfuse/shared/topics";
+import { env } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
   topicSourceKey: (
@@ -171,6 +175,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        outputConfig: {
+          clustering: { mode: "per_label" },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -698,6 +706,73 @@ describe("Topics execution", () => {
     expect(membership(retried.id)).toEqual(membership(published.id));
   });
 
+  it("tolerates isolated naming timeouts only in a continued map, where the topic keeps its previous name", async () => {
+    // Twelve separate groups, so one failure stays below the outage bound.
+    seedSummaries(120);
+    for (const [i, summary] of [...state.summaries.values()].entries()) {
+      summary.embedding.fill(0);
+      summary.embedding[i % 12] = 1;
+      summary.embedding[20] = Math.sin(i) * 0.03;
+    }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => vector.findIndex((value) => value > 0.5)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    const timeout = () =>
+      new TopicsProviderUnavailable("Naming timed out", "timeout");
+    const shift = () => {
+      for (const summary of state.summaries.values())
+        summary.embedding[20] += 0.001;
+    };
+
+    // A snapshot is never named again, so one timeout fails it and it stays resumable.
+    state.name.mockRejectedValueOnce(timeout());
+    await updateSelection("snapshot");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(first.topics).toHaveLength(12);
+
+    shift();
+    state.name.mockRejectedValueOnce(timeout());
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.error).toBe(
+      "Naming failed for 1 topic, which kept the previous name.",
+    );
+    expect(second.topics).toHaveLength(12);
+    expect(
+      second.topics.filter(
+        (topic) =>
+          topic.createdByRunId === second.id &&
+          first.topics.some(
+            (old) => old.topicId === topic.topicId && old.name === topic.name,
+          ),
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(second.topics.map((topic) => topic.name)).not.toContainEqual(
+      expect.stringMatching(/^Unnamed topic/),
+    );
+
+    // More failures than the bound mean the model is down: the published map stays.
+    shift();
+    state.name
+      .mockRejectedValueOnce(timeout())
+      .mockRejectedValueOnce(timeout());
+    await refitContinuing("third");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+    expect(state.runs.get(second.id)?.status).toBe("completed");
+  });
+
   it("restarts a failed update with fresh membership and naming while preserving the published map", async () => {
     seedSummaries(100);
     await updateSelection("published");
@@ -707,7 +782,7 @@ describe("Topics execution", () => {
     state.name
       .mockImplementationOnce(naming)
       .mockRejectedValueOnce(
-        new TopicsProviderUnavailable("Naming unavailable", "invalid_output"),
+        new TopicsProviderUnavailable("Naming unavailable", "configuration"),
       );
     await updateSelection("retry");
     const failed = [...state.runs.values()].at(-1)!;
@@ -858,6 +933,167 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("fits each label on its own only while facet labels are enabled", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const labelOf = (traceId: string) =>
+      Number(traceId.replace("trace", "")) % 2 ? "Negative" : "Positive";
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [labelOf(summary.traceId!)];
+
+    // Off: one fit across all summaries, as today.
+    state.executions.set("off", execution("off", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "off",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    const global = [...state.runs.values()].at(-1)!;
+    expect(global.config).not.toHaveProperty("clusteringMode");
+    expect(global.topics.every((topic) => topic.labels.length === 0)).toBe(
+      true,
+    );
+
+    topicFacetLabels.enabled = true;
+    try {
+      state.numeric.mockClear();
+      state.assignments.clear();
+      state.executions.set("on", execution("on", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "on",
+      });
+      expect(state.numeric).toHaveBeenCalledTimes(2);
+      const run = [...state.runs.values()].at(-1)!;
+      expect(run.config.clusteringMode).toBe("per_label");
+      expect(new Set(run.topics.map((topic) => topic.labels[0]))).toEqual(
+        new Set(["Negative", "Positive"]),
+      );
+      // Every trace lands on a topic of its own label.
+      const labelOfTopic = new Map(
+        run.topics.map((topic) => [topic.topicVersionId, topic.labels[0]]),
+      );
+      const placed = [...state.assignments.values()].filter(
+        (row) => row.runId === run.id && row.topicVersionId,
+      );
+      expect(placed.length).toBeGreaterThan(0);
+      for (const row of placed)
+        expect(labelOfTopic.get(row.topicVersionId!)).toBe(
+          labelOf(row.traceId!),
+        );
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("continues a small label's topics on a per-label refit", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Negative is a small label: 16 traces, two topics of 8 members each.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values()) {
+      const i = Number(summary.traceId!.replace("trace", ""));
+      summary.labels = [i < 8 || (i >= 50 && i < 58) ? "Negative" : "Positive"];
+    }
+    const byLabel = (run: TopicRun, label: string) =>
+      run.topics
+        .filter((topic) => topic.labels[0] === label)
+        .map(({ topicId, name }) => ({ topicId, name }))
+        .sort((a, b) => a.topicId.localeCompare(b.topicId));
+    topicFacetLabels.enabled = true;
+    try {
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      const first = [...state.runs.values()].at(-1)!;
+      expect(byLabel(first, "Negative")).toHaveLength(2);
+      expect(byLabel(first, "Positive")).toHaveLength(2);
+      state.name.mockClear();
+      await refitContinuing("refit", [labeled]);
+      const refit = state.runs.get("refit")!;
+      expect(refit.status).toBe("completed");
+      expect(byLabel(refit, "Negative")).toEqual(byLabel(first, "Negative"));
+      expect(byLabel(refit, "Positive")).toEqual(byLabel(first, "Positive"));
+      expect(state.name).not.toHaveBeenCalled();
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("starts a refit from scratch when the clustering mode changed", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Labels follow the seeded clusters, so both modes find the same members.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.replace("trace", "")) < 50
+          ? "Negative"
+          : "Positive",
+      ];
+    state.executions.set("global", execution("global", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "global",
+    });
+    const topicIds = (id: string) =>
+      [...state.runs.values()]
+        .filter((run) => run.id === id || (id === "global" && !run.ruleId))
+        .at(-1)!
+        .topics.map((topic) => topic.topicId);
+    const global = topicIds("global");
+
+    topicFacetLabels.enabled = true;
+    try {
+      await refitContinuing("per-label", [labeled]);
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+    const perLabel = state.runs.get("per-label")!;
+    expect(perLabel.status).toBe("completed");
+    expect(perLabel.config.clusteringMode).toBe("per_label");
+    expect(topicIds("per-label").filter((id) => global.includes(id))).toEqual(
+      [],
+    );
+    expect(
+      perLabel.topics.every(
+        (topic) => topic.metadata.clusteringMode === "per_label",
+      ),
+    ).toBe(true);
+
+    await refitContinuing("global-again", [labeled]);
+    expect(state.runs.get("global-again")!.status).toBe("completed");
+    expect(
+      topicIds("global-again").filter((id) =>
+        topicIds("per-label").includes(id),
+      ),
+    ).toEqual([]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {
@@ -1023,6 +1259,326 @@ describe("Topics execution", () => {
       });
     },
   );
+
+  it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+
+      // The refit splits the first group in two and finds a new, separate group.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[2] = 1;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(3);
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[2]).toBeGreaterThan(0.9);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+
+      // The second group moves outside its frozen radius but stays at least 0.9 similar.
+      for (const summary of state.summaries.values())
+        if (summary.embedding[1] > 0.5) summary.embedding[5] = 0.4;
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(2);
+      expect(second.topics).toContainEqual(
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      );
+      const successor = second.topics.find(
+        (topic) => topic.topicId === drifted.topicId,
+      )!;
+      expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+      expect(state.name.mock.calls[2][0]).toMatchObject({
+        previousTopic: { name: drifted.name },
+      });
+      const assignments = [...state.assignments.values()].filter(
+        (row) => row.runId === second.id,
+      );
+      expect(assignments.filter((row) => row.topicVersionId === null)).toEqual(
+        [],
+      );
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, retires a topic after three refits whose fit no longer finds its pattern and whose share halved", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+      // Carried topics track their peak share from the first refit under the rule.
+      await refitContinuing("peak");
+
+      // The second pattern stops: its traces move to the first, except three stray rows too few for the fit.
+      const second = [...state.summaries.values()].filter(
+        (summary) => summary.embedding[1] > 0.5,
+      );
+      for (const summary of second.slice(3)) {
+        summary.embedding[1] = 0;
+        summary.embedding[0] = 1;
+      }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : -1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // One fit can miss a pattern, so the topic survives two misses and is retired on the third.
+      for (const id of ["second", "third"]) {
+        await refitContinuing(id);
+        expect([...state.runs.values()].at(-1)!.topics).toEqual(first.topics);
+      }
+      await refitContinuing("fourth");
+
+      const refit = [...state.runs.values()].at(-1)!;
+      expect(refit.topics).toEqual([
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      ]);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a collapsed map", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 2 topics, one holding 91%: a collapsed fit.
+      seedSummaries(600);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.topics).toHaveLength(2);
+      expect(first.config.collapsed).toBe(true);
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(3);
+      expect(second.config.claimState).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, keeps the carried map and its state through a collapsed fit and an empty fit", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 6 topics: not collapsed.
+      seedSummaries(600);
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector, index) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 + (index % 5) : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.config.collapsed).toBe(false);
+
+      // A collapsed fit (2 topics, 91%) publishes the carried map, which is not collapsed.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("collapsed");
+      const collapsed = [...state.runs.values()].at(-1)!;
+      expect(collapsed.topics).toEqual(first.topics);
+      expect(collapsed.config.collapsed).toBe(false);
+
+      // An empty fit counts as a miss for every carried topic instead of publishing an empty map.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("empty");
+      const empty = [...state.runs.values()].at(-1)!;
+      expect(empty.topics).toEqual(first.topics);
+      expect(
+        Object.values(
+          empty.config.claimState as Record<string, { misses: number }>,
+        ).every(({ misses }) => misses >= 1),
+      ).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, does not carry a map saved without the collapse marker", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      delete first.config.collapsed;
+      await refitContinuing("second");
+      expect(
+        [...state.runs.values()].at(-1)!.config.claimState,
+      ).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, publishes when one of a few newly named topics times out", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // Twelve topics, then a thirteenth group appears: the only topic the refit names.
+      seedSummaries(130);
+      for (const [i, summary] of [...state.summaries.values()].entries()) {
+        summary.embedding.fill(0);
+        summary.embedding[i < 120 ? i % 12 : 12] = 1;
+        summary.embedding[20] = Math.sin(i) * 0.03;
+      }
+      const byDimension = async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector.findIndex((value) => value > 0.5),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      });
+      state.numeric.mockImplementation(async (vectors: number[][]) =>
+        byDimension(vectors.filter((vector) => vector[12] < 0.5)),
+      );
+      const newGroup = [...state.summaries.entries()].filter(
+        ([, summary]) => summary.embedding[12] > 0.5,
+      );
+      for (const [key] of newGroup) state.summaries.delete(key);
+      await updateSelection("first");
+      for (const [key, summary] of newGroup) state.summaries.set(key, summary);
+      state.numeric.mockImplementation(byDimension);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Naming timed out", "timeout"),
+      );
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.status).toBe("completed");
+      expect(second.topics).toHaveLength(13);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, adds an outlying group next to a topic the fit still finds and tracks its share", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      // An outlying group at least 0.9 similar to the second topic, outside its radius; the topic itself stays.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+      );
+      for (const [i, summary] of [...state.summaries.values()].entries())
+        if (i >= 100) {
+          summary.embedding.fill(0);
+          summary.embedding[1] = 1;
+          summary.embedding[5] = 0.4;
+          summary.embedding[3] = Math.sin(i) * 0.03;
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[5] > 0.2 ? 2 : vector[1] > 0.5 ? 1 : -1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.centroid[5]).toBeGreaterThan(0.3);
+      expect(
+        (second.config.claimState as Record<string, { peakShare: number }>)[
+          added.topicId
+        ].peakShare,
+      ).toBeGreaterThan(0);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered.", "content_filter"),
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const failed = first.topics.find(
+        (topic) => topic.metadata.namingFailure === "content_filter",
+      )!;
+
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      const renamed = second.topics.find(
+        (topic) => topic.topicId === failed.topicId,
+      )!;
+      expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
+      expect(renamed.metadata.namingFailure).toBeUndefined();
+      expect(renamed.name).not.toBe(failed.name);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
 
   it.each(["renamed", "repeated", "failed"] as const)(
     "publishes a changed definition whose name repeats a reused topic (retry %s)",

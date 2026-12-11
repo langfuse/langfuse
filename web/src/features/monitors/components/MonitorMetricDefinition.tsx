@@ -195,7 +195,6 @@ export const MonitorMetricDefinition = ({
             <FormControl>
               <ConnectedMetricsFilterBuilder
                 version="v2"
-                layout="indented"
                 view={view}
                 projectId={projectId}
                 dateRange={{ from: filterOptionsLookbackFrom }}

@@ -1,7 +1,7 @@
 # holomap 0.3.1 from crates.io (https://github.com/mnmal-ai/holomap), MIT OR Apache-2.0.
 # Vendored so both Topics reductions can share one neighbour graph. Local changes:
 # the fixture parity tests are dropped (their fixtures are not published); see
-# the git history of this directory for the graph API patch.
+# the git history of this directory for the graph API patch and the f32 cosine kNN.
 [package]
 name = "holomap"
 version = "0.3.1"

@@ -3,7 +3,6 @@ import {
   toEditableWidgetDefinition,
 } from "@langfuse/shared/dashboards";
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import {
@@ -14,6 +13,7 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
@@ -49,7 +49,6 @@ import {
 } from "@/src/features/widgets/components/DashboardGrid";
 import {
   parsePastedWidget,
-  getWidgetImportAccessError,
   toWidgetCreateFields,
   type PastedWidgetParseResult,
   type WidgetExportSource,
@@ -76,6 +75,12 @@ import {
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -182,7 +187,6 @@ function DashboardDetailView({
 }) {
   const router = useRouter();
   const utils = api.useUtils();
-  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
@@ -198,6 +202,8 @@ function DashboardDetailView({
   }, []);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   const isV4 = readPath === "v4";
 
   // Fetch dashboard data
@@ -247,6 +253,7 @@ function DashboardDetailView({
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const environmentOptionsState = useEnvironmentFilterOptionsCache({
     projectId,
@@ -499,65 +506,6 @@ function DashboardDetailView({
     [insertWidgetPlacement],
   );
 
-  // Add a Langfuse Home card as a preset placement (no widget row involved).
-  // Defaults to a 6x6 tile below all existing widgets; callers can pass an
-  // explicit position (e.g. paste/duplicate next to an anchor tile).
-  const insertPresetPlacement = useCallback(
-    (
-      presetId: HomeDashboardPresetId,
-      position?: { x: number; y: number; x_size: number; y_size: number },
-    ) => {
-      const currentDefinition = dashboardDefinitionRef.current;
-      if (!mounted.current || !currentDefinition) return false;
-
-      const maxY =
-        currentDefinition.widgets.length > 0
-          ? Math.max(...currentDefinition.widgets.map((w) => w.y + w.y_size))
-          : 0;
-
-      const newPresetPlacement: DashboardPlacement = {
-        id: uuidv4(),
-        presetId,
-        type: "preset",
-        x: position?.x ?? 0,
-        y: position?.y ?? maxY,
-        x_size: position?.x_size ?? 6,
-        y_size: position?.y_size ?? 6,
-      };
-
-      // See insertWidgetPlacement: anchored inserts displace occupying tiles.
-      const existingWidgets = position
-        ? pushDownForInsertion(currentDefinition.widgets, newPresetPlacement)
-        : currentDefinition.widgets;
-      if (
-        !applyDashboardDefinition({
-          ...currentDefinition,
-          widgets: [...existingWidgets, newPresetPlacement],
-        })
-      )
-        return false;
-
-      setTimeout(() => {
-        document
-          .querySelector(`[data-placement-id="${newPresetPlacement.id}"]`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
-      return true;
-    },
-    [applyDashboardDefinition, dashboardDefinitionRef],
-  );
-
-  const addPresetToDashboard = useCallback(
-    (presetId: HomeDashboardPresetId) => {
-      if (authoringEnabled) {
-        router.push(
-          `/project/${projectId}/widgets/new?dashboardId=${dashboardId}&template=${presetId}`,
-        );
-      } else insertPresetPlacement(presetId);
-    },
-    [authoringEnabled, router, projectId, dashboardId, insertPresetPlacement],
-  );
-
   const handleDuplicatePreset = useCallback(
     (
       anchor: PresetPlacement,
@@ -572,39 +520,27 @@ function DashboardDetailView({
           preset_id: anchor.presetId,
           dashboard_id: dashboardId,
         });
-      if (authoringEnabled) {
-        copyHomeWidget({
-          dateRange: absoluteTimeRange,
-          filterState: gridFilterState,
-          presetId: anchor.presetId as HomeDashboardPresetId,
-          selection,
-          place: (widgetId) => {
-            const currentAnchor =
-              dashboardDefinitionRef.current?.widgets.find(
-                (placement) => placement.id === anchor.id,
-              ) ?? anchor;
-            if (
-              !insertWidgetPlacement(widgetId, placementNextTo(currentAnchor))
-            )
-              return false;
-            track();
-            return true;
-          },
-        });
-      } else if (
-        insertPresetPlacement(
-          anchor.presetId as HomeDashboardPresetId,
-          placementNextTo(anchor),
-        )
-      )
-        track();
+      copyHomeWidget({
+        dateRange: absoluteTimeRange,
+        filterState: gridFilterState,
+        presetId: anchor.presetId as HomeDashboardPresetId,
+        selection,
+        place: (widgetId) => {
+          const currentAnchor =
+            dashboardDefinitionRef.current?.widgets.find(
+              (placement) => placement.id === anchor.id,
+            ) ?? anchor;
+          if (!insertWidgetPlacement(widgetId, placementNextTo(currentAnchor)))
+            return false;
+          track();
+          return true;
+        },
+      });
     },
     [
       capture,
       dashboardId,
-      insertPresetPlacement,
       isV4,
-      authoringEnabled,
       copyHomeWidget,
       absoluteTimeRange,
       gridFilterState,
@@ -627,43 +563,33 @@ function DashboardDetailView({
           preset_id: presetId,
           dashboard_id: dashboardId,
         });
-      if (authoringEnabled) {
-        copyHomeWidget({
-          dateRange: absoluteTimeRange,
-          filterState: gridFilterState,
-          presetId,
-          selection,
-          place: (widgetId) => {
-            const currentAnchor =
-              anchor &&
-              (dashboardDefinitionRef.current?.widgets.find(
-                (placement) => placement.id === anchor.id,
-              ) ??
-                anchor);
-            if (
-              !insertWidgetPlacement(
-                widgetId,
-                currentAnchor ? placementNextTo(currentAnchor) : undefined,
-              )
+      copyHomeWidget({
+        dateRange: absoluteTimeRange,
+        filterState: gridFilterState,
+        presetId,
+        selection,
+        place: (widgetId) => {
+          const currentAnchor =
+            anchor &&
+            (dashboardDefinitionRef.current?.widgets.find(
+              (placement) => placement.id === anchor.id,
+            ) ??
+              anchor);
+          if (
+            !insertWidgetPlacement(
+              widgetId,
+              currentAnchor ? placementNextTo(currentAnchor) : undefined,
             )
-              return false;
-            track();
-            return true;
-          },
-        });
-      } else if (
-        insertPresetPlacement(
-          presetId,
-          anchor ? placementNextTo(anchor) : undefined,
-        )
-      )
-        track();
+          )
+            return false;
+          track();
+          return true;
+        },
+      });
     },
     [
       capture,
       dashboardId,
-      insertPresetPlacement,
-      authoringEnabled,
       copyHomeWidget,
       absoluteTimeRange,
       gridFilterState,
@@ -787,23 +713,6 @@ function DashboardDetailView({
       // paste firing before the dashboard definition has loaded would
       // otherwise leave an orphan widget in the library.
       if (!dashboardDefinitionRef.current) return;
-      const accessError = getWidgetImportAccessError(
-        [parsed.widget],
-        authoringEnabled,
-      );
-      if (accessError) {
-        showErrorToast(
-          "Cannot paste widget",
-          accessError,
-          {
-            operation: "widget.paste",
-            errorOrigin: "frontend",
-            errorCategory: "permission",
-          },
-          "WARNING",
-        );
-        return;
-      }
       try {
         const result = parsed.widget.definition
           ? await saveDefinitionAsync({
@@ -861,7 +770,6 @@ function DashboardDetailView({
     },
     [
       capture,
-      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       deleteWidgetAsync,
@@ -1023,23 +931,6 @@ function DashboardDetailView({
       const widgetPlacements = imported.placements.flatMap((p) =>
         p.type === "widget" ? [p] : [],
       );
-      const accessError = getWidgetImportAccessError(
-        widgetPlacements.map((placement) => placement.widget),
-        authoringEnabled,
-      );
-      if (accessError) {
-        showErrorToast(
-          "Cannot import dashboard",
-          accessError,
-          {
-            operation: "dashboard.import",
-            errorOrigin: "frontend",
-            errorCategory: "permission",
-          },
-          "WARNING",
-        );
-        return;
-      }
       try {
         const settled = await Promise.allSettled(
           widgetPlacements.map(async (p) =>
@@ -1182,7 +1073,6 @@ function DashboardDetailView({
       }
     },
     [
-      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       dashboardDefinitionRef,
@@ -1201,7 +1091,7 @@ function DashboardDetailView({
 
       const dashboardResult = parseDashboardImport(text, {
         isV4,
-        allowLegacyPresets: !authoringEnabled,
+        allowLegacyPresets: false,
       });
       if (dashboardResult.status === "dashboard") {
         await handleDashboardImport(dashboardResult.dashboard);
@@ -1277,7 +1167,6 @@ function DashboardDetailView({
     },
     [
       isV4,
-      authoringEnabled,
       handleDashboardImport,
       handleParsedWidgetPaste,
       handlePastedPreset,
@@ -1606,6 +1495,7 @@ function DashboardDetailView({
             {({ openDialog: openEditDialog }) => (
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
+                keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
                 <DashboardBlocksProvider
@@ -1618,9 +1508,14 @@ function DashboardDetailView({
                   dateRange={absoluteTimeRange}
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
-                  dashboardReady={
-                    !dashboard.isPending && Boolean(dashboard.data)
-                  }
+                  dashboardState={(() => {
+                    if (dashboard.data) return { status: "ready" };
+                    if (dashboard.isPending) return { status: "loading" };
+                    return {
+                      status: "error",
+                      retry: () => dashboard.refetch(),
+                    };
+                  })()}
                 >
                   <Page
                     withPadding
@@ -1791,6 +1686,12 @@ function DashboardDetailView({
                   >
                     <PageHeaderControlsPortal>
                       <TimeRangePicker
+                        presetLockedOn={presetLockedOn}
+                        presetsFooter={
+                          presetsFooterLock && (
+                            <PresetLockFooter {...presetsFooterLock} />
+                          )
+                        }
                         timeRange={timeRange}
                         onTimeRangeChange={setTimeRange}
                         timeRangePresets={dashboardTimeRangePresets}
@@ -1808,6 +1709,9 @@ function DashboardDetailView({
                         }
                       />
                     </PageHeaderControlsPortal>
+                    {dataHistoryLock && (
+                      <DataHistoryNote {...dataHistoryLock} />
+                    )}
                     {isDraggingFile && (
                       <Layer name="modal">
                         <div className="bg-background/80 pointer-events-none fixed inset-0 flex items-center justify-center backdrop-blur-xs">
@@ -1825,7 +1729,6 @@ function DashboardDetailView({
                       onOpenChange={setIsWidgetDialogOpen}
                       projectId={projectId}
                       onSelectWidget={handleSelectWidget}
-                      onSelectPreset={addPresetToDashboard}
                       dashboardId={dashboardId}
                     />
                     {!dashboard.isError &&

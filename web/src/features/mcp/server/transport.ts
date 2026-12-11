@@ -16,7 +16,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { getCurrentSpan, logger } from "@langfuse/shared/src/server";
 import { formatErrorForUser } from "../core/error-formatting";
-import type { McpConnectionContext } from "../types";
+import type { ServerContext } from "../types";
 import { createMcpServer } from "./mcpServer";
 import { recordResourceRead } from "./resources";
 
@@ -96,7 +96,7 @@ const clientSupportAttributes = (
  * @param res - Next.js API response
  */
 export async function handleMcpRequest(
-  context: McpConnectionContext,
+  context: ServerContext,
   req: NextApiRequest,
   res: NextApiResponse,
 ): Promise<void> {

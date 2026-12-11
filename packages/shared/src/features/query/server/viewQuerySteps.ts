@@ -1010,7 +1010,31 @@ export function astSingleLevelMetrics<DB, TB extends keyof DB>(
 }
 
 /**
- * `<measure> as <measure>`, or `count(*) as count`; `value` is the view's
+ * The inner-select alias of each metric, in order: its measure's alias
+ * (`alias || sql`). When metrics of one measure read different expressions
+ * (an `aggregationOverrides` entry), the first expression keeps the measure's
+ * alias and each other one is `<measure>_<aggregation>` of the first metric
+ * that reads it. Metrics that read the same expression share one alias.
+ */
+function innerMetricAliases(appliedMetrics: AppliedMetricType[]): string[] {
+  const aliasesByMeasure = new Map<string, Map<string, string>>();
+  return appliedMetrics.map((metric) => {
+    const measureAlias = metric.alias || metric.sql;
+    const byExpression =
+      aliasesByMeasure.get(measureAlias) ?? new Map<string, string>();
+    aliasesByMeasure.set(measureAlias, byExpression);
+    const alias =
+      byExpression.get(metric.sql) ??
+      (byExpression.size === 0
+        ? measureAlias
+        : `${measureAlias}_${metric.aggregation}`);
+    byExpression.set(metric.sql, alias);
+    return alias;
+  });
+}
+
+/**
+ * `<measure> as <inner alias>`, or `count(*) as count`; `value` is the view's
  * inner-select value of a measure.
  */
 export function astInnerMetrics<DB, TB extends keyof DB>(
@@ -1019,9 +1043,8 @@ export function astInnerMetrics<DB, TB extends keyof DB>(
   value: (metric: AppliedMetricType) => AliasableExpression<unknown>,
 ) {
   if (appliedMetrics.length === 0) return [eb.fn.countAll().as("count")];
-  return appliedMetrics.map((metric) =>
-    value(metric).as(metric.alias || metric.sql),
-  );
+  const aliases = innerMetricAliases(appliedMetrics);
+  return appliedMetrics.map((metric, i) => value(metric).as(aliases[i]));
 }
 
 /** `<aggregation>(<inner alias>) as <aggregation>_<measure>`, or `count(*) as count`. */
@@ -1031,8 +1054,9 @@ function astOuterMetrics<DB, TB extends keyof DB>(
   bins: number | undefined,
 ) {
   if (appliedMetrics.length === 0) return [eb.fn.countAll().as("count")];
-  return appliedMetrics.map((metric) =>
-    astAggregate(eb, metric, aliasRef(metric.alias || metric.sql), bins).as(
+  const aliases = innerMetricAliases(appliedMetrics);
+  return appliedMetrics.map((metric, i) =>
+    astAggregate(eb, metric, aliasRef(aliases[i]), bins).as(
       `${metric.aggregation}_${metric.alias || metric.sql}`,
     ),
   );

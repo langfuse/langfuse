@@ -31,6 +31,7 @@ import {
 } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
+  array,
   arrayDistinct,
   arrayEnumerateUniq,
   arrayExists,
@@ -80,6 +81,7 @@ import {
   toStartOfHour,
   toStartOfInterval,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleArrayField,
   tupleElement,
   typedNull,
@@ -98,6 +100,7 @@ import {
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
@@ -432,6 +435,26 @@ describe("arrayReverse", () => {
     expect(compiled).toBe(
       "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
     );
+  });
+});
+
+describe("array", () => {
+  it("renders constant elements inline and types the array by its elements", () => {
+    const keys = array(literal("a"), literal("b"));
+    expectTypeOf(keys.expressionType).toEqualTypeOf<
+      ("a" | "b")[] | undefined
+    >();
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap((key) => concat(key, eb.ref("e.name")), [keys]).as("keyed"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayMap(v -> concat(v, e.name), array('a', 'b')) as keyed from events_core as e where e.project_id = {p1:String}",
+    );
+    expect(Object.keys(params)).toEqual(["p1"]);
   });
 });
 
@@ -892,6 +915,7 @@ describe("compiler passes in production", () => {
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
       SchemaReferencePlugin,
+      DuplicateOutputNamePlugin,
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
@@ -1233,6 +1257,9 @@ describe("64-bit results", () => {
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      toUnixTimestamp64Milli(eb.ref("e.start_time")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
   });
 
   it("types a result over a Nullable date as nullable", () => {
@@ -1500,6 +1527,20 @@ describe("time buckets", () => {
     );
     expect(compiled).toContain(
       "select toStartOfHour(e.start_time) as h, toMonday(e.start_time) as w, toStartOfMonth(e.start_time) as m, toStartOfInterval(e.start_time, toIntervalMinute(5)) as five, arrayJoin(e.tags) as tag from",
+    );
+  });
+
+  it("renders epoch milliseconds of an aggregated date", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [
+          toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+        ]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      "select toUnixTimestamp64Milli(min(s.unit_start_time)) as fromMs from topic_facet_summaries as s where s.project_id = {p1:String}",
     );
   });
 

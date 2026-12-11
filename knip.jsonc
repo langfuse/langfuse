@@ -115,6 +115,9 @@
         "!src/components/illustrations/**!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.tsx!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.pure.tsx!",
+        // DateRangeInput remains part of the documented Fields catalog.
+        "!src/components/design-system/fields/DateRangeInput/DateRangeInput.tsx!",
+        "!src/components/design-system/fields/DateRangeInput/DateRangeInput.pure.tsx!",
         // Maintenance script invoked directly, not imported by the app.
         "!src/ee/features/sfdc-sync/scripts/**!",
         ".storybook/{docs/*,{fixtures,illustrations,prototypes}/**/*}.{ts,tsx}",
@@ -144,6 +147,17 @@
       "ignoreDependencies": ["eslint-plugin-turbo"],
       "entry": ["src/index.ts!"],
       "project": ["src/**/*.ts!"],
+    },
+    "packages/mcp-bench": {
+      // container.ts runs inside the benchmark's task containers; experiments are
+      // loaded by directory name at runtime.
+      "entry": [
+        "src/cli.ts!",
+        "src/container.ts!",
+        "experiments/*/experiment.ts!",
+      ],
+      // The verifier image runs src/container.ts with `node --import tsx`.
+      "ignoreDependencies": ["tsx"],
     },
     "packages/in-app-agent-sandbox-runtime": {
       "entry": ["src/server.ts!"],

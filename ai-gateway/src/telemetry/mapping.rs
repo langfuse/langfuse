@@ -249,6 +249,8 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         ("provider_connection_id", "connection.id"),
         ("connection_name", "connection.name"),
         ("provider", "connection.provider"),
+        ("virtual_model", "virtual_model"),
+        ("routing_attempt", "routing.attempt"),
     ] {
         if let Some(value) = facts.metadata.get(source).filter(|value| !value.is_null()) {
             metadata.insert(format!("langfuse.gateway.{target}"), value.clone());
@@ -256,6 +258,7 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     }
     metadata.extend(guardrail_metadata(facts));
     metadata.extend(group_spend_limit_metadata(facts));
+    metadata.extend(group_membership_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
         ("model.upstream", &facts.upstream_model),
@@ -330,6 +333,32 @@ fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     };
     for id in limit_ids.iter().filter_map(Value::as_str) {
         metadata.insert(format!("langfuse.gateway.budgets.{id}"), json!("charged"));
+    }
+    metadata
+}
+
+/// Per-group metadata keys (`langfuse.gateway.groups.<id> = "<name>"`), so
+/// `ClickHouse` filters by group via `idx_metadata_names` on `events_core`
+/// without reading `metadata_values` or drifting when membership changes.
+fn group_membership_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let mut metadata = Map::new();
+    let Some(groups) = facts
+        .metadata
+        .get("key_owner_groups")
+        .and_then(Value::as_array)
+    else {
+        return metadata;
+    };
+    for group in groups {
+        if let (Some(id), Some(name)) = (
+            group
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty()),
+            group.get("name").and_then(Value::as_str),
+        ) {
+            metadata.insert(format!("langfuse.gateway.groups.{id}"), json!(name));
+        }
     }
     metadata
 }
@@ -420,6 +449,9 @@ fn upstream_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         "langfuse.gateway.request.body_bytes".into(),
         json!(facts.request_body_bytes),
     );
+    if facts.usage_estimated {
+        metadata.insert("langfuse.gateway.usage.estimated".into(), json!(true));
+    }
     if facts.http_status.is_some() {
         metadata.insert(
             "langfuse.gateway.response.body_bytes".into(),
@@ -590,6 +622,7 @@ mod tests {
             metadata: json!({"ingestion_mode": "full", "key_id": "key", "key_metadata": {"team": "search"}}),
             outcome: RelayOutcome::Eof,
             client_disconnected: false,
+            usage_estimated: false,
             charged_cost_details: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),
@@ -777,6 +810,11 @@ mod tests {
         facts.metadata["provider_connection_id"] = json!("connection");
         facts.metadata["key_owner_user_id"] = json!("user");
         facts.metadata["group_spend_limit_ids"] = json!(["group-limit-1"]);
+        facts.metadata["key_owner_groups"] = json!([
+            {"id": "grp-eng", "name": "Engineering"},
+            {"id": "grp-ml", "name": "ML Platform"},
+            {"id": "", "name": "Ignored"}
+        ]);
         facts.metadata["key_metadata"] = json!({
             "team": "search", "enabled": true, "cost_center": 42,
             "langfuse.gateway.response.status_code": 500,
@@ -805,6 +843,9 @@ mod tests {
             metadata["langfuse.gateway.budgets.group-limit-1"],
             "charged"
         );
+        assert_eq!(metadata["langfuse.gateway.groups.grp-eng"], "Engineering");
+        assert_eq!(metadata["langfuse.gateway.groups.grp-ml"], "ML Platform");
+        assert!(metadata.get("langfuse.gateway.groups.").is_none());
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

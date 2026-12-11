@@ -36,11 +36,9 @@ export const externalMediaStorageFeature = {
       handler: handleTestExternalMediaStorage,
     },
   ],
-  // An organization-wide connection lists the tools; each call checks its
-  // project again once it is known.
+  // Organization keys have no projectId, so availability follows the organization.
   isEnabled: (context) =>
-    context.projectId === undefined ||
-    createExternalMediaStorageService(prisma).isFeatureEnabled(
-      context.projectId,
+    createExternalMediaStorageService(prisma).isOrganizationFeatureEnabled(
+      context.orgId,
     ),
 } as const satisfies McpFeatureModule;

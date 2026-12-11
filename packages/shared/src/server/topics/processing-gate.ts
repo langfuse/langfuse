@@ -1,5 +1,6 @@
 import { JobConfigState, prisma, type Prisma } from "../../db";
 import { TopicsTargetObject } from "../../features/evals/types";
+import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
 
@@ -44,7 +45,11 @@ export async function getTopicsProcessingSampling(
   if (cached !== null) return cached;
   let sampling: number;
   try {
-    sampling = await withTimeout(lookupProcessingSampling(projectId));
+    sampling = await withTimeout(
+      lookupProcessingSampling(projectId),
+      LOOKUP_TIMEOUT_MS,
+      "Topics processing state lookup timed out",
+    );
   } catch (error) {
     await writeCache(projectId, 0, FAILURE_TTL_SECONDS);
     throw error;
@@ -131,21 +136,6 @@ function findActiveTopicRules(projectId: string) {
     },
     select: { id: true, sampling: true },
   });
-}
-
-async function withTimeout<T>(lookup: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Topics processing state lookup timed out")),
-      LOOKUP_TIMEOUT_MS,
-    );
-  });
-  try {
-    return await Promise.race([lookup, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 async function writeCache(

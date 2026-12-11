@@ -13,7 +13,6 @@ export function TextActionButton({
   icon: Icon = Plus,
   width = "content",
   tone = "default",
-  type = "button",
   disabled,
   onClick,
   ref,
@@ -29,14 +28,13 @@ export function TextActionButton({
   ComponentPropsWithoutRef<"button">,
   "className" | "children" | "type" | "disabled" | "onClick"
 > & {
-    type?: "button" | "submit";
     disabled?: boolean;
     onClick?: MouseEventHandler<HTMLButtonElement>;
   }) {
   return (
     <button
       ref={ref}
-      type={type}
+      type="button"
       disabled={disabled}
       onClick={onClick}
       {...props}

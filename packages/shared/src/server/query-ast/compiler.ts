@@ -244,8 +244,7 @@ function inferClickHouseType(value: unknown): string {
     return `Tuple(${value.values.map(inferClickHouseType).join(", ")})`;
   }
   if (Array.isArray(value)) {
-    const inner = value.length === 0 ? "String" : inferClickHouseType(value[0]);
-    return `Array(${inner})`;
+    return `Array(${inferArrayElementType(value)})`;
   }
   if (typeof value === "string") return "String";
   if (typeof value === "boolean") return "UInt8";
@@ -254,6 +253,20 @@ function inferClickHouseType(value: unknown): string {
   }
   if (typeof value === "bigint") return "Int64";
   return "String";
+}
+
+/**
+ * The element type of an untyped array bind: the first element's, except
+ * that a list of numbers with any decimal is `Float64` (`[4, 4.5]` would not
+ * parse as `Array(Int64)`).
+ */
+function inferArrayElementType(values: readonly unknown[]): string {
+  if (values.length === 0) return "String";
+  const isNumberList = values.every((v) => typeof v === "number");
+  if (isNumberList && values.some((v) => !Number.isInteger(v))) {
+    return "Float64";
+  }
+  return inferClickHouseType(values[0]);
 }
 
 /**

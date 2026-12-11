@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use reqwest::Url;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::resolution::{bedrock::is_aws_region, string_enum, valid_token};
 
@@ -140,13 +141,51 @@ pub(crate) fn sign_post(
     body: &[u8],
     credentials: AwsSigV4Credentials<'_>,
 ) -> Result<(), SigV4Error> {
-    sign_post_at(url, headers, body, credentials, SystemTime::now())
+    sign_post_at(
+        url,
+        headers,
+        SignableBody::Bytes(body),
+        credentials,
+        SystemTime::now(),
+    )
+}
+
+/// Signs an outbound HTTP `POST` request whose body is streamed from multiple
+/// byte slices, hashing the slices in-place without concatenating them.
+pub(crate) fn sign_post_parts(
+    url: &Url,
+    headers: &mut HeaderMap,
+    parts: &[&[u8]],
+    credentials: AwsSigV4Credentials<'_>,
+) -> Result<(), SigV4Error> {
+    let payload_hash = sha256_hex_parts(parts);
+    sign_post_at(
+        url,
+        headers,
+        SignableBody::Precomputed(payload_hash),
+        credentials,
+        SystemTime::now(),
+    )
+}
+
+fn sha256_hex_parts(parts: &[&[u8]]) -> String {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
 }
 
 fn sign_post_at(
     url: &Url,
     headers: &mut HeaderMap,
-    body: &[u8],
+    body: SignableBody<'_>,
     credentials: AwsSigV4Credentials<'_>,
     time: SystemTime,
 ) -> Result<(), SigV4Error> {
@@ -185,13 +224,8 @@ fn sign_post_at(
         .map_err(|_| SigV4Error)?
         .into();
 
-    let signable = SignableRequest::new(
-        "POST",
-        url.as_str(),
-        header_pairs.into_iter(),
-        SignableBody::Bytes(body),
-    )
-    .map_err(|_| SigV4Error)?;
+    let signable = SignableRequest::new("POST", url.as_str(), header_pairs.into_iter(), body)
+        .map_err(|_| SigV4Error)?;
 
     let (instructions, _signature) = sign(signable, &params)
         .map_err(|_| SigV4Error)?
@@ -244,7 +278,43 @@ mod tests {
         );
         let body = br#"{"model":"global.openai.gpt-5.4","input":"hello"}"#;
 
-        sign_post_at(&url, &mut headers, body, auth.credentials(), fixed_time()).unwrap();
+        sign_post_at(
+            &url,
+            &mut headers,
+            SignableBody::Bytes(body),
+            auth.credentials(),
+            fixed_time(),
+        )
+        .unwrap();
+
+        let mut parted_headers = HeaderMap::new();
+        parted_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        parted_headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+        sign_post_at(
+            &url,
+            &mut parted_headers,
+            SignableBody::Precomputed(sha256_hex_parts(&[
+                br#"{"model":"#,
+                br#""global.openai.gpt-5.4""#,
+                br#","input":"hello"}"#,
+            ])),
+            auth.credentials(),
+            fixed_time(),
+        )
+        .unwrap();
+        assert_eq!(
+            headers.get(header::AUTHORIZATION).unwrap().as_bytes(),
+            parted_headers
+                .get(header::AUTHORIZATION)
+                .unwrap()
+                .as_bytes(),
+        );
 
         let authorization = headers.get(header::AUTHORIZATION).unwrap();
         assert!(authorization.is_sensitive());
@@ -272,7 +342,7 @@ mod tests {
         sign_post_at(
             &url,
             &mut modified,
-            br#"{"model":"global.openai.gpt-5.4","input":"goodbye"}"#,
+            SignableBody::Bytes(br#"{"model":"global.openai.gpt-5.4","input":"goodbye"}"#),
             auth.credentials(),
             fixed_time(),
         )
@@ -302,7 +372,14 @@ mod tests {
         );
         let body = br#"{"source":"INPUT","content":[{"text":{"text":"hello"}}]}"#;
 
-        sign_post_at(&url, &mut headers, body, auth.credentials(), fixed_time()).unwrap();
+        sign_post_at(
+            &url,
+            &mut headers,
+            SignableBody::Bytes(body),
+            auth.credentials(),
+            fixed_time(),
+        )
+        .unwrap();
 
         let authorization = headers
             .get(header::AUTHORIZATION)

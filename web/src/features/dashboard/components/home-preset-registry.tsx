@@ -64,7 +64,7 @@ const HOME_PRESETS: Record<
   "home-traces": (ctx) => (
     <TracesBarListCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -77,7 +77,7 @@ const HOME_PRESETS: Record<
   "home-model-costs": (ctx) => (
     <ModelCostTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -249,7 +249,7 @@ type HomePresetMetadata = {
 
 /**
  * Display metadata for the preset picker (Add Widget dialog). `illustration`
- * keys into ChartTypeIllustration. `v2` overrides the label for a card that
+ * chart-type illustration keys. `v2` overrides the label for a card that
  * measures something else on the v2 read path.
  */
 const HOME_PRESET_METADATA: Record<

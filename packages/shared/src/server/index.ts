@@ -31,6 +31,7 @@ export * from "./services/BufferedStreamUploader";
 export * from "./services/S3ChunkedUploadStrategy";
 export * from "./services/email/transport";
 export * from "./services/email/organizationInvitation/sendMembershipInvitationEmail";
+export * from "./services/email/featureEnablementRequest/sendFeatureEnablementRequestEmail";
 export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
@@ -67,7 +68,6 @@ export * from "./evals/extractObservationVariables";
 export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
-export * from "./evals/traceEvalsConfig";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
@@ -178,6 +178,7 @@ export { type Turn } from "./transcript/types";
 export { type Thread } from "./transcript/types";
 export { type Transcript } from "./transcript/types";
 export { createTraceTranscriptStorage } from "./eventsDispatch/storage";
+export { getTraceTranscriptMaxCharacters } from "./eventsDispatch/storage";
 export { serializeTraceTranscriptInputs } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
@@ -276,6 +277,7 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
+export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";

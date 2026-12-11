@@ -13,6 +13,7 @@ import { NoModelConfiguredAlert } from "@/src/features/playground/page/component
 import { MessageSearchProvider } from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
 import { MessageSearchToolbar } from "@/src/components/ChatMessages/messageSearch/toolbar";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 /**
@@ -38,6 +39,10 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
  */
 export default function PlaygroundPage() {
   const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
   const { windowIds, isLoaded, addWindowWithCopy, removeWindowId } =
     usePersistedWindowIds();
 
@@ -78,14 +83,14 @@ export default function PlaygroundPage() {
   /**
    * Handle global execution of all windows
    */
-  const handleExecuteAll = useCallback(() => {
-    executeAllWindows();
-  }, [executeAllWindows]);
+  const isRunAllDisabled =
+    !canExecute || globalIsExecutingAll || !hasAnyModelConfigured;
+  const handleExecuteAll = useCallback(async () => {
+    if (!isRunAllDisabled) executeAllWindows();
+  }, [executeAllWindows, isRunAllDisabled]);
 
   // Handle command+enter for "Run All" button
-  useCommandEnter(!globalIsExecutingAll, async () => {
-    executeAllWindows();
-  });
+  useCommandEnter(!globalIsExecutingAll, handleExecuteAll);
 
   const getMessageSearchPageLabel = useCallback(
     (_pageId: string, pageIndex: number) =>
@@ -119,7 +124,9 @@ export default function PlaygroundPage() {
     ? getExecutionStatus() ||
       `Executing ${windowIds.length} window${windowIds.length === 1 ? "" : "s"}`
     : getExecutionStatus();
-  const isRunAllDisabled = globalIsExecutingAll || !hasAnyModelConfigured;
+  const runAllTitle = hasAnyModelConfigured
+    ? "Execute all playground windows simultaneously"
+    : "Please configure a model in Project Settings first";
 
   const windowState: MultiWindowState = {
     windowIds,
@@ -171,9 +178,9 @@ export default function PlaygroundPage() {
                 disabled={isRunAllDisabled}
                 className="hidden shrink-0 gap-1 md:flex"
                 title={
-                  !hasAnyModelConfigured
-                    ? "Please configure a model in Project Settings first"
-                    : "Execute all playground windows simultaneously"
+                  canExecute
+                    ? runAllTitle
+                    : "You don't have permission to execute the playground"
                 }
               >
                 {globalIsExecutingAll ? (

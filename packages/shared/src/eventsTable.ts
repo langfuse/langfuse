@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "./utils/clickhouseMapSql";
 import type { ColumnDefinition } from "./tableDefinitions/types";
 
 export const eventsTableHasParentObservationSql = "e.parent_span_id != ''";
@@ -283,8 +284,7 @@ const eventsTableColsDefinition = [
     id: "inputTokens",
     type: "number",
     step: 1,
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, usage_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "input"),
     nullable: true,
   },
   {
@@ -300,8 +300,7 @@ const eventsTableColsDefinition = [
     id: "outputTokens",
     type: "number",
     step: 1,
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "output"),
     nullable: true,
   },
   {
@@ -317,8 +316,7 @@ const eventsTableColsDefinition = [
     name: "Input Cost ($)",
     id: "inputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "input"),
     nullable: true,
   },
   {
@@ -332,8 +330,7 @@ const eventsTableColsDefinition = [
     name: "Output Cost ($)",
     id: "outputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "output"),
     nullable: true,
   },
   {
@@ -355,8 +352,7 @@ const eventsTableColsDefinition = [
     name: "Tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal:
-      "(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details))) / (date_diff('millisecond', start_time, end_time) / 1000))",
+    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
     nullable: true,
   },
   {

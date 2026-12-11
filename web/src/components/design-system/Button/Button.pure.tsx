@@ -9,6 +9,11 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner.pure";
+import {
+  KeyboardShortcut,
+  type KeyboardShortcutProps,
+} from "../KeyboardShortcut/KeyboardShortcut.pure";
+import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
@@ -25,9 +30,6 @@ const buttonVariants = cva(
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
-        // TODO: Migrate callers off the text variant, then remove it.
-        /** Inline text action: muted, underlined, no box. */
-        text: "text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20",
       },
       size: {
         default: "text-sm",
@@ -49,13 +51,6 @@ const buttonVariants = cva(
         class: "h-7 px-2",
       },
       {
-        variant: "text",
-        // Keyboard focus adds padding so the focus halo clears the letters;
-        // the negative margin cancels it in layout.
-        class:
-          "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
-      },
-      {
         variant: "outline",
         class: "aria-pressed:border-primary aria-pressed:bg-primary/5",
       },
@@ -71,13 +66,7 @@ type ButtonProps = {
   text: string;
   /** Stretch to the width of the parent. Used by dialog footer actions. */
   shouldFill?: boolean;
-  variant?:
-    | "primary"
-    | "secondary"
-    | "outline"
-    | "destructive"
-    | "ghost"
-    | "text";
+  variant?: "primary" | "secondary" | "outline" | "destructive" | "ghost";
   size?: "default" | "sm";
 } & (
   | {
@@ -90,6 +79,7 @@ type ButtonProps = {
       onClick?: never;
       /** Reports clicks to analytics; it cannot change navigation. */
       onAnalyticsEvent?: (event: "click") => void;
+      shortcut?: never;
       type?: never;
     }
   | ({
@@ -101,11 +91,15 @@ type ButtonProps = {
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
       onAnalyticsEvent?: never;
+      /** Display only: draws the keys after the label. The caller binds them. */
+      shortcut?: { keys: KeyboardShortcutProps["keys"] };
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
       ButtonHTMLAttributes<HTMLButtonElement>,
       | "id"
+      | "onKeyDown"
+      | "tabIndex"
       | "aria-controls"
       | "aria-expanded"
       | "aria-haspopup"
@@ -128,22 +122,16 @@ export function Button(props: ButtonProps) {
     const onClick = onAnalyticsEvent
       ? () => onAnalyticsEvent("click")
       : undefined;
-    const isExternal =
-      props.href.startsWith("https://") || props.href.startsWith("http://");
+    const externalLinkAttributes = getExternalLinkAttributes(props.href);
 
-    if (isExternal) {
-      const hostname = new URL(props.href).hostname;
-      const isLangfuseDomain =
-        hostname === "langfuse.com" || hostname.endsWith(".langfuse.com");
-
+    if (externalLinkAttributes) {
       return (
         <a
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
           onClick={onClick}
-          target="_blank"
-          rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
+          {...externalLinkAttributes}
         >
           {Icon ? <Icon color={iconColor} aria-hidden /> : null}
           {props.text}
@@ -166,6 +154,10 @@ export function Button(props: ButtonProps) {
   }
 
   const Icon = props.icon;
+  const isFilled =
+    props.variant === undefined ||
+    props.variant === "primary" ||
+    props.variant === "destructive";
 
   return (
     <button
@@ -175,6 +167,8 @@ export function Button(props: ButtonProps) {
       form={props.form}
       disabled={props.disabled || props.loading}
       onClick={props.loading || props.disabled ? undefined : props.onClick}
+      onKeyDown={props.onKeyDown}
+      tabIndex={props.tabIndex}
       aria-busy={props.loading}
       aria-label={props.text}
       id={props.id}
@@ -192,6 +186,15 @@ export function Button(props: ButtonProps) {
       >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
+        {props.shortcut ? (
+          <span aria-hidden="true" className="inline-flex">
+            <KeyboardShortcut
+              keys={props.shortcut.keys}
+              variant={isFilled ? "inherit" : "default"}
+              size={props.size === "sm" ? "sm" : "default"}
+            />
+          </span>
+        ) : null}
       </span>
       {props.loading && (
         <span className="absolute inset-0 flex items-center justify-center">

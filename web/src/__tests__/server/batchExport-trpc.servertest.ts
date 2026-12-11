@@ -456,6 +456,46 @@ describe("batchExport tRPC – useEventsTable snapshot", () => {
   });
 });
 
+describe("batchExport tRPC – row limit", () => {
+  afterAll(async () => {
+    await prisma.organization.deleteMany({
+      where: { id: { in: __orgIds } },
+    });
+  });
+
+  it("persists the picked row limit into the query the worker reads", async () => {
+    const { project, org } = await createOrgProjectAndApiKey();
+    __orgIds.push(org.id);
+
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: makeSession(org.id, org.name, project.id, project.name, {
+          projectRole: "OWNER",
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+
+    await caller.batchExport.create({
+      projectId: project.id,
+      name: "traces export 50k",
+      query: {
+        tableName: BatchTableNames.Traces,
+        filter: null,
+        orderBy: null,
+        rowLimit: 50_000,
+      },
+      format: BatchExportFileFormat.CSV,
+    });
+
+    const job = await prisma.batchExport.findFirst({
+      where: { projectId: project.id, name: "traces export 50k" },
+    });
+    expect(job?.query).toMatchObject({ rowLimit: 50_000 });
+  });
+});
+
 describe("batchExport tRPC – cancel", () => {
   afterAll(async () => {
     await prisma.organization.deleteMany({

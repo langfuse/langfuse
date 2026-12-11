@@ -12,7 +12,7 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "exports": {
     ".": {
@@ -70,6 +70,10 @@
     "./src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate": {
       "import": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js",
       "require": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js"
+    },
+    "./src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate": {
+      "import": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js",
+      "require": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js"
     },
     "./src/server/clickhouse": {
       "import": "./dist/src/server/clickhouse/index.js",
@@ -227,6 +231,26 @@
       "import": "./dist/src/in-app-agent/server/eventCompaction.js",
       "require": "./dist/src/in-app-agent/server/eventCompaction.js"
     },
+    "./in-app-agent/server/automationExecution": {
+      "import": "./dist/src/in-app-agent/server/automationExecution.js",
+      "require": "./dist/src/in-app-agent/server/automationExecution.js"
+    },
+    "./in-app-agent/server/automationBudget": {
+      "import": "./dist/src/in-app-agent/server/automationBudget.js",
+      "require": "./dist/src/in-app-agent/server/automationBudget.js"
+    },
+    "./in-app-agent/server/automationReadiness": {
+      "import": "./dist/src/in-app-agent/server/automationReadiness.js",
+      "require": "./dist/src/in-app-agent/server/automationReadiness.js"
+    },
+    "./in-app-agent/server/automationOccurrences": {
+      "import": "./dist/src/in-app-agent/server/automationOccurrences.js",
+      "require": "./dist/src/in-app-agent/server/automationOccurrences.js"
+    },
+    "./in-app-agent/server/automationSchedule": {
+      "import": "./dist/src/in-app-agent/server/automationSchedule.js",
+      "require": "./dist/src/in-app-agent/server/automationSchedule.js"
+    },
     "./in-app-agent/server/mcpPolicy": {
       "import": "./dist/src/in-app-agent/server/mcpPolicy.js",
       "require": "./dist/src/in-app-agent/server/mcpPolicy.js"
@@ -357,7 +381,7 @@
     "@repo/oxlint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/lodash": "^4.17.24",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.1",
     "@types/react": "19.3.0",
     "dotenv-cli": "^7.4.4",

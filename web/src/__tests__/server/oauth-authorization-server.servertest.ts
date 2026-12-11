@@ -635,12 +635,6 @@ describe("OAuth authorization server", () => {
       arguments: { projectId, limit: 1 },
     });
     expect(prompts.isError).toBeFalsy();
-    // The user can use only this project, so a call may leave it out.
-    const { result: defaulted } = await callMcp("tools/call", {
-      name: "listPrompts",
-      arguments: { limit: 1 },
-    });
-    expect(defaulted.isError).toBeFalsy();
     const { error: foreignCall } = await callMcp("tools/call", {
       name: "listPrompts",
       arguments: { projectId: foreign.projectId, limit: 1 },

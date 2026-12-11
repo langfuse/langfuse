@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import type { Span } from "@opentelemetry/api";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import pLimit from "p-limit";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getCurrentSpan,
@@ -35,6 +36,7 @@ import {
 import {
   type TopicEmbeddingConfig,
   type TopicExecution,
+  type TopicFacet,
   type TopicFacetVersion,
   type TopicSummary,
   type TopicRun,
@@ -42,8 +44,11 @@ import {
   type TopicFacetProgress,
   type TopicDefinition,
   type TopicTimeRange,
+  primaryTopicLabel,
   reportedTopicSummaryState,
   sameTopicGeometry,
+  topicFacetLabels,
+  topicFacetLabelValues,
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
 } from "@langfuse/shared/topics";
@@ -67,13 +72,23 @@ import {
 } from "./classifier";
 import { topicAssignmentRows } from "./assignments";
 import {
+  fallbackIslandCoordinates,
+  isSmallPartition,
+  packDisjointLabelIslands,
+  partitionClusterSettings,
   runTopicClustering,
   TopicsFitTimeout,
   type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
-import { matchTopicContinuity } from "./continuity";
+import { env } from "../../env";
+import {
+  carryClaimedTopics,
+  type ClaimTopicState,
+  isCollapsedFit,
+  matchTopicContinuity,
+} from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
 
@@ -102,6 +117,8 @@ const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+/** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
+const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
@@ -254,12 +271,23 @@ async function clusterFacet(
   models: TopicsModels,
   scope: FitScope,
   facet: TopicFacetVersion,
-  facetName: string | undefined,
+  definition: TopicFacet | undefined,
   progress: TopicFacetProgress,
   summaries: TopicSummary[],
   attempt: TopicRun | null,
-  previous: TopicRun | null,
+  previousRun: TopicRun | null,
 ) {
+  const facetName = definition?.name;
+  // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
+  const perLabel =
+    topicFacetLabels.enabled &&
+    topicFacetLabelValues(facet.outputDefinition).length > 0 &&
+    definition?.outputConfig.clustering.mode === "per_label";
+  // A map fit in the other clustering mode is not continued: the refit starts from scratch.
+  const previous =
+    (previousRun?.config.clusteringMode === "per_label") === perLabel
+      ? previousRun
+      : null;
   // A snapshot fits the summaries it has: below the standard minimum it clusters a small sample.
   const exploratory = scope.analysis
     ? summaries.length < topicClusterSettings(false).minimumCount
@@ -274,6 +302,8 @@ async function clusterFacet(
     embeddingModel: scope.embeddingConfig.embeddingModel!,
     dimensions: scope.embeddingConfig.embeddingDimensions,
     classifierVersion: "original-cosine-loo95-eps1e-12-v3",
+    // Serving classifies within the summary's label only for maps fit per label.
+    ...(perLabel ? { clusteringMode: "per_label" } : {}),
     timeRange: {
       from: scope.timeRange.from.toISOString(),
       to: scope.timeRange.to.toISOString(),
@@ -321,55 +351,150 @@ async function clusterFacet(
       summaries.length,
       scope.embeddingConfig.embeddingDimensions,
     );
-    const numeric = await instrumentAsync(
-      { name: "topics.clustering", traceScope: "topics" },
-      async (span) => {
-        span.setAttributes({
-          "langfuse.topics.clustering.vectors": summaries.length,
-          "langfuse.topics.clustering.dimensions":
-            scope.embeddingConfig.embeddingDimensions,
-        });
-        try {
-          const result = await metrics.measure(
-            "clustering",
-            () =>
-              runTopicClustering(
-                summaries.map((row) => row.embedding),
-                numericConfig,
-              ),
-            "numerical",
-          );
-          recordFitProfile(span, metrics, result.profile, "success");
-          span.setAttribute("langfuse.topics.clustering.status", result.status);
-          return result;
-        } catch (error) {
-          if (error instanceof TopicsFitTimeout)
-            recordFitProfile(span, metrics, error.profile, "timeout");
-          throw error;
+    const fit = (
+      rows: TopicSummary[],
+      settings: Parameters<typeof runTopicClustering>[1],
+      label?: string,
+    ) =>
+      instrumentAsync(
+        { name: "topics.clustering", traceScope: "topics" },
+        async (span) => {
+          span.setAttributes({
+            "langfuse.topics.clustering.vectors": rows.length,
+            "langfuse.topics.clustering.dimensions":
+              scope.embeddingConfig.embeddingDimensions,
+            ...(label ? { "langfuse.topics.clustering.label": label } : {}),
+          });
+          try {
+            const result = await metrics.measure(
+              "clustering",
+              () =>
+                runTopicClustering(
+                  rows.map((row) => row.embedding),
+                  settings,
+                ),
+              "numerical",
+            );
+            recordFitProfile(span, metrics, result.profile, "success");
+            span.setAttribute(
+              "langfuse.topics.clustering.status",
+              result.status,
+            );
+            return result;
+          } catch (error) {
+            if (error instanceof TopicsFitTimeout)
+              recordFitProfile(span, metrics, error.profile, "timeout");
+            throw error;
+          }
+        },
+      );
+    const coordinates = new Map<string, [number, number]>();
+    const setCoordinates = (
+      rows: TopicSummary[],
+      points: readonly [number, number][],
+    ) =>
+      rows.forEach((row, index) => {
+        const point = points[index];
+        if (typeof row.traceId === "string" && Array.isArray(point))
+          coordinates.set(row.traceId, point);
+      });
+    const prototypes: LabeledPrototype[] = [];
+    let collapsed: boolean | undefined;
+    if (perLabel) {
+      // Each label fits on its own and gets its own island on the map.
+      const islands: { label: string; coordinates: [number, number][] }[] = [];
+      const partitions = partitionSummariesByLabel(
+        summaries,
+        topicFacetLabelValues(facet.outputDefinition),
+      );
+      for (const partition of partitions) {
+        const settings = {
+          ...partitionClusterSettings(partition.summaries.length, exploratory),
+          numericVersion: TOPICS_NUMERIC_VERSION,
+        };
+        if (partition.summaries.length < settings.minimumCount) {
+          islands.push({
+            label: partition.label,
+            coordinates: fallbackIslandCoordinates(partition.summaries.length),
+          });
+          continue;
         }
+        const numeric = await fit(
+          partition.summaries,
+          settings,
+          partition.label,
+        );
+        islands.push({
+          label: partition.label,
+          coordinates: numeric.coordinates,
+        });
+        if (numeric.status === "no_topics") continue;
+        const built = await retainPopulatedTopics(
+          partition.summaries,
+          (await buildTopicPrototypes(partition.summaries, numeric.labels)).map(
+            (prototype) => ({
+              ...prototype,
+              id: topicHash([run.id, partition.label, prototype.id]).slice(
+                0,
+                48,
+              ),
+            }),
+          ),
+        );
+        prototypes.push(
+          ...built.map((prototype) => ({
+            ...prototype,
+            labels: [partition.label],
+          })),
+        );
+      }
+      const packed = packDisjointLabelIslands(islands);
+      for (const partition of partitions)
+        setCoordinates(partition.summaries, packed.get(partition.label) ?? []);
+    } else {
+      const numeric = await fit(summaries, numericConfig);
+      setCoordinates(summaries, numeric.coordinates);
+      collapsed = isCollapsedFit(numeric.labels);
+      if (numeric.status !== "no_topics")
+        prototypes.push(
+          ...(
+            await retainPopulatedTopics(
+              summaries,
+              (await buildTopicPrototypes(summaries, numeric.labels)).map(
+                (prototype) => ({
+                  ...prototype,
+                  id: topicHash([run.id, prototype.id]).slice(0, 48),
+                }),
+              ),
+            )
+          ).map((prototype) => ({ ...prototype, labels: [] })),
+        );
+    }
+    const compatiblePrevious =
+      previous !== null &&
+      compatibleMap(scope.embeddingConfig, facet, previous);
+    const claimPrevious =
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
+      // The claim rule tracks one global fit; per-label maps continue by membership.
+      !perLabel &&
+      previous !== null &&
+      compatiblePrevious &&
+      previous.topics.length > 0 &&
+      // A small-sample map is replaced by the next standard fit, not carried.
+      !previous.config.provisional &&
+      !previous.config.exploratory &&
+      // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
+      previous.config.collapsed === false;
+    // The published map is collapsed only when it is this fit's; a carried map never is.
+    run = {
+      ...run,
+      config: {
+        ...run.config,
+        // Per-label maps have no single fit to judge, so they are never carried.
+        collapsed: !claimPrevious && collapsed,
       },
-    );
-    const coordinates = new Map(
-      summaries
-        .map((row, index) => [row.traceId, numeric.coordinates[index]])
-        .filter(
-          (entry): entry is [string, [number, number]] =>
-            typeof entry[0] === "string" && Array.isArray(entry[1]),
-        ),
-    );
-    const prototypes =
-      numeric.status === "no_topics"
-        ? []
-        : await retainPopulatedTopics(
-            summaries,
-            (await buildTopicPrototypes(summaries, numeric.labels)).map(
-              (prototype) => ({
-                ...prototype,
-                id: topicHash([run.id, prototype.id]).slice(0, 48),
-              }),
-            ),
-          );
-    if (prototypes.length === 0) {
+    };
+    if (prototypes.length === 0 && !claimPrevious) {
       metrics.result("clustering", "no_topics");
       await assignSummaries(
         metrics,
@@ -388,18 +513,40 @@ async function clusterFacet(
       progress.outcome = "no_topics";
       return;
     }
-    metrics.result("clustering", "topics_found");
+    // Under the claim rule an empty fit counts as a miss for every carried topic.
+    metrics.result(
+      "clustering",
+      prototypes.length > 0 ? "topics_found" : "no_topics",
+    );
+    const topicMetadata: Record<string, unknown> = perLabel
+      ? { clusteringMode: "per_label" }
+      : {};
     let candidates = prototypes.map((prototype) => ({
       topicVersionId: prototype.id,
       topicId: prototype.id,
       centroid: prototype.centroid,
       radius: prototype.radius,
-      metadata: {},
+      labels: prototype.labels,
+      metadata: { ...topicMetadata },
     }));
-    const compatiblePrevious =
-      previous !== null &&
-      compatibleMap(scope.embeddingConfig, facet, previous);
-    if (previous) {
+    if (claimPrevious) {
+      const carried = await carryClaimedTopics(
+        summaries.map((summary) => summary.embedding),
+        prototypes,
+        previous.topics,
+        (previous.config.claimState as
+          | Record<string, ClaimTopicState>
+          | undefined) ?? {},
+        (topicVersionId) => topicHash([run.id, topicVersionId]).slice(0, 48),
+      );
+      // The claim rule runs on global maps only, whose topics have no label.
+      candidates = carried.candidates.map((candidate) => ({
+        ...candidate,
+        labels: [],
+      }));
+      // The next refit continues each carried topic's misses and peak share.
+      run = { ...run, config: { ...run.config, claimState: carried.state } };
+    } else if (previous) {
       const facetRef = { facetId: facet.facetId, version: facet.version };
       const previousTimeRange = topicTimeRangeSchema.parse(
         previous.config.timeRange,
@@ -442,19 +589,62 @@ async function clusterFacet(
           throw new Error("Topics processing requires a trace summary.");
         candidateMemberships.push({
           traceId: summary.traceId,
-          topicVersionId: classifyTopic(summary.embedding, prototypes).topicId,
+          topicVersionId: classifyWithinLabel(summary, prototypes, perLabel),
         });
         const pause = yieldIfNeeded();
         if (pause) await pause;
       }
-      candidates = matchTopicContinuity({
-        previousTopics: previous.topics,
-        candidateTopics: candidates,
-        previousMemberships,
-        candidateMemberships,
-        exploratory,
-        compatibleEmbeddingSpace: compatiblePrevious,
-      });
+      if (!perLabel)
+        candidates = matchTopicContinuity({
+          previousTopics: previous.topics,
+          candidateTopics: candidates,
+          previousMemberships,
+          candidateMemberships,
+          exploratory,
+          compatibleEmbeddingSpace: compatiblePrevious,
+        });
+      else {
+        // Each label continues on its own, with the size rule its fit used.
+        const continued: typeof candidates = [];
+        for (const partition of partitionSummariesByLabel(
+          summaries,
+          topicFacetLabelValues(facet.outputDefinition),
+        )) {
+          const previousTopics = previous.topics.filter(
+            (topic) => primaryTopicLabel(topic.labels) === partition.label,
+          );
+          const previousIds = new Set(
+            previousTopics.map((topic) => topic.topicVersionId),
+          );
+          const traceIds = new Set(
+            partition.summaries.map((summary) => summary.traceId),
+          );
+          continued.push(
+            ...matchTopicContinuity({
+              previousTopics,
+              candidateTopics: candidates.filter(
+                (candidate) =>
+                  primaryTopicLabel(candidate.labels) === partition.label,
+              ),
+              // Former outliers of this label count toward a candidate's shared population.
+              previousMemberships: previousMemberships.filter((row) =>
+                row.topicVersionId === null
+                  ? traceIds.has(row.traceId)
+                  : previousIds.has(row.topicVersionId),
+              ),
+              candidateMemberships: candidateMemberships.filter((row) =>
+                traceIds.has(row.traceId),
+              ),
+              exploratory: isSmallPartition(
+                partition.summaries.length,
+                exploratory,
+              ),
+              compatibleEmbeddingSpace: compatiblePrevious,
+            }),
+          );
+        }
+        candidates = continued;
+      }
     }
     const reused = new Map<string, TopicDefinition>();
     // Continued topics whose definition changed are named again with their previous name as context.
@@ -482,17 +672,33 @@ async function clusterFacet(
       return candidate;
     });
     // Final version IDs also determine the serving classifier's distance ties.
-    const evidence = await buildNamingEvidence(
-      summaries,
-      await retainPopulatedTopics(
-        summaries,
-        candidates.map((candidate) => ({
-          id: candidate.topicVersionId,
-          centroid: candidate.centroid,
-          radius: candidate.radius,
-        })),
-      ),
-    );
+    // Per-label maps gather each topic's examples and contrasts within its label.
+    const evidence: Awaited<ReturnType<typeof buildNamingEvidence>> = [];
+    for (const partition of perLabel
+      ? partitionSummariesByLabel(
+          summaries,
+          topicFacetLabelValues(facet.outputDefinition),
+        )
+      : [{ label: null, summaries }])
+      evidence.push(
+        ...(await buildNamingEvidence(
+          partition.summaries,
+          await retainPopulatedTopics(
+            partition.summaries,
+            candidates
+              .filter(
+                (candidate) =>
+                  partition.label === null ||
+                  primaryTopicLabel(candidate.labels) === partition.label,
+              )
+              .map((candidate) => ({
+                id: candidate.topicVersionId,
+                centroid: candidate.centroid,
+                radius: candidate.radius,
+              })),
+          ),
+        )),
+      );
     await scope.save("naming");
     const topics: TopicDefinition[] = [];
     const named: NamedTopics = new Map();
@@ -505,14 +711,9 @@ async function clusterFacet(
           summaries: group.members.slice(0, 3).map((member) => member.summary),
         });
     }
-    for (const group of evidence) {
-      const retained = reused.get(group.id);
-      if (retained) {
-        topics.push(retained);
-        continue;
-      }
+    const nameGroup = async (group: (typeof evidence)[number]) => {
       const costDetails: Record<string, number> = {};
-      const label = await instrumentAsync(
+      const outcome = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
         (span) => {
           span.setAttributes({
@@ -537,6 +738,12 @@ async function clusterFacet(
               {
                 ...prepared,
                 facetName,
+                categoryLabel:
+                  primaryTopicLabel(
+                    candidates.find(
+                      (candidate) => candidate.topicVersionId === group.id,
+                    )?.labels,
+                  ) ?? undefined,
                 previousTopic: renamedFrom.get(group.id),
               },
               {
@@ -575,29 +782,80 @@ async function clusterFacet(
             };
           });
         },
-      ).catch((error: unknown) => {
-        if (
-          error instanceof TopicsProviderUnavailable &&
-          error.reason === "content_filter"
-        )
-          return null;
-        throw error;
-      });
+      ).then(
+        (label) => ({ label, failure: null, error: null as unknown }),
+        (error: unknown) => {
+          const failure = topicNamingFailure(error);
+          if (!failure) throw error;
+          metrics.error("naming", error);
+          return { label: null, failure, error };
+        },
+      );
+      return { ...outcome, costDetails };
+    };
+    // A few topics are named at once. Each name is registered for conflicts as soon as it returns.
+    const unnamed = evidence.filter((group) => !reused.has(group.id));
+    const results = new Map<string, Awaited<ReturnType<typeof nameGroup>>>();
+    const limit = pLimit(NAMING_CONCURRENCY);
+    const fatal: unknown[] = [];
+    // A run-failing error stops new calls; calls in flight settle before the run fails.
+    await Promise.all(
+      unnamed.map((group) =>
+        limit(async () => {
+          if (fatal.length > 0) return;
+          await nameGroup(group).then(
+            (result) => results.set(group.id, result),
+            (error: unknown) => fatal.push(error),
+          );
+        }),
+      ),
+    );
+    if (fatal.length > 0) throw fatal[0];
+    const failed = [...results.values()].filter(
+      (result) => result.failure && result.failure !== "content_filter",
+    );
+    // A snapshot is never named again, and many failures mean the model is down: keep the previous map instead.
+    if (
+      failed.length > 0 &&
+      // Counted against the whole map: under the claim rule most topics are carried and keep their names.
+      (scope.analysis || failed.length * 10 > evidence.length)
+    )
+      throw failed[0].error;
+    let keptNames = 0;
+    for (const group of evidence) {
+      const retained = reused.get(group.id);
+      if (retained) {
+        topics.push(retained);
+        continue;
+      }
+      const { label, costDetails, ...outcome } = results.get(group.id)!;
       const candidate = candidates.find(
         (topic) => topic.topicVersionId === group.id,
       )!;
+      // A continued topic whose naming failed keeps its previous name unless another topic took it.
+      const previousTopic = renamedFrom.get(group.id);
+      const kept =
+        !label && previousTopic && !named.has(previousTopic.name.toLowerCase())
+          ? previousTopic
+          : undefined;
+      const failure = kept ? null : outcome.failure;
+      if (kept) keptNames++;
       topics.push({
         ...candidate,
         projectId: scope.projectId,
         createdByRunId: run.id,
         createdAt: run.createdAt,
         costDetails,
-        labels: [],
-        name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
+        labels: candidate.labels,
+        name: label?.name ?? kept?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
-          "The model's content filter prevented naming this topic. Its traces and assignments were preserved.",
-        representativeSummaries: label?.representativeSummaries ?? [],
+          kept?.description ??
+          (failure === "content_filter"
+            ? "The model's content filter prevented naming this topic. Its traces and assignments were preserved."
+            : "Naming this topic failed. Its traces and assignments were preserved, and the next update retries naming."),
+        representativeSummaries:
+          label?.representativeSummaries ?? kept?.representativeSummaries ?? [],
         metadata: {
           ...candidate.metadata,
           effectiveMemberCount: group.count,
@@ -606,7 +864,7 @@ async function clusterFacet(
             namingSampled: label.namingSampled,
           }),
           namingModel: models.clustering.model,
-          ...(!label && { namingFailure: "content_filter" }),
+          ...(failure && { namingFailure: failure }),
         },
       });
       if (label) metrics.result("naming", "generated");
@@ -624,15 +882,28 @@ async function clusterFacet(
       run,
       coordinates,
     );
-    const unnamed = run.topics.filter(
+    const namingFailures = run.topics.filter(
+      (topic) => typeof topic.metadata.namingFailure === "string",
+    );
+    const filtered = namingFailures.filter(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
+    const failedNaming = namingFailures.length - filtered;
+    const plural = (count: number) => `${count} topic${count === 1 ? "" : "s"}`;
     run = await saveTopicRun({
       ...run,
       status: "completed",
-      error: unnamed
-        ? `The model's content filter prevented naming ${unnamed} topic${unnamed === 1 ? "" : "s"}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`
-        : null,
+      error:
+        [
+          filtered &&
+            `The model's content filter prevented naming ${plural(filtered)}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`,
+          failedNaming &&
+            `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved; the next update retries naming.`,
+          keptNames &&
+            `Naming failed for ${plural(keptNames)}, which kept the previous ${keptNames === 1 ? "name" : "names"}.`,
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
       finishedAt: new Date().toISOString(),
     });
     progress.outcome = "published";
@@ -656,7 +927,16 @@ async function clusterFacet(
 
 type NamedTopics = Map<string, NamingConflict>;
 
-/** Groups are named independently, so a name taken in the run gets one conflict-aware retry. */
+/** Errors that affect only one topic's name; the topic keeps a placeholder and the next refit names it. */
+function topicNamingFailure(error: unknown): string | null {
+  return error instanceof TopicsProviderUnavailable &&
+    !isRejectedConnection(error) &&
+    error.reason !== "configuration"
+    ? error.reason
+    : null;
+}
+
+/** Groups are named independently, so a name taken in the run gets a conflict-aware retry. */
 async function nameGroupAvoidingConflicts(
   metrics: TopicMetrics,
   models: TopicsModels,
@@ -668,17 +948,21 @@ async function nameGroupAvoidingConflicts(
   const nameGroup = (conflict?: NamingConflict) =>
     nameTopicGroup(models, group, metadata, conflict, onCost);
   let { output: label } = await nameGroup();
-  const conflict = named.get(label.name.toLowerCase());
-  if (conflict) {
+  let conflict = named.get(label.name.toLowerCase());
+  // A parallel call can take the retried name meanwhile; only that new conflict gets one more retry.
+  for (let retries = 0; conflict && retries < 2; retries++) {
     metrics.result("naming", "name_conflict");
+    const avoided = conflict;
     // The first name is valid, so a failed rename keeps it.
-    label = await nameGroup(conflict).then(
+    label = await nameGroup(avoided).then(
       ({ output }) => output,
       (error: unknown) => {
         metrics.error("naming", error);
         return label;
       },
     );
+    conflict = named.get(label.name.toLowerCase());
+    if (conflict === avoided) conflict = undefined;
   }
   if (named.has(label.name.toLowerCase()))
     metrics.result("naming", "duplicate_name");
@@ -737,10 +1021,10 @@ async function updateTopics(
   models: TopicsModels,
   execution: TopicExecution,
 ) {
-  const facetNames = new Map(
+  const definitions = new Map(
     (await listTopicFacets(execution.projectId)).map((facet) => [
       facet.id,
-      facet.name,
+      facet,
     ]),
   );
   const scope: FitScope = {
@@ -837,7 +1121,7 @@ async function updateTopics(
             models,
             scope,
             facet,
-            facetNames.get(facet.facetId),
+            definitions.get(facet.facetId),
             progress,
             summaries,
             accepted,
@@ -1178,7 +1462,7 @@ export async function processTopicRuleRefit({
           facet,
           (await listTopicFacets(projectId)).find(
             ({ id }) => id === facet.facetId,
-          )?.name,
+          ),
           progress,
           summaries,
           run,
@@ -1235,4 +1519,43 @@ export async function processTopicRuleRefit({
     performance.now() - startedAt,
     failure,
   );
+}
+
+type LabeledPrototype = Awaited<
+  ReturnType<typeof buildTopicPrototypes>
+>[number] & { labels: string[] };
+
+/** Summaries grouped by label, in the facet's option order; unlabeled ones are left out. */
+function partitionSummariesByLabel(
+  summaries: readonly TopicSummary[],
+  labels: readonly string[],
+): { label: string; summaries: TopicSummary[] }[] {
+  const buckets = new Map<string, TopicSummary[]>();
+  for (const summary of summaries) {
+    const label = primaryTopicLabel(summary.labels);
+    if (!label) continue;
+    const bucket = buckets.get(label);
+    if (bucket) bucket.push(summary);
+    else buckets.set(label, [summary]);
+  }
+  const order = (label: string) =>
+    labels.includes(label) ? labels.indexOf(label) : labels.length;
+  return [...buckets.keys()]
+    .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+    .map((label) => ({ label, summaries: buckets.get(label)! }));
+}
+
+/** The nearest topic, only among topics of the summary's label on per-label maps. */
+function classifyWithinLabel(
+  summary: TopicSummary,
+  prototypes: readonly LabeledPrototype[],
+  perLabel: boolean,
+): string | null {
+  const label = primaryTopicLabel(summary.labels);
+  const candidates = perLabel
+    ? prototypes.filter((prototype) => prototype.labels[0] === label)
+    : prototypes;
+  return candidates.length > 0
+    ? classifyTopic(summary.embedding, [...candidates]).topicId
+    : null;
 }

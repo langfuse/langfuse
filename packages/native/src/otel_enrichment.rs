@@ -457,6 +457,13 @@ fn compute_costs(usage: &IndexMap<String, Value>, tier: Option<&Value>) -> BTree
             ) {
                 price_for("cache_creation_input_tokens")
                     .or_else(|| price_for("input_cache_creation"))
+            } else if matches!(
+                key.as_str(),
+                "input_cache_write_30m_tokens" | "input_cache_write_12h_tokens"
+            ) {
+                price_for("input_cache_write_tokens")
+                    .or_else(|| price_for("cache_write_tokens"))
+                    .or_else(|| price_for("input_cache_creation"))
             } else {
                 None
             }
@@ -721,16 +728,32 @@ mod tests {
     #[test]
     fn cache_ttl_usage_uses_the_aggregate_price_fallback() {
         let event = OwnedEvent {
-            provided_usage_details: IndexMap::from([("input_cache_creation_5m".into(), json!(2))]),
+            provided_usage_details: IndexMap::from([
+                ("input_cache_creation_5m".into(), json!(2)),
+                ("input_cache_write_30m_tokens".into(), json!(4)),
+                ("input_cache_write_12h_tokens".into(), json!(6)),
+            ]),
             ..OwnedEvent::default()
         };
         let lookup = json!({
             "model": {"id": "model"},
             "pricingTiers": [{"id": "default", "name": "Default", "isDefault": true,
-                "prices": [{"usageType": "input_cache_creation", "price": "0.5"}]}]
+                "prices": [
+                    {"usageType": "input_cache_creation", "price": "0.5"},
+                    {"usageType": "input_cache_write_tokens", "price": "0.25"},
+                    {"usageType": "input_cache_write_12h_tokens", "price": "0.5"}
+                ]}]
         });
         let result = enrich(&event, &lookup, &mut PricingRegexCache::default());
         assert_eq!(result.cost_details["input_cache_creation_5m"], json!(1));
-        assert_eq!(result.cost_details["total"], json!(1));
+        assert_eq!(
+            result.cost_details["input_cache_write_30m_tokens"],
+            json!(1)
+        );
+        assert_eq!(
+            result.cost_details["input_cache_write_12h_tokens"],
+            json!(3)
+        );
+        assert_eq!(result.cost_details["total"], json!(5));
     }
 }
