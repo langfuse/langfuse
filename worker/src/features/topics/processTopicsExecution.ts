@@ -73,6 +73,7 @@ import {
 import { topicAssignmentRows } from "./assignments";
 import {
   fallbackIslandCoordinates,
+  isSmallPartition,
   packDisjointLabelIslands,
   partitionClusterSettings,
   runTopicClustering,
@@ -593,14 +594,56 @@ async function clusterFacet(
         const pause = yieldIfNeeded();
         if (pause) await pause;
       }
-      candidates = matchTopicContinuity({
-        previousTopics: previous.topics,
-        candidateTopics: candidates,
-        previousMemberships,
-        candidateMemberships,
-        exploratory,
-        compatibleEmbeddingSpace: compatiblePrevious,
-      });
+      if (!perLabel)
+        candidates = matchTopicContinuity({
+          previousTopics: previous.topics,
+          candidateTopics: candidates,
+          previousMemberships,
+          candidateMemberships,
+          exploratory,
+          compatibleEmbeddingSpace: compatiblePrevious,
+        });
+      else {
+        // Each label continues on its own, with the size rule its fit used.
+        const continued: typeof candidates = [];
+        for (const partition of partitionSummariesByLabel(
+          summaries,
+          topicFacetLabelValues(facet.outputDefinition),
+        )) {
+          const previousTopics = previous.topics.filter(
+            (topic) => primaryTopicLabel(topic.labels) === partition.label,
+          );
+          const previousIds = new Set(
+            previousTopics.map((topic) => topic.topicVersionId),
+          );
+          const traceIds = new Set(
+            partition.summaries.map((summary) => summary.traceId),
+          );
+          continued.push(
+            ...matchTopicContinuity({
+              previousTopics,
+              candidateTopics: candidates.filter(
+                (candidate) =>
+                  primaryTopicLabel(candidate.labels) === partition.label,
+              ),
+              previousMemberships: previousMemberships.filter(
+                (row) =>
+                  row.topicVersionId !== null &&
+                  previousIds.has(row.topicVersionId),
+              ),
+              candidateMemberships: candidateMemberships.filter((row) =>
+                traceIds.has(row.traceId),
+              ),
+              exploratory: isSmallPartition(
+                partition.summaries.length,
+                exploratory,
+              ),
+              compatibleEmbeddingSpace: compatiblePrevious,
+            }),
+          );
+        }
+        candidates = continued;
+      }
     }
     const reused = new Map<string, TopicDefinition>();
     // Continued topics whose definition changed are named again with their previous name as context.

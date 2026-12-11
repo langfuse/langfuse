@@ -168,12 +168,15 @@ export async function runTopicClustering(
   });
 }
 
-/** Uses exploratory density thresholds for smaller label partitions so minority labels still cluster. */
+/** Smaller label partitions use exploratory thresholds, so minority labels still cluster and continue. */
+export const isSmallPartition = (size: number, exploratory: boolean) =>
+  exploratory || size < 100;
+
 export const partitionClusterSettings = (
   partitionSize: number,
   exploratory: boolean,
 ): TopicClusteringSettings =>
-  topicClusterSettings(exploratory || partitionSize < 100);
+  topicClusterSettings(isSmallPartition(partitionSize, exploratory));
 
 export type LabelIslandCoordinates = {
   label: string;

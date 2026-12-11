@@ -996,6 +996,49 @@ describe("Topics execution", () => {
     }
   });
 
+  it("continues a small label's topics on a per-label refit", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Negative is a small label: 16 traces, two topics of 8 members each.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values()) {
+      const i = Number(summary.traceId!.replace("trace", ""));
+      summary.labels = [i < 8 || (i >= 50 && i < 58) ? "Negative" : "Positive"];
+    }
+    const byLabel = (run: TopicRun, label: string) =>
+      run.topics
+        .filter((topic) => topic.labels[0] === label)
+        .map(({ topicId, name }) => ({ topicId, name }))
+        .sort((a, b) => a.topicId.localeCompare(b.topicId));
+    topicFacetLabels.enabled = true;
+    try {
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      const first = [...state.runs.values()].at(-1)!;
+      expect(byLabel(first, "Negative")).toHaveLength(2);
+      expect(byLabel(first, "Positive")).toHaveLength(2);
+      state.name.mockClear();
+      await refitContinuing("refit", [labeled]);
+      const refit = state.runs.get("refit")!;
+      expect(refit.status).toBe("completed");
+      expect(byLabel(refit, "Negative")).toEqual(byLabel(first, "Negative"));
+      expect(byLabel(refit, "Positive")).toEqual(byLabel(first, "Positive"));
+      expect(state.name).not.toHaveBeenCalled();
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
   it("starts a refit from scratch when the clustering mode changed", async () => {
     const labeled: TopicFacetVersion = {
       ...facet,
