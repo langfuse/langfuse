@@ -19,6 +19,7 @@ import {
   EvalTargetObject,
   type EvalTemplate,
   getCodeEvalVariableMapping,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import {
   SquareArrowOutUpRight,
@@ -53,7 +54,7 @@ export function CodeEvalTestRunCard({
 }: {
   projectId: string;
   evalTemplate: EvalTemplate;
-  target: typeof EvalTargetObject.EVENT | typeof EvalTargetObject.EXPERIMENT;
+  target: ObservationEvalTargetObject;
   scoreName: EvalFormType["scoreName"];
   enableExecutionTracePeek?: boolean;
 }) {

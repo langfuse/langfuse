@@ -22,7 +22,7 @@ import {
   JobConfigState,
   orderBy,
   EvalTargetObject,
-  NonTranscriptEvalTargetObjectSchema,
+  ObservationEvalTargetObjectSchema,
   evalVariableMappingListSchema,
   validateEvaluatorFiltersForTarget,
   InvalidRequestError,
@@ -92,7 +92,12 @@ const CreateEvalJobSchema = z.object({
   projectId: z.string(),
   evalTemplateId: z.string(),
   scoreName: z.string().min(1),
-  target: NonTranscriptEvalTargetObjectSchema,
+  target: z.enum([
+    EvalTargetObject.TRACE,
+    EvalTargetObject.DATASET,
+    EvalTargetObject.EVENT,
+    EvalTargetObject.EXPERIMENT,
+  ]),
   filter: singleFilterList.nullable(),
   // Accept either full variableMapping (trace/dataset) or simplified observationVariableMapping (event/experiment)
   mapping: z.union([
@@ -110,10 +115,7 @@ const CreateEvalJobSchema = z.object({
 const CodeEvalTestRunSchema = z.object({
   projectId: z.string(),
   evalTemplateId: z.string(),
-  target: z.union([
-    z.literal(EvalTargetObject.EVENT),
-    z.literal(EvalTargetObject.EXPERIMENT),
-  ]),
+  target: ObservationEvalTargetObjectSchema,
   mapping: z.array(observationVariableMapping),
   scoreName: z.string().min(1),
   observationId: z.string(),

@@ -12,7 +12,7 @@ import { PromptDomainSchema } from "../domain/prompts";
 import { ObservationAddToDatasetConfigSchema } from "../features/batchAction/addToDatasetTypes";
 import {
   BatchEvalEvaluatorMappingSchema,
-  NonTranscriptEvalTargetObjectSchema,
+  LegacyEvalTargetObjectSchema,
   observationVariableMappingList,
 } from "../features/evals/types";
 import { EvalExecutionMode } from "../features/evals/evalConfigBlocking";
@@ -251,7 +251,7 @@ export const BatchActionProcessingEventSchema = z.discriminatedUnion(
     }),
     z.object({
       actionId: z.literal("eval-create"),
-      targetObject: NonTranscriptEvalTargetObjectSchema,
+      targetObject: LegacyEvalTargetObjectSchema,
       configId: z.string(),
       projectId: z.string(),
       cutoffCreatedAt: z.date(),

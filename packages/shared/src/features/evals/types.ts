@@ -127,19 +127,25 @@ export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
 
-/**
- * Every target except trace transcripts. Legacy evaluator inputs, historical
- * `eval-create` batch actions and per-observation scheduling must reject
- * `trace_transcript`, so this list stays explicit rather than derived.
- */
-export const NonTranscriptEvalTargetObjectSchema = z.enum([
+/** Targets of the deprecated trace- and dataset-run-level evaluators. */
+export const LegacyEvalTargetObjectSchema = z.enum([
   EvalTargetObject.TRACE,
   EvalTargetObject.DATASET,
+]);
+export type LegacyEvalTargetObject = z.infer<
+  typeof LegacyEvalTargetObjectSchema
+>;
+
+/**
+ * Targets of observation-level evaluators. An experiment target evaluates the
+ * root observation of each experiment item.
+ */
+export const ObservationEvalTargetObjectSchema = z.enum([
   EvalTargetObject.EVENT,
   EvalTargetObject.EXPERIMENT,
 ]);
-export type NonTranscriptEvalTargetObject = z.infer<
-  typeof NonTranscriptEvalTargetObjectSchema
+export type ObservationEvalTargetObject = z.infer<
+  typeof ObservationEvalTargetObjectSchema
 >;
 
 // Batch action source tables that support evaluation

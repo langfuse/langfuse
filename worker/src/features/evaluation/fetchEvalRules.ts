@@ -5,6 +5,7 @@ import {
   coerceLegacyEmptyMetadataFilters,
   normalizeEvaluationRuleTarget,
   type FilterState,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import {
@@ -128,9 +129,7 @@ export async function fetchEvalRules(
         ruleId: rule.id,
         // Experiment rules schedule their root observation through the same filter path.
         ...normalizeEvaluationRuleTarget({
-          targetObject: rule.targetObject as
-            | typeof EvalTargetObject.EVENT
-            | typeof EvalTargetObject.EXPERIMENT,
+          targetObject: rule.targetObject as ObservationEvalTargetObject,
           filter,
         }),
         assignments: rule.assignments.filter((assignment) =>

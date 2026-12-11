@@ -53,7 +53,9 @@ const MANAGED_TEMPLATE_ID_PREFIX = "managed:";
 /**
  * Every target the legacy editor can own. `EVENT` belongs here: it is the
  * default target of the legacy form, so leaving it out silently turned edits
- * and deletes of observation-level evaluators into no-ops.
+ * and deletes of observation-level evaluators into no-ops. `trace_transcript`
+ * must stay out: where this list is used it replaces `visibleRuleWhere`'s
+ * target condition, so it is the only filter excluding transcript rules.
  */
 const LEGACY_TARGET_OBJECTS = [
   EvalTargetObject.TRACE,

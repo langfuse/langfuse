@@ -1,5 +1,6 @@
 import {
   EvalTargetObject,
+  ObservationEvalTargetObjectSchema,
   observationVariableMappingList,
   paginationLimitZod,
   singleFilterList,
@@ -73,12 +74,11 @@ export const ListRulesSchema = z.object({
 
 export const CreateRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
-  targetObject: z
-    .enum([EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT])
-    .default(EvalTargetObject.EVENT)
-    .describe(
-      "Deprecated: modern rules are event rules and experiment scope is expressed through filters.",
-    ),
+  targetObject: ObservationEvalTargetObjectSchema.default(
+    EvalTargetObject.EVENT,
+  ).describe(
+    "Deprecated: modern rules are event rules and experiment scope is expressed through filters.",
+  ),
   enabled: z.boolean(),
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
 });

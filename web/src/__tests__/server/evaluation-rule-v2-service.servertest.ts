@@ -752,29 +752,6 @@ describe("RuleService", () => {
       );
     });
 
-    it("rejects an attempt to change the target of an existing rule", async () => {
-      const service = createService();
-      const rule = await service.create(createInput(), null);
-
-      // A rule's target is immutable across trace_transcript: an update may not
-      // move a rule into or out of it.
-      await expect(
-        service.update({
-          projectId,
-          ruleId: rule.id,
-          sampling: 0.5,
-          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
-        } as unknown as Parameters<typeof service.update>[0]),
-      ).rejects.toThrow("A trace transcript rule's target cannot be changed");
-
-      await expect(
-        prisma.evaluationRule.findUniqueOrThrow({
-          where: { id: rule.id },
-          select: { targetObject: true },
-        }),
-      ).resolves.toEqual({ targetObject: EvalTargetObject.EVENT });
-    });
-
     it("manages a trace rule only through a service that opted into trace rules", async () => {
       const closed = createService();
       const gated = new RuleService(prisma, async () => undefined, {

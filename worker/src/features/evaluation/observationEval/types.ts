@@ -10,7 +10,7 @@ import {
 import { type EvalExecutionMode } from "@langfuse/shared";
 import type {
   EvalTargetObject,
-  NonTranscriptEvalTargetObject,
+  ObservationEvalTargetObject,
   FilterState,
   ObservationEvalFilterFields,
   ObservationForEval,
@@ -54,7 +54,7 @@ export type LegacyObservationEvalConfig = Pick<
   | "blockedAt"
 > & {
   filter: FilterState;
-  targetObject: NonTranscriptEvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   evalTemplate: Pick<EvalTemplate, "type">;
 };
 
@@ -82,7 +82,7 @@ export type EvaluationRuleWithAssignments = Pick<
   /** Null when no rule is involved, i.e. for manual batch runs. */
   ruleId: string | null;
   filter: FilterState;
-  targetObject: NonTranscriptEvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   assignments: ObservationEvalAssignment[];
 };
 

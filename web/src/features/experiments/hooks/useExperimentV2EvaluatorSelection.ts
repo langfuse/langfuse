@@ -25,12 +25,6 @@ export function getDatasetExperimentRules(
   datasetId: string,
 ) {
   return (rules ?? []).filter((rule) => {
-    // A trace transcript rule may carry an isExperimentItemRootSpan filter
-    // without being an experiment rule, so it is never a dataset experiment rule.
-    if (rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
-      return false;
-    }
-
     if (
       !isExperimentEvaluationRule({
         targetObject: rule.targetObject,
