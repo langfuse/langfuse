@@ -1,15 +1,8 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { useCallback, useMemo, useState } from "react";
+import { type ComponentProps, useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 
 import { createEmptyMessage } from "@/src/components/ChatMessages/utils/createEmptyMessage";
-import {
-  DropdownMenuController,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  type DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
 import { usePersistedWindowIds } from "@/src/features/playground/page/hooks/usePersistedWindowIds";
 import {
   type PlaygroundCache,
@@ -73,15 +66,18 @@ export type JumpToPlaygroundSourceProps =
       analyticsEventName: "trace_detail:test_in_playground_button_click";
     };
 
-type JumpToPlaygroundDropdownMenuControllerProps =
-  JumpToPlaygroundSourceProps & {
-    variant?: "dropdown" | "submenu";
-    children: (control: {
-      disabled: boolean;
-      title: string;
-      Trigger: typeof DropdownMenuTrigger | typeof DropdownMenuSubTrigger;
-    }) => React.ReactNode;
-  };
+type JumpToPlaygroundDropdownMenuControllerProps = Extract<
+  JumpToPlaygroundSourceProps,
+  { source: "prompt" }
+> & {
+  children: (control: {
+    disabled: boolean;
+    title: string;
+    getTriggerProps: Parameters<
+      ComponentProps<typeof JumpToPlaygroundMenu>["children"]
+    >[0]["getTriggerProps"];
+  }) => React.ReactNode;
+};
 
 export function useJumpToPlayground(
   props:
@@ -220,24 +216,9 @@ export function useJumpToPlayground(
     ? "Test in LLM playground"
     : "Test in LLM playground is not available since messages are not in valid ChatML format or tool calls have been used. If you think this is not correct, please open a GitHub issue.";
 
-  const menu =
-    props.source === "prompt" ? (
-      <JumpToPlaygroundMenu
-        source="prompt"
-        onPlaygroundAction={handlePlaygroundAction}
-      />
-    ) : (
-      <JumpToPlaygroundMenu
-        source="generation"
-        includeOutput={includeOutput}
-        onIncludeOutputChange={setIncludeOutput}
-        onPlaygroundAction={handlePlaygroundAction}
-      />
-    );
   return {
     disabled: !isAvailable,
     title: tooltipMessage,
-    menu,
     includeOutput,
     setIncludeOutput,
     handlePlaygroundAction,
@@ -249,19 +230,20 @@ export const JumpToPlaygroundDropdownMenuController = (
 ) => {
   const control = useJumpToPlayground(props);
 
-  if (props.variant === "submenu") {
-    return (
-      <DropdownMenuSub>
-        {props.children({ ...control, Trigger: DropdownMenuSubTrigger })}
-        <DropdownMenuSubContent>{control.menu}</DropdownMenuSubContent>
-      </DropdownMenuSub>
-    );
-  }
-
   return (
-    <DropdownMenuController align="end" renderMenu={() => control.menu}>
-      {({ Trigger }) => props.children({ ...control, Trigger })}
-    </DropdownMenuController>
+    <JumpToPlaygroundMenu
+      source="prompt"
+      disabled={control.disabled}
+      onPlaygroundAction={control.handlePlaygroundAction}
+    >
+      {({ getTriggerProps }) =>
+        props.children({
+          disabled: control.disabled,
+          title: control.title,
+          getTriggerProps,
+        })
+      }
+    </JumpToPlaygroundMenu>
   );
 };
 
