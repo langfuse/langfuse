@@ -672,6 +672,10 @@ export default function SessionsTable({
       accessorKey: "sessionDuration",
       header: "Duration",
       size: 130,
+      headerTooltip: {
+        description:
+          "Elapsed time from the first observation's start to the last observation's end, including idle time between turns.",
+      },
       enableHiding: true,
       formatter: (value) => formatIntervalSeconds(value),
       getValue: (value) => {
