@@ -9,6 +9,7 @@ import { type ReportBlock } from "@/src/features/reports/schema";
 type ChartState =
   | { type: "ready"; rows: Record<string, unknown>[][] }
   | { type: "loading" }
+  | { type: "unavailable" }
   | { type: "error"; onRetry: () => void };
 
 export function ReportChart({
@@ -35,6 +36,7 @@ export function ReportChart({
       };
     }
   }, [block]);
+  if (state.type === "unavailable") return <p>Chart unavailable.</p>;
   const raw = normalizeMultiQueryResults(
     plan ?? { queries: [], warnings: [] },
     plan?.queries.map((_, index) => ({
