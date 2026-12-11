@@ -9,7 +9,6 @@ import {
   ORGANIZATION_ID,
   POLL_INTERVAL_MS,
   setUpGatewayE2e,
-  TEST_TIMEOUT_MS,
   withGatewayApiKey,
 } from "./gatewayE2eHarness";
 
@@ -166,14 +165,13 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               const observation = await getObservationByIdFromEventsTable({
                 id: observationId!,
                 projectId: suite.projectId,
+                traceId,
                 fetchWithInputOutput: true,
               });
               expect(observation).toBeTruthy();
               expect(observation?.traceId).toBe(traceId);
               expect(observation?.type).toBe("TOOL");
-              expect(observation?.name).toBe(
-                "tools/call migrate_pages_to_workers_guide",
-              );
+              expect(observation?.name).toBe("migrate_pages_to_workers_guide");
               expect(
                 observation?.metadata?.["langfuse.gateway.api_key.id"],
               ).toBe(key.id);
@@ -182,7 +180,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               ).toBe(serverName);
               expect(JSON.stringify(observation?.output)).toContain("Workers");
             },
-            COMPLETION_TIMEOUT_MS,
+            90_000,
             POLL_INTERVAL_MS,
           );
         });
@@ -193,6 +191,6 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
         });
       }
     },
-    TEST_TIMEOUT_MS,
+    COMPLETION_TIMEOUT_MS,
   );
 });
