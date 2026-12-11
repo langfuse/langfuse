@@ -1,15 +1,14 @@
 import { useState } from "react";
-import { Check } from "@langfuse/icons";
-import { Controller, type UseFormReturn } from "react-hook-form";
+import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import {
   GATEWAY_MCP_AUTH_METHODS,
   GATEWAY_MCP_CAPABILITY_LABELS,
@@ -19,14 +18,18 @@ import {
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
-import { toggleGatewayMcpCapability } from "@/src/features/ai-gateway/fns/toggleGatewayMcpCapability";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 type SectionKey = "server" | "auth" | "capabilities";
 
 const DEFAULT_AUTH_METHOD = GATEWAY_MCP_AUTH_METHODS[0]!;
 const SERVER_SLUG_HINT =
   "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __).";
+const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
+  value: capability,
+  label: GATEWAY_MCP_CAPABILITY_LABELS[capability],
+}));
 
 export type GatewayMcpServerFormFieldsProps = {
   form: UseFormReturn<GatewayMcpServerFormValues>;
@@ -212,51 +215,43 @@ export function GatewayMcpServerFormFields({
           )
         }
       >
-        <Controller
-          control={form.control}
-          name="disabledCapabilities"
-          render={({ field }) => {
-            const disabledSet = new Set(field.value);
-            return (
-              <div className="flex flex-col gap-2 pt-2">
-                <span className="text-foreground text-sm font-bold">
-                  Expose
-                </span>
-                <div
-                  className="flex flex-wrap gap-2"
-                  role="group"
-                  aria-label="Exposed MCP capabilities"
-                >
-                  {GATEWAY_MCP_CAPABILITIES.map((capability) => {
-                    const isEnabled = !disabledSet.has(capability);
-                    const handleToggle = () => {
-                      field.onChange(
-                        toggleGatewayMcpCapability(field.value, capability),
-                      );
-                    };
-                    return (
-                      <Button
-                        key={capability}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        icon={isEnabled ? Check : undefined}
-                        text={GATEWAY_MCP_CAPABILITY_LABELS[capability]}
-                        aria-pressed={isEnabled}
-                        disabled={readOnly}
-                        onClick={handleToggle}
-                      />
-                    );
-                  })}
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  Disabled capabilities are dropped from list responses and
-                  blocked on call.
-                </p>
-              </div>
-            );
-          }}
-        />
+        <div className="pt-2">
+          <FormField
+            control={form.control}
+            name="disabledCapabilities"
+            label="Expose"
+            description="Disabled capabilities are dropped from list responses and blocked on call."
+          >
+            {({ id, inputDescribedById, error, value, onChange }) => {
+              const enabledValue = getEnabledGatewayMcpCapabilities(value);
+              const handleEnabledChange = (enabled: GatewayMcpCapability[]) => {
+                const enabledSet = new Set(enabled);
+                onChange(
+                  GATEWAY_MCP_CAPABILITIES.filter(
+                    (capability) => !enabledSet.has(capability),
+                  ),
+                );
+              };
+
+              return (
+                <MultiSelectTagInput<GatewayMcpCapability>
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(error)}
+                  value={enabledValue}
+                  options={CAPABILITY_OPTIONS}
+                  onValueChange={handleEnabledChange}
+                  placeholder="Select capabilities"
+                  searchPlaceholder="Search capabilities"
+                  emptyMessage="No capabilities found."
+                  selectAllLabel="Select all"
+                  disabled={readOnly}
+                  error={Boolean(error)}
+                />
+              );
+            }}
+          </FormField>
+        </div>
       </Stepper>
 
       {errorMessage ? (

@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
+import Link from "next/link";
 
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
@@ -61,7 +62,16 @@ export function GatewayMcpConnectPanel({
         <p className="text-muted-foreground text-sm">
           Use an existing key as{" "}
           <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>, or{" "}
-          <InlineButton text="create a new key" href={manageApiKeysHref} />.
+          <Link
+            href={manageApiKeysHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-foreground/20 inline-flex items-center justify-center gap-1 rounded-md whitespace-nowrap underline transition-colors focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5 focus-visible:ring-3 focus-visible:outline-hidden"
+          >
+            create a new key
+            <SquareArrowOutUpRight color="inherit" aria-hidden />
+          </Link>
+          .
         </p>
       </Stepper>
 
