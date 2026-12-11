@@ -1,7 +1,7 @@
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 
 const GATEWAY_PATH =
-  /^\/organization\/[^/?#]+\/ai-gateway(?:\/([^/?#]+))?\/?(?:[?#]|$)/;
+  /^\/organization\/[^/?#]+\/ai-gateway(?:\/([^/?#]+))?(?:\/[^?#]*)?(?:[?#]|$)/;
 
 /** The AI Gateway sub-page slug an app path points at, or null outside the gateway. */
 export function gatewayPageSlugFromPath(asPath: string): string | null {

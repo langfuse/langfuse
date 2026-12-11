@@ -1,0 +1,89 @@
+import { fn } from "storybook/test";
+
+import preview from "@/.storybook/preview";
+import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { GatewayMcpServersTable } from "./GatewayMcpServersTable";
+
+const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
+  {
+    id: "mcp-1",
+    name: "context7",
+    url: "https://mcp.context7.com/mcp",
+    status: "ENABLED",
+    authType: "NONE",
+    disabledCapabilities: [],
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-08T12:00:00Z"),
+    updatedAt: new Date("2026-12-08T12:00:00Z"),
+  },
+  {
+    id: "mcp-2",
+    name: "deepwiki",
+    url: "https://mcp.deepwiki.com/mcp",
+    status: "ENABLED",
+    authType: "NONE",
+    disabledCapabilities: ["PROMPTS", "ELICITATION"],
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-07T12:00:00Z"),
+    updatedAt: new Date("2026-12-07T12:00:00Z"),
+  },
+  {
+    id: "mcp-3",
+    name: "internal-docs",
+    url: "https://docs-mcp.internal.example.com/mcp",
+    status: "DISABLED",
+    authType: "NONE",
+    disabledCapabilities: ["RESOURCES"],
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-06T12:00:00Z"),
+    updatedAt: new Date("2026-12-06T12:00:00Z"),
+  },
+];
+
+const meta = preview.meta({
+  component: GatewayMcpServersTable,
+  args: {
+    canManage: true,
+    data: { status: "success" as const, data: SAMPLE_SERVERS },
+    search: { value: "", onChange: fn() },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: SAMPLE_SERVERS.length,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [20, 50],
+    },
+    onRowClick: fn(),
+    onConnectServer: fn(),
+    onEditServer: fn(),
+    onDeleteServer: fn(),
+  },
+});
+
+export const PopulatedAdmin = meta.story({});
+
+export const PopulatedMember = meta.story({
+  args: {
+    canManage: false,
+  },
+});
+
+export const NoSearchResults = meta.story({
+  args: {
+    search: { value: "nonexistent", onChange: fn() },
+    data: { status: "success" as const, data: [] },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: 0,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [20, 50],
+    },
+  },
+});
+
+export const Loading = meta.story({
+  args: {
+    data: { status: "loading" as const },
+  },
+});
