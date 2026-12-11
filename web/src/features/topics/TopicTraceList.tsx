@@ -1,4 +1,5 @@
 /* eslint-disable react/no-unstable-nested-components */
+import { shareLabel } from "./topic-value-display";
 import {
   type PointerEvent,
   type ComponentProps,
@@ -20,6 +21,7 @@ import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
@@ -80,9 +82,11 @@ export function TopicTraceList({
   title,
   description,
   swatchColor,
+  titleBadge,
   traces,
   rowHeightKey = "topicTraces",
   totalCount,
+  shareOf,
   matchCount,
   tracingTopic,
   peekView,
@@ -260,6 +264,15 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
+            {titleBadge && (
+              <span className="flex self-center">
+                <Badge
+                  text={titleBadge.text}
+                  color={titleBadge.color}
+                  size="sm"
+                />
+              </span>
+            )}
             {matchCount ? (
               <span
                 className="text-muted-foreground shrink-0 font-mono text-xs"
@@ -271,7 +284,7 @@ export function TopicTraceList({
             ) : (
               totalCount !== null && (
                 <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                  · {traceCountLabel(totalCount)}
+                  · {countLabel(totalCount, shareOf)}
                 </span>
               )
             )}
@@ -343,11 +356,18 @@ type TopicTraceListProps = {
   title: string;
   description?: string;
   swatchColor?: string;
+  /** The selected topic's group, e.g. its label. */
+  titleBadge?: {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+  };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
+  /** All traces on the map; given, the count also shows as its share. */
+  shareOf?: number;
   /** While filters are on, how many of the map's traces in this list match. */
   matchCount?: { matched: number; mapped: number };
   /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
@@ -361,6 +381,11 @@ type TopicTraceListProps = {
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
 };
+
+function countLabel(count: number, shareOf: number | undefined) {
+  const traces = traceCountLabel(count);
+  return shareOf ? `${shareLabel(count, shareOf)} · ${traces}` : traces;
+}
 
 function traceCountLabel(count: number) {
   return `${count.toLocaleString()} traces`;
