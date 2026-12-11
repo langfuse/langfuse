@@ -1,6 +1,6 @@
 //! Incremental SSE framing. A bad or oversized event only affects capture.
 #[derive(Default)]
-pub(super) struct SseDecoder {
+pub(crate) struct SseDecoder {
     line: Vec<u8>,
     data: Vec<u8>,
     line_nonempty: bool,
@@ -17,7 +17,7 @@ enum EventState {
 }
 
 impl SseDecoder {
-    pub(super) fn push(&mut self, bytes: &[u8], limit: usize, mut event: impl FnMut(&[u8])) {
+    pub(crate) fn push(&mut self, bytes: &[u8], limit: usize, mut event: impl FnMut(&[u8])) {
         for &byte in bytes {
             if self.skip_lf {
                 self.skip_lf = false;

@@ -1,17 +1,18 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
-import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   type CachedMcpServer,
-  type CachedResolveContext,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import { createGatewayIngestionGrant } from "@/src/features/ai-gateway/server/resolve/resolveService";
+import {
+  createGatewayIngestionGrant,
+  requireGatewayIngestionConfig,
+} from "@/src/features/ai-gateway/server/resolve/resolveService";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 
 const GatewayMcpCapabilityWireSchema = z.enum([
@@ -95,21 +96,15 @@ export class GatewayMcpResolveService {
       );
     }
 
-    const ingestionMode = getEffectiveIngestionMode(context);
-    const deliversToLangfuse = ingestionMode !== "NONE";
-    if (!ingestionMode || (deliversToLangfuse && !context.ingestionProjectId)) {
-      throw new GatewayControlPlaneError(
-        "Gateway ingestion project is unavailable",
-        403,
-      );
-    }
+    const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
+      requireGatewayIngestionConfig(context);
 
     const ingestion =
-      deliversToLangfuse && context.ingestionProjectId
+      deliversToLangfuse && ingestionProjectId
         ? createGatewayIngestionGrant({
             mode: ingestionMode,
             organizationId: context.organizationId,
-            projectId: context.ingestionProjectId,
+            projectId: ingestionProjectId,
           })
         : null;
 
@@ -171,13 +166,4 @@ export class GatewayMcpResolveService {
     );
     return matched?.status === "ENABLED" ? matched : null;
   }
-}
-
-function getEffectiveIngestionMode(
-  context: Pick<CachedResolveContext, "ingestionMode">,
-) {
-  return (
-    context.ingestionMode &&
-    getEffectiveGatewayIngestionMode(context.ingestionMode)
-  );
 }

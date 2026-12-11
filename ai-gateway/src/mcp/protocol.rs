@@ -1,5 +1,9 @@
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
-use serde_json::{Map, Value, json};
+use axum::{
+    body::Bytes,
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
     resolution::{McpCapability, McpServerTarget},
@@ -55,12 +59,30 @@ impl ProtocolRejection {
     }
 }
 
+#[derive(Deserialize)]
+struct JsonRpcEnvelope {
+    jsonrpc: Option<Value>,
+    id: Option<Value>,
+    method: Option<Value>,
+    params: Option<Box<RawValue>>,
+}
+
+#[derive(Default, Deserialize)]
+struct McpParamsHead {
+    name: Option<String>,
+    uri: Option<String>,
+    #[serde(rename = "_meta")]
+    meta: Option<Map<String, Value>>,
+}
+
 pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
-    pub(crate) body: Map<String, Value>,
-    pub(crate) params_snapshot: Option<Value>,
+    pub(crate) raw_body: Bytes,
+    params_raw: Option<Box<RawValue>>,
+    has_input_responses: bool,
+    has_client_elicitation: bool,
     pub(crate) trace_headers: HeaderMap,
 }
 
@@ -76,10 +98,16 @@ impl ParsedMcpRequest {
             _ => None,
         }
     }
+
+    pub(crate) fn parse_params_for_telemetry(&self) -> Option<Value> {
+        self.params_raw
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())
+    }
 }
 
 pub(crate) enum CapabilityDecision {
-    Forward(Vec<u8>),
+    Forward(Bytes),
     Synthetic(Value),
     DropNotification,
 }
@@ -121,9 +149,34 @@ pub(crate) fn validate_http_headers(headers: &HeaderMap) -> Result<(), ProtocolR
 
 pub(crate) fn parse_mcp_request(
     headers: &HeaderMap,
-    raw_body: &[u8],
+    raw_body: Bytes,
 ) -> Result<ParsedMcpRequest, ProtocolRejection> {
-    let value: Value = serde_json::from_slice(raw_body).map_err(|_| {
+    let trimmed_start = raw_body.iter().find(|byte| !byte.is_ascii_whitespace());
+    if trimmed_start == Some(&b'[') {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC batch requests are not supported in MCP 2026-07-28",
+            None,
+        ));
+    }
+    if trimmed_start != Some(&b'{') {
+        let message = if serde_json::from_slice::<Value>(&raw_body).is_ok() {
+            "JSON-RPC request must be a JSON object"
+        } else {
+            "Request body must be valid JSON"
+        };
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            message,
+            None,
+        ));
+    }
+
+    let envelope: JsonRpcEnvelope = serde_json::from_slice(&raw_body).map_err(|_| {
         ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             &Value::Null,
@@ -133,30 +186,8 @@ pub(crate) fn parse_mcp_request(
         )
     })?;
 
-    if value.is_array() {
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_REQUEST,
-            "JSON-RPC batch requests are not supported in MCP 2026-07-28",
-            None,
-        ));
-    }
-
-    let Value::Object(body) = value else {
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_REQUEST,
-            "JSON-RPC request must be a JSON object",
-            None,
-        ));
-    };
-
-    let id = body.get("id").cloned();
-    let error_id = id.as_ref().unwrap_or(&Value::Null);
-
-    if body.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+    let error_id = envelope.id.as_ref().unwrap_or(&Value::Null);
+    if envelope.jsonrpc.as_ref().and_then(Value::as_str) != Some("2.0") {
         return Err(ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             error_id,
@@ -166,8 +197,9 @@ pub(crate) fn parse_mcp_request(
         ));
     }
 
-    let Some(method) = body
-        .get("method")
+    let Some(method) = envelope
+        .method
+        .as_ref()
         .and_then(Value::as_str)
         .filter(|method| !method.trim().is_empty())
         .map(str::to_owned)
@@ -181,36 +213,45 @@ pub(crate) fn parse_mcp_request(
         ));
     };
 
-    let target_name = extract_target_name(&method, body.get("params"));
+    let params_head = envelope
+        .params
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<McpParamsHead>(raw.get()).ok())
+        .unwrap_or_default();
+    let target_name = extract_target_name(&method, &params_head);
+    let params_meta = params_head.meta.as_ref();
+
     validate_protocol_and_metadata_headers(
         headers,
-        &body,
+        params_meta,
         &method,
         target_name.as_deref(),
         error_id,
     )?;
 
-    let params_meta = body
-        .get("params")
+    let has_input_responses =
+        params_meta.is_some_and(|meta| meta.contains_key(META_INPUT_RESPONSES_KEY));
+    let has_client_elicitation = params_meta
+        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
         .and_then(Value::as_object)
-        .and_then(|params| params.get("_meta"))
-        .and_then(Value::as_object);
+        .is_some_and(|caps| caps.contains_key("elicitation"));
     let trace_headers = effective_trace_headers(headers, params_meta);
-    let params_snapshot = body.get("params").cloned();
 
     Ok(ParsedMcpRequest {
-        id,
+        id: envelope.id,
         method,
         target_name,
-        body,
-        params_snapshot,
+        raw_body,
+        params_raw: envelope.params,
+        has_input_responses,
+        has_client_elicitation,
         trace_headers,
     })
 }
 
 fn validate_protocol_and_metadata_headers(
     headers: &HeaderMap,
-    body: &Map<String, Value>,
+    params_meta: Option<&Map<String, Value>>,
     method: &str,
     target_name: Option<&str>,
     error_id: &Value,
@@ -223,11 +264,7 @@ fn validate_protocol_and_metadata_headers(
     }
 
     let header_version = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)?;
-    let meta_version = body
-        .get("params")
-        .and_then(Value::as_object)
-        .and_then(|params| params.get("_meta"))
-        .and_then(Value::as_object)
+    let meta_version = params_meta
         .and_then(|meta| meta.get(META_PROTOCOL_VERSION_KEY))
         .and_then(Value::as_str);
 
@@ -275,7 +312,7 @@ fn validate_protocol_and_metadata_headers(
 }
 
 pub(crate) fn check_request_capabilities(
-    request: &mut ParsedMcpRequest,
+    request: &ParsedMcpRequest,
     server: &McpServerTarget,
 ) -> CapabilityDecision {
     let response_id = request.id.as_ref().unwrap_or(&Value::Null);
@@ -344,15 +381,8 @@ pub(crate) fn check_request_capabilities(
         _ => {}
     }
 
-    if server.is_disabled(McpCapability::Elicitation)
-        && let Some(meta) = request
-            .body
-            .get_mut("params")
-            .and_then(Value::as_object_mut)
-            .and_then(|params| params.get_mut("_meta"))
-            .and_then(Value::as_object_mut)
-    {
-        if meta.contains_key(META_INPUT_RESPONSES_KEY) {
+    if server.is_disabled(McpCapability::Elicitation) {
+        if request.has_input_responses {
             return CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,
                 JSONRPC_CAPABILITY_DISABLED,
@@ -360,16 +390,30 @@ pub(crate) fn check_request_capabilities(
                 None,
             ));
         }
-        if let Some(client_capabilities) = meta
-            .get_mut(META_CLIENT_CAPABILITIES_KEY)
-            .and_then(Value::as_object_mut)
+        if request.has_client_elicitation
+            && let Ok(mut value) = serde_json::from_slice::<Value>(&request.raw_body)
         {
-            client_capabilities.remove("elicitation");
+            if let Some(client_capabilities) = value
+                .get_mut("params")
+                .and_then(Value::as_object_mut)
+                .and_then(|params| params.get_mut("_meta"))
+                .and_then(Value::as_object_mut)
+                .and_then(|meta| meta.get_mut(META_CLIENT_CAPABILITIES_KEY))
+                .and_then(Value::as_object_mut)
+            {
+                client_capabilities.remove("elicitation");
+            }
+            if let Ok(rewritten) = serde_json::to_vec(&value) {
+                return CapabilityDecision::Forward(Bytes::from(rewritten));
+            }
         }
     }
 
-    let serialized = serde_json::to_vec(&request.body).unwrap_or_default();
-    CapabilityDecision::Forward(serialized)
+    CapabilityDecision::Forward(request.raw_body.clone())
+}
+
+pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
+    method == "server/discover" || server.is_disabled(McpCapability::Elicitation)
 }
 
 pub(crate) fn filter_upstream_json_response(
@@ -478,18 +522,13 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
-fn extract_target_name(method: &str, params: Option<&Value>) -> Option<String> {
-    let params = params?.as_object()?;
-    let key = match method {
-        "tools/call" | "prompts/get" => "name",
-        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => "uri",
-        _ => return None,
-    };
-    params
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_owned)
+fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
+    let raw = match method {
+        "tools/call" | "prompts/get" => params.name.as_deref(),
+        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => params.uri.as_deref(),
+        _ => None,
+    }?;
+    (!raw.trim().is_empty()).then(|| raw.to_owned())
 }
 
 fn effective_trace_headers(
@@ -537,9 +576,10 @@ fn accept_allows_json(accept: &str) -> bool {
         let mut segments = part.split(';');
         let media = segments.next().map(str::trim).unwrap_or_default();
         let rejected_q = segments.any(|param| {
-            param.trim().strip_prefix("q=").is_some_and(|q| {
-                q.trim() == "0" || q.trim() == "0.0" || q.trim() == "0.00" || q.trim() == "0.000"
-            })
+            param
+                .trim()
+                .strip_prefix("q=")
+                .is_some_and(|q| matches!(q.trim(), "0" | "0.0" | "0.00" | "0.000"))
         });
         !rejected_q
             && (media.eq_ignore_ascii_case("application/json")

@@ -168,18 +168,8 @@ export class GatewayResolveService {
         params.context.organizationId,
       );
       const { context } = params;
-      const { ingestionProjectId } = context;
-      const ingestionMode = getIngestionMode(context);
-      // NONE mode delivers nothing to Langfuse, so it needs neither an
-      // ingestion project nor ingestion signing keys.
-      const deliversToLangfuse = ingestionMode !== "NONE";
-
-      if (!ingestionMode || (deliversToLangfuse && !ingestionProjectId)) {
-        throw new GatewayResolveError(
-          "Gateway ingestion project is unavailable",
-          403,
-        );
-      }
+      const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
+        requireGatewayIngestionConfig(context);
       if (!context.connection || !context.providerModel) {
         throw new GatewayResolveError(
           "No enabled gateway connection supports this API format",
@@ -555,11 +545,33 @@ export function createGatewayIngestionGrant(params: {
 
 // Applied after the resolve cache, so an entry cached as NONE still captures
 // on Cloud.
-function getIngestionMode(context: GatewayApiKeyAuthContext) {
+function getIngestionMode(
+  context: Pick<GatewayApiKeyAuthContext, "ingestionMode">,
+) {
   return (
     context.ingestionMode &&
     getEffectiveGatewayIngestionMode(context.ingestionMode)
   );
+}
+
+export function requireGatewayIngestionConfig(
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    "ingestionMode" | "ingestionProjectId"
+  >,
+) {
+  const ingestionMode = getIngestionMode(context);
+  const { ingestionProjectId } = context;
+  // NONE mode delivers nothing to Langfuse, so it needs neither an
+  // ingestion project nor ingestion signing keys.
+  const deliversToLangfuse = ingestionMode !== "NONE";
+  if (!ingestionMode || (deliversToLangfuse && !ingestionProjectId)) {
+    throw new GatewayResolveError(
+      "Gateway ingestion project is unavailable",
+      403,
+    );
+  }
+  return { ingestionMode, ingestionProjectId, deliversToLangfuse };
 }
 
 // NONE mode records no spend, so it enforces no limits.

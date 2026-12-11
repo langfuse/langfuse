@@ -603,17 +603,17 @@ fn incremental_sse_framing_handles_split_delimiters() {
     let mut scanned = 0;
 
     buffer.extend_from_slice(b"data: {\"a\":1}\r\n\r");
-    assert!(super::proxy::take_next_sse_frame(&mut buffer, &mut scanned).is_none());
+    assert!(super::sse::take_next_sse_frame(&mut buffer, &mut scanned).is_none());
     assert_eq!(scanned, buffer.len());
 
     buffer.extend_from_slice(b"\ndata: {\"b\":2}\n");
-    let first = super::proxy::take_next_sse_frame(&mut buffer, &mut scanned).unwrap();
+    let first = super::sse::take_next_sse_frame(&mut buffer, &mut scanned).unwrap();
     assert_eq!(first, b"data: {\"a\":1}\r\n\r\n");
     assert_eq!(scanned, 0);
-    assert!(super::proxy::take_next_sse_frame(&mut buffer, &mut scanned).is_none());
+    assert!(super::sse::take_next_sse_frame(&mut buffer, &mut scanned).is_none());
 
     buffer.extend_from_slice(b"\n");
-    let second = super::proxy::take_next_sse_frame(&mut buffer, &mut scanned).unwrap();
+    let second = super::sse::take_next_sse_frame(&mut buffer, &mut scanned).unwrap();
     assert_eq!(second, b"data: {\"b\":2}\n\n");
     assert!(buffer.is_empty());
 }

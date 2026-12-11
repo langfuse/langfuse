@@ -274,10 +274,6 @@ impl InferenceService {
         self.telemetry.clone()
     }
 
-    pub(crate) fn telemetry_ref(&self) -> Option<&crate::telemetry::Telemetry> {
-        self.telemetry.as_ref()
-    }
-
     pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
         self.provider.mcp_client()
     }

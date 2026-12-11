@@ -1,6 +1,9 @@
 //! Stateless MCP 2026-07-28 Streamable HTTP gateway proxy.
+mod errors;
 mod protocol;
 mod proxy;
+mod sse;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 
@@ -57,7 +60,7 @@ pub(crate) async fn handle_mcp(
                 )
                 .await
             }
-            Err(error) => proxy::http_error_response(&error, &correlation),
+            Err(error) => errors::http_error_response(&error, &correlation),
         }
     };
 
