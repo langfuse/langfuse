@@ -194,6 +194,20 @@ describe("GatewayMcpToolCatalogService", () => {
       "mcp-protocol-version": "2026-07-28",
       "mcp-method": "tools/list",
     });
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")),
+    ).toMatchObject({
+      method: "tools/list",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            name: "langfuse-ai-gateway",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    });
 
     // Second call serves from Redis cache without hitting upstream.
     const cached = await service.listTools({

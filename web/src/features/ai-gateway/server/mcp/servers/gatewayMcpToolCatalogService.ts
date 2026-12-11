@@ -174,7 +174,17 @@ export class GatewayMcpToolCatalogService {
     let cursor: string | undefined;
 
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const rpcParams = cursor ? { cursor } : {};
+      const rpcParams = {
+        ...(cursor ? { cursor } : {}),
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientInfo": {
+            name: "langfuse-ai-gateway",
+            version: "1.0.0",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      };
       const response = await this.fetchFn(url, {
         method: "POST",
         headers: {
