@@ -15,14 +15,13 @@ import { requireGatewayEnabledForOrganization } from "@/src/features/ai-gateway/
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { requireGatewayRead } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
+  REQUEST_DEBOUNCE_SECONDS,
   type RequestableFeature,
   requestableFeatures,
 } from "@/src/features/feature-enablement-requests/features";
 import { captureFeatureEnablementRequested } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestEvents";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { AuthedSession } from "@/src/server/api/trpc";
-
-export const REQUEST_DEBOUNCE_SECONDS = 60 * 60 * 24;
 
 export type FeatureEnablementRequestStatus =
   | "sent"

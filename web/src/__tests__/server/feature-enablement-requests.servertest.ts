@@ -28,7 +28,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 import { redis } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { REQUEST_DEBOUNCE_SECONDS } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestService";
+import { REQUEST_DEBOUNCE_SECONDS } from "@/src/features/feature-enablement-requests/features";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 

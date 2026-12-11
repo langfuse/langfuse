@@ -1,3 +1,5 @@
+export const REQUEST_DEBOUNCE_SECONDS = 60 * 60 * 24;
+
 type RequestableFeatureConfig = {
   name: string;
   actionVerb: "enable" | "set up";
