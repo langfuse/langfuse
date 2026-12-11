@@ -138,7 +138,8 @@ export function ApiKeySettingsTable({
   return (
     <TableCard
       tableName="API keys"
-      columnOrderKey="apiKeysColumnOrder-v2"
+      // Bump on column changes: open tabs on older builds rewrite a shared key in a loop.
+      columnOrderKey="apiKeysColumnOrder-v3"
       columns={columns}
       actions={actions}
       search={{ ...search, placeholder: "Search by name" }}
