@@ -94,7 +94,7 @@ export function ReportDocument({
   renderBlock: RenderBlock;
 }) {
   return (
-    <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6">
+    <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6 [&>section+[data-heading-start]]:mt-4">
       {jsonl.split("\n").map((line, index) => {
         const decoded = decodeReportBlockLine(line);
         if (decoded.kind === "empty") return null;
@@ -171,6 +171,13 @@ function DocumentBlock({
     <section
       id={id}
       ref={scrollToBlock}
+      data-heading-start={
+        parsed.success &&
+        parsed.data.schema === "text@1" &&
+        parsed.data.content[0]?.type === "heading"
+          ? ""
+          : undefined
+      }
       className="flex min-w-0 flex-1 scroll-mt-20 flex-col"
     >
       {parsed.success && parsed.data.schema !== "row@1" ? (
@@ -193,7 +200,7 @@ function DocumentBlockContent({
 }) {
   if (block.schema === "text@1") {
     return (
-      <div className="prose prose-sm dark:prose-invert prose-li:my-1 prose-li:[&>p]:my-1 max-w-none">
+      <div className="prose prose-sm dark:prose-invert prose-headings:mb-2 prose-headings:font-bold prose-h1:text-xl prose-h2:text-xl prose-h3:text-lg prose-li:my-1 prose-li:[&>p]:my-1 max-w-[75ch] [&>:is(h1,h2,h3,h4,h5,h6)+p]:mt-2 [&>:not(:first-child):is(h1,h2,h3,h4,h5,h6)]:mt-8">
         {block.content.map((node, index) => (
           <Fragment key={index}>{renderText(node)}</Fragment>
         ))}

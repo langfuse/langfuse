@@ -105,7 +105,7 @@ export function ReportInboxSidebar({
                 aria-current={id === documentId ? "page" : undefined}
                 className="hover:bg-accent/60 focus-visible:ring-ring aria-[current=page]:bg-accent block w-full rounded-md px-2.5 py-2 text-sm focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
-                <span className="block truncate font-bold" title={title}>
+                <span className="block truncate font-medium" title={title}>
                   {title}
                 </span>
                 {entries.length > 0 && (

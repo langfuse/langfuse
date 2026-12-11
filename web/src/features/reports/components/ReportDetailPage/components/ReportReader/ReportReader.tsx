@@ -131,7 +131,7 @@ export function ReportReader({
                   {(showDocumentTitle || properties.length > 0) && (
                     <header className="mb-6 space-y-3">
                       {showDocumentTitle && (
-                        <h2 className="text-xl font-bold wrap-break-word">
+                        <h2 className="text-2xl leading-tight font-bold wrap-break-word">
                           {documentTitle}
                         </h2>
                       )}
