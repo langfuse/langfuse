@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-margin-on-root-elements */
 import React, { useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { type IconComponent } from "@langfuse/icons";
@@ -55,7 +54,7 @@ function VideoPlayer({ videoSrc }: { videoSrc: string }) {
   return (
     <div
       className={cn(
-        "border-border my-6 w-full max-w-3xl overflow-hidden rounded-lg border",
+        "border-border w-full max-w-3xl overflow-hidden rounded-lg border",
         { hidden: !isLoaded || hasError },
       )}
     >
@@ -101,101 +100,103 @@ export function SplashScreen({
   children,
 }: SplashScreenProps) {
   return (
-    <div className="mx-auto flex max-w-4xl flex-col items-center p-8">
-      <div className="mb-6 text-center">
-        {waitingFor && (
-          <div className="mb-3">
-            <StatusBadge type="waiting" showText={false} size="lg">
-              {waitingFor}
-            </StatusBadge>
+    <div className="flex w-full justify-center p-8">
+      <div className="flex w-full max-w-4xl flex-col items-center gap-6">
+        <div className="text-center">
+          {waitingFor && (
+            <div className="mb-3">
+              <StatusBadge type="waiting" showText={false} size="lg">
+                {waitingFor}
+              </StatusBadge>
+            </div>
+          )}
+          <h2 className="mb-2 text-2xl font-bold">{title}</h2>
+          {/* text-base: without a size token this fell through to the 16px
+            browser default — off the type scale. */}
+          <div className="text-muted-foreground text-base">{description}</div>
+        </div>
+
+        <div className="flex w-full flex-wrap justify-center gap-4">
+          {primaryAction &&
+            (primaryAction.component || (
+              <ActionButton
+                size="lg"
+                onClick={primaryAction.onClick}
+                href={primaryAction.href}
+              >
+                {primaryAction.label}
+              </ActionButton>
+            ))}
+          {secondaryAction &&
+            (secondaryAction.component || (
+              <ActionButton
+                variant="outline"
+                size="lg"
+                onClick={secondaryAction.onClick}
+                href={secondaryAction.href}
+              >
+                {secondaryAction.label}
+              </ActionButton>
+            ))}
+        </div>
+
+        {videoSrc && <VideoPlayer videoSrc={videoSrc} />}
+
+        {steps && steps.length > 0 && (
+          <div className="w-full max-w-4xl">
+            {steps.map((step, index) => (
+              <Stepper
+                key={index}
+                number={index + 1}
+                title={step.title}
+                headerEnd={step.badge}
+                isCollapsible={false}
+                headingLevel={3}
+                size="md"
+              >
+                {step.description && (
+                  <p className="text-muted-foreground text-sm">
+                    {step.description}
+                    {step.descriptionInfo && (
+                      <>
+                        {" "}
+                        <span className="inline-flex align-middle">
+                          <InfoHint
+                            label={step.descriptionInfo.label}
+                            content={step.descriptionInfo.text}
+                          />
+                        </span>
+                      </>
+                    )}
+                  </p>
+                )}
+                {step.content && <div className="mt-1">{step.content}</div>}
+              </Stepper>
+            ))}
           </div>
         )}
-        <h2 className="mb-2 text-2xl font-bold">{title}</h2>
-        {/* text-base: without a size token this fell through to the 16px
-            browser default — off the type scale. */}
-        <div className="text-muted-foreground text-base">{description}</div>
+
+        {children && <div className="w-full max-w-3xl">{children}</div>}
+
+        {valuePropositions.length > 0 && (
+          <div className="grid w-full max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
+            {valuePropositions.map((prop, index) => (
+              <Banner key={index} icon={prop.icon} title={prop.title}>
+                {prop.description}
+                {prop.action && (
+                  <>
+                    {" "}
+                    <InlineButton
+                      text={prop.action.label}
+                      onClick={prop.action.onClick}
+                    />
+                  </>
+                )}
+              </Banner>
+            ))}
+          </div>
+        )}
       </div>
-
-      <div className="mb-8 flex w-full flex-wrap justify-center gap-4">
-        {primaryAction &&
-          (primaryAction.component || (
-            <ActionButton
-              size="lg"
-              onClick={primaryAction.onClick}
-              href={primaryAction.href}
-            >
-              {primaryAction.label}
-            </ActionButton>
-          ))}
-        {secondaryAction &&
-          (secondaryAction.component || (
-            <ActionButton
-              variant="outline"
-              size="lg"
-              onClick={secondaryAction.onClick}
-              href={secondaryAction.href}
-            >
-              {secondaryAction.label}
-            </ActionButton>
-          ))}
-      </div>
-
-      {videoSrc && <VideoPlayer videoSrc={videoSrc} />}
-
-      {steps && steps.length > 0 && (
-        <div className="w-full max-w-4xl">
-          {steps.map((step, index) => (
-            <Stepper
-              key={index}
-              number={index + 1}
-              title={step.title}
-              headerEnd={step.badge}
-              isCollapsible={false}
-              headingLevel={3}
-              size="md"
-            >
-              {step.description && (
-                <p className="text-muted-foreground text-sm">
-                  {step.description}
-                  {step.descriptionInfo && (
-                    <>
-                      {" "}
-                      <span className="inline-flex align-middle">
-                        <InfoHint
-                          label={step.descriptionInfo.label}
-                          content={step.descriptionInfo.text}
-                        />
-                      </span>
-                    </>
-                  )}
-                </p>
-              )}
-              {step.content && <div className="mt-1">{step.content}</div>}
-            </Stepper>
-          ))}
-        </div>
-      )}
-
-      {children && <div className="my-6 w-full max-w-3xl">{children}</div>}
-
-      {valuePropositions.length > 0 && (
-        <div className="my-6 grid w-full max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
-          {valuePropositions.map((prop, index) => (
-            <Banner key={index} icon={prop.icon} title={prop.title}>
-              {prop.description}
-              {prop.action && (
-                <>
-                  {" "}
-                  <InlineButton
-                    text={prop.action.label}
-                    onClick={prop.action.onClick}
-                  />
-                </>
-              )}
-            </Banner>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
