@@ -90,6 +90,7 @@ const menuItemVariants = cva(
   {
     variants: {
       noCapture: { true: "ph-no-capture" },
+      selected: { true: "bg-accent/50" },
       height: { default: "h-8", auto: "h-auto" },
       radius: { default: "rounded-sm", tile: "rounded-md" },
       variant: {
@@ -219,6 +220,8 @@ type DropdownMenuItem = {
   (
     | {
         type: "item";
+        /** Highlights the row without adding a selection indicator. */
+        selected?: boolean;
         variant?: "default" | "destructive";
         tooltip?: string;
         // TODO: typed API
@@ -229,6 +232,7 @@ type DropdownMenuItem = {
         searchBehavior?: SearchBehavior;
         secondaryAction?: MenuAction & {
           ariaLabel: string;
+          disabled?: { reason: string };
           icon: IconComponent;
         };
       }
@@ -748,7 +752,17 @@ function DropdownMenuNode({
     if (item.type === "item" && item.secondaryAction) {
       const secondaryAction = item.secondaryAction;
       const SecondaryIcon = secondaryAction.icon;
+      const disabledReason =
+        item.disabled?.reason ?? secondaryAction.disabled?.reason;
+      const secondaryDisabled = Boolean(
+        item.disabled || secondaryAction.disabled,
+      );
       const interactionProps = {
+        title: disabledReason,
+        className: clsx(
+          secondaryActionVariants(),
+          secondaryDisabled && "cursor-not-allowed opacity-50",
+        ),
         onMouseEnter: () => {
           if (!item.disabled) setActiveIndex(index);
         },
@@ -761,12 +775,11 @@ function DropdownMenuNode({
             data-secondary-action=""
             href={secondaryAction.href}
             aria-label={secondaryAction.ariaLabel}
-            aria-disabled={item.disabled ? "true" : undefined}
+            aria-disabled={secondaryDisabled || undefined}
             tabIndex={-1}
-            className={secondaryActionVariants()}
             onClick={(event) => {
               event.stopPropagation();
-              if (item.disabled) {
+              if (secondaryDisabled) {
                 event.preventDefault();
                 return;
               }
@@ -785,11 +798,10 @@ function DropdownMenuNode({
         renderedSecondaryAction = (
           <button
             type="button"
-            disabled={Boolean(item.disabled)}
+            disabled={secondaryDisabled}
             data-secondary-action=""
             aria-label={secondaryAction.ariaLabel}
             tabIndex={-1}
-            className={secondaryActionVariants()}
             onClick={(event) => {
               event.stopPropagation();
               tree?.events.emit("click");
@@ -825,6 +837,7 @@ function DropdownMenuNode({
         className={menuItemVariants({
           variant,
           noCapture: item.noCapture,
+          selected: item.type === "item" && item.selected,
           height:
             item.type === "entity" || item.description ? "auto" : "default",
           radius: item.type === "entity" ? "tile" : "default",
