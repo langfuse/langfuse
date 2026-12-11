@@ -152,11 +152,13 @@ export const ExportFieldGroupsField = ({
           onToggle={onToggle}
         />
         {errors.exportFieldGroups ? (
-          <div className="px-4 py-3">
-            <FormError
-              id="blob-storage-exportFieldGroups"
-              message={errors.exportFieldGroups}
-            />
+          <div
+            id="blob-storage-exportFieldGroups"
+            tabIndex={-1}
+            aria-invalid="true"
+            className="px-4 py-3"
+          >
+            <FormError message={errors.exportFieldGroups} />
           </div>
         ) : null}
       </BlobStorageSettingsCard>
