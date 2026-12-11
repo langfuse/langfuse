@@ -373,7 +373,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   expect(
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
-  ).toBe(412);
+  ).toBe(503);
   expect(tx.haloAutomationRun.create.mock.calls[0][0].data).toMatchObject({
     automationId: "automation-1",
     manuallyTriggeredByUserId: "user-1",

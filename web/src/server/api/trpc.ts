@@ -250,8 +250,13 @@ const withErrorHandling = t.middleware(async ({ ctx, next }) => {
       // Throw a new TRPC error with:
       // - The same error code as the original error
       // - Either the original error message OR "Internal error" if it's a 5xx error
+      // SERVICE_UNAVAILABLE is an intentional retryable outage (still logged
+      // and captured). Keep its message so the client is not told this is an
+      // unknown internal error. Other 5xx stay scrubbed.
       const { code, httpStatus } = resolveError(res.error);
-      const isSafeToExpose = httpStatus >= 400 && httpStatus < 500;
+      const isSafeToExpose =
+        (httpStatus >= 400 && httpStatus < 500) ||
+        code === "SERVICE_UNAVAILABLE";
       const errorMessage = isLangfuseCloud
         ? "We have been notified and are working on it."
         : "Please check error logs in your self-hosted deployment.";
