@@ -41,6 +41,14 @@ type InlineAskFieldState = {
   fieldRef: (field: HTMLTextAreaElement | null) => void;
 };
 
+// A frame later, after a closing menu has let go of focus, so the field
+// keeps it.
+function focusNextFrame(field: HTMLTextAreaElement) {
+  window.requestAnimationFrame(() => {
+    field.focus();
+  });
+}
+
 const InlineAskFieldContext = createContext<InlineAskFieldState | null>(null);
 // Its own context, with a stable value, so a part of the page that only
 // offers starters does not render on every keystroke in the field.
@@ -94,7 +102,7 @@ export function InAppAgentInlineAskProvider({
         field
           ? {
               focus: () => {
-                field.focus();
+                focusNextFrame(field);
               },
             }
           : null,
@@ -107,11 +115,9 @@ export function InAppAgentInlineAskProvider({
     (starter, origin) => {
       pickedStarterRef.current = { starter, origin };
       setRequest(starter.prompt);
-      // A frame later, after a closing menu has handed focus back to its
-      // trigger, so the field keeps it.
-      window.requestAnimationFrame(() => {
-        fieldElementRef.current?.focus();
-      });
+      if (fieldElementRef.current) {
+        focusNextFrame(fieldElementRef.current);
+      }
     },
     [setRequest],
   );

@@ -490,15 +490,14 @@ function AssistantQueryFallback({
 }
 
 function AssistantItem({ onDone }: { onDone: () => void }) {
-  const { openAssistant, selectConversation } = useInAppAiAgent();
+  const { startNewConversation } = useInAppAiAgent();
   const isLauncherVisible = useIsInAppAgentLauncherVisible();
 
   if (!isLauncherVisible) return null;
 
   const handleSelect = () => {
     onDone();
-    selectConversation(null);
-    openAssistant("command_menu");
+    startNewConversation("command_menu");
   };
 
   return (

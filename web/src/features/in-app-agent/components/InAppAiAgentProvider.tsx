@@ -135,6 +135,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   setOpen: () => undefined,
   openAssistant: () => false,
   prepareAssistant: () => false,
+  startNewConversation: () => undefined,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
   setInlineAskField: () => undefined,
@@ -213,13 +214,19 @@ type InAppAiAgentContextType = {
     source: InAppAgentEntryPoint,
     options?: { afterEnable?: () => void },
   ) => boolean;
+  /**
+   * Starts a conversation with nothing in it yet: in the page's inline ask
+   * field when one is mounted outside full page, otherwise in the window.
+   */
+  startNewConversation: (source: InAppAgentEntryPoint) => void;
   /** Desktop only; a phone always shows the drawer. */
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
   /**
    * A page with its own field for asking registers it while the field is
    * mounted. The assistant never docks beside such a field: it is closed or
-   * full page, and the launcher puts the cursor in the field.
+   * full page, and the launcher puts the cursor in the field. A window with
+   * no conversation closes when the field registers.
    */
   setInlineAskField: (field: InAppAgentInlineAskField | null) => void;
   isRunning: boolean;
@@ -353,7 +360,7 @@ function InAppAiAgentProviderInner({
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
   const afterEnableRef = useRef<(() => void) | null>(null);
-  const [inlineAskField, setInlineAskField] =
+  const [inlineAskField, setInlineAskFieldState] =
     useState<InAppAgentInlineAskField | null>(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
@@ -1345,6 +1352,27 @@ function InAppAiAgentProviderInner({
     ],
   );
 
+  // A window with no conversation has nothing to come back to once a page's
+  // own ask field has taken its place.
+  const closeEmptyWindow = () => {
+    if (open && !selectedConversationId && layoutMode !== "full") {
+      setAgentOpen(false);
+    }
+  };
+  const closeEmptyWindowRef = useRef(closeEmptyWindow);
+  closeEmptyWindowRef.current = closeEmptyWindow;
+
+  const setInlineAskField = useCallback(
+    (field: InAppAgentInlineAskField | null) => {
+      setInlineAskFieldState(field);
+
+      if (field) {
+        closeEmptyWindowRef.current();
+      }
+    },
+    [],
+  );
+
   const isAiFeaturesOff = Boolean(
     organization && !organization.aiFeaturesEnabled,
   );
@@ -1390,6 +1418,29 @@ function InAppAiAgentProviderInner({
       isAiFeaturesOff,
       layoutMode,
       prepareAssistant,
+      setAgentOpen,
+    ],
+  );
+
+  const startNewConversation = useCallback(
+    (source: InAppAgentEntryPoint) => {
+      selectConversation(null);
+
+      // Beside an inline ask field a new conversation starts from that field.
+      if (inlineAskField && !isAiFeaturesOff && layoutMode !== "full") {
+        setAgentOpen(false);
+        inlineAskField.focus();
+        return;
+      }
+
+      openAssistant(source);
+    },
+    [
+      inlineAskField,
+      isAiFeaturesOff,
+      layoutMode,
+      openAssistant,
+      selectConversation,
       setAgentOpen,
     ],
   );
@@ -1584,6 +1635,7 @@ function InAppAiAgentProviderInner({
       setOpen: setAgentOpen,
       openAssistant,
       prepareAssistant,
+      startNewConversation,
       layoutMode,
       setLayoutMode,
       setInlineAskField,
@@ -1644,6 +1696,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       openAssistant,
       prepareAssistant,
+      startNewConversation,
+      setInlineAskField,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,

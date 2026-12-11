@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { EventType } from "@ag-ui/core";
 import {
   InAppAgentRunErrorCode,
@@ -248,7 +248,8 @@ function ConcurrentConversationProbe({
 }
 
 function InlineAskFieldProbe() {
-  const { open, openAssistant, setInlineAskField } = useInAppAiAgent();
+  const { open, openAssistant, setInlineAskField, startNewConversation } =
+    useInAppAiAgent();
   const fieldRef = useCallback(
     (field: HTMLTextAreaElement | null) => {
       setInlineAskField(
@@ -275,7 +276,38 @@ function InlineAskFieldProbe() {
       >
         Launcher
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          startNewConversation("command_menu");
+        }}
+      >
+        New conversation
+      </button>
       <p>{open ? "Halo open" : "Halo closed"}</p>
+    </>
+  );
+}
+
+function PageWithOptionalInlineAskField() {
+  const { open } = useInAppAiAgent();
+  const [hasInlineAskField, setHasInlineAskField] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setHasInlineAskField((current) => !current);
+        }}
+      >
+        Switch page
+      </button>
+      {hasInlineAskField ? (
+        <InlineAskFieldProbe />
+      ) : (
+        <p>{open ? "Halo open" : "Halo closed"}</p>
+      )}
     </>
   );
 }
@@ -1123,6 +1155,36 @@ describe("in-app agent execution", () => {
     expect(
       screen.getByRole("textbox", { name: "Inline ask field" }),
     ).toHaveFocus();
+    expect(screen.getByText("Halo closed")).toBeVisible();
+  });
+
+  it("starts a new conversation from the inline ask field", () => {
+    render(
+      <InAppAiAgentProvider>
+        <InlineAskFieldProbe />
+      </InAppAiAgentProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+
+    expect(
+      screen.getByRole("textbox", { name: "Inline ask field" }),
+    ).toHaveFocus();
+    expect(screen.getByText("Halo closed")).toBeVisible();
+  });
+
+  it("keeps an empty window closed after a page with an inline ask field", () => {
+    render(
+      <InAppAiAgentProvider defaultOpen>
+        <PageWithOptionalInlineAskField />
+      </InAppAiAgentProvider>,
+    );
+    expect(screen.getByText("Halo open")).toBeVisible();
+
+    const switchPage = screen.getByRole("button", { name: "Switch page" });
+    fireEvent.click(switchPage);
+    fireEvent.click(switchPage);
+
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
 });
