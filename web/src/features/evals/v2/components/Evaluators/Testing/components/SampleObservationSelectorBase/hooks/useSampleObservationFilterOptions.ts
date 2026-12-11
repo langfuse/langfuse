@@ -70,11 +70,12 @@ export function useSampleObservationFilterOptions({
   activeRegistry,
   targetObject,
 }: SampleObservationFilterOptionsProps) {
+  const isTraceTarget = targetObject === TopicsTargetObject;
+  const includePromptExperiments = !isTraceTarget;
   // Trace rules reject any other column or operator on save.
-  const builderDefinition =
-    targetObject === TopicsTargetObject
-      ? traceTranscriptFilterDefinition
-      : eventFilterDefinition;
+  const builderDefinition = isTraceTarget
+    ? traceTranscriptFilterDefinition
+    : eventFilterDefinition;
   const options = useEventsFilterOptions({
     projectId,
     startTimeFilter,
@@ -101,12 +102,14 @@ export function useSampleObservationFilterOptions({
   const observed = useMemo(() => {
     const visibleOptions = removeInternalEvaluationEnvironmentOptions(
       toObservedOptions(filterOptions, isFilterOptionsPending),
+      { includePromptExperiments },
     );
     const mapped = mapObservedOptions(visibleOptions);
     return addDatasetNameObservedOptions(mapped, datasetOptions);
   }, [
     datasetOptions,
     filterOptions,
+    includePromptExperiments,
     isFilterOptionsPending,
     mapObservedOptions,
   ]);
@@ -123,6 +126,7 @@ export function useSampleObservationFilterOptions({
           [...builderDefinition.columns],
         ),
       ),
+      { includePromptExperiments },
     ).filter(
       (column) => !supportsDatasetName || column.id !== "experimentDatasetId",
     );
@@ -142,7 +146,13 @@ export function useSampleObservationFilterOptions({
     return supportsDatasetName
       ? [...columnsWithOptions, datasetColumn]
       : columnsWithOptions;
-  }, [builderDefinition, datasetOptions, filterOptions, searchRegistry]);
+  }, [
+    builderDefinition,
+    datasetOptions,
+    filterOptions,
+    includePromptExperiments,
+    searchRegistry,
+  ]);
 
   const queryOnlyColumnIds = useMemo(
     () => [
@@ -150,11 +160,9 @@ export function useSampleObservationFilterOptions({
         .filter((field) => field.directFilter === false)
         .map((field) => field.filterColumn ?? field.id),
       // The builder shows these only on saved filters, which stay removable.
-      ...(targetObject === TopicsTargetObject
-        ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS
-        : []),
+      ...(isTraceTarget ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS : []),
     ],
-    [searchRegistry, targetObject],
+    [isTraceTarget, searchRegistry],
   );
 
   return {
