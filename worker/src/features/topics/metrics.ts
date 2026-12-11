@@ -44,6 +44,7 @@ type TopicErrorReason =
 export type TopicClaimSkipReason =
   | "flag_off"
   | "not_allowlisted"
+  | "per_label"
   | "incompatible"
   | "provisional"
   | "exploratory"

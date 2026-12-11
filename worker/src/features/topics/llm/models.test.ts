@@ -49,9 +49,7 @@ vi.mock("@langfuse/shared/src/db", () => ({
   prisma: { project: { findFirst: state.project } },
 }));
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
-  topicMessages: (
-    await importOriginal<typeof import("@langfuse/shared/topics/server")>()
-  ).topicMessages,
+  ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
   generateTopicText: (...args: unknown[]) => state.call(...args),
   generateTopicEmbeddings: (...args: unknown[]) => state.embed(...args),
   getTopicTextResponseMetadata: (error: unknown) =>

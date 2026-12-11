@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import type { DecisionModelQuestionType } from "@langfuse/shared";
 
 export type DecisionModelQuestionDraft = {
@@ -24,19 +23,6 @@ export function extractReferencedStateKeys(instructions: string): string[] {
       ),
     ),
   ];
-}
-
-/** Turns a question into a snake_case score name suggestion. */
-export function suggestScoreName(instructions: string): string {
-  return instructions
-    .toLowerCase()
-    .replace(/`[^`]*`/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(" ")
-    .filter((word) => !STOP_WORDS.has(word))
-    .slice(0, 3)
-    .join("_");
 }
 
 const STOP_WORDS = new Set([
@@ -65,3 +51,16 @@ const STOP_WORDS = new Set([
   "and",
   "or",
 ]);
+
+/** Turns a question into a snake_case score name suggestion. */
+export function suggestScoreName(instructions: string): string {
+  return instructions
+    .toLowerCase()
+    .replace(/`[^`]*`/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((word) => !STOP_WORDS.has(word))
+    .slice(0, 3)
+    .join("_");
+}
