@@ -1,7 +1,6 @@
 import { useRouter } from "next/router";
 import { default as ObservationsTable } from "@/src/features/tracing-tables/observations/ObservationsTable";
 import Page from "@/src/components/layouts/Page";
-import { api } from "@/src/utils/api";
 import { TracesOnboarding } from "@/src/components/onboarding/TracesOnboarding";
 import {
   getTracingTabs,
@@ -9,8 +8,7 @@ import {
 } from "@/src/features/navigation/utils/tracing-tabs";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
-import { useQueryProject } from "@/src/features/projects/hooks";
-import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { useTracingPageView } from "@/src/features/traces/hooks/useTracingPageView";
 import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSetup/components/ConnectedFirstTraceNextStep/ConnectedFirstTraceNextStep";
 import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
 import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
@@ -20,27 +18,7 @@ export default function ObservationsPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const { isV4, isResolved } = useReadPath();
-  const { project } = useQueryProject();
-
-  // Check if the user has tracing configured
-  // Skip polling entirely if the project flag is already set in the session
-  const { data: hasTracingConfigured, isPending } =
-    api.traces.hasTracingConfigured.useQuery(
-      { projectId },
-      {
-        enabled: !!projectId,
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-        refetchInterval: project?.hasTraces ? false : 10_000,
-        initialData: project?.hasTraces ? true : undefined,
-        staleTime: project?.hasTraces ? Infinity : 0,
-      },
-    );
-
-  const view = tracingPageView({ isPending, hasTracingConfigured });
+  const view = useTracingPageView(projectId, "observations");
   const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
     projectId,
     view === "table",
@@ -78,8 +56,12 @@ export default function ObservationsPage() {
       }}
       scrollable={view !== "table"}
     >
-      {view === "onboarding" && (
-        <TracesOnboarding projectId={projectId} pageName="observations" />
+      {view !== "table" && (
+        <TracesOnboarding
+          projectId={projectId}
+          pageName="observations"
+          view={view}
+        />
       )}
       {/* Wait for the beta flag before mounting either table. Otherwise the
           legacy table can briefly mount, restore a v3 saved view, and
