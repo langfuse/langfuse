@@ -39,7 +39,9 @@ import { useAccountV4MigrationData } from "@/src/features/v4-migration/hooks/use
 import { getProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { GatewayLaunchBanner } from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchBanner";
+import { ConnectedGatewaySetupProgressCallout } from "@/src/features/ai-gateway/components/GatewaySetupProgressCallout/ConnectedGatewaySetupProgressCallout";
 import { useGatewayLaunchTarget } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
+import { useGatewaySetupCompletion } from "@/src/features/ai-gateway/hooks/useGatewaySetupCompletion";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
@@ -345,7 +347,7 @@ const OrganizationProjects = ({
   );
 };
 
-/** One banner at a time: the gateway launch, else the agent-tools pitch. */
+/** One banner at a time: the gateway launch or setup progress, else the agent-tools pitch. */
 const pageBanner = ({
   v4UpgradeUiEnabled,
   gatewayBanner,
@@ -465,6 +467,11 @@ export const OrganizationProjectOverview = () => {
         ]
       : [];
   const gatewayLaunchTarget = useGatewayLaunchTarget(gatewayLaunchCandidates);
+  const gatewaySetupCompletion = useGatewaySetupCompletion(
+    gatewayLaunchCandidates[0]?.canManage === true
+      ? gatewayLaunchCandidates[0].organizationId
+      : undefined,
+  );
   const gatewaySetupRequest = useRequestFeatureFromAdmins({
     organizationId:
       gatewayLaunchTarget?.state === "ask-admin"
@@ -496,6 +503,33 @@ export const OrganizationProjectOverview = () => {
     );
   }
 
+  function gatewayBanner() {
+    if (!userId) return null;
+    if (gatewayLaunchTarget) {
+      return (
+        <GatewayLaunchBanner
+          target={gatewayLaunchTarget}
+          userId={userId}
+          requestSetup={
+            gatewayLaunchTarget.state === "ask-admin"
+              ? gatewaySetupRequest
+              : undefined
+          }
+        />
+      );
+    }
+    if (org && gatewaySetupCompletion?.isInProgress) {
+      return (
+        <ConnectedGatewaySetupProgressCallout
+          organizationId={org.id}
+          userId={userId}
+          completion={gatewaySetupCompletion}
+        />
+      );
+    }
+    return null;
+  }
+
   return (
     <SingleOrganizationPage
       org={org}
@@ -506,18 +540,7 @@ export const OrganizationProjectOverview = () => {
       }
       banner={pageBanner({
         v4UpgradeUiEnabled,
-        gatewayBanner:
-          gatewayLaunchTarget && userId ? (
-            <GatewayLaunchBanner
-              target={gatewayLaunchTarget}
-              userId={userId}
-              requestSetup={
-                gatewayLaunchTarget.state === "ask-admin"
-                  ? gatewaySetupRequest
-                  : undefined
-              }
-            />
-          ) : null,
+        gatewayBanner: gatewayBanner(),
       })}
     />
   );

@@ -530,6 +530,8 @@ const events = {
   ai_gateway: [
     "setup_guide_viewed",
     "setup_step_completed",
+    "setup_callout_continue_clicked",
+    "setup_callout_dismissed",
     "ingestion_settings_saved",
     "provider_credential_added",
     "provider_credential_updated",

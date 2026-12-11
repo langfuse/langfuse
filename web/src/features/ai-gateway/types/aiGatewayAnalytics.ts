@@ -38,6 +38,12 @@ type GatewayBudgetChange = OrganizationContext & {
   subjectCount: number;
 };
 
+/** How far setup was when the continue-setup callout was used. */
+type GatewaySetupCalloutProgress = OrganizationContext & {
+  completedCount: number;
+  totalCount: number;
+};
+
 export type AiGatewayEventMap = {
   "ai_gateway:setup_guide_viewed": OrganizationContext;
   "ai_gateway:setup_step_completed": OrganizationContext &
@@ -52,6 +58,8 @@ export type AiGatewayEventMap = {
       | { step: "team_invite"; stepNumber: 4; isSkipped: boolean }
       | { step: "api_key"; stepNumber: 5; isSkipped: boolean }
     );
+  "ai_gateway:setup_callout_continue_clicked": GatewaySetupCalloutProgress;
+  "ai_gateway:setup_callout_dismissed": GatewaySetupCalloutProgress;
   "ai_gateway:ingestion_settings_saved": OrganizationContext &
     Pick<GatewayIngestionSettings, "ingestionMode" | "projectTarget"> & {
       surface: GatewaySettingsSurface;

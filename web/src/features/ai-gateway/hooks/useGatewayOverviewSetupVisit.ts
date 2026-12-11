@@ -40,6 +40,11 @@ export function useGatewayOverviewSetupVisit(
   return { isSetupOpen, closeSetup };
 }
 
+/** Reopens the setup guide for this browser session; Overview shows it on the next visit. */
+export function openGatewayOverviewSetup(organizationId: string) {
+  writeSetupOpen(organizationId, true);
+}
+
 const storageKey = (organizationId: string) =>
   `langfuse:ai-gateway-setup-open:v1:${organizationId}`;
 
