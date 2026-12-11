@@ -1,13 +1,11 @@
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import type { EvalTargetObject } from "@langfuse/shared";
 
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { findUnreadableAssignments } from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import type { EvalTargetEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
-import type {
-  RuleSetupStore,
-  RuleTargetObject,
-} from "@/src/features/evals/v2/types/rules";
+import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
 type TargetMismatchSurface =
@@ -21,7 +19,7 @@ export function useTargetMismatchCapture({
 }: {
   store: RuleSetupStore;
   surface: TargetMismatchSurface;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
 }) {
   const capture = useEvalCapture();
   const mismatchedEvaluatorIds = useStore(

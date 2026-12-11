@@ -1,8 +1,8 @@
 /* eslint-disable no-nested-ternary */
 import { Check, ChevronDown, TriangleAlert, Unlink } from "@langfuse/icons";
 import {
+  EvalTargetObject,
   findUnreadableVariables,
-  TopicsTargetObject,
   type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -59,7 +59,7 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
     (state) => state.actions.detachEvaluator,
   );
   const targetObject = useRuleSetupStore((state) => state.targetObject);
-  const isTraceTranscript = targetObject === TopicsTargetObject;
+  const isTraceTranscript = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const variableMapping = useVariableMappingController();
   const isCodeEvaluator = evaluatorType === "CODE";
   const codeEvaluatorMessage = isTraceTranscript

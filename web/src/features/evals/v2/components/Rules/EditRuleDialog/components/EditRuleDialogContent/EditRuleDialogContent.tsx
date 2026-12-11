@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   observationVariableMappingList,
   singleFilterList,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { useState } from "react";
 import { DialogBody } from "@/src/components/ui/dialog";
@@ -102,7 +102,7 @@ export function EditRuleDialogContent({
       filter: draft.filter,
       sampling: draft.sampling,
       evaluatorMappings:
-        rule.targetObject === TopicsTargetObject
+        rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
           ? traceTranscriptAssignments(draft.assignments)
           : draft.assignments.map((assignment) => ({
               evaluatorId: assignment.evaluatorId,

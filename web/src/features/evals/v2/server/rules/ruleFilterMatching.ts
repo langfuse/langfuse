@@ -1,7 +1,6 @@
 import {
   EvalTargetObject,
   stableJsonStringify,
-  TopicsTargetObject,
   type FilterState,
 } from "@langfuse/shared";
 
@@ -25,12 +24,10 @@ export function filtersMatch(left: FilterState, right: FilterState) {
 
 export function fallbackRuleName(
   filter: FilterState,
-  targetObject:
-    | EvalTargetObject
-    | typeof TopicsTargetObject = EvalTargetObject.EVENT,
+  targetObject: EvalTargetObject = EvalTargetObject.EVENT,
 ) {
   if (filter.length === 0) {
-    return targetObject === TopicsTargetObject
+    return targetObject === EvalTargetObject.TRACE_TRANSCRIPT
       ? "All traces"
       : "All observations";
   }

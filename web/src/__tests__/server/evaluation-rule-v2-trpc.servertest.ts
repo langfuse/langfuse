@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
@@ -530,7 +530,7 @@ describe("evaluation rule v2 tRPC", () => {
       const evaluator = await createEvaluator("Trace transcript evaluator");
       const traceRuleInput = {
         ...ruleInput(),
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         evaluatorAssignments: [
           {
             evaluatorId: evaluator.id,

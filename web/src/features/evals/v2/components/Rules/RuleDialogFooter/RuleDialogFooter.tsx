@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -29,7 +29,7 @@ export function RuleDialogFooter({
   const name = useRuleSetupStore((state) => state.name);
   const dirty = useRuleSetupStore(isRuleDraftDirty);
   const isTraceTranscript = useRuleSetupStore(
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
   const unreadableEvaluator = useRuleSetupStore(
     (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
