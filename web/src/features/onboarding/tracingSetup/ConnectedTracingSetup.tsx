@@ -20,12 +20,15 @@ import type { TracingSetupAction } from "./types";
 type ConnectedTracingSetupProps = {
   projectId: string;
   pageName: SetupPageName;
+  /** The first-trace check answered with no traces, or failed; until then, or a pick, the setup counts as not shown, so a table after it earns no "First trace received". */
+  isNoTracesConfirmed: boolean;
 };
 
 /** The tracing setup in the app: the only impure part. Keys, visit memory, the remembered tool, the clipboard, links and events. */
 export function ConnectedTracingSetup({
   projectId,
   pageName,
+  isNoTracesConfirmed,
 }: ConnectedTracingSetupProps) {
   const capture = usePostHogClientCapture();
   const baseUrl = useLangfuseBaseUrl();
@@ -47,32 +50,29 @@ export function ConnectedTracingSetup({
   const prompt = tracingSetupPrompt.build({});
   const setupPath = state.step === "setup" ? state.path : null;
 
-  // Once per project per visit, after the keys are known, so "hasApiKeys" is true to what the user sees.
-  const isKeysKnown = keys.status !== "loading";
-  useEffect(() => {
-    // Read the store, not the render's copy: strict mode runs this twice on mount.
-    const isShown = selectVisit(projectId)(
-      useSetupVisitStore.getState(),
-    ).isSetupShown;
-    if (isShown || !isKeysKnown) return;
+  /** Marks the setup shown and sends "setup viewed", once per project per visit. */
+  const reportViewed = () => {
+    // Read the store, not the render's copy: strict mode runs the effect below twice on mount.
+    if (selectVisit(projectId)(useSetupVisitStore.getState()).isSetupShown)
+      return;
     markSetupShown(projectId);
     capture("onboarding:tracing_setup_viewed", {
-      // null when the key list is unknown: no right to read it, or the read failed
+      // null when the key list is unknown: no right to read it, the read failed, or it hasn't landed yet
       hasApiKeys:
-        keys.status === "noAccess" || keys.status === "error"
+        keys.status === "noAccess" ||
+        keys.status === "error" ||
+        keys.status === "loading"
           ? null
           : keys.status === "existing" || keys.status === "ready",
       pageName,
     });
-  }, [
-    visit.isSetupShown,
-    isKeysKnown,
-    keys.status,
-    markSetupShown,
-    projectId,
-    pageName,
-    capture,
-  ]);
+  };
+
+  // After the keys are known, so "hasApiKeys" is true to what the user sees; a pick before the check answers reports it first.
+  const isKeysKnown = keys.status !== "loading";
+  useEffect(() => {
+    if (isKeysKnown && isNoTracesConfirmed) reportViewed();
+  });
 
   const createKeysIfNone = () => {
     if (keys.status === "none") return createKeys("pathPick");
@@ -102,6 +102,7 @@ export function ConnectedTracingSetup({
       rememberedTool={rememberedTool}
       actions={{
         onPickPath: (path) => {
+          reportViewed();
           dispatch({ type: "pickPath", path });
           capture("onboarding:tracing_path_selected", {
             setupPath: path,

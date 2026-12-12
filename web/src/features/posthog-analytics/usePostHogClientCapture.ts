@@ -425,6 +425,7 @@ const events = {
     "tracing_manual_docs_link_clicked",
     "signup_survey_submitted",
     "tracing_setup_viewed",
+    "tracing_setup_early_resolved",
     "tracing_path_selected",
     "tracing_agent_prompt_open_in_clicked",
     "tracing_agent_install_copy_clicked",

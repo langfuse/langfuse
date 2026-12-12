@@ -1,8 +1,7 @@
 import { Check } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
-
-const STEPS = ["Pick target", "Set up", "First trace"] as const;
+import { SETUP_STEP_LABELS } from "../../constants/setupSteps";
 
 type SetupStepsProps = {
   /** 1 while choosing what to trace, 2 while setting up; once set up, the third step says it waits for the first trace. */
@@ -18,7 +17,7 @@ export function SetupSteps({ current, onBack }: SetupStepsProps) {
       aria-label="Your first trace"
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-0"
     >
-      {STEPS.map((label, index) => {
+      {SETUP_STEP_LABELS.map((label, index) => {
         const number = index + 1;
         const isDone = number < current;
         const isCurrent = number === current;
