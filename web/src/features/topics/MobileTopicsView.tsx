@@ -24,6 +24,8 @@ import { MobileTopicVisualization } from "./MobileTopicVisualization";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
 import { prepareMobileTopics } from "./prepare-mobile-topics";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
+import { prepareTopicGroups } from "./topic-groups";
+import { labelColorsFromGroups } from "./topic-status-badges";
 import { FacetTraceSource } from "./useFacetTopicTraces";
 import { type MobileTopicsVisualization } from "./TopicsResultsViewSelect";
 import { useTopicsCapture } from "./useTopicsCapture";
@@ -85,6 +87,10 @@ export function MobileTopicsView({
   }
   const { topics, selectedTopicId, selectedTopic, traceQuery } =
     prepareMobileTopics(facet, view, filters, searchQuery, showUnassigned);
+  const labelColors = useMemo(
+    () => labelColorsFromGroups(prepareTopicGroups(facet, topics)),
+    [facet, topics],
+  );
   const traces = useTracesWithSelection(useTraces, traceQuery, selectedTraceId);
   const visible = traces.rows;
   const mapPoints =
@@ -217,6 +223,7 @@ export function MobileTopicsView({
               key={facet.facetId}
               filterKey={JSON.stringify([filters, searchQuery])}
               traces={traces}
+              labelColors={labelColors}
               selectedTraceId={selectedTraceId}
               onOpenTrace={openTrace}
             >

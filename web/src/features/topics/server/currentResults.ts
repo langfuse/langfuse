@@ -451,6 +451,7 @@ async function currentTopicRows(
             return {
               traceId: summary.traceId,
               summary: summary.summary,
+              ...(summary.labels.length > 0 ? { labels: summary.labels } : {}),
               outcome,
               topicId: assignment?.topicId ?? null,
               topicName: assignment?.topicVersionId
@@ -494,6 +495,7 @@ export async function traceFacetResults(
           ? facet.ruleName
           : null,
       summary: row?.summary ?? null,
+      ...(row?.labels?.length ? { labels: row.labels } : {}),
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,
@@ -650,6 +652,7 @@ export async function listTopicTraces(input: {
         unitStartTime: row.timestamp.toISOString(),
         facetVersion: row.facetVersion,
         summary: row.summary,
+        ...(row.labels.length > 0 ? { labels: row.labels } : {}),
         outcome: row.assignment?.status ?? row.state,
         topicId: row.assignment?.topicId ?? null,
         topicName: topicVersionId ? (names.get(topicVersionId) ?? null) : null,

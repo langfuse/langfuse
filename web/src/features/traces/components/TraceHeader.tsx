@@ -246,7 +246,7 @@ function LoadedTraceHeader({
       label: "user",
       searchText: `user ${trace.userId}`,
     });
-  if (topicFacets.some((facet) => facet.summary)) {
+  if (topicFacets.some((facet) => facet.summary || facet.outcome)) {
     const assigned = topicFacets.filter((facet) => facet.topicName);
     const lead = assigned[0];
     const text = lead?.topicName

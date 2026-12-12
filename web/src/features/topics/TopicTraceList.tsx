@@ -33,6 +33,12 @@ import {
 import { FacetTraceSource } from "./useFacetTopicTraces";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
+import { TopicSummaryBadge } from "./TopicSummaryBadge";
+import {
+  type CategoryBadgeColor,
+  resolveTopicDisplaySummary,
+  resolveTopicRowBadge,
+} from "./topic-status-badges";
 
 /** With the table's own 4px (8px on the first column), cells end up 16px from each edge. */
 const CELL = "block px-3";
@@ -93,6 +99,7 @@ export function TopicTraceList({
   tracePanelRef,
   search,
   topicColors,
+  labelColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
@@ -170,12 +177,21 @@ export function TopicTraceList({
             size: topicWidth,
             minSize: TOPIC_MIN_WIDTH,
             cell: ({ row }) => {
-              // Outliers read Unassigned, as in the topic rows and on the map.
               const name =
                 row.original.topicName ??
-                (row.original.outcome === "outlier"
-                  ? "Unassigned"
-                  : row.original.outcome.replaceAll("_", " "));
+                (row.original.outcome === "outlier" ? "Unassigned" : null);
+              if (!name) {
+                return (
+                  <span
+                    className={cn(
+                      CELL,
+                      "text-muted-foreground font-mono text-xs",
+                    )}
+                  >
+                    —
+                  </span>
+                );
+              }
               return (
                 <span
                   className={cn(
@@ -222,17 +238,45 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const summary = row.original.summary || "No applicable summary.";
+        const badge = resolveTopicRowBadge({
+          outcome: row.original.outcome,
+          labels: row.original.labels,
+          labelColors,
+        });
+        const summary = resolveTopicDisplaySummary({
+          summary: row.original.summary,
+          outcome: row.original.outcome,
+          labels: row.original.labels,
+        });
         return (
-          <p
+          <div
             className={cn(
-              wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
-              CELL,
+              "flex min-w-0 gap-2 px-3",
+              wrapsSummary ? "items-start" : "items-center",
             )}
-            title={summary}
           >
-            {summary}
-          </p>
+            {badge && (
+              <span
+                className={cn(
+                  "inline-flex max-w-48 min-w-0 shrink-0 items-center",
+                  wrapsSummary && "mt-0.5",
+                )}
+              >
+                <TopicSummaryBadge badge={badge} />
+              </span>
+            )}
+            {summary && (
+              <p
+                className={cn(
+                  "min-w-0 flex-1",
+                  wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
+                )}
+                title={summary}
+              >
+                {summary}
+              </p>
+            )}
+          </div>
         );
       },
     },
@@ -380,6 +424,8 @@ type TopicTraceListProps = {
   emptyMessage?: string;
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
+  /** Maps categorical facet label names to their group badge hues. */
+  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
 };
 
 function countLabel(count: number, shareOf: number | undefined) {

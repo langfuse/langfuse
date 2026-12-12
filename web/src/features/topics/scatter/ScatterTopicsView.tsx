@@ -27,6 +27,7 @@ import {
 } from "../prepare-topic-display";
 import { TopicTraceList } from "../TopicTraceList";
 import { TopicsSplit } from "../TopicsSplit";
+import { labelColorsFromGroups } from "../topic-status-badges";
 import {
   scatterSwatchColor,
   UNASSIGNED_SWATCH_COLOR,
@@ -520,6 +521,7 @@ export function ScatterTopicsView({
               ]),
             )
           }
+          labelColors={labelColorsFromGroups(groups)}
           search={{
             projectId,
             facetName: facet.name,

@@ -7,6 +7,12 @@ import {
 import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
 import { type TopicTracesResult } from "./facet-topics";
+import { TopicSummaryBadge } from "./TopicSummaryBadge";
+import {
+  type CategoryBadgeColor,
+  resolveTopicDisplaySummary,
+  resolveTopicRowBadge,
+} from "./topic-status-badges";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
@@ -17,6 +23,7 @@ type TopicMobileTraceListProps = {
   children: ReactNode;
   filterKey: string;
   traces: TopicTracesResult;
+  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
   selectedTraceId: string | null;
   onOpenTrace: (traceId: string) => void;
 };
@@ -25,6 +32,7 @@ export function TopicMobileTraceList({
   children,
   filterKey,
   traces,
+  labelColors,
   selectedTraceId,
   onOpenTrace,
 }: TopicMobileTraceListProps) {
@@ -127,44 +135,68 @@ export function TopicMobileTraceList({
       >
         {children}
         <ul className="divide-y">
-          {pageRows.map((row) => (
-            <li key={row.traceId}>
-              <button
-                ref={row.traceId === selectedTraceId ? selectedRef : undefined}
-                type="button"
-                aria-label={`Open trace ${row.traceId}`}
-                aria-current={
-                  row.traceId === selectedTraceId ? "true" : undefined
-                }
-                onClick={() => onOpenTrace(row.traceId)}
-                className={cn(
-                  "hover:bg-accent focus-visible:ring-ring flex w-full flex-col gap-2 p-4 text-left text-sm focus-visible:ring-2 focus-visible:ring-inset",
-                  row.traceId === selectedTraceId && "bg-accent",
-                )}
-              >
-                <span className="text-muted-foreground flex w-full min-w-0 items-start justify-between gap-3 text-xs">
-                  <span className="[overflow-wrap:anywhere]">
-                    {row.topicName ?? row.outcome.replaceAll("_", " ")}
+          {pageRows.map((row) => {
+            const badge = resolveTopicRowBadge({
+              outcome: row.outcome,
+              labels: row.labels,
+              labelColors,
+            });
+            const summary = resolveTopicDisplaySummary({
+              summary: row.summary,
+              outcome: row.outcome,
+              labels: row.labels,
+            });
+            const topicLabel =
+              row.topicName ??
+              (row.outcome === "outlier" ? "Unassigned" : null);
+            return (
+              <li key={row.traceId}>
+                <button
+                  ref={
+                    row.traceId === selectedTraceId ? selectedRef : undefined
+                  }
+                  type="button"
+                  aria-label={`Open trace ${row.traceId}`}
+                  aria-current={
+                    row.traceId === selectedTraceId ? "true" : undefined
+                  }
+                  onClick={() => onOpenTrace(row.traceId)}
+                  className={cn(
+                    "hover:bg-accent focus-visible:ring-ring flex w-full flex-col gap-2 p-4 text-left text-sm focus-visible:ring-2 focus-visible:ring-inset",
+                    row.traceId === selectedTraceId && "bg-accent",
+                  )}
+                >
+                  <span className="text-muted-foreground flex w-full min-w-0 items-start justify-between gap-3 text-xs">
+                    <span className="[overflow-wrap:anywhere]">
+                      {topicLabel ?? ""}
+                    </span>
+                    <time className="shrink-0" dateTime={row.unitStartTime}>
+                      {formatCompactRelativeTime(new Date(row.unitStartTime))}
+                    </time>
                   </span>
-                  <time className="shrink-0" dateTime={row.unitStartTime}>
-                    {formatCompactRelativeTime(new Date(row.unitStartTime))}
-                  </time>
-                </span>
-                <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                  {row.summary || "No applicable summary."}
-                </span>
-                <span className="text-muted-foreground flex w-full min-w-0 items-center justify-between gap-2 text-xs">
-                  <span className="truncate font-mono" title={row.traceId}>
-                    {row.traceId}
+                  {badge && (
+                    <span className="flex max-w-full min-w-0 items-center">
+                      <TopicSummaryBadge badge={badge} shouldWrap />
+                    </span>
+                  )}
+                  {summary && (
+                    <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">
+                      {summary}
+                    </span>
+                  )}
+                  <span className="text-muted-foreground flex w-full min-w-0 items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-mono" title={row.traceId}>
+                      {row.traceId}
+                    </span>
+                    <span className="text-link flex shrink-0 items-center gap-1">
+                      Open trace{" "}
+                      <ChevronRight size="base" color="inherit" aria-hidden />
+                    </span>
                   </span>
-                  <span className="text-link flex shrink-0 items-center gap-1">
-                    Open trace{" "}
-                    <ChevronRight size="base" color="inherit" aria-hidden />
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                </button>
+              </li>
+            );
+          })}
         </ul>
         {rows.length === 0 && traces.isLoading && (
           <p className="text-muted-foreground p-4 text-sm">Loading traces…</p>

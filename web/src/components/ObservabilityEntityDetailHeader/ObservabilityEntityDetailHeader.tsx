@@ -23,9 +23,11 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
 import Link from "next/link";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { BadgeTooltipContent } from "./BadgeTooltipContent";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -105,6 +107,11 @@ export type HeaderMetric = {
               text: string;
               caption?: string;
               color?: React.ComponentProps<typeof Badge>["color"];
+              leadingIcon?: IconComponent;
+              tooltip?: {
+                originLabel: string;
+                description?: string;
+              };
             }[];
             description?: string;
           }[];
@@ -737,11 +744,42 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                           </span>
                         )}
                         <span className="flex min-w-0 justify-end">
-                          <Badge
-                            text={value.text}
-                            color={value.color}
-                            shouldWrap
-                          />
+                          {value.tooltip ? (
+                            <CustomTooltip
+                              width="compact"
+                              padding="uniform"
+                              content={
+                                <BadgeTooltipContent
+                                  title={value.text}
+                                  originLabel={value.tooltip.originLabel}
+                                  leadingIcon={value.leadingIcon}
+                                  description={value.tooltip.description}
+                                />
+                              }
+                            >
+                              {({ getTriggerProps }) => (
+                                <span
+                                  {...getTriggerProps()}
+                                  className="inline-flex max-w-full min-w-0 cursor-help"
+                                >
+                                  <Badge
+                                    text={value.text}
+                                    color={value.color}
+                                    leadingIcon={value.leadingIcon}
+                                    shouldWrap
+                                    title=""
+                                  />
+                                </span>
+                              )}
+                            </CustomTooltip>
+                          ) : (
+                            <Badge
+                              text={value.text}
+                              color={value.color}
+                              leadingIcon={value.leadingIcon}
+                              shouldWrap
+                            />
+                          )}
                         </span>
                       </Fragment>
                     ))}
