@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
-import {
-  OutboundUrlValidationError,
-  RedirectValidationError,
-} from "@langfuse/shared/src/server";
+import { RedirectValidationError } from "../outbound-url/fetch";
+import { OutboundUrlValidationError } from "../outbound-url/parse";
 import {
   classifyCustomerFault,
   isCustomerFaultError,
