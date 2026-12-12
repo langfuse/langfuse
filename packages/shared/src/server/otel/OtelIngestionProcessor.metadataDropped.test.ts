@@ -256,6 +256,69 @@ describe("gateway metadata", () => {
   );
 });
 
+describe("xAI Grok usage on direct events", () => {
+  const grokUsage = {
+    input: 60,
+    input_cached_tokens: 40,
+    output: 20,
+    output_reasoning_tokens: 30,
+    total: 150,
+  };
+
+  it.each([
+    {
+      name: "raw xAI usage",
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 20,
+        total_tokens: 150,
+        prompt_tokens_details: { text_tokens: 100, cached_tokens: 40 },
+        completion_tokens_details: { reasoning_tokens: 30 },
+      },
+    },
+    {
+      name: "usage the gateway already normalized",
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 50,
+        total_tokens: 150,
+        prompt_tokens_details: { cached_tokens: 40 },
+        completion_tokens_details: { reasoning_tokens: 30 },
+      },
+    },
+  ])("reads $name in OpenAI's meaning", ({ usage }) => {
+    const batch = buildBatch(
+      Object.entries({
+        "langfuse.observation.type": "generation",
+        "langfuse.observation.model.name": "grok-4.20-reasoning",
+        "langfuse.observation.usage_details": JSON.stringify(usage),
+      }).map(([key, value]) => ({ key, value: { stringValue: value } })),
+    );
+
+    const [event] = createProcessor().processToEvent(batch);
+
+    expect(event.providedUsageDetails).toEqual(grokUsage);
+  });
+
+  it("keeps the completion count of OpenInference token counts", () => {
+    const batch = buildBatch(
+      Object.entries({
+        "langfuse.observation.type": "generation",
+        "llm.model_name": "grok-4.20-reasoning",
+        "llm.token_count.prompt": "100",
+        "llm.token_count.prompt_details.cache_read": "40",
+        "llm.token_count.completion": "20",
+        "llm.token_count.completion_details.reasoning": "30",
+        "llm.token_count.total": "150",
+      }).map(([key, value]) => ({ key, value: { stringValue: value } })),
+    );
+
+    const [event] = createProcessor().processToEvent(batch);
+
+    expect(event.providedUsageDetails).toEqual(grokUsage);
+  });
+});
+
 describe("raw OTLP empty attribute values", () => {
   it.each(["v3", "v4"] as const)(
     "omits missing and empty values while preserving fallbacks and siblings on %s",
