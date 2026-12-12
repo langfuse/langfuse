@@ -8,6 +8,7 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Search, Trash, X } from "@langfuse/icons";
 import { getRelativeTimestampFromNow } from "@/src/utils/dates";
 import { stripMarkdown } from "@/src/utils/markdown";
+import { mentionsToDisplayText } from "@/src/features/comments/lib/mentionParser";
 import { ReactionBar } from "../ReactionBar";
 import { ReactionPicker } from "../ReactionPicker";
 import { CommentCard } from "./CommentCard";
@@ -112,6 +113,8 @@ export function CommentConversation({
   const filteredComments = sortedComments.filter(
     (comment) =>
       !query ||
+      // Raw text too: stripping drops `_`, `#`, `*`, `~` and link URLs
+      mentionsToDisplayText(comment.content).toLowerCase().includes(query) ||
       stripMarkdown(comment.content).toLowerCase().includes(query) ||
       (comment.authorUserName ?? comment.authorUserId ?? "")
         .toLowerCase()
