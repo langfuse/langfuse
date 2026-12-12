@@ -573,7 +573,14 @@ export function CodeMirrorEditor({
   // Stable identity so the reconfigure effect (which lists `onChange` in its
   // deps) doesn't fire on every render. Route the parent handler through a ref
   // so form render-prop onChange identities cannot rebuild the editor config.
-  const handleChange = useCallback((c: string) => {
+  // Skip transactions whose document text did not change. CodeMirror's
+  // MutationObserver can dispatch a replace whose inserted text equals the
+  // current doc, and @uiw still calls onChange because docChanged is true.
+  // Compare this transaction's docs, not the React value prop: parents that
+  // reject input (playground JSON placeholders) re-render without updating
+  // value, and a prop-mirrored latch would then drop the restore edit.
+  const handleChange = useCallback((c: string, update: ViewUpdate) => {
+    if (update.startState.doc.eq(update.state.doc)) return;
     onChangeRef.current?.(c);
   }, []);
 
