@@ -31,11 +31,9 @@ import {
 } from "@/src/components/ui/popover";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
-  DropdownMenuController,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from "@/src/components/ui/dropdown-menu";
+  ControlledDropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { ScoreConfigDescription } from "./ScoreConfigDescription";
 import { CategoricalScoreInput } from "@/src/features/scores/components/CategoricalScoreInput";
 import {
@@ -192,7 +190,7 @@ export function AnnotationScoreRow({
   const deferredInput = useRef<HTMLInputElement | HTMLTextAreaElement | null>(
     null,
   );
-  const focusFieldKey = useRef(fieldKey);
+  const [scoreActionsOpen, setScoreActionsOpen] = useState(false);
   const locked = editsDisabled && !isScoreUnsaved(score.id);
   const hasScoreValue = Boolean(
     score.id || isPresent(score.value) || score.stringValue || score.comment,
@@ -215,7 +213,7 @@ export function AnnotationScoreRow({
       ((next instanceof HTMLElement &&
         row.contains(next) &&
         next.closest("[data-score-actions]")) ||
-        row.querySelector('[data-score-actions][data-state="open"]'));
+        row.querySelector('[data-score-actions][aria-expanded="true"]'));
     if (!ownActions) return false;
     deferredInput.current = event.currentTarget;
     return true;
@@ -227,6 +225,90 @@ export function AnnotationScoreRow({
       actions.saveNumeric(fieldKey, target, input);
     else if (input) actions.saveText(fieldKey, target);
   };
+
+  const selectScoreAction = (action: () => string | void) => () => {
+    const nextFocus = action() ?? fieldKey;
+    commitDeferredScore();
+    if (!isActive) return;
+    requestAnimationFrame(() => {
+      const root = formRootRef.current;
+      const nextRow = root?.querySelector<HTMLElement>(
+        `[data-score-row="${actions.indexOf(nextFocus)}"]`,
+      );
+      (
+        nextRow ?? root?.querySelector<HTMLElement>("[data-add-score]")
+      )?.focus();
+    });
+  };
+
+  const moveTargetItems: DropdownMenuItemDefinition[] = [];
+  const addTargetItems: DropdownMenuItemDefinition[] = [];
+  for (const { target: destination, hasField } of targetOptions) {
+    const targetLabel = destination.label.toLowerCase();
+    const alreadySelected = hasField ? " (already selected)" : "";
+    const targetDisabled = hasField
+      ? { reason: "This target is already selected." }
+      : config.isArchived
+        ? { reason: "This score configuration is archived." }
+        : undefined;
+    if (!score.id) {
+      moveTargetItems.push({
+        type: "item",
+        id: `move-${destination.key}`,
+        title: `Score ${targetLabel} instead${alreadySelected}`,
+        disabled:
+          targetDisabled ??
+          (saving || invalid
+            ? { reason: "The score is saving or has an invalid value." }
+            : undefined),
+        onClick: selectScoreAction(() => {
+          const input = deferredInput.current;
+          deferredInput.current = null;
+          const nextKey = actions.changeDraftTarget(fieldKey, destination);
+          if (!nextKey) deferredInput.current = input;
+          return nextKey;
+        }),
+      });
+    }
+    addTargetItems.push({
+      type: "item",
+      id: `add-${destination.key}`,
+      title: `Also score ${targetLabel}${alreadySelected}`,
+      disabled: targetDisabled,
+      onClick: selectScoreAction(() => {
+        commitDeferredScore();
+        return actions.addDraftTarget(fieldKey, destination);
+      }),
+    });
+  }
+  const items = [...moveTargetItems, ...addTargetItems];
+  if (items.length && (hasScoreValue || invalid || canRemove)) {
+    items.push({ type: "separator", id: "score-actions-separator" });
+  }
+  if (canRemove) {
+    items.push({
+      type: "item",
+      id: "remove",
+      title: "Remove score",
+      disabled: fieldSaving ? { reason: "The score is saving." } : undefined,
+      onClick: selectScoreAction(() => {
+        deferredInput.current = null;
+        onRemove();
+      }),
+    });
+  }
+  if (hasScoreValue || invalid) {
+    items.push({
+      type: "item",
+      id: "clear",
+      title: "Clear score",
+      disabled: saving ? { reason: "A score is saving." } : undefined,
+      onClick: selectScoreAction(() => {
+        deferredInput.current = null;
+        actions.clear(fieldKey, target);
+      }),
+    });
+  }
   return (
     <Form {...form} formState={fieldState}>
       <div
@@ -462,135 +544,44 @@ export function AnnotationScoreRow({
             </p>
           ) : null}
           {hasScoreValue || invalid || canRemove || targetOptions.length > 0 ? (
-            <DropdownMenuController
-              align="end"
-              isActive={isActive}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                const nextFocus = focusFieldKey.current;
-                focusFieldKey.current = fieldKey;
-                commitDeferredScore();
-                if (!isActive) return;
-                const nextRow = formRootRef.current?.querySelector<HTMLElement>(
-                  `[data-score-row="${actions.indexOf(nextFocus)}"]`,
-                );
-                const focusTarget =
-                  nextRow ??
-                  formRootRef.current?.querySelector<HTMLElement>(
-                    "[data-add-score]",
-                  );
-                focusTarget?.focus();
-              }}
-              renderMenu={() => (
-                <>
-                  {targetOptions.length > 0 ? (
-                    <>
-                      <DropdownMenuLabel>
-                        Applies to: {target.label}
-                      </DropdownMenuLabel>
-                      {score.id ? (
-                        <div className="text-muted-foreground px-2 pb-2 text-xs">
-                          This score is saved on the{" "}
-                          {target.label.toLowerCase()} and cannot be moved.
-                        </div>
-                      ) : (
-                        targetOptions.map(
-                          ({ target: destination, hasField }) => (
-                            <DropdownMenuItem
-                              key={destination.key}
-                              disabled={
-                                saving ||
-                                invalid ||
-                                hasField ||
-                                config.isArchived
-                              }
-                              onSelect={() => {
-                                const input = deferredInput.current;
-                                deferredInput.current = null;
-                                const nextKey = actions.changeDraftTarget(
-                                  fieldKey,
-                                  destination,
-                                );
-                                if (nextKey) focusFieldKey.current = nextKey;
-                                else deferredInput.current = input;
-                              }}
-                            >
-                              Score {destination.label.toLowerCase()} instead
-                              {hasField ? " (already selected)" : ""}
-                            </DropdownMenuItem>
-                          ),
-                        )
-                      )}
-                      {targetOptions.map(
-                        ({ target: destination, hasField }) => (
-                          <DropdownMenuItem
-                            key={`add-${destination.key}`}
-                            disabled={hasField || config.isArchived}
-                            onSelect={() => {
-                              commitDeferredScore();
-                              const nextKey = actions.addDraftTarget(
-                                fieldKey,
-                                destination,
-                              );
-                              if (nextKey) focusFieldKey.current = nextKey;
-                            }}
-                          >
-                            Also score {destination.label.toLowerCase()}
-                            {hasField ? " (already selected)" : ""}
-                          </DropdownMenuItem>
-                        ),
-                      )}
-                    </>
-                  ) : null}
-                  {(hasScoreValue || invalid || canRemove) &&
-                  targetOptions.length > 0 ? (
-                    <DropdownMenuSeparator />
-                  ) : null}
-                  {canRemove ? (
-                    <DropdownMenuItem
-                      disabled={fieldSaving}
-                      onSelect={() => {
-                        deferredInput.current = null;
-                        onRemove();
-                      }}
-                    >
-                      Remove score
-                    </DropdownMenuItem>
-                  ) : null}
-                  {hasScoreValue || invalid ? (
-                    <DropdownMenuItem
-                      disabled={saving}
-                      onSelect={() => {
-                        deferredInput.current = null;
-                        actions.clear(fieldKey, target);
-                      }}
-                    >
-                      Clear score
-                    </DropdownMenuItem>
-                  ) : null}
-                </>
-              )}
+            <ControlledDropdownMenu
+              ariaLabel="Score actions"
+              placement="bottom-end"
+              open={isActive && scoreActionsOpen}
+              onOpenChange={setScoreActionsOpen}
+              title={
+                targetOptions.length ? `Applies to: ${target.label}` : undefined
+              }
+              description={
+                targetOptions.length && score.id
+                  ? `This score is saved on the ${target.label.toLowerCase()} and cannot be moved.`
+                  : undefined
+              }
+              items={items}
             >
-              {({ Trigger }) => (
-                <Trigger asChild>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    size="icon-xs"
-                    data-score-actions
-                    className="absolute top-2 right-2"
-                    onBlur={(event) => {
-                      if (event.currentTarget.dataset.state !== "open")
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps({
+                    onBlur: (event) => {
+                      if (
+                        event.currentTarget.getAttribute("aria-expanded") !==
+                        "true"
+                      )
                         commitDeferredScore();
-                    }}
-                    aria-label={`Score actions for ${score.name}${showTarget ? ` (${target.label})` : ""}`}
-                    title="Score actions"
-                  >
-                    <MoreHorizontal size="sm" color="default" />
-                  </Button>
-                </Trigger>
+                    },
+                  })}
+                  variant="ghost"
+                  type="button"
+                  size="icon-xs"
+                  data-score-actions
+                  className="absolute top-2 right-2"
+                  aria-label={`Score actions for ${score.name}${showTarget ? ` (${target.label})` : ""}`}
+                  title="Score actions"
+                >
+                  <MoreHorizontal size="sm" color="default" />
+                </Button>
               )}
-            </DropdownMenuController>
+            </ControlledDropdownMenu>
           ) : null}
         </div>
       </div>

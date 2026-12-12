@@ -4,12 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { Button } from "@/src/components/ui/button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import {
   ChatMessageRole,
   ChatMessageType,
@@ -184,13 +179,6 @@ const AddMessageButton: React.FC<AddMessageButtonProps> = ({
   addMessage,
   scrollToMessage,
 }) => {
-  // Tracks whether the role dropdown is closing because a menu item was
-  // selected (vs. Escape / click-outside). Only then do we suppress Radix's
-  // focus-return to the trigger, so our scrollToMessage can focus the new
-  // editor. On dismissal we let Radix return focus to the trigger button per
-  // the WAI-ARIA menu button pattern (LFE-6864).
-  const selectedViaItemRef = useRef(false);
-
   // Skip placeholder messages when determining last roles
   const lastMessageWithRole = messages
     .slice()
@@ -222,9 +210,6 @@ const AddMessageButton: React.FC<AddMessageButtonProps> = ({
   };
 
   const addMessageWithRole = (role: ChatMessageRole) => {
-    // A menu item was selected: keep focus on the editor we're about to focus
-    // rather than letting Radix return it to the trigger on close.
-    selectedViaItemRef.current = true;
     let newMessage: ChatMessageWithId;
     switch (role) {
       case ChatMessageRole.User:
@@ -290,58 +275,33 @@ const AddMessageButton: React.FC<AddMessageButtonProps> = ({
           <PlusCircleIcon size="base" color="default" __rawClassName="mr-2" />
           <p>Message</p>
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <DropdownMenu
+          ariaLabel="Message roles"
+          placement="bottom-end"
+          items={[
+            { role: ChatMessageRole.User, title: "User Message" },
+            { role: ChatMessageRole.Assistant, title: "Assistant Message" },
+            { role: ChatMessageRole.System, title: "System Message" },
+            { role: ChatMessageRole.Developer, title: "Developer Message" },
+            { role: ChatMessageRole.Tool, title: "Tool Message" },
+          ].map(({ role, title }) => ({
+            type: "item",
+            id: role,
+            title,
+            onClick: () => addMessageWithRole(role),
+          }))}
+        >
+          {({ getTriggerProps }) => (
             <Button
+              {...getTriggerProps()}
               type="button"
+              aria-label="Choose message role"
               variant="outline"
               className="rounded-l-none border-l px-2"
             >
               <ChevronDownIcon size="base" color="default" />
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            // When a menu item was selected, let the newly added message's
-            // editor keep focus: without this, Radix restores focus to the
-            // trigger button on close, stealing it back from the editor we
-            // focus after appending. On Escape / click-outside we leave Radix's
-            // default focus-return to the trigger intact so keyboard users
-            // aren't dropped onto <body> (WAI-ARIA menu button pattern,
-            // LFE-6864).
-            onCloseAutoFocus={(event) => {
-              if (selectedViaItemRef.current) {
-                event.preventDefault();
-                selectedViaItemRef.current = false;
-              }
-            }}
-          >
-            <DropdownMenuItem
-              onClick={() => addMessageWithRole(ChatMessageRole.User)}
-            >
-              User Message
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => addMessageWithRole(ChatMessageRole.Assistant)}
-            >
-              Assistant Message
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => addMessageWithRole(ChatMessageRole.System)}
-            >
-              System Message
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => addMessageWithRole(ChatMessageRole.Developer)}
-            >
-              Developer Message
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => addMessageWithRole(ChatMessageRole.Tool)}
-            >
-              Tool Message
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+          )}
         </DropdownMenu>
       </div>
       <Tooltip label='Adds a placeholder to inject message pairs, e.g. a message history (with "role", "content" pairs) when compiling the message in the SDK.'>

@@ -1,33 +1,22 @@
 import { expect, fn, userEvent, within } from "storybook/test";
-import { type ComponentProps } from "react";
 
 import preview from "../../../../../.storybook/preview";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
 import { JumpToPlaygroundMenu } from "./JumpToPlaygroundMenu";
 
 const meta = preview.meta({
   component: JumpToPlaygroundMenu,
+  args: {
+    children: ({ getTriggerProps }) => (
+      <button {...getTriggerProps()}>Open playground menu</button>
+    ),
+  },
 });
 
 export default meta;
 
 const onIncludeOutputChange = fn();
 
-const renderMenu = (args: ComponentProps<typeof JumpToPlaygroundMenu>) => (
-  <DropdownMenu defaultOpen>
-    <DropdownMenuTrigger>Open playground menu</DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <JumpToPlaygroundMenu {...args} />
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
-
 export const Prompt = meta.story({
-  render: renderMenu,
   args: {
     source: "prompt",
     onPlaygroundAction: fn(),
@@ -35,7 +24,6 @@ export const Prompt = meta.story({
 });
 
 export const Generation = meta.story({
-  render: renderMenu,
   args: {
     source: "generation",
     includeOutput: false,
@@ -46,14 +34,18 @@ export const Generation = meta.story({
 
 export const TestFreshPlayground = meta.story({
   name: "(Test) Opens a fresh playground",
-  render: renderMenu,
   args: {
     source: "prompt",
     onPlaygroundAction: fn(),
   },
   play: async ({ canvasElement, args }) => {
     await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
+      within(canvasElement).getByRole("button", {
+        name: "Open playground menu",
+      }),
+    );
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole("button", {
         name: "Fresh playground",
       }),
     );
@@ -63,14 +55,18 @@ export const TestFreshPlayground = meta.story({
 
 export const TestAddToExisting = meta.story({
   name: "(Test) Adds to an existing playground",
-  render: renderMenu,
   args: {
     source: "prompt",
     onPlaygroundAction: fn(),
   },
   play: async ({ canvasElement, args }) => {
     await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
+      within(canvasElement).getByRole("button", {
+        name: "Open playground menu",
+      }),
+    );
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole("button", {
         name: "Add to existing",
       }),
     );
@@ -80,7 +76,6 @@ export const TestAddToExisting = meta.story({
 
 export const TestIncludeOutput = meta.story({
   name: "(Test) Toggles include output",
-  render: renderMenu,
   args: {
     source: "generation",
     includeOutput: false,
@@ -88,9 +83,16 @@ export const TestIncludeOutput = meta.story({
     onPlaygroundAction: fn(),
   },
   play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("switch"),
+      within(canvasElement).getByRole("button", {
+        name: "Open playground menu",
+      }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitemcheckbox", { name: "Include output" }),
     );
     await expect(onIncludeOutputChange).toHaveBeenCalledWith(true);
+    await expect(body.getByRole("menu", { name: "Playground" })).toBeVisible();
   },
 });

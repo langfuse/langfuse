@@ -1,12 +1,6 @@
-import { useRef } from "react";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
 import { SCORE_OUTLIER_STRIP_METRICS } from "@/src/features/scores-chart-view/constants/scoreOutlierStripMetrics";
 import {
   type ScoreOutlierAggKey,
@@ -17,25 +11,6 @@ const MODE_OPTIONS: ScoreOutlierMetricKey[] = ["count", "value"];
 
 const modeLabel = (mode: ScoreOutlierMetricKey): string =>
   SCORE_OUTLIER_STRIP_METRICS[mode].shortLabel;
-
-/**
- * Prevent Radix's close-refocus ONLY after a pointer-driven selection — the
- * programmatic refocus renders as a keyboard-style outline on the trigger.
- */
-const usePointerSelectionFocusGuard = () => {
-  const selectedViaPointerRef = useRef(false);
-  return {
-    markPointerSelection: (event: { detail: number }) => {
-      if (event.detail > 0) selectedViaPointerRef.current = true;
-    },
-    onCloseAutoFocus: (event: Event) => {
-      if (selectedViaPointerRef.current) {
-        event.preventDefault();
-        selectedViaPointerRef.current = false;
-      }
-    },
-  };
-};
 
 /**
  * The small controls row above the outlier strip's bars: the mode
@@ -58,8 +33,6 @@ export function ScoreOutlierStripHeader({
   aggOptions: readonly ScoreOutlierAggKey[];
   onAggregationChange: (aggregation: ScoreOutlierAggKey) => void;
 }) {
-  const modeFocusGuard = usePointerSelectionFocusGuard();
-  const aggregationFocusGuard = usePointerSelectionFocusGuard();
   const def = SCORE_OUTLIER_STRIP_METRICS[mode];
 
   // "Count" covers every score type; "Value" only reflects numeric/Boolean
@@ -74,62 +47,58 @@ export function ScoreOutlierStripHeader({
     ) : null;
 
   const modeMenu = (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`Chart mode: ${modeLabel(mode)}`}
-        className="text-foreground hover:text-muted-foreground flex items-center gap-0.5 text-xs leading-none font-bold"
-      >
-        {modeLabel(mode)}
-        <DropdownIndicator size="sm" nudge />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        onCloseAutoFocus={modeFocusGuard.onCloseAutoFocus}
-      >
-        {MODE_OPTIONS.map((nextMode) => (
-          <DropdownMenuItem
-            key={nextMode}
-            onClick={(event) => {
-              modeFocusGuard.markPointerSelection(event);
-              if (nextMode !== mode) onModeChange(nextMode);
-            }}
-            className="text-xs"
-          >
-            {modeLabel(nextMode)}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
+    <DropdownMenu
+      placement="bottom-start"
+      ariaLabel="Chart mode"
+      items={MODE_OPTIONS.map((nextMode) => ({
+        type: "item",
+        id: nextMode,
+        title: modeLabel(nextMode),
+        onClick: () => {
+          if (nextMode !== mode) onModeChange(nextMode);
+        },
+      }))}
+    >
+      {({ getTriggerProps }) => (
+        <button
+          {...getTriggerProps()}
+          type="button"
+          aria-label={`Chart mode: ${modeLabel(mode)}`}
+          className="text-foreground hover:text-muted-foreground flex items-center gap-0.5 text-xs leading-none font-bold"
+        >
+          {modeLabel(mode)}
+          <DropdownIndicator size="sm" nudge />
+        </button>
+      )}
     </DropdownMenu>
   );
 
   const aggregationMenu =
     aggOptions.length > 1 ? (
       <span className="flex items-baseline gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`${def.shortLabel} aggregation: ${aggregation}`}
-            className="text-muted-foreground hover:text-foreground flex items-center gap-0.5 text-xs leading-none underline-offset-2 hover:underline"
-          >
-            {aggregation}
-            <DropdownIndicator size="sm" nudge />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            onCloseAutoFocus={aggregationFocusGuard.onCloseAutoFocus}
-          >
-            {aggOptions.map((agg) => (
-              <DropdownMenuItem
-                key={agg}
-                onClick={(event) => {
-                  aggregationFocusGuard.markPointerSelection(event);
-                  if (agg !== aggregation) onAggregationChange(agg);
-                }}
-                className="text-xs"
-              >
-                {agg}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
+        <DropdownMenu
+          placement="bottom-start"
+          ariaLabel={`${def.shortLabel} aggregation`}
+          items={aggOptions.map((agg) => ({
+            type: "item",
+            id: agg,
+            title: agg,
+            onClick: () => {
+              if (agg !== aggregation) onAggregationChange(agg);
+            },
+          }))}
+        >
+          {({ getTriggerProps }) => (
+            <button
+              {...getTriggerProps()}
+              type="button"
+              aria-label={`${def.shortLabel} aggregation: ${aggregation}`}
+              className="text-muted-foreground hover:text-foreground flex items-center gap-0.5 text-xs leading-none underline-offset-2 hover:underline"
+            >
+              {aggregation}
+              <DropdownIndicator size="sm" nudge />
+            </button>
+          )}
         </DropdownMenu>
       </span>
     ) : null;

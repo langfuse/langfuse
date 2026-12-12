@@ -50,6 +50,7 @@ type MultiSelectKeyValuesProps<
   iconLeft?: React.ReactNode;
 };
 
+/** @deprecated Retained for legacy experiment views. Do not use in new views. */
 export function MultiSelectKeyValues<
   T extends { key: string; value: string } | string,
 >({

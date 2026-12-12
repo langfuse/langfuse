@@ -1,28 +1,24 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
 import {
   MoreVertical,
   PauseCircle,
   PlayCircle,
   SquarePen,
+  TrashIcon,
 } from "@langfuse/icons";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMemo } from "react";
 import { useMediaQuery } from "react-responsive";
 
-import { DeleteMonitorButton } from "@/src/components/deleteButton";
+import { DeleteMonitorDialogController } from "./DeleteMonitorDialogController";
+import { IconOnlyButton } from "@/src/components/IconOnlyButton";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { DataTable } from "@/src/components/table/data-table";
 import { DataTableControls } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
 import { getMonitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
@@ -418,90 +414,108 @@ function MonitorRowActions({
   onToggleStatus: () => void;
 }) {
   const isPaused = monitor.status === "PAUSED";
-
-  const editButton = (
-    <Button
-      asChild
-      variant="ghost"
-      size={collapsed ? "default" : "icon"}
-      disabled={!hasCUDAccess}
-      aria-label="Edit alert"
-      title="Edit"
-      className={cn(!collapsed && rowActionIconColors)}
-    >
-      <Link
-        href={monitorHref(projectId, monitor.id)}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <SquarePen size="base" color="default" aria-hidden="true" />
-        {collapsed ? <span className="ml-2">Edit</span> : null}
-      </Link>
-    </Button>
-  );
-
-  const pauseButton = (
-    <Button
-      variant="ghost"
-      size={collapsed ? "default" : "icon"}
-      disabled={!hasCUDAccess || isStatusPending}
-      aria-label={isPaused ? "Resume alert" : "Pause alert"}
-      title={isPaused ? "Resume" : "Pause"}
-      className={cn(!collapsed && rowActionIconColors)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggleStatus();
-      }}
-    >
-      {isPaused ? (
-        <PlayCircle size="lg" color="default" aria-hidden="true" />
-      ) : (
-        <PauseCircle size="lg" color="default" aria-hidden="true" />
-      )}
-      {collapsed ? (
-        <span className="ml-2">{isPaused ? "Resume" : "Pause"}</span>
-      ) : null}
-    </Button>
-  );
-
-  const deleteButton = (
-    <DeleteMonitorButton
-      itemId={monitor.id}
-      projectId={projectId}
-      isTableAction
-      icon={!collapsed}
-      variant="ghost"
-      title="Delete"
-      className={cn(!collapsed && rowActionIconColors)}
-    />
-  );
-
-  if (collapsed) {
-    return (
-      <div onClick={(e) => e.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="xs" variant="ghost" aria-label="Alert actions">
-              <MoreVertical size="sm" color="default" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="flex flex-col *:w-full *:justify-start">
-            <DropdownMenuItem asChild>{pauseButton}</DropdownMenuItem>
-            <DropdownMenuItem asChild>{editButton}</DropdownMenuItem>
-            <DropdownMenuItem asChild>{deleteButton}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
-  }
+  const permissionDenied = hasCUDAccess
+    ? undefined
+    : { reason: "You don't have permission to manage this alert." };
 
   return (
     <div
-      className="flex items-center gap-0"
+      className={collapsed ? undefined : "flex items-center gap-0"}
       onClick={(e) => e.stopPropagation()}
     >
-      {pauseButton}
-      {editButton}
-      {deleteButton}
+      <DeleteMonitorDialogController itemId={monitor.id} projectId={projectId}>
+        {({ openDialog, disabledReason }) =>
+          collapsed ? (
+            <DropdownMenu
+              ariaLabel="Alert actions"
+              items={[
+                {
+                  type: "item",
+                  id: "toggle-status",
+                  title: isPaused ? "Resume" : "Pause",
+                  icon: isPaused ? PlayCircle : PauseCircle,
+                  disabled:
+                    permissionDenied ??
+                    (isStatusPending
+                      ? { reason: "The alert status is being updated." }
+                      : undefined),
+                  onClick: onToggleStatus,
+                },
+                {
+                  type: "item",
+                  id: "edit",
+                  title: "Edit",
+                  icon: SquarePen,
+                  disabled: permissionDenied,
+                  href: monitorHref(projectId, monitor.id),
+                },
+                {
+                  type: "item",
+                  id: "delete",
+                  title: "Delete",
+                  icon: TrashIcon,
+                  disabled: disabledReason
+                    ? { reason: disabledReason }
+                    : undefined,
+                  onClick: openDialog,
+                },
+              ]}
+            >
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps()}
+                  size="xs"
+                  variant="ghost"
+                  aria-label="Alert actions"
+                >
+                  <MoreVertical size="sm" color="default" />
+                </Button>
+              )}
+            </DropdownMenu>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={!hasCUDAccess || isStatusPending}
+                aria-label={isPaused ? "Resume alert" : "Pause alert"}
+                title={isPaused ? "Resume" : "Pause"}
+                className={rowActionIconColors}
+                onClick={onToggleStatus}
+              >
+                {isPaused ? (
+                  <PlayCircle size="lg" color="default" aria-hidden="true" />
+                ) : (
+                  <PauseCircle size="lg" color="default" aria-hidden="true" />
+                )}
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                disabled={!hasCUDAccess}
+                aria-label="Edit alert"
+                title="Edit"
+                className={rowActionIconColors}
+              >
+                <Link href={monitorHref(projectId, monitor.id)}>
+                  <SquarePen size="base" color="default" aria-hidden="true" />
+                </Link>
+              </Button>
+              <IconOnlyButton
+                icon={<TrashIcon size="base" />}
+                label="Delete"
+                aria-label="delete"
+                disabledReason={disabledReason}
+                variant="ghost"
+                size="icon"
+                className={rowActionIconColors}
+                onClick={openDialog}
+              />
+            </>
+          )
+        }
+      </DeleteMonitorDialogController>
     </div>
   );
 }

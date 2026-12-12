@@ -31,10 +31,9 @@ import { Input } from "@/src/components/ui/input";
 import { Button } from "@/src/components/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu as DesignSystemDropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { FilterSummary } from "@/src/features/filters/components/FilterSummary";
@@ -144,68 +143,66 @@ function ObservationListRows({
 
   return (
     <div className="flex flex-col">
-      {state.rows.map((observation) => (
-        <div
-          key={observation.id}
-          className="ph-no-capture hover:bg-foreground/10 -mr-2 -ml-1 flex items-center rounded-sm transition-colors duration-150"
-        >
-          <button
-            type="button"
-            onClick={() => onSelectObservation(observation.id)}
-            className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left"
+      {state.rows.map((observation) => {
+        const name = observation.name;
+        return (
+          <div
+            key={observation.id}
+            className="ph-no-capture hover:bg-foreground/10 -mr-2 -ml-1 flex items-center rounded-sm transition-colors duration-150"
           >
-            {renderFilterIcon(observation.type)}
-            <span
-              className="text-muted-foreground min-w-0 flex-1 truncate text-[13px]"
-              title={observation.name ?? observation.id}
+            <button
+              type="button"
+              onClick={() => onSelectObservation(observation.id)}
+              className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left"
             >
-              {observation.name ?? observation.id}
-            </span>
-            {observation.latency !== null && observation.type !== "EVENT" ? (
-              <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
-                {formatIntervalSeconds(observation.latency)}
+              {renderFilterIcon(observation.type)}
+              <span
+                className="text-muted-foreground min-w-0 flex-1 truncate text-[13px]"
+                title={observation.name ?? observation.id}
+              >
+                {observation.name ?? observation.id}
               </span>
+              {observation.latency !== null && observation.type !== "EVENT" ? (
+                <span className="text-muted-foreground shrink-0 font-mono text-[11px]">
+                  {formatIntervalSeconds(observation.latency)}
+                </span>
+              ) : null}
+            </button>
+            {name && onFilterObservationByName ? (
+              <DesignSystemDropdownMenu
+                placement="bottom-end"
+                items={[
+                  {
+                    type: "item",
+                    id: "include-name",
+                    title: "Only show observations with the same name",
+                    onClick: () => onFilterObservationByName(name, "any of"),
+                  },
+                  {
+                    type: "item",
+                    id: "exclude-name",
+                    title: "Exclude observations with the same name",
+                    onClick: () => onFilterObservationByName(name, "none of"),
+                  },
+                ]}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-8 w-8 shrink-0 hover:bg-transparent"
+                    aria-label={`Actions for ${name}`}
+                  >
+                    <MoreHorizontal size="base" color="default" />
+                  </Button>
+                )}
+              </DesignSystemDropdownMenu>
             ) : null}
-          </button>
-          {observation.name && onFilterObservationByName ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-8 w-8 shrink-0 hover:bg-transparent"
-                  aria-label={`Actions for ${observation.name}`}
-                >
-                  <MoreHorizontal size="base" color="default" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={0}>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    onFilterObservationByName(
-                      observation.name as string,
-                      "any of",
-                    )
-                  }
-                >
-                  Only show observations with the same name
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    onFilterObservationByName(
-                      observation.name as string,
-                      "none of",
-                    )
-                  }
-                >
-                  Exclude observations with the same name
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

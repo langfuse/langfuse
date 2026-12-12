@@ -26,14 +26,7 @@ import {
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
@@ -789,7 +782,12 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               )}
             </Tooltip>
           ) : null}
-          <DropdownMenu
+          <ControlledDropdownMenu
+            title="Recent conversations"
+            emptyText="No conversations yet"
+            placement="bottom-end"
+            width="wide"
+            maxHeight={320}
             open={isConversationHistoryOpen}
             onOpenChange={(nextOpen) => {
               setIsConversationHistoryOpen(nextOpen);
@@ -798,16 +796,58 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 onOpenConversationHistory();
               }
             }}
+            items={conversations.map((conversation) => {
+              const activityState = activityByConversationId.get(
+                conversation.id,
+              )?.state;
+
+              return {
+                type: "item",
+                id: conversation.id,
+                title: conversation.title?.trim() || "Untitled conversation",
+                selected: conversation.id === selectedConversationId,
+                badge: activityState ? (
+                  <ConversationActivityIndicator state={activityState} />
+                ) : undefined,
+                onClick: () => onSelectConversation(conversation.id),
+                secondaryAction: {
+                  icon: Trash2,
+                  ariaLabel: "Delete conversation",
+                  // Deleting cancels the conversation's activity, so activity alone doesn't disable it.
+                  disabled: isConversationInteractionDisabled
+                    ? { reason: "Conversation interactions are unavailable." }
+                    : undefined,
+                  onClick: () => onDeleteConversation(conversation),
+                },
+              };
+            })}
+            footerItems={
+              hasMoreConversations
+                ? [
+                    {
+                      type: "item",
+                      id: "load-more",
+                      title: isLoadingMoreConversations
+                        ? "Loading..."
+                        : "Load more",
+                      disabled: isLoadingMoreConversations
+                        ? { reason: "Loading more conversations." }
+                        : undefined,
+                      onClick: onLoadMoreConversations,
+                    },
+                  ]
+                : undefined
+            }
           >
-            <Tooltip
-              label="Conversation history"
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <DropdownMenuTrigger asChild>
+            {({ getTriggerProps: getMenuTriggerProps }) => (
+              <Tooltip
+                label="Conversation history"
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
                   <Button
-                    {...getTriggerProps()}
+                    {...getTriggerProps(getMenuTriggerProps())}
                     type="button"
                     variant="ghost"
                     size="icon"
@@ -817,83 +857,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   >
                     <History size="base" color="default" />
                   </Button>
-                </DropdownMenuTrigger>
-              )}
-            </Tooltip>
-            <DropdownMenuContent
-              align="end"
-              className="max-h-80 w-64 overflow-y-auto"
-            >
-              <DropdownMenuLabel>Recent conversations</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {conversations.length === 0 ? (
-                <DropdownMenuItem disabled>
-                  No conversations yet
-                </DropdownMenuItem>
-              ) : (
-                conversations.map((conversation) => {
-                  const conversationTitle =
-                    conversation.title?.trim() || "Untitled conversation";
-                  const activityState = activityByConversationId.get(
-                    conversation.id,
-                  )?.state;
-
-                  return (
-                    <DropdownMenuItem
-                      key={conversation.id}
-                      className={cn(
-                        "flex items-center gap-1",
-                        conversation.id === selectedConversationId &&
-                          "bg-accent text-accent-foreground",
-                      )}
-                      onSelect={() => {
-                        onSelectConversation(conversation.id);
-                      }}
-                    >
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        title={conversationTitle}
-                      >
-                        {conversationTitle}
-                      </span>
-                      {activityState ? (
-                        <ConversationActivityIndicator state={activityState} />
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-muted-foreground hover:text-destructive -mr-1.5 shrink-0"
-                        // Deleting is always allowed; it cancels whatever the
-                        // conversation was doing rather than refusing.
-                        disabled={isConversationInteractionDisabled}
-                        aria-label="Delete conversation"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setIsConversationHistoryOpen(false);
-                          onDeleteConversation(conversation);
-                        }}
-                      >
-                        <Trash2 size="sm" color="default" />
-                      </Button>
-                    </DropdownMenuItem>
-                  );
-                })
-              )}
-              {hasMoreConversations ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={isLoadingMoreConversations}
-                    onSelect={onLoadMoreConversations}
-                  >
-                    {isLoadingMoreConversations ? "Loading..." : "Load more"}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                )}
+              </Tooltip>
+            )}
+          </ControlledDropdownMenu>
           {/* Mobile is always full-screen, so there is nothing to expand. */}
           {!isHandheld ? (
             <Tooltip
