@@ -233,6 +233,34 @@ describe("toIOPreview", () => {
       ]);
     });
 
+    it("renders a structured `content` field next to a text part's text", () => {
+      const output = {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Here is the plan.",
+            content: { thinkFlow: "insight" },
+          },
+        ],
+      };
+
+      const result = toIOPreview(
+        normalizeSpanIO({
+          input: undefined,
+          output: deepParseJsonIterative(output, WORKER_PARSE_LIMITS),
+          metadata: undefined,
+        }),
+      );
+      const message = result.allMessages.find((m) => m.role === "assistant");
+
+      expect(message?.json).toBeUndefined();
+      expect(message?.content).toEqual([
+        { type: "text", text: "Here is the plan." },
+        { type: "text", text: jsonText({ thinkFlow: "insight" }) },
+      ]);
+    });
+
     it("keeps a data-only message as JSON", () => {
       const message = toIOPreview(
         userMessage([{ type: "data", value: { a: 1 } }]),
