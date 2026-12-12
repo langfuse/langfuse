@@ -115,6 +115,8 @@
         "!src/components/illustrations/**!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.tsx!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.pure.tsx!",
+          "!src/components/design-system/InlineErrorState/InlineErrorState.tsx!",
+          "!src/components/design-system/InlineErrorState/InlineErrorState.pure.tsx!",
         // DateRangeInput remains part of the documented Fields catalog.
         "!src/components/design-system/fields/DateRangeInput/DateRangeInput.tsx!",
         "!src/components/design-system/fields/DateRangeInput/DateRangeInput.pure.tsx!",
