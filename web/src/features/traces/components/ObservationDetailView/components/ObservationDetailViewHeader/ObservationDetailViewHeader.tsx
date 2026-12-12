@@ -1,10 +1,12 @@
 import { memo } from "react";
+import { useRouter } from "next/router";
 import { UpsertModelFormDialogController } from "@/src/features/models/components/UpsertModelFormDialog/UpsertModelFormDialogController";
 import {
   type ObservationType,
   isGenerationLike,
   LangfuseInternalTraceEnvironment,
   type ScoreDomain,
+  TIME_RANGES,
 } from "@langfuse/shared";
 import type Decimal from "decimal.js";
 import {
@@ -26,6 +28,13 @@ import {
   type MetadataDomainClient,
 } from "@/src/utils/clientSideDomainTypes";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import { readAgentNameLabels } from "@/src/features/agents/lib/nativeAgentReads";
+import {
+  rangeFromString,
+  rangeToString,
+  toAbsoluteTimeRange,
+} from "@/src/utils/date-range-utils";
 import { SampleBadge } from "@/src/features/traces/components/SampleBadge";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
@@ -72,6 +81,26 @@ export interface ObservationDetailViewHeaderProps {
   treeNodeTotalCost?: Decimal;
 }
 
+function agentObservationPeriod(value: unknown, startTime: Date): string {
+  if (typeof value === "string") {
+    const parsed = rangeFromString(
+      value,
+      Object.keys(TIME_RANGES),
+      "last7Days",
+    );
+    const valid =
+      rangeToString(parsed) === value ||
+      ("range" in parsed && parsed.range === value);
+    const range = valid ? toAbsoluteTimeRange(parsed) : undefined;
+    if (range && range.from <= startTime && range.to >= startTime)
+      return rangeToString(range);
+  }
+  return rangeToString({
+    from: new Date(startTime.getTime() - 3_600_000),
+    to: new Date(startTime.getTime() + 3_600_000),
+  });
+}
+
 export const ObservationDetailViewHeader = memo(
   function ObservationDetailViewHeader({
     observation,
@@ -85,7 +114,13 @@ export const ObservationDetailViewHeader = memo(
     subtreeMetrics,
     treeNodeTotalCost,
   }: ObservationDetailViewHeaderProps) {
-    const { serverScores } = useTraceData();
+    const { serverScores, isPlaceholderData } = useTraceData();
+    const router = useRouter();
+    const canViewAgents = useCanViewAgents(projectId);
+    const metadata = observationWithIO?.metadata ?? observation.metadata;
+    const agentLabels = readAgentNameLabels(metadata);
+    const agentNames = [...new Set(agentLabels.map(({ name }) => name))];
+    const agentName = agentNames.length === 1 ? agentNames[0] : null;
     const { isEmbedded, preferredObservationId } = useTracePresentation();
     const { isAnnotationMode } = useViewPreferences();
     const { isV4: isV4Enabled } = useReadPath();
@@ -131,6 +166,45 @@ export const ObservationDetailViewHeader = memo(
         searchText: `timestamp ${preparedDate.display}`,
       });
     if (!isAnnotationMode) {
+      if (canViewAgents && !isPlaceholderData && agentName !== null) {
+        const query = new URLSearchParams({
+          agent: agentName,
+          tab: "dashboard",
+          dateRange: agentObservationPeriod(
+            router.query.dateRange,
+            observation.startTime,
+          ),
+        });
+        if (
+          typeof router.query.agent === "string" ||
+          router.query.isAgentRun === "true"
+        ) {
+          for (const key of ["filter", "search", "searchType", "isAgentRun"]) {
+            const value = router.query[key];
+            if (typeof value === "string") query.set(key, value);
+            else if (Array.isArray(value))
+              for (const item of value) query.append(key, item);
+          }
+        }
+        metrics.unshift({
+          id: "agent",
+          type: "link",
+          href: `/project/${encodeURIComponent(projectId)}/agents?${query}`,
+          text: `Agent · ${agentName}`,
+          searchText: "agent",
+        });
+      }
+      if (canViewAgents && !isPlaceholderData && agentNames.length > 1) {
+        metrics.unshift({
+          id: "agent",
+          type: "value",
+          text: "Conflicting agent names",
+          title: agentLabels
+            .map(({ key, name }) => `${key}: ${name}`)
+            .join("\n"),
+          searchText: "conflicting agent names",
+        });
+      }
       if (latencySeconds != null)
         metrics.push({
           id: "latency",

@@ -1,7 +1,11 @@
 /* eslint-disable no-nested-ternary */
 import { useMemo, useState } from "react";
 import type * as React from "react";
-import { type FilterState, type QueryType } from "@langfuse/shared";
+import {
+  type AgentScope,
+  type FilterState,
+  type QueryType,
+} from "@langfuse/shared";
 import { type TypedQuery } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
@@ -165,6 +169,7 @@ const ModeDropdownController = ({
 
 export function EventsOutlierStrip({
   projectId,
+  agentScope,
   filterState,
   fromTimestamp,
   toTimestamp,
@@ -173,6 +178,7 @@ export function EventsOutlierStrip({
   topicStripe,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
   filterState: FilterState;
   fromTimestamp: Date;
   toTimestamp: Date;
@@ -235,7 +241,12 @@ export function EventsOutlierStrip({
   );
 
   const queryResult = api.dashboard.executeQuery.useQuery(
-    { projectId, query, version: "v2" },
+    {
+      projectId,
+      query,
+      version: "v2",
+      ...(agentScope ? { agentScope } : {}),
+    },
     {
       // Wait for the first width measurement, and never run a partially
       // filtered query when the table state cannot be represented.
@@ -247,15 +258,36 @@ export function EventsOutlierStrip({
       // bars for the whole fetch on slow projects (LFE-14575) — those show
       // the skeleton instead.
       placeholderData: (prev, prevQuery) => {
-        const prevInput = (
+        const previous = (
           prevQuery?.queryKey?.[1] as
-            | { input?: { query?: QueryType } }
+            | {
+                input?: {
+                  query?: QueryType;
+                  projectId: string;
+                  agentScope?: AgentScope;
+                };
+              }
             | undefined
-        )?.input?.query;
+        )?.input;
+        const prevInput = previous?.query;
         if (!prev || !prevInput?.timeDimension) return undefined;
         return canReuseOutlierPlaceholder(
-          { granularity: prevInput.timeDimension.granularity },
-          { granularity: granularity.granularity },
+          {
+            granularity: prevInput.timeDimension.granularity,
+            scope: {
+              projectId: previous?.projectId,
+              agentScope: previous?.agentScope,
+              filters: prevInput.filters,
+            },
+          },
+          {
+            granularity: granularity.granularity,
+            scope: {
+              projectId,
+              agentScope,
+              filters,
+            },
+          },
         )
           ? prev
           : undefined;

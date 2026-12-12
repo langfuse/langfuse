@@ -1,0 +1,75 @@
+import { useState } from "react";
+import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+
+const SETUP_PROMPT =
+  "Inspect this project's existing Langfuse tracing integration. Trace one named agent using gen_ai.agent.name, or its existing agent.name or lc_agent_name convention. Carry the current agent name onto its model calls and tools, changing it when delegating. Run a small example and verify that Langfuse stores the name under attributes.gen_ai.agent.name, attributes.agent.name or lc_agent_name. If the name is missing, suggest the smallest change for this framework.";
+
+export function AgentsEmptyState({
+  emptyPeriod,
+  changePeriod,
+}: {
+  emptyPeriod: boolean;
+  changePeriod?: () => void;
+}) {
+  const { copy, isCopied } = useCopyToClipboard();
+  const [copyFailed, setCopyFailed] = useState(false);
+  return (
+    <EmptyState size="lg">
+      <EmptyState.Illustration
+        drawing="traces"
+        motion="subtle"
+        backdrop="none"
+        accent="highlight"
+      />
+      <EmptyState.Title level="h2">
+        {emptyPeriod
+          ? "No agent names found in this period"
+          : "See your agents here"}
+      </EmptyState.Title>
+      <EmptyState.Description>
+        {emptyPeriod
+          ? "Try another period or record an agent name in your traces."
+          : "Record an agent name in your traces to see its runs and observations."}
+      </EmptyState.Description>
+      <EmptyState.Actions>
+        {emptyPeriod && changePeriod ? (
+          <Button text="Show last 30 days" onClick={changePeriod} />
+        ) : (
+          <Button
+            text={isCopied ? "Copied" : "Copy setup prompt"}
+            onClick={() => {
+              setCopyFailed(false);
+              copy(SETUP_PROMPT).catch(() => setCopyFailed(true));
+            }}
+          />
+        )}
+        <Button
+          text="Instrumentation guide"
+          variant="ghost"
+          href="https://langfuse.com/docs/observability/features/metadata#propagated-metadata"
+        />
+      </EmptyState.Actions>
+      {copyFailed && (
+        <p
+          role="status"
+          className="text-muted-foreground mt-2 max-w-md text-sm"
+        >
+          Copy was unavailable. Select the setup prompt below to copy it.
+        </p>
+      )}
+      <details className="mt-4 max-w-lg text-left text-sm">
+        <summary className="text-muted-foreground cursor-pointer text-center">
+          Setup prompt
+        </summary>
+        <p className="mt-2 rounded-md border p-3 select-all">{SETUP_PROMPT}</p>
+        <p className="text-muted-foreground mt-2 text-xs">
+          Use gen_ai.agent.name, agent.name or lc_agent_name. Carry the current
+          name onto model calls and tools so they contribute to the agent’s
+          observations and recorded cost.
+        </p>
+      </details>
+    </EmptyState>
+  );
+}

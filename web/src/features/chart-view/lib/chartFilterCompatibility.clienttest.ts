@@ -180,6 +180,18 @@ describe("toChartFilters", () => {
       },
       { column: "userId", type: "string", operator: "=", value: "u1" },
       {
+        column: "agentName",
+        type: "string",
+        operator: "=",
+        value: "Researcher",
+      },
+      {
+        column: "requireAgentRun",
+        type: "boolean",
+        operator: "=",
+        value: true,
+      },
+      {
         column: "traceTags",
         type: "arrayOptions",
         operator: "all of",

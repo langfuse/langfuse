@@ -27,6 +27,12 @@ import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 
+import {
+  sanitizeAgentsTelemetryPayload,
+  sanitizeAgentsTelemetryPersistence,
+  sanitizeAgentsTelemetryUrl,
+} from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
 import prexit from "prexit";
@@ -120,7 +126,13 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     ui_host: "https://eu.posthog.com",
     // Enable debug mode in development
     loaded: (posthog) => {
+      sanitizeAgentsTelemetryPersistence(posthog);
       if (process.env.NODE_ENV === "development") posthog.debug();
+    },
+    before_send(event) {
+      sanitizeAgentsTelemetryPersistence(posthog);
+      // Compressed recorder snapshots are redacted before compression via its URL hook.
+      return sanitizeAgentsTelemetryPayload(event);
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
     session_recording: {
@@ -132,6 +144,8 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       // the surrounding UI without capturing customer input/output values.
       blockClass: "ph-no-capture",
       maskCapturedNetworkRequestFn(request) {
+        if (request.name)
+          request.name = sanitizeAgentsTelemetryUrl(request.name);
         request.requestBody = request.requestBody ? "REDACTED" : undefined;
         request.responseBody = request.responseBody ? "REDACTED" : undefined;
         return request;
@@ -152,6 +166,16 @@ const MyApp: AppType<{ session: Session | null }> = ({
   const skipAppLayout =
     "skipAppLayout" in Component && Component.skipAppLayout === true;
   const authBasePath = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/auth`;
+
+  // External router lifecycle: stop before history or DOM recording can see the URL.
+  useEffect(() => {
+    router.events.on("routeChangeStart", stopReplayForAgentNavigation);
+    router.events.on("beforeHistoryChange", stopReplayForAgentNavigation);
+    return () => {
+      router.events.off("routeChangeStart", stopReplayForAgentNavigation);
+      router.events.off("beforeHistoryChange", stopReplayForAgentNavigation);
+    };
+  }, [router.events]);
 
   useEffect(() => {
     // PostHog (cloud.langfuse.com)

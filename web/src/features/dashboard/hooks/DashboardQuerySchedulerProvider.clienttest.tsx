@@ -1,3 +1,4 @@
+import { agentScopeFromSelection } from "@/src/features/agents/lib/agentScope";
 /**
  * Tests for the dashboard query scheduler and its reset-key contract.
  *
@@ -89,6 +90,99 @@ it.each([
     fetchMock.mockRestore();
   }
 });
+
+it.each([false, true])(
+  "keeps scoped retries on tRPC with SSE requested=%s",
+  async (useSSE) => {
+    let attempts = 0;
+    let name = "Researcher";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (request) => {
+        if (String(request).includes("execute-query-stream"))
+          return new Response(JSON.stringify({ message: "Wrong transport" }), {
+            status: 503,
+          });
+        attempts++;
+        if (attempts === 1)
+          return new Response(
+            JSON.stringify({
+              error: {
+                json: {
+                  message: "Temporary query failure",
+                  code: -32603,
+                  data: {
+                    code: "INTERNAL_SERVER_ERROR",
+                    httpStatus: 503,
+                    path: "dashboard.executeQuery",
+                  },
+                },
+              },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        const queryInput = JSON.parse(
+          new URL(String(request)).searchParams.get("input") ?? "{}",
+        );
+        const count = queryInput.json?.agentScope?.name === "Archive" ? 13 : 7;
+        return new Response(
+          JSON.stringify({
+            result: { data: { json: [{ count_count: count }] } },
+          }),
+          {
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      });
+    const Page = api.withTRPC(() => {
+      const result = useScheduledDashboardExecuteQuery(
+        {
+          projectId: "project-retry",
+          version: "v2",
+          agentScope: { name },
+          query: {
+            view: "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00.000Z",
+            toTimestamp: "2026-01-02T00:00:00.000Z",
+            orderBy: null,
+          },
+        },
+        {
+          queryId: "scoped-transport-retry",
+          useSSE,
+          retry: 1,
+          retryDelay: 0,
+          meta: { silentAllErrors: true },
+        },
+      );
+      return createElement(
+        "div",
+        null,
+        result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+      );
+    });
+    try {
+      const { rerender } = render(createElement(Page));
+      await screen.findByText("7");
+      expect(attempts).toBe(2);
+      name = "Archive";
+      rerender(createElement(Page));
+      expect(screen.queryByText("7")).not.toBeInTheDocument();
+      await screen.findByText("13");
+      expect(attempts).toBe(3);
+      name = "Researcher";
+      rerender(createElement(Page));
+      await screen.findByText("7");
+      expect(attempts).toBe(3);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  },
+);
 
 describe("getDashboardSchedulerResetKey", () => {
   const base = {
@@ -568,6 +662,95 @@ it.each([
   },
 );
 
+it("inherits the dashboard agent filter before cache identity and blocks unsupported widgets", async () => {
+  let name: string | null = "Researcher";
+  let legacy = false;
+  let requireRun = false;
+  const inputs: Array<{
+    agentScope?: { name?: string; requireRun?: boolean };
+    planHistory?: boolean;
+  }> = [];
+  const fetchMock = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (request) => {
+      const parsed = JSON.parse(
+        new URL(String(request)).searchParams.get("input") ?? "{}",
+      ).json;
+      inputs.push(parsed);
+      const counts: Record<string, number> = { Researcher: 7, Archive: 13 };
+      const count = parsed.agentScope?.requireRun
+        ? 17
+        : (counts[parsed.agentScope?.name ?? ""] ?? 41);
+      return new Response(
+        JSON.stringify({
+          result: { data: { json: [{ count_count: count }] } },
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    });
+  function Widget() {
+    const result = useScheduledDashboardExecuteQuery(
+      {
+        projectId: "project-inherited-filter",
+        version: legacy ? "v1" : "v2",
+        query: {
+          view: legacy ? "traces" : "observations",
+          dimensions: [],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: "2026-01-01T00:00:00.000Z",
+          toTimestamp: "2026-01-02T00:00:00.000Z",
+          orderBy: null,
+        },
+      },
+      { queryId: "inherited-agent-filter", meta: { silentAllErrors: true } },
+    );
+    return createElement(
+      "div",
+      null,
+      result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+    );
+  }
+  const Page = api.withTRPC(() => {
+    const store = useDashboardQueryScheduler({ maxConcurrent: 3 });
+    return (
+      <DashboardQuerySchedulerProvider
+        store={store}
+        keepsToPlanHistory
+        agentScope={agentScopeFromSelection(name, requireRun)}
+      >
+        <Widget />
+      </DashboardQuerySchedulerProvider>
+    );
+  });
+  try {
+    const { rerender } = render(createElement(Page));
+    await screen.findByText("7");
+    expect(inputs[0]?.agentScope).toEqual({ name: "Researcher" });
+    name = "Archive";
+    rerender(createElement(Page));
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
+    await screen.findByText("13");
+    name = null;
+    requireRun = true;
+    rerender(createElement(Page));
+    expect(screen.queryByText("13")).not.toBeInTheDocument();
+    await screen.findByText("17");
+    expect(inputs[2]?.agentScope).toEqual({ requireRun: true });
+    legacy = true;
+    rerender(createElement(Page));
+    await screen.findByText("Clear the Agent filter to view this widget.");
+    expect(inputs).toHaveLength(3);
+    requireRun = false;
+    rerender(createElement(Page));
+    await screen.findByText("41");
+    expect(Object.hasOwn(inputs[3]!, "agentScope")).toBe(false);
+    expect(inputs.every((input) => input.planHistory === true)).toBe(true);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
 it.each([
   { surface: "Home and dashboards", keepsToPlanHistory: true, sent: true },
   { surface: "any other page", keepsToPlanHistory: false, sent: undefined },

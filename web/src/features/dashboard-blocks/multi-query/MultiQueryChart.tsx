@@ -1,3 +1,5 @@
+import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
+import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { DownloadIcon, TableIcon, ListIcon } from "@langfuse/icons";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -33,6 +35,7 @@ const isDestructive = (item: MenuItem) =>
   item.type === "item" && item.variant === "destructive";
 
 export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  const agentScope = useDashboardAgentScope();
   const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
@@ -70,6 +73,18 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
               </p>
               <div className="space-y-4">
                 {active.queries.map((source) => {
+                  if (
+                    agentScope &&
+                    (getWidgetQueryView(source.view) !== "observations" ||
+                      context.readPath !== "v4")
+                  )
+                    return (
+                      <p key={source.id}>
+                        Clear the Agent filter to explore {source.label}{" "}
+                        records.
+                      </p>
+                    );
+
                   if (source.view === "billable-units")
                     return (
                       <p
@@ -113,7 +128,10 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                   const missing = [...target.notApplicable.values()];
                   return (
                     <div key={source.id}>
-                      <Link className="font-bold underline" href={target.href}>
+                      <Link
+                        className="font-bold underline"
+                        href={withAgentFilter(target.href, agentScope)}
+                      >
                         {source.label}
                       </Link>
                       {missing.length > 0 && (

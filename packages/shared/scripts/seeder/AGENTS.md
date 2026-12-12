@@ -15,6 +15,12 @@ pnpm run seed -- trace-tree --observations 12000 --stride-ms 10 --v4  # more obs
 pnpm run seed -- deep-chain --v4  # 1401 sequential generations in ONE parent chain (depth = count; LFE-10959 layout stress)
 pnpm run seed -- agent-timeline --turns 6 --v4  # realistic agent flow-with-loop over a timeline (graph view)
 pnpm run seed -- agent-graph --v4  # graph-DENSE trace: ~1,350 distinct node-pair connections from 350 observations (trace-graph layout stress)
+pnpm run seed -- agents-mvp --days 1 --relations-demo --reference-date 2026-12-10 --v4  # eight recent nested/parallel handoff traces and negative controls; direct only, use a fresh prefix
+pnpm run seed -- agents-mvp --days 28 --activity-per-day 160 --v4  # optional local positive traffic, hourly/weekday variation; baseline controls unchanged
+pnpm run seed -- agents-mvp --verify-only --reference-date 2026-12-10  # read back an existing fixture without writes; reuse its project, prefix and shape parameters
+pnpm run seed -- agents-mvp --days 1 --mvp-cases --reference-date 2026-12-10 --v4  # fixed named-only two-agent trace crossing UTC buckets, plus unchanged baseline controls
+pnpm run seed -- agents-mvp  # exact three-key agent scopes; propagated/overlapping names, two runs in one trace, nested/sibling/boundary-only controls, known/unknown/free cost; add --extra-agents 60 for viewport scheduling
+pnpm run seed -- agents-mvp-api --base-url https://pr-123.preview.langfuse.com  # same synthetic fixture with OpenInference-positive boundaries over public ingestion; --project ID --api-key-file PATH for an isolated synthetic project; preview-only, no AWS; verify v4 propagation for up to 12 minutes; --verify-only --reference-date YYYY-MM-DD resumes without writes using the original UTC submission date
 pnpm run seed -- agent-timeline --turns 120 --turn-gap-ms 60000 --v4  # ~2.5h wall clock: idle between turns, so the work is a few percent of the trace
 pnpm run seed -- timeline-shapes --v4  # a dozen SMALL traces, one per timeline morphology (retry backoff, human wait, fan-out, slow tool, in-flight, instants, ...)
 pnpm run seed -- timeline-shapes --shape retry-backoff --v4  # just one of them

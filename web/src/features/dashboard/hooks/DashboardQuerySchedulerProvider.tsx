@@ -1,3 +1,4 @@
+import { type AgentScope } from "@langfuse/shared";
 import {
   type TimeRange,
   toAbsoluteTimeRange,
@@ -126,6 +127,7 @@ export const useDashboardQueryScheduler = ({
 type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
+  agentScope?: AgentScope;
   /** Every query reads only the plan's data history (Home and dashboards). */
   keepsToPlanHistory: boolean;
 };
@@ -136,17 +138,24 @@ const DashboardQuerySchedulerContext =
 export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
+  agentScope,
   keepsToPlanHistory = false,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
+  agentScope?: AgentScope;
   keepsToPlanHistory?: boolean;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange, keepsToPlanHistory }),
-    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory],
+    () => ({
+      store,
+      shouldBucketQueriesByTimeRange,
+      keepsToPlanHistory,
+      agentScope,
+    }),
+    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory, agentScope],
   );
 
   return (
@@ -155,6 +164,9 @@ export const DashboardQuerySchedulerProvider = ({
     </DashboardQuerySchedulerContext.Provider>
   );
 };
+
+export const useDashboardAgentScope = () =>
+  useContext(DashboardQuerySchedulerContext)?.agentScope;
 
 // Surfaces without a provider (e.g. a single widget embedded outside a
 // dashboard) share one unmanaged store with an unlimited budget: every
@@ -301,7 +313,7 @@ const normalizeDashboardExecuteQueryInputForCache = (
 export const useScheduledDashboardExecuteQuery = (
   requestedInput: DashboardExecuteQueryInput,
   {
-    enabled = true,
+    enabled: requestedEnabled = true,
     meta,
     priority = 1000,
     queryId,
@@ -320,16 +332,28 @@ export const useScheduledDashboardExecuteQuery = (
   progress: QueryProgress | null;
   error: string | null;
 } => {
-  const useSSE = requestedSSE && !fetchQuery;
   const context = useContext(DashboardQuerySchedulerContext);
   const keepsToPlanHistory = context?.keepsToPlanHistory ?? false;
-  const input = useMemo(
-    () =>
-      keepsToPlanHistory
-        ? { ...requestedInput, planHistory: true }
-        : requestedInput,
-    [keepsToPlanHistory, requestedInput],
-  );
+  const input = useMemo(() => {
+    const { agentScope: requestedScope, ...ordinaryInput } = requestedInput;
+    const scope = requestedScope ?? context?.agentScope;
+    return {
+      ...ordinaryInput,
+      ...(scope ? { agentScope: scope } : {}),
+      ...(keepsToPlanHistory ? { planHistory: true } : {}),
+    };
+  }, [requestedInput, context?.agentScope, keepsToPlanHistory]);
+  const unsupportedAgentFilter =
+    requestedEnabled &&
+    Boolean(
+      input.agentScope &&
+      (input.version !== "v2" ||
+        input.query.view !== "observations" ||
+        fetchQuery),
+    );
+  const enabled = requestedEnabled && !unsupportedAgentFilter;
+  // Scoped widgets use the HTTP transport, which carries the complete scope.
+  const useSSE = requestedSSE && !fetchQuery && !input.agentScope;
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;
@@ -391,7 +415,9 @@ export const useScheduledDashboardExecuteQuery = (
   };
   const trpcResult = useQuery<DashboardExecuteQueryOutput, Error>({
     ...reactQueryOptions,
-    queryKey: queryCacheKey,
+    queryKey: useSSE
+      ? ["dashboard.inactive-http", effectiveRunKey]
+      : queryCacheKey,
     queryFn: () =>
       actions.runNonAbortable(effectiveRunKey, () =>
         fetchQuery
@@ -399,6 +425,7 @@ export const useScheduledDashboardExecuteQuery = (
           : utils.dashboard.executeQuery.fetch(input, {
               trpc,
               meta: queryMeta,
+              retry: false,
             }),
       ),
     staleTime: queryOptions.staleTime ?? cachePolicy.staleTime,
@@ -414,7 +441,10 @@ export const useScheduledDashboardExecuteQuery = (
   // share one stream and a transport flip reuses cached rows.
   const sseResult = useSSEDashboardQuery(input, {
     enabled: enabled && canFetch && useSSE,
-    queryKey: queryCacheKey,
+    // Inactive observers must not replace the active query's fetch function.
+    queryKey: useSSE
+      ? queryCacheKey
+      : ["dashboard.inactive-sse", effectiveRunKey],
     staleTime:
       typeof queryOptions.staleTime === "number"
         ? queryOptions.staleTime
@@ -454,13 +484,18 @@ export const useScheduledDashboardExecuteQuery = (
   ]);
 
   return {
-    data: activeResult.data,
-    isLoading: activeResult.isLoading,
-    isError: activeResult.isError,
-    isSuccess: activeResult.isSuccess,
+    data: unsupportedAgentFilter ? undefined : activeResult.data,
+    isLoading: !unsupportedAgentFilter && activeResult.isLoading,
+    isError: unsupportedAgentFilter || activeResult.isError,
+    isSuccess: !unsupportedAgentFilter && activeResult.isSuccess,
     fetchStatus: activeResult.fetchStatus,
-    isPending: activeResult.isPending,
+    isPending: !unsupportedAgentFilter && activeResult.isPending,
     progress: useSSE ? sseResult.progress : null,
-    error: useSSE ? sseResult.error : (trpcResult.error?.message ?? null),
+    error: (() => {
+      if (unsupportedAgentFilter)
+        return "Clear the Agent filter to view this widget.";
+      if (useSSE) return sseResult.error;
+      return trpcResult.error?.message ?? null;
+    })(),
   };
 };

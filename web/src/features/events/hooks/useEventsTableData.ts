@@ -5,6 +5,7 @@ import {
   AnnotationQueueObjectType,
   type TracingSearchType,
   type ScoreAggregate,
+  type AgentScope,
 } from "@langfuse/shared";
 import { type FullEventsObservations } from "@langfuse/shared/src/server";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -28,6 +29,7 @@ type FullEventsObservation = FullEventsObservations[number] & {
 
 type UseEventsTableDataParams = {
   projectId: string;
+  agentScope?: AgentScope;
   filterState: FilterState;
   tableDataScope: TableDataScope;
   paginationState: {
@@ -59,6 +61,7 @@ type UseEventsTableDataParams = {
 
 export function useEventsTableData({
   projectId,
+  agentScope,
   filterState,
   tableDataScope,
   paginationState,
@@ -77,12 +80,13 @@ export function useEventsTableData({
   const getCountPayload = useMemo(
     () => ({
       projectId,
+      ...(agentScope ? { agentScope } : {}),
       filter: filterState,
       searchQuery: searchQuery ?? null,
       searchType: searchType ?? ["id", "content"],
       orderBy: null,
     }),
-    [projectId, filterState, searchQuery, searchType],
+    [projectId, agentScope, filterState, searchQuery, searchType],
   );
 
   const getAllPayload = useMemo(
@@ -244,18 +248,18 @@ export function useEventsTableData({
   // Fetch the exact count only after the user selects all matching rows.
   const totalCountQuery = api.events.countAll.useQuery(getCountPayload, {
     ...placeholderOptions,
-    enabled: selectAll,
+    enabled: selectAll || Boolean(agentScope),
     refetchOnWindowFocus: true,
   });
 
-  const totalCount = selectAll
-    ? (totalCountQuery.data?.totalCount ?? null)
-    : null;
+  const totalCount =
+    selectAll || agentScope ? (totalCountQuery.data?.totalCount ?? null) : null;
   // Approximate distinct trace_id count over the same filtered set, computed
   // alongside totalCount; shares its loading/error state below.
-  const uniqueTraceCount = selectAll
-    ? (totalCountQuery.data?.uniqueTraceCount ?? null)
-    : null;
+  const uniqueTraceCount =
+    selectAll || agentScope
+      ? (totalCountQuery.data?.uniqueTraceCount ?? null)
+      : null;
   const isTotalCountLoading =
     selectAll && totalCount === null && totalCountQuery.isFetching;
   const isTotalCountError =

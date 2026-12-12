@@ -1,6 +1,10 @@
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { useCallback, useMemo, useState } from "react";
-import { type FilterState, type TimeFilter } from "@langfuse/shared";
+import {
+  type AgentScope,
+  type FilterState,
+  type TimeFilter,
+} from "@langfuse/shared";
 import {
   planEventFacetQueries,
   splitFacetFilter,
@@ -118,6 +122,7 @@ const EMPTY_FILTER_STATE: FilterState = [];
 
 type UseEventsFilterOptionsParams = {
   projectId: string;
+  agentScope?: AgentScope;
   /** Time scope for the bounded facet scan. Separate from `refiningFilter`, so
    *  a window move re-keys every query but a filter edit only the refined ones. */
   startTimeFilter?: TimeFilter[];
@@ -157,6 +162,7 @@ type UseEventsFilterOptionsParams = {
 
 export function useEventsFilterOptions({
   projectId,
+  agentScope,
   startTimeFilter,
   refiningFilter = EMPTY_FILTER_STATE,
   includeApproxCount = false,
@@ -180,11 +186,13 @@ export function useEventsFilterOptions({
     ];
     return {
       projectId,
+      ...(agentScope ? { agentScope } : {}),
       startTimeFilter: mergedStartTime.length > 0 ? mergedStartTime : undefined,
       isRootObservation,
     };
   }, [
     projectId,
+    agentScope,
     startTimeFilter,
     splitFilter.startTimeFilter,
     isRootObservation,
@@ -241,6 +249,7 @@ export function useEventsFilterOptions({
 
   const countPlaceholderOptions = tablePlaceholderOptions({
     projectId,
+    agentScope,
     filter: (plan.bulk.filter ?? []).concat(
       baseInput.startTimeFilter ?? [],
       isRootObservation === undefined
@@ -275,7 +284,7 @@ export function useEventsFilterOptions({
       // Facets remain visible across scopes; counts also require matching scope.
       placeholderData: (previousData, previousQuery) =>
         countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
-        (previousData
+        (!agentScope && previousData
           ? {
               ...previousData,
               approxTotalCount: null,
@@ -329,7 +338,20 @@ export function useEventsFilterOptions({
       perColumnPlan.map(({ column, filter }) =>
         t.events.filterOptions(
           { ...baseInput, filter, columns: [column] },
-          { enabled, ...FILTER_OPTION_QUERY_OPTIONS },
+          {
+            enabled,
+            ...FILTER_OPTION_QUERY_OPTIONS,
+            ...(agentScope
+              ? tablePlaceholderOptions({
+                  projectId,
+                  agentScope,
+                  filter: (filter ?? []).concat(
+                    baseInput.startTimeFilter ?? [],
+                  ),
+                  timeRange: undefined,
+                })
+              : {}),
+          },
         ),
       ),
     { combine: combineLazy },

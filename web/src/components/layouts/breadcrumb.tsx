@@ -149,7 +149,7 @@ const BreadcrumbComponent = ({
               >
                 /
               </BreadcrumbSeparator>
-              <BreadcrumbItem key={index}>
+              <BreadcrumbItem key={index} className="ph-no-capture">
                 {isCurrentPage && <BreadcrumbPage>{name}</BreadcrumbPage>}
                 {!isCurrentPage && item.href && (
                   <BreadcrumbLink asChild>{name}</BreadcrumbLink>

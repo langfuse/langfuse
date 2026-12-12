@@ -5,7 +5,41 @@ import {
   decodeFiltersGeneric,
   encodeFiltersGeneric,
   rangeToString,
+  buildTracePath,
+  type AgentScope,
+  type AbsoluteTimeRange,
 } from "@langfuse/shared";
+
+/** Preserve the visible agent scope when opening a focused observation. */
+export function buildEventsTableTracePath({
+  agentScope,
+  dateRange,
+  ...observation
+}: Parameters<typeof buildTracePath>[0] & {
+  agentScope?: AgentScope;
+  dateRange: AbsoluteTimeRange;
+}) {
+  const url = new URL(buildTracePath(observation), "https://langfuse.local");
+  if (agentScope) {
+    let clickedTime = NaN;
+    if (observation.timestamp instanceof Date)
+      clickedTime = observation.timestamp.getTime();
+    else if (observation.timestamp)
+      clickedTime = Date.parse(observation.timestamp);
+    // Live table rows can arrive beyond the closed chart window.
+    const navigationRange = Number.isFinite(clickedTime)
+      ? {
+          from: new Date(Math.min(dateRange.from.getTime(), clickedTime - 1)),
+          to: new Date(Math.max(dateRange.to.getTime(), clickedTime + 1)),
+        }
+      : dateRange;
+    if (agentScope.name) url.searchParams.set("agent", agentScope.name);
+    if (agentScope.requireRun === true)
+      url.searchParams.set("isAgentRun", "true");
+    url.searchParams.set("dateRange", rangeToString(navigationRange));
+  }
+  return url.pathname + url.search;
+}
 
 type BuildEventsTablePathForSpanNameParams = {
   currentPath: string;
@@ -19,6 +53,15 @@ type BuildEventsTablePathForObservationTypeParams = {
   observationType: string;
 };
 
+function agentNavigationParams(url: URL) {
+  const params = new URLSearchParams();
+  const agent = url.searchParams.get("agent");
+  if (agent) params.set("agent", agent);
+  if (url.searchParams.get("isAgentRun") === "true")
+    params.set("isAgentRun", "true");
+  return params;
+}
+
 function buildEventsTablePathForStringFilter({
   currentPath,
   projectId,
@@ -31,7 +74,7 @@ function buildEventsTablePathForStringFilter({
   value: string;
 }) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
   const dateRange = url.searchParams.get("dateRange");
 
   if (dateRange) {
@@ -129,7 +172,7 @@ export function buildEventsTablePathForColumnFilter({
   coverTime?: Date;
 }) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
 
   const dateRange = url.searchParams.get("dateRange");
   if (coverTime && !(dateRange && rangeCovers(dateRange, coverTime))) {
@@ -179,7 +222,7 @@ export function buildEventsTablePathForMetadataFilter({
   target,
 }: BuildEventsTablePathForMetadataFilterParams) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
 
   const dateRange = url.searchParams.get("dateRange");
   if (dateRange) {

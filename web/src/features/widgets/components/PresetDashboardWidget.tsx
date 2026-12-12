@@ -4,16 +4,18 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "react-responsive";
 import { CopyIcon, CopyPlusIcon, PencilIcon, TrashIcon } from "@langfuse/icons";
-import { type FilterState } from "@langfuse/shared";
+import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { findClosestDashboardInterval } from "@/src/utils/date-range-utils";
 import {
   getHomePreset,
+  getHomePresetMetadata,
   type PresetSelection,
   type PresetSelectionActions,
   type PresetWidgetContext,
 } from "@/src/features/dashboard/components/home-preset-registry";
+import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { buildPresetExport } from "@/src/features/dashboard/utils/dashboard-import-export";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -98,6 +100,7 @@ export function PresetDashboardWidget({
         onHeightChange: (placementId: string, height: number) => void;
       };
 }) {
+  const agentScope = useDashboardAgentScope();
   const metricsVersion: ViewVersion = readPath === "v4" ? "v2" : "v1";
   const touchActions = useMediaQuery({
     query: "(pointer: coarse), (hover: none)",
@@ -168,7 +171,6 @@ export function PresetDashboardWidget({
         value: toTimestamp,
       },
     ];
-
     return {
       projectId,
       globalFilterState: filterState,
@@ -248,6 +250,23 @@ export function PresetDashboardWidget({
           type: "error",
           title: UNAVAILABLE_WIDGET_TITLE,
           message: `Unknown preset: ${placement.presetId}`,
+        }}
+      />
+    );
+  }
+
+  if (agentScope) {
+    return (
+      <DataCard
+        title={
+          getHomePresetMetadata(
+            placement.presetId as HomeDashboardPresetId,
+            metricsVersion,
+          ).name
+        }
+        content={{
+          type: "empty",
+          message: "Clear the Agent filter to view this widget.",
         }}
       />
     );
