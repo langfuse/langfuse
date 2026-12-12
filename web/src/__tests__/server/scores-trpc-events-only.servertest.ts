@@ -106,19 +106,14 @@ maybe(
       return traceId;
     };
 
-    // Annotation create does not validate the config against Postgres, but update
-    // does. Create one real config so both paths exercise the same input shape.
-    const createConfig = async () => {
-      const configId = randomUUID();
-      await prisma.scoreConfig.create({
+    const createConfig = () => {
+      return prisma.scoreConfig.create({
         data: {
-          id: configId,
           projectId,
-          name: `events-only-session-config-${configId.slice(0, 8)}`,
+          name: `events-only-session-score-${randomUUID()}`,
           dataType: ScoreConfigDataType.NUMERIC,
         },
       });
-      return configId;
     };
 
     it("forces events_only write mode", () => {
@@ -128,13 +123,13 @@ maybe(
     it("createAnnotationScore resolves the session via the events table", async () => {
       const sessionId = randomUUID();
       await seedSessionEvent(sessionId);
-      const configId = await createConfig();
+      const { id: configId, name } = await createConfig();
 
       // Regression: before the routing wrapper this read the empty legacy `traces`
       // table and threw "No trace referencing session …".
       const score = await caller.scores.createAnnotationScore({
         projectId,
-        name: "events-only-session-score",
+        name,
         value: 1,
         stringValue: null,
         dataType: "NUMERIC",
@@ -149,12 +144,12 @@ maybe(
     });
 
     it("createAnnotationScore still 404s for a session with no events", async () => {
-      const configId = await createConfig();
+      const { id: configId, name } = await createConfig();
 
       await expect(
         caller.scores.createAnnotationScore({
           projectId,
-          name: "events-only-missing-session-score",
+          name,
           value: 1,
           stringValue: null,
           dataType: "NUMERIC",
@@ -168,7 +163,7 @@ maybe(
     it("updateAnnotationScore upserts a session score via the events table", async () => {
       const sessionId = randomUUID();
       await seedSessionEvent(sessionId);
-      const configId = await createConfig();
+      const { id: configId, name } = await createConfig();
 
       // A score id that does not yet exist in ClickHouse, with a client-provided
       // timestamp, forces the upsert-along-ordering-key branch — the second caller
@@ -176,7 +171,7 @@ maybe(
       const score = await caller.scores.updateAnnotationScore({
         id: randomUUID(),
         projectId,
-        name: "events-only-session-score",
+        name,
         value: 2,
         stringValue: null,
         dataType: "NUMERIC",
