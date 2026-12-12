@@ -1,7 +1,6 @@
 //! `OpenAI` Responses request, JSON response and completed SSE item capture.
 use super::{
-    InputOmission, MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest,
-    bounded_string, error_detail,
+    InputOmission, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest, bounded_string, error_detail,
     estimate::{self, TokenEstimate},
     facts::ProviderFacts,
     response::ResponseBody,
@@ -15,6 +14,32 @@ use crate::guardrails::spec::{
     Emit, JSON_LEAF, LEAF, Node, Object, ResponseSpec, delta, each, json_delta, json_summary,
     keyed_each, maybe_keyed_each, parts, summary, text,
 };
+
+const SCALAR_PARAMETERS: [&str; 12] = [
+    "temperature",
+    "top_p",
+    "top_logprobs",
+    "max_output_tokens",
+    "service_tier",
+    "parallel_tool_calls",
+    "max_tool_calls",
+    "truncation",
+    "stream",
+    "background",
+    "store",
+    "prompt_cache_retention",
+];
+
+const STRUCTURED_PARAMETERS: [&str; 8] = [
+    "reasoning",
+    "text",
+    "tool_choice",
+    "context_management",
+    "stream_options",
+    "include",
+    "moderation",
+    "prompt_cache_options",
+];
 
 pub(super) struct OpenAiResponsesCapture {
     pub(super) facts: ProviderFacts,
@@ -139,6 +164,13 @@ impl OpenAiResponsesCapture {
         self.facts
     }
 
+    pub(super) fn accepts_model_parameter(&self, key: &str, value: &Value) -> bool {
+        if SCALAR_PARAMETERS.contains(&key) {
+            return self.mode == IngestionMode::Full || super::is_scalar_parameter_value(value);
+        }
+        self.mode == IngestionMode::Full && STRUCTURED_PARAMETERS.contains(&key)
+    }
+
     /// The coding agent's `client_metadata` object removed from the request, if any.
     pub(super) fn client_metadata(&self) -> Option<&Map<String, Value>> {
         self.client_metadata.as_ref()
@@ -153,40 +185,16 @@ impl OpenAiResponsesCapture {
         // Agent identifiers are recorded as `agent.*` metadata in both ingestion modes.
         self.client_metadata =
             request.take_where("client_metadata", telemetry::agent_client_metadata);
-        for key in [
-            "temperature",
-            "top_p",
-            "top_logprobs",
-            "max_output_tokens",
-            "service_tier",
-            "parallel_tool_calls",
-            "max_tool_calls",
-            "truncation",
-            "stream",
-            "background",
-            "store",
-            "prompt_cache_retention",
-        ] {
-            if let Some(value) = request.take(key).filter(|v| {
-                self.mode == IngestionMode::Full
-                    || v.is_number()
-                    || v.is_boolean()
-                    || v.as_str().is_some_and(|s| s.len() <= MAX_FACT_STRING)
-            }) {
+        for key in SCALAR_PARAMETERS {
+            if let Some(value) = request
+                .take(key)
+                .filter(|v| self.mode == IngestionMode::Full || super::is_scalar_parameter_value(v))
+            {
                 self.facts.model_parameters.insert(key.to_owned(), value);
             }
         }
         if self.mode == IngestionMode::Full {
-            for key in [
-                "reasoning",
-                "text",
-                "tool_choice",
-                "context_management",
-                "stream_options",
-                "include",
-                "moderation",
-                "prompt_cache_options",
-            ] {
+            for key in STRUCTURED_PARAMETERS {
                 if let Some(value) = request.take(key) {
                     self.facts.model_parameters.insert(key.to_owned(), value);
                 }

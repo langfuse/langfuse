@@ -329,6 +329,13 @@ impl OpenAiChatCompletionsCapture {
         capture
     }
 
+    pub(super) fn accepts_model_parameter(&self, key: &str, value: &Value) -> bool {
+        if SCALAR_PARAMETERS.contains(&key) {
+            return self.mode == IngestionMode::Full || super::is_scalar_parameter_value(value);
+        }
+        self.mode == IngestionMode::Full && STRUCTURED_PARAMETERS.contains(&key)
+    }
+
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = ResponseBody::from_headers(headers);
         self.unreported_output =

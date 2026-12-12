@@ -299,6 +299,7 @@ async fn relay(
             ForwardError::GuardrailBlocked(rejection) => {
                 InferenceHttpError::Resolution(ResolutionError::GuardrailBlocked(rejection))
             }
+            ForwardError::PolicyLimit(error) => InferenceHttpError::Resolution(error),
             ForwardError::Busy => InferenceHttpError::Resolution(ResolutionError::Busy),
         })
 }

@@ -3,6 +3,7 @@ pub(crate) use chat_completions::StreamOptions;
 mod forward;
 pub(crate) mod model_list;
 mod outbound;
+pub(crate) mod request_params;
 mod routing_policy;
 pub(crate) mod usage;
 
@@ -56,6 +57,7 @@ const MAX_SSE_RESPONSE_GUARDRAIL_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) enum ForwardError {
     Provider(ProviderError),
     GuardrailBlocked(GuardrailRejection),
+    PolicyLimit(crate::resolution::ResolutionError),
     Busy,
 }
 
@@ -276,7 +278,9 @@ impl ProviderTransport {
         .await
         .map_err(|error| match error {
             ForwardError::Provider(provider) => provider,
-            ForwardError::GuardrailBlocked(_) | ForwardError::Busy => ProviderError::Configuration,
+            ForwardError::GuardrailBlocked(_)
+            | ForwardError::PolicyLimit(_)
+            | ForwardError::Busy => ProviderError::Configuration,
         })
     }
 

@@ -1,10 +1,17 @@
-import { ChevronDown, ChevronUp, Trash2, X } from "@langfuse/icons";
+import { type ChangeEvent } from "react";
+import { clsx } from "clsx";
+import {
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
@@ -13,7 +20,13 @@ import { distributeVirtualModelWeights } from "@/src/features/ai-gateway/fns/vir
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import type { GatewayVirtualModelStep } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import type { GatewayVirtualModelStepStrategy } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { VirtualModelConfigEditor } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/components/VirtualModelConfigEditor/VirtualModelConfigEditor";
+import {
+  emptyVirtualModelConfigDraft,
+  type VirtualModelConfigDraft,
+} from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
+import type { ParsedVirtualModelConfigDraft } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/parseVirtualModelConfigDraft";
 
 export type VirtualModelSelectableOption = {
   connectionId: string;
@@ -23,14 +36,30 @@ export type VirtualModelSelectableOption = {
   apiFormats: readonly GatewayApiFormat[];
 };
 
+type VirtualModelStepTargetDraft = {
+  id?: string;
+  connectionId: string;
+  model: string;
+  weight: number;
+  configDraft: VirtualModelConfigDraft;
+};
+
+export type VirtualModelStepDraft = {
+  strategy: GatewayVirtualModelStepStrategy;
+  targets: VirtualModelStepTargetDraft[];
+};
+
 export type VirtualModelStepCardProps = {
   stepIndex: number;
   totalSteps: number;
-  step: GatewayVirtualModelStep;
+  step: VirtualModelStepDraft;
   modelOptions: readonly VirtualModelSelectableOption[];
   targetErrors?: Readonly<Record<number, string>>;
+  targetConfigStates?: readonly ParsedVirtualModelConfigDraft[];
+  openTargetIndex?: number | null;
   errorMessage?: string;
-  onChange: (nextStep: GatewayVirtualModelStep) => void;
+  onChange: (nextStep: VirtualModelStepDraft) => void;
+  onToggleTargetOverrides?: (targetIndex: number) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onRemoveStep: () => void;
@@ -42,8 +71,11 @@ export function VirtualModelStepCard({
   step,
   modelOptions,
   targetErrors,
+  targetConfigStates,
+  openTargetIndex = null,
   errorMessage,
   onChange,
+  onToggleTargetOverrides,
   onMoveUp,
   onMoveDown,
   onRemoveStep,
@@ -123,13 +155,32 @@ export function VirtualModelStepCard({
     });
   };
 
+  const handleTargetConfigChange = (
+    targetIndex: number,
+    nextConfigDraft: VirtualModelConfigDraft,
+  ) => {
+    onChange({
+      ...step,
+      targets: step.targets.map((target, index) =>
+        index === targetIndex
+          ? { ...target, configDraft: nextConfigDraft }
+          : target,
+      ),
+    });
+  };
+
   const handleAddTarget = () => {
     if (!canAddTarget) return;
     const nextCount = step.targets.length + 1;
     const nextWeights = distributeVirtualModelWeights(nextCount);
     const nextTargets = [
       ...step.targets,
-      { connectionId: "", model: "", weight: 0 },
+      {
+        connectionId: "",
+        model: "",
+        weight: 0,
+        configDraft: emptyVirtualModelConfigDraft(),
+      },
     ].map((target, index) => ({
       ...target,
       weight: nextWeights[index] ?? 0,
@@ -194,111 +245,27 @@ export function VirtualModelStepCard({
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-1">
-            {isWeightedSplit ? (
-              <div className="flex items-center gap-2">
-                <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-                  Model
-                </span>
-                <span className="text-muted-foreground w-24 text-left text-xs">
-                  Traffic
-                </span>
-                <span className="w-6 shrink-0" aria-hidden />
-              </div>
-            ) : null}
-
-            <div className="flex flex-col gap-2">
-              {step.targets.map((target, targetIndex) => {
-                const currentValue =
-                  target.connectionId && target.model
-                    ? formatVirtualModelTargetValue(
-                        target.connectionId,
-                        target.model,
-                      )
-                    : "";
-                const targetError = targetErrors?.[targetIndex];
-                const rowOptions = selectOptions.map((option) =>
-                  option.value !== currentValue &&
-                  selectedKeys.has(option.value)
-                    ? {
-                        ...option,
-                        disabled: true as const,
-                        disabledReason: "Already added to this step",
-                      }
-                    : option,
-                );
-                const hasMissingOption =
-                  Boolean(currentValue) && !optionByValue.has(currentValue);
-                const effectiveOptions = hasMissingOption
-                  ? [
-                      {
-                        value: currentValue,
-                        label: target.model,
-                        secondaryLabel: "Unavailable connection",
-                      },
-                      ...rowOptions,
-                    ]
-                  : rowOptions;
-
-                return (
-                  <div key={targetIndex} className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <SelectInput
-                          value={currentValue}
-                          options={effectiveOptions}
-                          placeholder="Select a model"
-                          search={{ placeholder: "Search models..." }}
-                          emptyMessage="No models available."
-                          error={Boolean(targetError)}
-                          noCapture
-                          onValueChange={(value) =>
-                            handleTargetModelChange(targetIndex, value)
-                          }
-                        />
-                      </div>
-
-                      {isWeightedSplit ? (
-                        <>
-                          <div className="flex w-24 shrink-0 items-center gap-1">
-                            <Input
-                              type="number"
-                              inputMode="numeric"
-                              min={1}
-                              max={step.targets.length === 2 ? 99 : 100}
-                              step={1}
-                              aria-label={`Traffic percentage for model ${targetIndex + 1}`}
-                              value={
-                                target.weight === 0 ? "" : String(target.weight)
-                              }
-                              onChange={(event) =>
-                                handleWeightChange(
-                                  targetIndex,
-                                  event.target.value,
-                                )
-                              }
-                              error={Boolean(weightSumError)}
-                            />
-                            <span className="text-muted-foreground shrink-0 text-xs">
-                              %
-                            </span>
-                          </div>
-                          <IconButton
-                            type="button"
-                            icon={X}
-                            label="Remove model from step"
-                            variant="plain"
-                            size="sm"
-                            onClick={() => handleRemoveTarget(targetIndex)}
-                          />
-                        </>
-                      ) : null}
-                    </div>
-                    {targetError ? <FormError message={targetError} /> : null}
-                  </div>
-                );
-              })}
-            </div>
+          <div className="flex flex-col gap-2">
+            {step.targets.map((target, targetIndex) => (
+              <VirtualModelTargetRow
+                key={targetIndex}
+                targetIndex={targetIndex}
+                target={target}
+                isWeightedSplit={isWeightedSplit}
+                isOverridesOpen={openTargetIndex === targetIndex}
+                optionByValue={optionByValue}
+                selectOptions={selectOptions}
+                selectedKeys={selectedKeys}
+                targetError={targetErrors?.[targetIndex]}
+                weightSumError={weightSumError}
+                configState={targetConfigStates?.[targetIndex]}
+                onModelChange={handleTargetModelChange}
+                onWeightChange={handleWeightChange}
+                onConfigChange={handleTargetConfigChange}
+                onToggleOverrides={onToggleTargetOverrides}
+                onRemoveTarget={handleRemoveTarget}
+              />
+            ))}
           </div>
 
           {(weightSumError ?? errorMessage) ? (
@@ -321,6 +288,199 @@ export function VirtualModelStepCard({
         </div>
       </div>
     </Card>
+  );
+}
+
+function VirtualModelTargetRow({
+  targetIndex,
+  target,
+  isWeightedSplit,
+  isOverridesOpen,
+  optionByValue,
+  selectOptions,
+  selectedKeys,
+  targetError,
+  weightSumError,
+  configState,
+  onModelChange,
+  onWeightChange,
+  onConfigChange,
+  onToggleOverrides,
+  onRemoveTarget,
+}: {
+  targetIndex: number;
+  target: VirtualModelStepTargetDraft;
+  isWeightedSplit: boolean;
+  isOverridesOpen: boolean;
+  optionByValue: ReadonlyMap<string, VirtualModelSelectableOption>;
+  selectOptions: Array<{
+    value: string;
+    label: string;
+    secondaryLabel: string;
+    icon: (typeof providerIcons)[GatewayProvider];
+  }>;
+  selectedKeys: ReadonlySet<string>;
+  targetError?: string;
+  weightSumError?: string;
+  configState?: ParsedVirtualModelConfigDraft;
+  onModelChange: (targetIndex: number, value: string) => void;
+  onWeightChange: (targetIndex: number, raw: string) => void;
+  onConfigChange: (
+    targetIndex: number,
+    nextDraft: VirtualModelConfigDraft,
+  ) => void;
+  onToggleOverrides?: (targetIndex: number) => void;
+  onRemoveTarget: (targetIndex: number) => void;
+}) {
+  const currentValue =
+    target.connectionId && target.model
+      ? formatVirtualModelTargetValue(target.connectionId, target.model)
+      : "";
+  const rowOptions = selectOptions.map((option) =>
+    option.value !== currentValue && selectedKeys.has(option.value)
+      ? {
+          ...option,
+          disabled: true as const,
+          disabledReason: "Already added to this step",
+        }
+      : option,
+  );
+  const hasMissingOption =
+    Boolean(currentValue) && !optionByValue.has(currentValue);
+  const effectiveOptions = hasMissingOption
+    ? [
+        {
+          value: currentValue,
+          label: target.model,
+          secondaryLabel: "Unavailable connection",
+        },
+        ...rowOptions,
+      ]
+    : rowOptions;
+
+  const hasOverrides = configState?.hasOverrides ?? false;
+  const hasConfigError = configState?.hasErrors ?? false;
+  const showDot = (hasOverrides || hasConfigError) && !isOverridesOpen;
+
+  const handleModelValueChange = (value: string) => {
+    onModelChange(targetIndex, value);
+  };
+
+  const handleWeightInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onWeightChange(targetIndex, event.target.value);
+  };
+
+  const handleToggleClick = () => {
+    onToggleOverrides?.(targetIndex);
+  };
+
+  const handleRemoveClick = () => {
+    onRemoveTarget(targetIndex);
+  };
+
+  const handleConfigDraftChange = (nextDraft: VirtualModelConfigDraft) => {
+    onConfigChange(targetIndex, nextDraft);
+  };
+
+  const hasFieldError = Boolean(targetError || weightSumError);
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        className={clsx(
+          "grid items-center",
+          isWeightedSplit
+            ? "grid-cols-[minmax(0,1fr)_auto] gap-x-2"
+            : "grid-cols-1",
+        )}
+      >
+        <div
+          className={clsx(
+            "bg-background flex h-8 min-w-0 items-stretch overflow-hidden border focus-within:ring-3",
+            hasFieldError
+              ? "border-destructive focus-within:ring-destructive/40"
+              : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
+            isOverridesOpen ? "rounded-t-md" : "rounded-md",
+          )}
+        >
+          <div className="min-w-0 flex-1 [&>*]:h-full [&>*]:rounded-none [&>*]:border-0 [&>*]:shadow-none [&>*]:ring-0 [&>*]:focus-within:ring-0">
+            <SelectInput
+              value={currentValue}
+              options={effectiveOptions}
+              placeholder="Select a model"
+              search={{ placeholder: "Search models..." }}
+              emptyMessage="No models available."
+              noCapture
+              onValueChange={handleModelValueChange}
+            />
+          </div>
+
+          {isWeightedSplit ? (
+            <label className="border-input focus-within:bg-accent/50 flex shrink-0 cursor-text items-center gap-1 border-l px-2.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label={`Traffic percentage for model ${targetIndex + 1}`}
+                value={target.weight === 0 ? "" : String(target.weight)}
+                onChange={handleWeightInputChange}
+                className="text-foreground w-7 border-0 bg-transparent p-0 text-right font-mono text-sm tabular-nums outline-hidden"
+              />
+              <span className="text-muted-foreground text-sm">%</span>
+            </label>
+          ) : null}
+
+          <button
+            type="button"
+            aria-label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
+            aria-expanded={isOverridesOpen}
+            onClick={handleToggleClick}
+            className={clsx(
+              "border-input focus-visible:ring-ring relative flex h-full shrink-0 cursor-pointer items-center justify-center border-l px-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset",
+              isOverridesOpen
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            <SlidersHorizontal size="base" aria-hidden />
+            {showDot ? (
+              <span
+                aria-hidden
+                className={clsx(
+                  "pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full",
+                  hasConfigError ? "bg-destructive" : "bg-primary-accent",
+                )}
+              />
+            ) : null}
+          </button>
+        </div>
+
+        {isWeightedSplit ? (
+          <IconButton
+            type="button"
+            icon={X}
+            label="Remove model from step"
+            variant="plain"
+            size="sm"
+            onClick={handleRemoveClick}
+          />
+        ) : null}
+
+        {isOverridesOpen ? (
+          <div className="col-start-1">
+            <VirtualModelConfigEditor
+              attached
+              draft={target.configDraft}
+              errors={configState?.errors ?? {}}
+              hasOverrides={hasOverrides}
+              onChange={handleConfigDraftChange}
+              onCollapse={handleToggleClick}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {targetError ? <FormError message={targetError} /> : null}
+    </div>
   );
 }
 

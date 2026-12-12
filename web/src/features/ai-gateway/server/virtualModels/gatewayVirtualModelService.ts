@@ -1,12 +1,15 @@
+import { randomUUID } from "crypto";
 import {
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
+import { encryptSecretHeaders } from "@langfuse/shared/src/server";
 
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+  GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES,
   GATEWAY_VIRTUAL_MODEL_NAMESPACE,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
@@ -20,9 +23,12 @@ import {
   providerReportsModelApiFormatsInCatalog,
 } from "./getServerVirtualModelTargetApiFormats";
 import {
+  type GatewayVirtualModelConfig,
+  type GatewayVirtualModelHeaderConfig,
+  type GatewayVirtualModelHeaderValue,
   type GatewayVirtualModelRow,
   type GatewayVirtualModelStep,
-  GatewayVirtualModelStepsSchema,
+  GatewayVirtualModelStoredStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -32,6 +38,7 @@ import {
 } from "./gatewayVirtualModelRepository";
 
 const DUPLICATE_SLUG_MESSAGE = "A virtual model with this slug already exists";
+const utf8Encoder = new TextEncoder();
 
 type ConnectionLookup = Map<
   string,
@@ -48,6 +55,34 @@ export class GatewayVirtualModelService {
 
   constructor(private readonly prisma: PrismaClient) {
     this.repository = new GatewayVirtualModelRepository(prisma);
+  }
+
+  /** Strips empty sections, trims/lowercases header names, and deduplicates lists. */
+  static normalizeConfig(
+    config: GatewayVirtualModelConfig | undefined,
+  ): GatewayVirtualModelConfig | undefined {
+    if (!config) return undefined;
+
+    const overrideParams =
+      config.overrideParams && Object.keys(config.overrideParams).length > 0
+        ? config.overrideParams
+        : undefined;
+    const dropParams = normalizeUniqueStrings(config.dropParams, false);
+    const headers = normalizeHeaderConfig(config.headers);
+
+    const normalized: GatewayVirtualModelConfig = {
+      ...(overrideParams ? { overrideParams } : {}),
+      ...(dropParams && dropParams.length > 0 ? { dropParams } : {}),
+      ...(config.timeoutMs !== undefined
+        ? { timeoutMs: config.timeoutMs }
+        : {}),
+      ...(config.retries !== undefined && config.retries > 0
+        ? { retries: config.retries }
+        : {}),
+      ...(headers ? { headers } : {}),
+    };
+
+    return Object.keys(normalized).length > 0 ? normalized : undefined;
   }
 
   async list(params: {
@@ -82,12 +117,13 @@ export class GatewayVirtualModelService {
     steps: GatewayVirtualModelStep[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
-    const normalizedSteps = normalizeSteps(params.steps);
+    const storedSteps = prepareStepsForStorage(params.steps, undefined);
+    this.assertTotalConfigSize(storedSteps);
     const [existingCount, connectionById] = await Promise.all([
       this.repository.countByOrganization(params.organizationId),
       this.verifyConnectionsBelongToOrganization(
         params.organizationId,
-        normalizedSteps,
+        storedSteps,
       ),
     ]);
     if (existingCount >= GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION) {
@@ -97,7 +133,7 @@ export class GatewayVirtualModelService {
     }
     await this.assertSharedApiFormat(
       params.organizationId,
-      normalizedSteps,
+      storedSteps,
       connectionById,
     );
 
@@ -106,7 +142,7 @@ export class GatewayVirtualModelService {
       created = await this.repository.create({
         organizationId: params.organizationId,
         slug: params.slug,
-        steps: normalizedSteps as unknown as Prisma.InputJsonValue,
+        steps: storedSteps as unknown as Prisma.InputJsonValue,
         createdBy: params.session.user.id,
       });
     } catch (error) {
@@ -125,7 +161,7 @@ export class GatewayVirtualModelService {
       action: "create",
       after: {
         slug: created.slug,
-        steps: normalizedSteps,
+        steps: sanitizeStepsForClient(storedSteps),
       },
     });
 
@@ -139,7 +175,6 @@ export class GatewayVirtualModelService {
     steps: GatewayVirtualModelStep[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
-    const normalizedSteps = normalizeSteps(params.steps);
     const [existing, connectionById] = await Promise.all([
       this.repository.findById({
         organizationId: params.organizationId,
@@ -147,15 +182,22 @@ export class GatewayVirtualModelService {
       }),
       this.verifyConnectionsBelongToOrganization(
         params.organizationId,
-        normalizedSteps,
+        params.steps,
       ),
     ]);
     if (!existing) {
       throw new LangfuseNotFoundError("Virtual model not found");
     }
+    const existingStoredSteps =
+      GatewayVirtualModelStoredStepsSchema.safeParse(existing.steps).data ?? [];
+    const storedSteps = prepareStepsForStorage(
+      params.steps,
+      existingStoredSteps,
+    );
+    this.assertTotalConfigSize(storedSteps);
     await this.assertSharedApiFormat(
       params.organizationId,
-      normalizedSteps,
+      storedSteps,
       connectionById,
     );
 
@@ -164,7 +206,7 @@ export class GatewayVirtualModelService {
       updated = await this.repository.update({
         id: existing.id,
         slug: params.slug,
-        steps: normalizedSteps as unknown as Prisma.InputJsonValue,
+        steps: storedSteps as unknown as Prisma.InputJsonValue,
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -182,12 +224,11 @@ export class GatewayVirtualModelService {
       action: "update",
       before: {
         slug: existing.slug,
-        steps:
-          GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
+        steps: sanitizeStepsForClient(existingStoredSteps),
       },
       after: {
         slug: updated.slug,
-        steps: normalizedSteps,
+        steps: sanitizeStepsForClient(storedSteps),
       },
     });
 
@@ -209,6 +250,8 @@ export class GatewayVirtualModelService {
 
     await this.repository.delete(existing.id);
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    const existingStoredSteps =
+      GatewayVirtualModelStoredStepsSchema.safeParse(existing.steps).data ?? [];
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -217,12 +260,28 @@ export class GatewayVirtualModelService {
       action: "delete",
       before: {
         slug: existing.slug,
-        steps:
-          GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
+        steps: sanitizeStepsForClient(existingStoredSteps),
       },
     });
 
     return { deletedId: existing.id };
+  }
+
+  private assertTotalConfigSize(steps: GatewayVirtualModelStep[]) {
+    let totalBytes = 0;
+    for (const step of steps) {
+      for (const target of step.targets) {
+        if (!target.config) continue;
+        totalBytes += utf8Encoder.encode(
+          JSON.stringify(target.config),
+        ).byteLength;
+        if (totalBytes > GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES) {
+          throw new InvalidRequestError(
+            `Combined request configuration across all targets must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TOTAL_CONFIG_JSON_BYTES} bytes`,
+          );
+        }
+      }
+    }
   }
 
   private async verifyConnectionsBelongToOrganization(
@@ -324,16 +383,185 @@ export class GatewayVirtualModelService {
   }
 }
 
-function normalizeSteps(
+function prepareStepsForStorage(
   steps: GatewayVirtualModelStep[],
+  existingSteps: readonly GatewayVirtualModelStep[] | undefined,
+): GatewayVirtualModelStep[] {
+  // Index previously stored headers by stable `(target.id, connectionId, model)`
+  // so reordering, inserting, or deleting steps always matches each target to
+  // its own stored secret while preventing silent carryover on destination changes.
+  // For legacy rows without a target id, fall back only when `(connectionId, model)`
+  // is unique across all stored steps.
+  const existingByIdAndTarget = new Map<
+    string,
+    Map<string, GatewayVirtualModelHeaderValue>
+  >();
+  const existingByUniqueTarget = new Map<
+    string,
+    Map<string, GatewayVirtualModelHeaderValue> | "ambiguous"
+  >();
+  for (const step of existingSteps ?? []) {
+    for (const target of step.targets) {
+      const set = target.config?.headers?.set;
+      if (!set) continue;
+      const model = target.model.trim();
+      const targetKey = `${target.connectionId}\0${model}`;
+      const headerMap = new Map<string, GatewayVirtualModelHeaderValue>();
+      for (const [name, headerObj] of Object.entries(set)) {
+        headerMap.set(name.trim().toLowerCase(), headerObj);
+      }
+      if (target.id) {
+        existingByIdAndTarget.set(`${target.id}\0${targetKey}`, headerMap);
+      }
+      existingByUniqueTarget.set(
+        targetKey,
+        existingByUniqueTarget.has(targetKey) ? "ambiguous" : headerMap,
+      );
+    }
+  }
+
+  return steps.map((step) => ({
+    strategy: step.strategy,
+    targets: step.targets.map((target) => {
+      const model = target.model.trim();
+      const targetKey = `${target.connectionId}\0${model}`;
+      const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
+        target.config,
+      );
+      let existingHeaders:
+        | ReadonlyMap<string, GatewayVirtualModelHeaderValue>
+        | undefined;
+      if (target.id) {
+        existingHeaders = existingByIdAndTarget.get(
+          `${target.id}\0${targetKey}`,
+        );
+      } else {
+        const uniqueMatch = existingByUniqueTarget.get(targetKey);
+        if (uniqueMatch && uniqueMatch !== "ambiguous") {
+          existingHeaders = uniqueMatch;
+        }
+      }
+      const storedConfig = encryptConfigHeadersForStorage(
+        normalizedConfig,
+        existingHeaders,
+      );
+      return {
+        id: target.id ?? randomUUID(),
+        connectionId: target.connectionId,
+        model,
+        weight: step.targets.length === 1 ? 100 : target.weight,
+        ...(storedConfig ? { config: storedConfig } : {}),
+      };
+    }),
+  }));
+}
+
+function encryptConfigHeadersForStorage(
+  config: GatewayVirtualModelConfig | undefined,
+  existingHeaders:
+    | ReadonlyMap<string, GatewayVirtualModelHeaderValue>
+    | undefined,
+): GatewayVirtualModelConfig | undefined {
+  if (!config?.headers?.set) return config;
+
+  const storedSet: Record<string, GatewayVirtualModelHeaderValue> = {};
+  const toEncrypt: Record<string, GatewayVirtualModelHeaderValue> = {};
+
+  for (const [name, headerObj] of Object.entries(config.headers.set)) {
+    if (!headerObj.secret) {
+      storedSet[name] = { secret: false, value: headerObj.value };
+      continue;
+    }
+
+    if (headerObj.value === "") {
+      const existingHeader = existingHeaders?.get(name);
+      if (existingHeader?.secret) {
+        storedSet[name] = existingHeader;
+        continue;
+      }
+      if (existingHeader && !existingHeader.secret) {
+        throw new InvalidRequestError(
+          `Header "${name}" secret status can only be changed when providing a value`,
+        );
+      }
+      throw new InvalidRequestError(`Secret header "${name}" requires a value`);
+    }
+
+    toEncrypt[name] = { secret: true, value: headerObj.value };
+  }
+
+  if (Object.keys(toEncrypt).length > 0) {
+    Object.assign(storedSet, encryptSecretHeaders(toEncrypt));
+  }
+
+  return {
+    ...config,
+    headers: {
+      ...config.headers,
+      set: storedSet,
+    },
+  };
+}
+
+/** Allowlist sanitizer used on every client read path and audit log payload. */
+function sanitizeConfigForClient(
+  config: GatewayVirtualModelConfig | undefined,
+): GatewayVirtualModelConfig | undefined {
+  const normalized = GatewayVirtualModelService.normalizeConfig(config);
+  if (!normalized) return undefined;
+
+  let safeHeaders: GatewayVirtualModelHeaderConfig | undefined;
+  if (normalized.headers) {
+    const safeSet = normalized.headers.set
+      ? Object.fromEntries(
+          Object.entries(normalized.headers.set).map(([name, headerObj]) => [
+            name,
+            headerObj.secret
+              ? { secret: true, value: "" }
+              : { secret: false, value: headerObj.value },
+          ]),
+        )
+      : undefined;
+    safeHeaders = {
+      ...(safeSet && Object.keys(safeSet).length > 0 ? { set: safeSet } : {}),
+      ...(normalized.headers.remove && normalized.headers.remove.length > 0
+        ? { remove: normalized.headers.remove }
+        : {}),
+    };
+  }
+
+  return {
+    ...(normalized.overrideParams
+      ? { overrideParams: normalized.overrideParams }
+      : {}),
+    ...(normalized.dropParams ? { dropParams: normalized.dropParams } : {}),
+    ...(normalized.timeoutMs !== undefined
+      ? { timeoutMs: normalized.timeoutMs }
+      : {}),
+    ...(normalized.retries !== undefined && normalized.retries > 0
+      ? { retries: normalized.retries }
+      : {}),
+    ...(safeHeaders && Object.keys(safeHeaders).length > 0
+      ? { headers: safeHeaders }
+      : {}),
+  };
+}
+
+function sanitizeStepsForClient(
+  steps: readonly GatewayVirtualModelStep[],
 ): GatewayVirtualModelStep[] {
   return steps.map((step) => ({
     strategy: step.strategy,
-    targets: step.targets.map((target) => ({
-      connectionId: target.connectionId,
-      model: target.model.trim(),
-      weight: step.targets.length === 1 ? 100 : target.weight,
-    })),
+    targets: step.targets.map((target) => {
+      const safeConfig = sanitizeConfigForClient(target.config);
+      return {
+        ...(target.id ? { id: target.id } : {}),
+        connectionId: target.connectionId,
+        model: target.model,
+        weight: target.weight,
+        ...(safeConfig ? { config: safeConfig } : {}),
+      };
+    }),
   }));
 }
 
@@ -342,7 +570,7 @@ function toVirtualModelRow(
   connectionById: ConnectionLookup,
 ): GatewayVirtualModelRow {
   const steps =
-    GatewayVirtualModelStepsSchema.safeParse(record.steps).data ?? [];
+    GatewayVirtualModelStoredStepsSchema.safeParse(record.steps).data ?? [];
   return {
     id: record.id,
     slug: record.slug,
@@ -354,19 +582,60 @@ function toVirtualModelRow(
       strategy: step.strategy,
       targets: step.targets.map((target) => {
         const connection = connectionById.get(target.connectionId);
+        const targetConfig = sanitizeConfigForClient(target.config);
         return {
+          ...(target.id ? { id: target.id } : {}),
           connectionId: target.connectionId,
           connectionName: connection?.name ?? null,
           provider: connection?.provider ?? null,
           connectionStatus: connection?.status ?? null,
           model: target.model,
           weight: target.weight,
+          ...(targetConfig ? { config: targetConfig } : {}),
         };
       }),
     })),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
+}
+
+function normalizeHeaderConfig(
+  headers: GatewayVirtualModelHeaderConfig | undefined,
+): GatewayVirtualModelHeaderConfig | undefined {
+  if (!headers) return undefined;
+
+  const setEntries = Object.entries(headers.set ?? {}).map(
+    ([name, value]) => [name.trim().toLowerCase(), value] as const,
+  );
+  const set =
+    setEntries.length > 0 ? Object.fromEntries(setEntries) : undefined;
+  const remove = normalizeUniqueStrings(headers.remove, true);
+
+  const normalized: GatewayVirtualModelHeaderConfig = {
+    ...(set ? { set } : {}),
+    ...(remove && remove.length > 0 ? { remove } : {}),
+  };
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function normalizeUniqueStrings(
+  values: readonly string[] | undefined,
+  lowercase: boolean,
+): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const normalized = lowercase ? trimmed.toLowerCase() : trimmed;
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(normalized);
+  }
+  return result.length > 0 ? result : undefined;
 }
 
 function isUniqueConstraintError(error: unknown): boolean {

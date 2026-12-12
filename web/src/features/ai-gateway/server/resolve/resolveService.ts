@@ -3,6 +3,7 @@ import type { GatewayIngestionMode } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  decryptSecretHeaders,
   instrumentAsync,
   logger,
 } from "@langfuse/shared/src/server";
@@ -36,10 +37,12 @@ import {
   type GatewayResolveResponseV1,
   type GatewayResolveResponseV2,
   type GatewayResolveSteps,
+  type GatewayResolveTargetRequestConfig,
   type GatewayResolveVersion,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import type { GatewayVirtualModelConfig } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { findGatewayModelPricing } from "@/src/features/ai-gateway/server/resolve/gatewayModelPricing";
 
 export { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -394,6 +397,7 @@ export class GatewayResolveService {
         targets: step.targets.flatMap((target) => {
           const baseConnection = connectionById.get(target.connection.id);
           if (!baseConnection) return [];
+          const requestConfig = toWireTargetRequestConfig(target.requestConfig);
           return [
             {
               connection: {
@@ -402,6 +406,7 @@ export class GatewayResolveService {
               },
               pricing: pricingByModel.get(target.providerModel) ?? null,
               weight: target.weight,
+              ...(requestConfig ? { request_config: requestConfig } : {}),
             },
           ];
         }),
@@ -543,6 +548,49 @@ export class GatewayResolveService {
         Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
     };
   }
+}
+
+function toWireTargetRequestConfig(
+  config: GatewayVirtualModelConfig | undefined,
+): GatewayResolveTargetRequestConfig | undefined {
+  if (!config) return undefined;
+  let wireHeaders: GatewayResolveTargetRequestConfig["headers"];
+  if (config.headers) {
+    const decryptedSet = config.headers.set
+      ? decryptSecretHeaders(config.headers.set)
+      : undefined;
+    const flatSetEntries = decryptedSet
+      ? Object.entries(decryptedSet).map(
+          ([name, headerObj]) => [name, headerObj.value] as const,
+        )
+      : [];
+    const set =
+      flatSetEntries.length > 0
+        ? Object.fromEntries(flatSetEntries)
+        : undefined;
+    const remove =
+      config.headers.remove && config.headers.remove.length > 0
+        ? config.headers.remove
+        : undefined;
+    if (set || remove) {
+      wireHeaders = {
+        ...(set ? { set } : {}),
+        ...(remove ? { remove } : {}),
+      };
+    }
+  }
+  const wire: GatewayResolveTargetRequestConfig = {
+    ...(config.overrideParams
+      ? { override_params: config.overrideParams }
+      : {}),
+    ...(config.dropParams ? { drop_params: config.dropParams } : {}),
+    ...(config.timeoutMs !== undefined ? { timeout_ms: config.timeoutMs } : {}),
+    ...(config.retries !== undefined && config.retries > 0
+      ? { retries: config.retries }
+      : {}),
+    ...(wireHeaders ? { headers: wireHeaders } : {}),
+  };
+  return Object.keys(wire).length > 0 ? wire : undefined;
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures

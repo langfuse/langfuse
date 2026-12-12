@@ -162,9 +162,11 @@ function ConnectedVirtualModelFormDialog({
           steps: state.virtualModel.steps.map((step) => ({
             strategy: step.strategy,
             targets: step.targets.map((target) => ({
+              ...(target.id ? { id: target.id } : {}),
               connectionId: target.connectionId,
               model: target.model,
               weight: target.weight,
+              ...(target.config ? { config: target.config } : {}),
             })),
           })),
         };

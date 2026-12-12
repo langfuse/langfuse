@@ -36,6 +36,10 @@ impl OpenAiEmbeddingsCapture {
         capture
     }
 
+    pub(super) fn accepts_model_parameter(&self, key: &str) -> bool {
+        self.mode == IngestionMode::Full && matches!(key, "dimensions" | "encoding_format")
+    }
+
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = matches!(ResponseBody::from_headers(headers), ResponseBody::Json(_))
             .then(EmbeddingsBody::default);

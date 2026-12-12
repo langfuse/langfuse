@@ -21,6 +21,7 @@ use crate::{
     correlation::RequestCorrelation,
     resolution::{
         ApiFormat, IngestionMode, MetadataValue, ProviderConnection, ResolvedRequestContext,
+        TargetRequestConfig,
     },
     telemetry, transport,
 };
@@ -61,6 +62,14 @@ enum ProtocolCapture {
     OpenAiDecisions(OpenAiDecisionsCapture),
     OpenAiEmbeddings(OpenAiEmbeddingsCapture),
     AnthropicMessages(AnthropicMessagesCapture),
+}
+
+pub(super) fn is_scalar_parameter_value(value: &Value) -> bool {
+    value.is_number()
+        || value.is_boolean()
+        || value
+            .as_str()
+            .is_some_and(|text| text.len() <= MAX_FACT_STRING)
 }
 
 impl ProtocolCapture {
@@ -117,6 +126,16 @@ impl ProtocolCapture {
             Self::OpenAiDecisions(capture) => &mut capture.facts,
             Self::OpenAiEmbeddings(capture) => &mut capture.facts,
             Self::AnthropicMessages(capture) => &mut capture.facts,
+        }
+    }
+
+    fn accepts_model_parameter(&self, key: &str, value: &Value) -> bool {
+        match self {
+            Self::OpenAiResponses(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiChatCompletions(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiDecisions(_) => false,
+            Self::OpenAiEmbeddings(capture) => capture.accepts_model_parameter(key),
+            Self::AnthropicMessages(capture) => capture.accepts_model_parameter(key, value),
         }
     }
 
@@ -271,6 +290,9 @@ enum BodyParseState {
 pub(crate) struct ExecutionCapture {
     span: tracing::Span,
     protocol: Option<ProtocolCapture>,
+    /// Lazy snapshot of caller `model_parameters`, taken before the first
+    /// per-target parameter override so later fallback attempts start clean.
+    base_model_parameters: Option<Map<String, Value>>,
     started: Instant,
     start_time_unix_ms: u128,
     first_byte_ms: Option<u128>,
@@ -301,6 +323,7 @@ impl ExecutionCapture {
         Self {
             span: tracing::Span::current(),
             protocol: None,
+            base_model_parameters: None,
             started: Instant::now(),
             start_time_unix_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -384,6 +407,7 @@ impl ExecutionCapture {
         Self {
             span,
             protocol: Some(protocol),
+            base_model_parameters: None,
             started,
             start_time_unix_ms,
             first_byte_ms: None,
@@ -507,6 +531,34 @@ impl ExecutionCapture {
         }
     }
 
+    /// Synchronizes captured `model_parameters` with a target's parameter edits
+    /// so telemetry and spend-limit tier matching (e.g. `service_tier`, `speed`)
+    /// reflect what was actually sent on this attempt without leaking across
+    /// fallback targets.
+    pub(crate) fn apply_target_params(&mut self, config: Option<&TargetRequestConfig>) {
+        let has_edits = config.is_some_and(TargetRequestConfig::has_param_edits);
+        if !has_edits && self.base_model_parameters.is_none() {
+            return;
+        }
+        let Some(protocol) = &mut self.protocol else {
+            return;
+        };
+        let base = self
+            .base_model_parameters
+            .get_or_insert_with(|| protocol.facts().model_parameters.clone());
+        let mut effective = base.clone();
+        if let Some(config) = config
+            && has_edits
+        {
+            crate::providers::request_params::apply_param_edits_to_map(
+                &mut effective,
+                config,
+                |key, value| protocol.accepts_model_parameter(key, value),
+            );
+        }
+        protocol.facts_mut().model_parameters = effective;
+    }
+
     pub(crate) fn generation_ids(&self) -> Option<crate::correlation::GenerationIds> {
         self.delivery
             .as_ref()
@@ -538,12 +590,11 @@ impl ExecutionCapture {
         http_status: Option<u16>,
         headers: Option<&HeaderMap>,
     ) {
-        // An intermediate attempt abandoned on timeout or transport error before
-        // headers may have started billable upstream processing; record an
-        // explicit uncharged reason before switching spend accounting to the
-        // next candidate.
-        if http_status.is_none()
-            && let Some(spend_limits) = &self.spend_limits
+        // An intermediate attempt abandoned on timeout or transport error may
+        // have started billable upstream processing; record an explicit
+        // uncharged reason before switching spend accounting to the next candidate.
+        if let Some(spend_limits) = &self.spend_limits
+            && http_status.is_none()
         {
             let reason = if outcome == RelayOutcome::Timeout {
                 "attempt_timeout"
@@ -926,7 +977,7 @@ impl RawRequest {
 }
 
 /// Only the delay-seconds form; an HTTP-date would make the value depend on clock skew.
-fn retry_after_ms(headers: &HeaderMap) -> Option<u64> {
+pub(crate) fn retry_after_ms(headers: &HeaderMap) -> Option<u64> {
     headers
         .get(header::RETRY_AFTER)?
         .to_str()

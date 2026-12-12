@@ -27,7 +27,10 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { GatewayVirtualModelStepStrategySchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  GatewayVirtualModelStepStrategySchema,
+  GatewayVirtualModelStoredConfigSchema,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
 
@@ -392,21 +395,41 @@ const GatewayResolveVirtualModelSchema = z
   })
   .strict();
 
+const GatewayResolveTargetRequestConfigSchema = z
+  .object({
+    override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
+    drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
+    timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
+    retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
+    headers: z
+      .object({
+        set: z.record(z.string(), z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type GatewayResolveTargetRequestConfig = z.infer<
+  typeof GatewayResolveTargetRequestConfigSchema
+>;
+
+const GatewayResolveTargetSchema = z
+  .object({
+    connection: GatewayResolveConnectionSchema,
+    pricing: GatewayResolvePricingSchema,
+    weight: z.number().int().min(1),
+    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
+  })
+  .strict();
+
 const GatewayResolveStepsSchema = z
   .array(
     z
       .object({
         strategy: GatewayVirtualModelStepStrategySchema,
         targets: z
-          .array(
-            z
-              .object({
-                connection: GatewayResolveConnectionSchema,
-                pricing: GatewayResolvePricingSchema,
-                weight: z.number().int().min(1),
-              })
-              .strict(),
-          )
+          .array(GatewayResolveTargetSchema)
           .min(1)
           .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
       })
@@ -479,7 +502,8 @@ const GatewayResolveResponseV2Schema = z
     version: z.literal(2),
     ...gatewayResolveResponseBaseFields,
     // Unified ordered routing steps for both direct (1 step, 1 target) and
-    // virtual model (`route:<slug>`) requests.
+    // virtual model (`route:<slug>`) requests, with optional per-target
+    // `request_config` ignored by older gateway pods.
     steps: GatewayResolveStepsSchema,
     // Present only for virtual model (`route:<slug>`) requests.
     virtual_model: GatewayResolveVirtualModelSchema.optional(),

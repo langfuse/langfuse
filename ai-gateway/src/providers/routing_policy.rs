@@ -19,17 +19,17 @@ struct WeightedRouter;
 
 impl StepRouter for WeightedRouter {
     fn pick_target(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Option<usize> {
-        match weights.len() {
-            0 => None,
-            1 => Some(0),
-            _ => {
-                let seed = format!(
-                    "{}:{}:{}",
-                    ctx.virtual_model_id, ctx.step_index, ctx.routing_key
-                );
-                Some(pick_weighted_start(weights, normalized_hash(&seed)))
-            }
+        if weights.iter().all(|&weight| weight == 0) {
+            return None;
         }
+        if weights.len() == 1 {
+            return Some(0);
+        }
+        let seed = format!(
+            "{}:{}:{}",
+            ctx.virtual_model_id, ctx.step_index, ctx.routing_key
+        );
+        Some(pick_weighted_start(weights, normalized_hash(&seed)))
     }
 }
 
@@ -50,21 +50,31 @@ pub(crate) fn routing_key(
         .unwrap_or_else(|| fallback_seed.to_owned())
 }
 
-/// Picks the single target index to try for a routing step using that step's
-/// configured [`StepRouter`]. If that target fails, execution advances directly
-/// to the next fallback step rather than retrying sibling targets in the same step.
+/// Picks the single target index to try for a routing step using the provided
+/// effective `weights` (zero-weight entries are excluded).
+pub(crate) fn pick_step_target_from_weights(
+    plan: &RoutingPlan,
+    step_index: usize,
+    routing_key: &str,
+    strategy: RoutingStrategy,
+    weights: &[u32],
+) -> Option<usize> {
+    let ctx = StepRoutingContext {
+        virtual_model_id: &plan.virtual_model.id,
+        step_index,
+        routing_key,
+    };
+    router_for(strategy).pick_target(&ctx, weights)
+}
+
+#[cfg(test)]
 pub(crate) fn pick_step_target(
     plan: &RoutingPlan,
     step_index: usize,
     routing_key: &str,
 ) -> Option<usize> {
     let (strategy, weights) = plan.step_strategy_and_weights(step_index)?;
-    let ctx = StepRoutingContext {
-        virtual_model_id: &plan.virtual_model.id,
-        step_index,
-        routing_key,
-    };
-    router_for(strategy).pick_target(&ctx, &weights)
+    pick_step_target_from_weights(plan, step_index, routing_key, strategy, &weights)
 }
 
 /// Whether an upstream HTTP response status should trigger fallback to the next
@@ -81,6 +91,18 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
+/// Whether an upstream HTTP response status is transient and worth retrying on
+/// the same target (`408`, `429`, `5xx`). Non-transient fallback codes such as
+/// `401`/`402`/`403` skip same-target retries and immediately advance to the
+/// next step.
+pub(crate) fn should_retry_same_target_status(status: StatusCode) -> bool {
+    status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+        )
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "step weights are small integers so u64 to f64 is exact"
@@ -91,14 +113,19 @@ fn pick_weighted_start(weights: &[u32], sample: f64) -> usize {
         return 0;
     }
     let mut cumulative = 0u64;
+    let mut last_nonzero = 0usize;
     let total = total_weight as f64;
     for (index, &weight) in weights.iter().enumerate() {
+        if weight == 0 {
+            continue;
+        }
+        last_nonzero = index;
         cumulative = cumulative.saturating_add(u64::from(weight));
         if sample < (cumulative as f64) / total {
             return index;
         }
     }
-    weights.len().saturating_sub(1)
+    last_nonzero
 }
 
 /// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),

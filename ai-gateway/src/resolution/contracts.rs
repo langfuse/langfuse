@@ -546,12 +546,45 @@ pub(crate) struct VirtualModelInfo {
     pub slug: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetHeaderConfig {
+    #[serde(default)]
+    pub set: BTreeMap<String, SecretString>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetRequestConfig {
+    #[serde(default)]
+    pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub drop_params: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: Option<u8>,
+    #[serde(default)]
+    pub headers: Option<TargetHeaderConfig>,
+}
+
+impl TargetRequestConfig {
+    pub(crate) fn has_param_edits(&self) -> bool {
+        self.override_params
+            .as_ref()
+            .is_some_and(|map| !map.is_empty())
+            || !self.drop_params.is_empty()
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct RoutingTarget {
     pub connection: ProviderConnection,
     #[serde(default)]
     pub pricing: Option<ModelPricing>,
     pub weight: u32,
+    #[serde(default)]
+    pub request_config: Option<TargetRequestConfig>,
 }
 
 #[derive(Deserialize)]
@@ -627,15 +660,6 @@ impl RoutingPlan {
                 .fallback_steps
                 .iter()
                 .any(|step| step.targets.len() > 1)
-    }
-
-    pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
-        if step_index == 0 {
-            return true;
-        }
-        self.fallback_steps
-            .get(step_index - 1..)
-            .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()))
     }
 
     pub(crate) fn step_strategy_and_weights(
@@ -961,6 +985,17 @@ pub(super) fn decode(
             if !valid_provider_connection(&primary.connection, expected_format) {
                 return Err(ResolutionError::InvalidResponse);
             }
+            // Keep the primary-only hard failure so a misconfigured fallback
+            // connection never breaks requests while the primary is healthy.
+            let steps: Vec<RoutingStep> = steps
+                .into_iter()
+                .filter_map(|mut step| {
+                    step.targets.retain(|target| {
+                        valid_provider_connection(&target.connection, expected_format)
+                    });
+                    (!step.targets.is_empty()).then_some(step)
+                })
+                .collect();
             if let Some(virtual_model) = wire.virtual_model {
                 let plan = RoutingPlan::from_wire(virtual_model, steps)
                     .ok_or(ResolutionError::InvalidResponse)?;

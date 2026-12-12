@@ -1623,6 +1623,61 @@ describe("GatewayResolveService", () => {
       expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
         "openai/text-embedding-3-small",
       );
+      expect("request_config" in (v2.steps[0]?.targets[0] ?? {})).toBe(false);
+    }
+
+    const v2WithConfig = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context: {
+          ...context,
+          virtualModelRoute: {
+            ...context.virtualModelRoute!,
+            steps: [
+              {
+                strategy: "weighted",
+                targets: [
+                  {
+                    ...context.virtualModelRoute!.steps[0]!.targets[0]!,
+                    requestConfig: {
+                      overrideParams: { dimensions: 512 },
+                      timeoutMs: 15_000,
+                      retries: 1,
+                      headers: {
+                        set: {
+                          "x-region": { secret: false, value: "eu" },
+                          "x-secret-tag": {
+                            secret: true,
+                            value: realEncrypt("resolved-secret"),
+                          },
+                        },
+                        remove: ["anthropic-beta"],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2WithConfig.version).toBe(2);
+    if (v2WithConfig.version === 2) {
+      expect(v2WithConfig.steps[0]?.targets[0]?.request_config).toEqual({
+        override_params: { dimensions: 512 },
+        timeout_ms: 15_000,
+        retries: 1,
+        headers: {
+          set: {
+            "x-region": "eu",
+            "x-secret-tag": "resolved-secret",
+          },
+          remove: ["anthropic-beta"],
+        },
+      });
     }
   });
 });

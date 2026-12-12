@@ -11,6 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use axum::{
@@ -19,6 +20,7 @@ use axum::{
 };
 use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
@@ -26,20 +28,26 @@ use tokio::time::Instant;
 use super::{
     DestinationClients, ForwardError, ForwardRequest, InFlight, ProviderError, ProviderTransport,
     RequestBody, Route, StreamOptions, apply_connection_auth, chat_completions,
-    extra_connection_headers, finish_forward_response, routing_policy, spawn_detached,
+    extra_connection_headers, finish_forward_response, request_params, routing_policy,
+    spawn_detached,
 };
 use crate::{
-    capture::RelayOutcome,
+    capture::{self, RelayOutcome},
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext},
+    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig},
     transport,
 };
 
 /// Same per-member parse budget `capture` uses so adversarial JSON in
 /// `client_metadata` cannot allocate unbounded `Value` trees outside admission.
 const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
+/// Base backoff for the first same-target retry (`250ms`, `500ms`, `1000ms`).
+const RETRY_BASE_DELAY_MS: u64 = 250;
+/// Short cap for both exponential backoff and `Retry-After` waits so retries do
+/// not stall failover indefinitely.
+const MAX_RETRY_DELAY_MS: u64 = 5_000;
 
 #[derive(Clone, Copy)]
 enum CandidateTarget {
@@ -56,7 +64,7 @@ struct AttemptMeta {
 }
 
 type SendResult =
-    Result<((reqwest::Response, InFlight), AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
+    Result<(reqwest::Response, InFlight, AttemptMeta), (ForwardError, Box<AttemptMeta>)>;
 
 pub(super) async fn forward(
     transport: &ProviderTransport,
@@ -82,19 +90,7 @@ pub(super) async fn forward(
     let api_format = route.api_format();
     // For single-target direct calls, validate destination and extra headers once
     // before recording a generation and reuse the resolved values on send.
-    let pre_resolved_direct = if context.routing_plan().is_none() {
-        let (client, url) = transport
-            .destinations
-            .resolve(route, context.connection())?;
-        let extra_headers = extra_connection_headers(context.connection())?;
-        Some(PreparedDestination {
-            client: client.clone(),
-            url,
-            extra_headers,
-        })
-    } else {
-        None
-    };
+    let pre_resolved_direct = pre_resolve_direct(transport, route, &context)?;
     let redactions = std::mem::take(&mut permit.redactions);
     let (mut capture, reservation) = transport
         .start_capture(
@@ -120,7 +116,7 @@ pub(super) async fn forward(
     )
     .await?;
     // Capture the caller's body shape, then slice around `model` once for upstream delivery.
-    let (body_prefix, body_suffix) = split_upstream_body(
+    let (body_prefix, body_suffix, base_body) = split_upstream_body(
         route,
         body,
         model_range,
@@ -133,8 +129,10 @@ pub(super) async fn forward(
 
     let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
+        cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
+        base_body,
         body_prefix,
         body_suffix,
         streaming,
@@ -164,6 +162,25 @@ pub(super) async fn forward(
     .await
 }
 
+fn pre_resolve_direct(
+    transport: &ProviderTransport,
+    route: Route,
+    context: &ResolvedRequestContext,
+) -> Result<Option<PreparedDestination>, ProviderError> {
+    if context.routing_plan().is_some() {
+        return Ok(None);
+    }
+    let (client, url) = transport
+        .destinations
+        .resolve(route, context.connection())?;
+    let extra_headers = extra_connection_headers(context.connection())?;
+    Ok(Some(PreparedDestination {
+        client: client.clone(),
+        url,
+        extra_headers,
+    }))
+}
+
 async fn dispatch_attempts(
     execution: InFlight,
     attempts: ForwardAttempts,
@@ -180,67 +197,24 @@ async fn dispatch_attempts(
         send_attempts_detached(execution, attempts, observation.clone(), started).await
     };
     match sent {
-        Ok((result, meta)) => {
+        Ok((response, execution, meta)) => {
             record_attempt_meta(meta, correlation);
-            Ok(result)
+            Ok((response, execution))
         }
         Err((error, meta)) => {
             record_attempt_meta(*meta, correlation);
-            Err(error.into())
+            Err(error)
         }
     }
 }
 
-/// Lazy per-step candidate cursor: picks one target per step when execution
-/// enters that step, and on failure advances directly to the next fallback step.
-enum CandidateCursor {
-    Direct {
-        done: bool,
-    },
-    Routed {
-        routing_key: String,
-        next_step_index: usize,
-    },
-}
-
-impl CandidateCursor {
-    fn next_candidate(
-        &mut self,
-        context: &ResolvedRequestContext,
-    ) -> Option<(CandidateTarget, bool)> {
-        match self {
-            Self::Direct { done } => {
-                if *done {
-                    return None;
-                }
-                *done = true;
-                Some((CandidateTarget::Direct, true))
-            }
-            Self::Routed {
-                routing_key,
-                next_step_index,
-            } => {
-                let plan = context.routing_plan()?;
-                while *next_step_index < plan.step_count() {
-                    let step_index = *next_step_index;
-                    *next_step_index += 1;
-                    if let Some(target_index) =
-                        routing_policy::pick_step_target(plan, step_index, routing_key)
-                    {
-                        let has_more = plan.has_non_empty_step_from(*next_step_index);
-                        return Some((
-                            CandidateTarget::Routed {
-                                step_index,
-                                target_index,
-                            },
-                            !has_more,
-                        ));
-                    }
-                }
-                None
-            }
-        }
-    }
+/// Pre-filtered ordered candidates for a request (1 for direct, up to 5 steps
+/// for virtual models). Policy-violating targets are excluded before weighted
+/// selection so compliant siblings serve restricted keys and `is_last_candidate`
+/// is exact even when a later fallback step is filtered out.
+struct CandidatePlan {
+    targets: Vec<CandidateTarget>,
+    last_policy_error: Option<crate::resolution::ResolutionError>,
 }
 
 async fn prepare_candidates(
@@ -249,11 +223,14 @@ async fn prepare_candidates(
     route: Route,
     headers: &HeaderMap,
     body: &Bytes,
-    capture: &crate::capture::ExecutionCapture,
+    capture: &capture::ExecutionCapture,
     correlation_id: &str,
-) -> Result<CandidateCursor, ProviderError> {
+) -> Result<CandidatePlan, ProviderError> {
     let Some(plan) = context.routing_plan() else {
-        return Ok(CandidateCursor::Direct { done: false });
+        return Ok(CandidatePlan {
+            targets: vec![CandidateTarget::Direct],
+            last_policy_error: None,
+        });
     };
     let needs_weighted_key = plan.has_weighted_step();
     let routing_key = if needs_weighted_key {
@@ -286,24 +263,72 @@ async fn prepare_candidates(
     } else {
         String::new()
     };
-    Ok(CandidateCursor::Routed {
-        routing_key,
-        next_step_index: 0,
+
+    let limits = context.request_limits();
+    let mut targets = Vec::with_capacity(plan.step_count());
+    let mut last_policy_error = None;
+    for step_index in 0..plan.step_count() {
+        let Some((strategy, raw_weights)) = plan.step_strategy_and_weights(step_index) else {
+            continue;
+        };
+        let filtered_weights: Vec<u32> = raw_weights
+            .into_iter()
+            .enumerate()
+            .map(|(target_index, weight)| {
+                let request_config = plan
+                    .target(step_index, target_index)
+                    .and_then(|target| target.request_config.as_ref());
+                match check_target_policy_limits(route, limits, request_config) {
+                    Ok(()) => weight,
+                    Err(error) => {
+                        last_policy_error = Some(error);
+                        0
+                    }
+                }
+            })
+            .collect();
+        if let Some(target_index) = routing_policy::pick_step_target_from_weights(
+            plan,
+            step_index,
+            &routing_key,
+            strategy,
+            &filtered_weights,
+        ) {
+            targets.push(CandidateTarget::Routed {
+                step_index,
+                target_index,
+            });
+        }
+    }
+
+    Ok(CandidatePlan {
+        targets,
+        last_policy_error,
     })
 }
 
 fn resolve_candidate(
     context: &ResolvedRequestContext,
     candidate: CandidateTarget,
-) -> Option<(&ProviderConnection, Option<&ModelPricing>)> {
+) -> Option<(
+    &ProviderConnection,
+    Option<&ModelPricing>,
+    Option<&TargetRequestConfig>,
+)> {
     match candidate {
-        CandidateTarget::Direct => Some((context.connection(), context.pricing())),
+        CandidateTarget::Direct => Some((context.connection(), context.pricing(), None)),
         CandidateTarget::Routed {
             step_index,
             target_index,
         } => context
             .routing_target(step_index, target_index)
-            .map(|target| (&target.connection, target.pricing.as_ref())),
+            .map(|target| {
+                (
+                    &target.connection,
+                    target.pricing.as_ref(),
+                    target.request_config.as_ref(),
+                )
+            }),
     }
 }
 
@@ -342,24 +367,64 @@ struct PreparedDestination {
 }
 
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
-/// JSON member so every attempt streams `[prefix, model, suffix]` without
-/// copying the body and signs `SigV4` payloads right before each send.
+/// JSON member (plus `base_body`, sharing the same underlying `Bytes` buffer) so
+/// targets without parameter edits stream `[prefix, model, suffix]` zero-copy and
+/// targets with edits emit zero-copy `Bytes::slice` chunks for untouched large fields.
 struct ForwardAttempts {
     destinations: DestinationClients,
+    cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
+    base_body: Bytes,
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
-    candidates: CandidateCursor,
+    candidates: CandidatePlan,
     pre_resolved_direct: Option<PreparedDestination>,
 }
 
 impl ForwardAttempts {
+    /// Computes zero-copy chunked parameter edits once per candidate on the CPU
+    /// pool when `request_config` has parameter edits, so large bodies stay off
+    /// async workers, untouched members (`messages`, `input`) stay zero-copy
+    /// (~1x memory), and same-target retries reuse the result.
+    async fn prepare_edited_body(
+        &self,
+        context: &ResolvedRequestContext,
+        connection: &ProviderConnection,
+        request_config: Option<&TargetRequestConfig>,
+    ) -> Result<Option<request_params::EditedBody>, ProviderError> {
+        if !route_supports_param_edits(self.route) {
+            return Ok(None);
+        }
+        let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
+            return Ok(None);
+        };
+        let base_body = self.base_body.clone();
+        let body_len = base_body.len();
+        let provider_model = connection.provider_model().to_owned();
+        let owned_config = config.clone();
+        let edited = self
+            .cpu
+            .run(
+                CpuJob::ParseRequest,
+                CpuClass::for_context(context),
+                body_len,
+                move || {
+                    request_params::apply_param_edits(&base_body, &provider_model, &owned_config)
+                },
+            )
+            .await
+            .ok_or(ProviderError::Configuration)??;
+        Ok(Some(edited))
+    }
+
     fn build_request(
         &mut self,
         connection: &ProviderConnection,
-        is_last: bool,
+        request_config: Option<&TargetRequestConfig>,
+        edited_body: Option<&request_params::EditedBody>,
+        consume_base_headers: bool,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
         let (client, url, extra_headers) = if let Some(prepared) = self.pre_resolved_direct.take() {
             (prepared.client, prepared.url, prepared.extra_headers)
@@ -368,6 +433,44 @@ impl ForwardAttempts {
             let extra_headers = extra_connection_headers(connection)?;
             (client.clone(), url, extra_headers)
         };
+
+        let mut upstream_headers = if consume_base_headers {
+            std::mem::take(&mut self.base_headers)
+        } else {
+            self.base_headers.clone()
+        };
+        for (name, value) in extra_headers {
+            upstream_headers.insert(name, value);
+        }
+        if let Some(header_config) = request_config.and_then(|config| config.headers.as_ref()) {
+            apply_target_header_overrides(&mut upstream_headers, header_config)?;
+        }
+        upstream_headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+
+        if let Some(mutated) = edited_body {
+            upstream_headers.insert(
+                header::CONTENT_LENGTH,
+                HeaderValue::from(mutated.content_length),
+            );
+            let slices: Vec<&[u8]> = mutated.chunks.iter().map(Bytes::as_ref).collect();
+            apply_connection_auth(&mut upstream_headers, &url, &slices, connection)?;
+            let stream = futures_util::stream::iter(
+                mutated
+                    .chunks
+                    .clone()
+                    .into_iter()
+                    .map(Ok::<Bytes, std::io::Error>),
+            );
+            return Ok(client
+                .post(url)
+                .with_extension(DisableOtelPropagation)
+                .headers(upstream_headers)
+                .body(reqwest::Body::wrap_stream(stream)));
+        }
+
         let model_bytes = Bytes::from(
             serde_json::to_vec(connection.provider_model())
                 .map_err(|_| ProviderError::Configuration)?,
@@ -378,20 +481,7 @@ impl ForwardAttempts {
             .checked_add(model_bytes.len())
             .and_then(|len| len.checked_add(self.body_suffix.len()))
             .ok_or(ProviderError::Configuration)?;
-
-        let mut upstream_headers = if is_last {
-            std::mem::take(&mut self.base_headers)
-        } else {
-            self.base_headers.clone()
-        };
-        upstream_headers.insert(
-            header::ACCEPT_ENCODING,
-            HeaderValue::from_static("identity"),
-        );
         upstream_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_length));
-        for (name, value) in extra_headers {
-            upstream_headers.insert(name, value);
-        }
         apply_connection_auth(
             &mut upstream_headers,
             &url,
@@ -415,6 +505,33 @@ impl ForwardAttempts {
     }
 }
 
+fn apply_target_header_overrides(
+    headers: &mut HeaderMap,
+    config: &crate::resolution::TargetHeaderConfig,
+) -> Result<(), ProviderError> {
+    for name in &config.remove {
+        let parsed =
+            HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
+        headers.remove(&parsed);
+    }
+    for (name, value) in &config.set {
+        let parsed_name =
+            HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
+        let mut parsed_value = HeaderValue::from_str(value.expose_secret())
+            .map_err(|_| ProviderError::Configuration)?;
+        parsed_value.set_sensitive(true);
+        headers.insert(parsed_name, parsed_value);
+    }
+    Ok(())
+}
+
+enum AttemptOutcome {
+    Done(reqwest::Response),
+    RetrySameTarget { delay: Duration },
+    NextCandidate,
+    Fatal(ProviderError),
+}
+
 async fn send_attempts(
     mut execution: InFlight,
     mut attempts: ForwardAttempts,
@@ -425,92 +542,301 @@ async fn send_attempts(
     let mut last_prepare_error: Option<ProviderError> = None;
     let mut last_upstream: Option<UpstreamTarget> = None;
     let mut attempt_index = 0usize;
-    while let Some((candidate, is_last)) = attempts.candidates.next_candidate(&execution.context) {
-        let index = attempt_index;
-        attempt_index += 1;
-        // Never start a fresh fallback call after the caller hung up; an attempt
-        // already in flight still finishes via `Handoff` for spend billing.
-        if index > 0
-            && disconnected
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Acquire))
-        {
-            execution.capture.record_client_disconnect();
-            let meta = current_attempt_meta(last_upstream, &execution);
-            execution.capture.finish(RelayOutcome::Cancelled);
-            return Err((ProviderError::Transport, Box::new(meta)));
-        }
+    let candidate_targets = std::mem::take(&mut attempts.candidates.targets);
+    let last_policy_error = attempts.candidates.last_policy_error.take();
+    let candidate_count = candidate_targets.len();
 
-        let Some((connection, pricing)) = resolve_candidate(&execution.context, candidate) else {
+    for (candidate_index, candidate) in candidate_targets.into_iter().enumerate() {
+        let is_last_candidate = candidate_index + 1 == candidate_count;
+        let Some((connection, _, request_config)) =
+            resolve_candidate(&execution.context, candidate)
+        else {
             continue;
         };
-        let upstream = match attempts.build_request(connection, is_last) {
-            Ok(upstream) => upstream,
+        let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
+        let edited_body = match attempts
+            .prepare_edited_body(&execution.context, connection, request_config)
+            .await
+        {
+            Ok(body) => body,
             Err(error) => {
                 last_prepare_error = Some(error);
-                if !is_last {
-                    continue;
-                }
-                return Err((
-                    error,
-                    Box::new(current_attempt_meta(last_upstream, &execution)),
-                ));
+                continue;
             }
         };
-        match candidate {
-            CandidateTarget::Direct => {
-                execution
-                    .capture
-                    .set_provider_model(connection.provider_model());
-            }
-            CandidateTarget::Routed { .. } => {
-                execution.capture.begin_attempt(connection, index + 1);
-                execution
-                    .capture
-                    .update_spend_target(connection.provider(), pricing);
-            }
-        }
-        last_upstream = Some(UpstreamTarget::for_connection(
-            connection,
-            Some(connection.provider_model().to_owned()),
-        ));
 
-        let attempt_deadline = attempt_headers_deadline(&attempts, &execution);
-        match send_one_attempt(upstream, attempt_deadline).await {
-            Ok(response) => {
-                if !is_last && routing_policy::should_fallback_status(response.status()) {
-                    execution.capture.emit_failed_attempt(
-                        RelayOutcome::Eof,
-                        Some(response.status().as_u16()),
-                        Some(response.headers()),
-                    );
-                    continue;
-                }
-                observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+        for retry_index in 0..=max_retries {
+            let index = attempt_index;
+            attempt_index += 1;
+            let has_next_retry = retry_index < max_retries;
+
+            // Never start a fresh retry/fallback call after the caller hung up;
+            // an attempt already in flight still finishes via `Handoff` for spend billing.
+            if index > 0 && is_disconnected(disconnected.as_ref()) {
+                execution.capture.record_client_disconnect();
                 let meta = current_attempt_meta(last_upstream, &execution);
-                return Ok(((response, execution), meta));
+                execution.capture.finish(RelayOutcome::Cancelled);
+                return Err((
+                    ForwardError::Provider(ProviderError::Transport),
+                    Box::new(meta),
+                ));
             }
-            Err(error) => {
-                let outcome = if matches!(error, ProviderError::Timeout) {
-                    RelayOutcome::Timeout
-                } else {
-                    RelayOutcome::TransportError
-                };
-                if !is_last && Instant::now() < execution.permit.deadline {
-                    execution.capture.emit_failed_attempt(outcome, None, None);
-                    continue;
+
+            match execute_single_attempt(
+                &mut execution,
+                &mut attempts,
+                candidate,
+                edited_body.as_ref(),
+                index,
+                retry_index,
+                has_next_retry,
+                is_last_candidate,
+                disconnected.as_ref(),
+                &mut last_prepare_error,
+                &mut last_upstream,
+            )
+            .await
+            {
+                AttemptOutcome::Done(response) => {
+                    observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                    let meta = current_attempt_meta(last_upstream, &execution);
+                    return Ok((response, execution, meta));
                 }
-                observation.record_wait(Wait::ProviderHeaders, started.elapsed());
-                let meta = current_attempt_meta(last_upstream, &execution);
-                execution.capture.finish(outcome);
-                return Err((error, Box::new(meta)));
+                AttemptOutcome::RetrySameTarget { delay } => {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
+                }
+                AttemptOutcome::NextCandidate => break,
+                AttemptOutcome::Fatal(error) => {
+                    observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                    let meta = current_attempt_meta(last_upstream, &execution);
+                    return Err((ForwardError::Provider(error), Box::new(meta)));
+                }
             }
         }
     }
+    let meta = Box::new(current_attempt_meta(last_upstream, &execution));
+    if let Some(error) = last_policy_error
+        && last_prepare_error.is_none()
+    {
+        execution
+            .capture
+            .record_rejection(crate::http::resolution_rejection(&error));
+        execution.capture.finish(RelayOutcome::Eof);
+        return Err((ForwardError::PolicyLimit(error), meta));
+    }
     Err((
-        last_prepare_error.unwrap_or(ProviderError::Configuration),
-        Box::new(current_attempt_meta(last_upstream, &execution)),
+        ForwardError::Provider(last_prepare_error.unwrap_or(ProviderError::Configuration)),
+        meta,
     ))
+}
+
+/// Narrow-schema utility endpoints (`count_tokens`, `responses/compact`) reject
+/// extra generation parameters, so target body edits do not apply there.
+fn route_supports_param_edits(route: Route) -> bool {
+    !matches!(
+        route,
+        Route::AnthropicCountTokens | Route::OpenAiResponsesCompact
+    )
+}
+
+fn check_target_policy_limits(
+    route: Route,
+    limits: crate::resolution::RequestPolicyLimits,
+    request_config: Option<&TargetRequestConfig>,
+) -> Result<(), crate::resolution::ResolutionError> {
+    if !route_supports_param_edits(route) {
+        return Ok(());
+    }
+    let Some(config) = request_config else {
+        return Ok(());
+    };
+    let Some(overrides) = &config.override_params else {
+        return Ok(());
+    };
+    crate::policy_limits::check_override_params(route, limits, overrides, &config.drop_params)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "coordinates per-attempt preparation, capture update, TTFT gate, and fallback classification"
+)]
+async fn execute_single_attempt(
+    execution: &mut InFlight,
+    attempts: &mut ForwardAttempts,
+    candidate: CandidateTarget,
+    edited_body: Option<&request_params::EditedBody>,
+    attempt_index: usize,
+    retry_index: usize,
+    has_next_retry: bool,
+    is_last_candidate: bool,
+    disconnected: Option<&Arc<AtomicBool>>,
+    last_prepare_error: &mut Option<ProviderError>,
+    last_upstream: &mut Option<UpstreamTarget>,
+) -> AttemptOutcome {
+    let Some((connection, pricing, request_config)) =
+        resolve_candidate(&execution.context, candidate)
+    else {
+        return AttemptOutcome::NextCandidate;
+    };
+    let has_next_attempt = !is_last_candidate || has_next_retry;
+    let upstream =
+        match attempts.build_request(connection, request_config, edited_body, !has_next_attempt) {
+            Ok(upstream) => upstream,
+            Err(error) => {
+                *last_prepare_error = Some(error);
+                return if is_last_candidate {
+                    AttemptOutcome::Fatal(error)
+                } else {
+                    AttemptOutcome::NextCandidate
+                };
+            }
+        };
+    match candidate {
+        CandidateTarget::Direct => {
+            execution
+                .capture
+                .set_provider_model(connection.provider_model());
+        }
+        CandidateTarget::Routed { .. } => {
+            execution
+                .capture
+                .begin_attempt(connection, attempt_index + 1);
+            if retry_index == 0 {
+                execution
+                    .capture
+                    .update_spend_target(connection.provider(), pricing);
+                execution.capture.apply_target_params(
+                    route_supports_param_edits(attempts.route)
+                        .then_some(request_config)
+                        .flatten(),
+                );
+            }
+        }
+    }
+    *last_upstream = Some(UpstreamTarget::for_connection(
+        connection,
+        Some(connection.provider_model().to_owned()),
+    ));
+
+    let attempt_started = Instant::now();
+    let default_deadline = default_attempt_headers_deadline(attempts, execution, attempt_started);
+    let headers_deadline =
+        attempt_headers_deadline(default_deadline, request_config, attempt_started);
+
+    match send_one_attempt(upstream, headers_deadline).await {
+        Ok(response) => handle_attempt_response(
+            &mut execution.capture,
+            response,
+            retry_index,
+            has_next_retry,
+            is_last_candidate,
+            execution.permit.deadline,
+            disconnected,
+        ),
+        Err(error) => {
+            let outcome = if matches!(error, ProviderError::Timeout) {
+                RelayOutcome::Timeout
+            } else {
+                RelayOutcome::TransportError
+            };
+            // For non-streamed generations, `timeout_ms` caps the entire
+            // generation and the provider bills timed-out calls; skip same-target
+            // retries so a slow generation is not sent up to 4 times uncharged.
+            let can_retry_same_target = has_next_retry
+                && !(matches!(error, ProviderError::Timeout)
+                    && !attempts.streaming
+                    && attempts.route.captures_generation());
+            if let Some(next) = next_after_failure(
+                retry_index,
+                None,
+                can_retry_same_target,
+                is_last_candidate,
+                execution.permit.deadline,
+                disconnected,
+            ) {
+                execution.capture.emit_failed_attempt(outcome, None, None);
+                return next;
+            }
+            execution.capture.finish(outcome);
+            AttemptOutcome::Fatal(error)
+        }
+    }
+}
+
+fn handle_attempt_response(
+    execution_capture: &mut capture::ExecutionCapture,
+    response: reqwest::Response,
+    retry_index: usize,
+    has_next_retry: bool,
+    is_last_candidate: bool,
+    deadline: Instant,
+    disconnected: Option<&Arc<AtomicBool>>,
+) -> AttemptOutcome {
+    if routing_policy::should_fallback_status(response.status()) {
+        let can_retry_same_target =
+            has_next_retry && routing_policy::should_retry_same_target_status(response.status());
+        let retry_after_ms = can_retry_same_target
+            .then(|| capture::retry_after_ms(response.headers()))
+            .flatten();
+        if let Some(next) = next_after_failure(
+            retry_index,
+            retry_after_ms,
+            can_retry_same_target,
+            is_last_candidate,
+            deadline,
+            disconnected,
+        ) {
+            execution_capture.emit_failed_attempt(
+                RelayOutcome::Eof,
+                Some(response.status().as_u16()),
+                Some(response.headers()),
+            );
+            return next;
+        }
+    }
+
+    AttemptOutcome::Done(response)
+}
+
+fn is_disconnected(flag: Option<&Arc<AtomicBool>>) -> bool {
+    flag.is_some_and(|flag| flag.load(Ordering::Acquire))
+}
+
+fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Duration {
+    let shift = u32::try_from(retry_index).unwrap_or(u32::MAX).min(10);
+    let backoff_ms = RETRY_BASE_DELAY_MS.saturating_mul(1u64 << shift);
+    let delay_ms = retry_after_ms.unwrap_or(backoff_ms).min(MAX_RETRY_DELAY_MS);
+    Duration::from_millis(delay_ms)
+}
+
+/// Decides whether another retry or fallback step can actually run before
+/// dropping the current response or error. Returning `None` keeps the final
+/// upstream response (or finishes capture with the real transport/timeout
+/// error) instead of falling through to `ProviderError::Configuration`.
+fn next_after_failure(
+    retry_index: usize,
+    retry_after_ms: Option<u64>,
+    has_next_retry: bool,
+    is_last_candidate: bool,
+    deadline: Instant,
+    disconnected: Option<&Arc<AtomicBool>>,
+) -> Option<AttemptOutcome> {
+    if is_disconnected(disconnected) {
+        return None;
+    }
+    let now = Instant::now();
+    if has_next_retry {
+        let delay = compute_retry_delay(retry_index, retry_after_ms);
+        if now.checked_add(delay).is_some_and(|wake| wake < deadline) {
+            return Some(AttemptOutcome::RetrySameTarget { delay });
+        }
+    }
+    if !is_last_candidate && now < deadline {
+        return Some(AttemptOutcome::NextCandidate);
+    }
+    None
 }
 
 fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) -> AttemptMeta {
@@ -523,15 +849,33 @@ fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) 
 /// A stream, or a call that does not generate, that goes quiet before its
 /// headers is stalled. A non-streamed generation sends nothing until the whole
 /// response is generated, so it uses the remaining `permit.deadline`.
-fn attempt_headers_deadline(attempts: &ForwardAttempts, execution: &InFlight) -> Instant {
+fn default_attempt_headers_deadline(
+    attempts: &ForwardAttempts,
+    execution: &InFlight,
+    attempt_started: Instant,
+) -> Instant {
     if attempts.streaming || !attempts.route.captures_generation() {
         execution
             .permit
             .deadline
-            .min(Instant::now() + execution.stall_timeout)
+            .min(attempt_started + execution.stall_timeout)
     } else {
         execution.permit.deadline
     }
+}
+
+/// Target `timeout_ms` can only tighten the attempt deadline below the
+/// gateway's already-configured `stall_timeout` / `max_execution_time`.
+fn attempt_headers_deadline(
+    default_deadline: Instant,
+    request_config: Option<&TargetRequestConfig>,
+    attempt_started: Instant,
+) -> Instant {
+    request_config
+        .and_then(|config| config.timeout_ms)
+        .map_or(default_deadline, |timeout_ms| {
+            default_deadline.min(attempt_started + Duration::from_millis(timeout_ms))
+        })
 }
 
 async fn send_one_attempt(
@@ -562,21 +906,20 @@ async fn send_attempts_detached(
     observation: RequestObservation,
     started: Instant,
 ) -> SendResult {
-    let (response, execution, meta) = spawn_detached(
+    spawn_detached(
         |disconnected| async move {
-            let ((response, execution), meta) = send_attempts(
+            send_attempts(
                 execution,
                 attempts,
                 &observation,
                 started,
                 Some(disconnected),
             )
-            .await?;
-            Ok((response, execution, meta))
+            .await
         },
         || {
             (
-                ProviderError::Transport,
+                ForwardError::Provider(ProviderError::Transport),
                 Box::new(AttemptMeta {
                     upstream: None,
                     generation_ids: None,
@@ -584,13 +927,12 @@ async fn send_attempts_detached(
             )
         },
     )
-    .await?;
-    Ok(((response, execution), meta))
+    .await
 }
 
 /// Applies `stream_options` and guardrail `redactions` once and returns zero-copy
-/// `(prefix, suffix)` slices bracketing the `model` JSON member. When no edits
-/// apply, slices directly into `body` with zero allocation.
+/// `(prefix, suffix, full)` slices sharing the same `Bytes` allocation. When no
+/// edits apply, slices directly into `body` with zero allocation.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "ownership releases the caller body when edits produce a single spliced buffer"
@@ -602,7 +944,7 @@ pub(super) fn split_upstream_body(
     streaming: bool,
     stream_options: &StreamOptions,
     redactions: Vec<crate::guardrails::redact::BodyEdit>,
-) -> Result<(Bytes, Bytes), ProviderError> {
+) -> Result<(Bytes, Bytes, Bytes), ProviderError> {
     if model_range.start > model_range.end || model_range.end > body.len() {
         return Err(ProviderError::Configuration);
     }
@@ -612,12 +954,11 @@ pub(super) fn split_upstream_body(
     if extra.is_none() && redactions.is_empty() {
         let prefix = body.slice(..model_range.start);
         let suffix = body.slice(model_range.end..);
-        return Ok((prefix, suffix));
+        return Ok((prefix, suffix, body));
     }
 
     let mut edits: Vec<(Range<usize>, &[u8])> =
-        Vec::with_capacity(1 + usize::from(extra.is_some()) + redactions.len());
-    edits.push((model_range.clone(), &[]));
+        Vec::with_capacity(usize::from(extra.is_some()) + redactions.len());
     if let Some((range, replacement)) = &extra {
         edits.push((range.clone(), replacement.as_slice()));
     }
@@ -627,13 +968,21 @@ pub(super) fn split_upstream_body(
             .map(|edit| (edit.range.clone(), edit.replacement.as_slice())),
     );
 
-    let mut split_offset = model_range.start;
+    let mut model_start = model_range.start;
+    let mut model_end = model_range.end;
     for (range, replacement) in &edits {
-        if range.end <= model_range.start && *range != model_range {
-            split_offset = split_offset
+        if range.end <= model_range.start {
+            model_start = model_start
                 .checked_add(replacement.len())
                 .and_then(|value| value.checked_sub(range.len()))
                 .ok_or(ProviderError::Configuration)?;
+            model_end = model_end
+                .checked_add(replacement.len())
+                .and_then(|value| value.checked_sub(range.len()))
+                .ok_or(ProviderError::Configuration)?;
+        } else if range.start < model_range.end {
+            // An edit overlapping the `model` value itself is invalid.
+            return Err(ProviderError::Configuration);
         }
     }
 
@@ -641,10 +990,14 @@ pub(super) fn split_upstream_body(
         crate::guardrails::redact::splice_bytes(&body, &mut edits)
             .ok_or(ProviderError::Configuration)?,
     );
-    if split_offset > spliced.len() {
+    if model_end > spliced.len() {
         return Err(ProviderError::Configuration);
     }
-    Ok((spliced.slice(..split_offset), spliced.slice(split_offset..)))
+    Ok((
+        spliced.slice(..model_start),
+        spliced.slice(model_end..),
+        spliced,
+    ))
 }
 
 #[cfg(test)]
@@ -655,7 +1008,7 @@ mod tests {
     fn split_upstream_body_slices_zero_copy_when_no_edits_apply() {
         let raw = Bytes::from_static(br#"{"model":"route:coding","input":"hi"}"#);
         let range = super::super::model_range(&raw).unwrap();
-        let (prefix, suffix) = split_upstream_body(
+        let (prefix, suffix, full) = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -666,6 +1019,7 @@ mod tests {
         .unwrap();
         assert_eq!(prefix.as_ref(), br#"{"model":"#);
         assert_eq!(suffix.as_ref(), br#","input":"hi"}"#);
+        assert_eq!(full.as_ref(), br#"{"model":"route:coding","input":"hi"}"#);
     }
 
     #[test]
@@ -685,7 +1039,7 @@ mod tests {
                 replacement: br#""X""#.to_vec(),
             },
         ];
-        let (prefix, suffix) = split_upstream_body(
+        let (prefix, suffix, full) = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -698,6 +1052,10 @@ mod tests {
         assert_eq!(
             reassembled,
             br#"{"before":"[REDACTED]","model":"gpt-5","after":"X"}"#
+        );
+        assert_eq!(
+            full.as_ref(),
+            br#"{"before":"[REDACTED]","model":"route:coding","after":"X"}"#
         );
     }
 
