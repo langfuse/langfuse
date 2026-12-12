@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isV4CutoffActive } from "./v4Cutoff";
+import { isV4CutoffActive, tracingOnboardingReadsEvents } from "./v4Cutoff";
 
 const active = {
   cloudRegion: "EU",
@@ -18,5 +18,36 @@ describe("isV4CutoffActive", () => {
     expect(isV4CutoffActive({ ...active, projectId: "project-exempt" })).toBe(
       false,
     );
+  });
+});
+
+describe("tracingOnboardingReadsEvents", () => {
+  it("reads events for non-exempt Cloud projects in dual mode, legacy traces otherwise", () => {
+    const cloudDual = {
+      writeMode: "dual" as const,
+      cloudRegion: "EU",
+      exemptProjectIds: ["project-exempt"],
+      projectId: "project-1",
+    };
+    expect(tracingOnboardingReadsEvents(cloudDual)).toBe(true);
+    expect(
+      tracingOnboardingReadsEvents({
+        ...cloudDual,
+        projectId: "project-exempt",
+      }),
+    ).toBe(false);
+    expect(
+      tracingOnboardingReadsEvents({ ...cloudDual, cloudRegion: undefined }),
+    ).toBe(false);
+    expect(
+      tracingOnboardingReadsEvents({ ...cloudDual, writeMode: "legacy" }),
+    ).toBe(false);
+    expect(
+      tracingOnboardingReadsEvents({
+        ...cloudDual,
+        writeMode: "events_only",
+        cloudRegion: undefined,
+      }),
+    ).toBe(true);
   });
 });

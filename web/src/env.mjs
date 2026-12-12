@@ -823,7 +823,8 @@ export const env = createEnv({
     LANGFUSE_V4_CUTOFF_PUBLIC_API: z.enum(["true", "false"]).default("false"),
     // Comma-separated project ids that skip every cutoff. The same list is the
     // one-week banner extension: November 23 shows only when every actionable
-    // project is on it. Keep in sync with worker/src/env.ts.
+    // project is on it. Keep in sync with worker/src/env.ts and
+    // packages/shared/src/env.ts.
     LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
       .string()
       .optional()
