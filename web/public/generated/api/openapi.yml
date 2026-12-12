@@ -2946,6 +2946,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GetMediaUploadUrlRequest'
+  /api/public/media/batch:
+    post:
+      description: >-
+        Create associations for every media occurrence in one request. When a
+        file needs uploading, only its first occurrence receives a presigned
+        upload URL. Later occurrences of the same SHA-256 hash and files already
+        uploaded with the requested content type receive a null uploadUrl. Items
+        with the same hash must have the same content type and length.
+      operationId: media_getUploadUrlsBatch
+      tags:
+        - Media
+      parameters: []
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetMediaUploadUrlsBatchResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetMediaUploadUrlsBatchRequest'
   /api/public/v2/metrics:
     get:
       description: >-
@@ -14770,6 +14821,28 @@ components:
           description: The unique langfuse identifier of a media record
       required:
         - mediaId
+    GetMediaUploadUrlsBatchRequest:
+      title: GetMediaUploadUrlsBatchRequest
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GetMediaUploadUrlRequest'
+          description: Media upload requests (1 to 100 items per batch).
+      required:
+        - items
+    GetMediaUploadUrlsBatchResponse:
+      title: GetMediaUploadUrlsBatchResponse
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/GetMediaUploadUrlResponse'
+          description: One result per item, in the same order as the request.
+      required:
+        - results
     MediaContentType:
       title: MediaContentType
       type: string
