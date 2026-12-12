@@ -67,6 +67,7 @@ export function TableActionDialog({
       actionId: action.id,
     },
     {
+      enabled: isOpen,
       refetchInterval: 2 * 60 * 1000, // 2 minutes
     },
   );
