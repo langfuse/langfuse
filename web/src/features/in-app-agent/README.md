@@ -137,9 +137,9 @@ background state mirror.
 
 ## Consumers And Stability Boundaries
 
-`InAppAgentWindowHost` and the drawer shell mount the provider-backed controlled
-window. Presentational components must remain context-free and consume explicit
-props.
+`InAppAgentDockLayout` mounts the provider-backed controlled window, inline on
+desktop and in the phone drawer. Presentational components must remain
+context-free and consume explicit props.
 
 Streaming publications and background session snapshots are high-frequency.
 Keep their subscription boundary narrow, derive status/notice values during

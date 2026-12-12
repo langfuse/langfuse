@@ -1,4 +1,5 @@
 import { Button } from "@/src/components/ui/button";
+import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import {
   type ToastErrorAnalytics,
   getToastErrorProperties,
@@ -52,6 +53,7 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
 }) => {
   const { setOpen } = useSupportDrawer();
   const { setOpen: setMigrationPanelOpen } = useV4MigrationPanel();
+  const { setLayoutMode: setAiAgentLayoutMode } = useInAppAiAgent();
   const capture = usePostHogClientCapture();
   const { copy, isCopied } = useCopyToClipboard();
   const didCaptureShown = useRef(false);
@@ -127,6 +129,8 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
               capture("toast:report_issue", {
                 ...interactionProperties,
               });
+              // The full-page assistant covers the support drawer.
+              setAiAgentLayoutMode("dock-right");
               setMigrationPanelOpen(false);
               setOpen(true, {
                 message: formatReportIssueMessage({

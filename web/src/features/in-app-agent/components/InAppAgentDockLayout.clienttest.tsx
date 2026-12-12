@@ -1,49 +1,53 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { InAppAgentWindowHost } from "./InAppAgentWindowHost";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
+import { InAppAgentDockLayout } from "./InAppAgentDockLayout";
 
 const mocks = vi.hoisted(() => ({
   open: false,
+  layoutMode: "dock-right" as "dock-right" | "full",
   setOpen: vi.fn(),
+  setLayoutMode: vi.fn(),
+  capture: vi.fn(),
 }));
 
 vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
   useInAppAiAgent: () => ({
     deleteConversation: vi.fn(),
-    isExpanded: false,
+    layoutMode: mocks.layoutMode,
     open: mocks.open,
-    setIsExpanded: vi.fn(),
+    setLayoutMode: mocks.setLayoutMode,
     setOpen: mocks.setOpen,
   }),
+  useIsInAppAgentLauncherVisible: () => true,
+}));
+
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
+  usePostHogClientCapture: () => mocks.capture,
 }));
 
 vi.mock(
   "@/src/features/in-app-agent/components/ControlledInAppAgentWindow",
   () => ({
-    ControlledInAppAgentWindow: () => (
-      <div data-in-app-agent-window-drag-handle="true" data-testid="window">
+    ControlledInAppAgentWindow: (props: {
+      isExpanded: boolean;
+      onExpandedChange: (isExpanded: boolean) => void;
+    }) => (
+      <div data-testid="window">
+        <button
+          type="button"
+          onClick={() => {
+            props.onExpandedChange(!props.isExpanded);
+          }}
+        >
+          {props.isExpanded ? "Dock to side" : "Open full page"}
+        </button>
         <textarea data-testid="composer" />
       </div>
     ),
   }),
 );
-
-function firePointerEvent(
-  element: Element,
-  type: "pointerdown" | "pointermove" | "pointerup",
-  init: MouseEventInit & { pointerId: number },
-) {
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    clientX: init.clientX,
-    clientY: init.clientY,
-  });
-
-  Object.defineProperty(event, "pointerId", { value: init.pointerId });
-  fireEvent(element, event);
-}
 
 // The visual viewport is how a phone reports the on-screen keyboard: it shrinks
 // while the layout viewport (`innerHeight`) does not. jsdom implements neither
@@ -82,109 +86,96 @@ function stubHandheld() {
   );
 }
 
-describe("InAppAgentWindowHost", () => {
+/** A page overlay: reports the page area the layout gives it. */
+function PageAreaProbe() {
+  const { rightInsetPx, isHidden } = usePageArea();
+  return (
+    <output data-testid="page-area">
+      {rightInsetPx}px {isHidden ? "hidden" : "shown"}
+    </output>
+  );
+}
+
+// A new element per call, so a rerender reads the mocked state again.
+const layout = () => (
+  <InAppAgentDockLayout>
+    <PageAreaProbe />
+  </InAppAgentDockLayout>
+);
+
+describe("InAppAgentDockLayout", () => {
   beforeEach(() => {
     mocks.open = false;
+    mocks.layoutMode = "dock-right";
     mocks.setOpen.mockReset();
-
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: 1024,
-    });
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      writable: true,
-      value: 768,
-    });
-    HTMLElement.prototype.setPointerCapture = vi.fn();
-    HTMLElement.prototype.releasePointerCapture = vi.fn();
+    mocks.setLayoutMode.mockReset();
+    mocks.capture.mockReset();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     // jsdom has no visual viewport, so leaving a stubbed one behind would hand
     // the next test a phone it never asked for.
     Reflect.deleteProperty(window, "visualViewport");
   });
 
-  it("keeps geometry while open and resets it on close/reopen", () => {
-    const { rerender } = render(<InAppAgentWindowHost />, {
-      wrapper: LayerProvider,
-    });
-
-    expect(screen.queryByTestId("movable-resizable-panel")).toBeNull();
-
-    mocks.open = true;
-    rerender(<InAppAgentWindowHost />);
-
-    // Default placement: bottom-right of the 1024x768 viewport.
-    const panel = screen.getByTestId("movable-resizable-panel");
-    expect(panel.style.left).toBe("568px");
-    expect(panel.style.top).toBe("88px");
-
-    const dragHandle = screen.getByTestId("window");
-    firePointerEvent(dragHandle, "pointerdown", {
-      pointerId: 1,
-      clientX: 600,
-      clientY: 100,
-    });
-    firePointerEvent(panel, "pointermove", {
-      pointerId: 1,
-      clientX: 500,
-      clientY: 60,
-    });
-    firePointerEvent(panel, "pointerup", {
-      pointerId: 1,
-      clientX: 500,
-      clientY: 60,
-    });
-
-    expect(panel.style.left).toBe("468px");
-    expect(panel.style.top).toBe("48px");
-
-    // Re-render while still open (e.g. after a route change): the dragged
-    // geometry must survive.
-    rerender(<InAppAgentWindowHost />);
-    expect(screen.getByTestId("movable-resizable-panel").style.left).toBe(
-      "468px",
-    );
-
-    mocks.open = false;
-    rerender(<InAppAgentWindowHost />);
-    expect(screen.queryByTestId("movable-resizable-panel")).toBeNull();
+  it("docks beside the page on desktop and gives page overlays the area left of it", () => {
+    // jsdom lays nothing out, so the test owns the docked frame's width.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    const pageArea = () => screen.getByTestId("page-area").textContent;
+    const { rerender } = render(layout(), { wrapper: LayerProvider });
+    expect(screen.queryByTestId("window")).toBeNull();
+    expect(pageArea()).toBe("0px shown");
 
     mocks.open = true;
-    rerender(<InAppAgentWindowHost />);
-    expect(screen.getByTestId("movable-resizable-panel").style.left).toBe(
-      "568px",
-    );
-    expect(screen.getByTestId("movable-resizable-panel").style.top).toBe(
-      "88px",
-    );
+    rerender(layout());
+    // Inline with the page, not a drawer over it.
+    expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
+    expect(document.querySelector("#in-app-agent-drawer")).toBeNull();
+    expect(pageArea()).toBe("400px shown");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open full page" }));
+    expect(mocks.setLayoutMode).toHaveBeenCalledWith("full");
+    expect(mocks.capture).toHaveBeenCalledWith("in_app_agent:layout_changed", {
+      layoutMode: "full",
+    });
+
+    // Full page leaves no dock for an overlay to stop at; it hides with the
+    // page instead.
+    mocks.layoutMode = "full";
+    rerender(layout());
+    expect(
+      screen.getByRole("button", { name: "Dock to side" }),
+    ).toBeInTheDocument();
+    expect(pageArea()).toBe("0px hidden");
+
+    mocks.layoutMode = "dock-right";
+    rerender(layout());
+    expect(pageArea()).toBe("400px shown");
   });
 
-  it("renders a full-screen drawer instead of the movable panel on a handheld", async () => {
+  it("renders a full-screen drawer instead of the inline window on a handheld", async () => {
     // A landscape phone: too wide for the `md` width clause, so only the
-    // coarse-pointer clause can match. Pins that the shell asks the handheld
+    // coarse-pointer clause can match. Pins that the host asks the handheld
     // predicate, not the width-only one that sent a rotated phone back to the
-    // floating window.
+    // desktop window.
     stubHandheld();
     mocks.open = true;
 
-    const { rerender, unmount } = render(<InAppAgentWindowHost />, {
+    const { rerender, unmount } = render(<InAppAgentDockLayout />, {
       wrapper: LayerProvider,
     });
 
-    // No drag/resize on touch, and the drawer is the modal that scroll-locks
-    // the page behind it.
-    expect(screen.queryByTestId("movable-resizable-panel")).toBeNull();
+    // No dock on touch, and the drawer is the modal that scroll-locks the page
+    // behind it.
+    expect(screen.queryByTestId("window")?.closest("aside")).toBeNull();
     expect(document.querySelector("#in-app-agent-drawer")).not.toBeNull();
 
     // Closing drives the drawer's own `open` prop rather than unmounting the
     // tree from under it, so Vaul can animate itself out.
     mocks.open = false;
-    rerender(<InAppAgentWindowHost />);
+    rerender(<InAppAgentDockLayout />);
     expect(document.querySelector("#in-app-agent-drawer")).toHaveAttribute(
       "data-state",
       "closed",
@@ -200,7 +191,7 @@ describe("InAppAgentWindowHost", () => {
     const resizeViewportTo = stubVisualViewport(669);
     mocks.open = true;
 
-    const { unmount } = render(<InAppAgentWindowHost />, {
+    const { unmount } = render(<InAppAgentDockLayout />, {
       wrapper: LayerProvider,
     });
     const drawer = document.querySelector<HTMLElement>("#in-app-agent-drawer");

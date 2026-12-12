@@ -18,6 +18,7 @@ import {
   selectWidgetWidth,
 } from "@/src/components/table/peek/store/peekPanelStore";
 import { beginPeekResize } from "@/src/components/table/peek/actions/resizePeekPanel";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 
 // A burst of keyboard nudges is one resize action — trailing-debounce it into
 // a single onResized notification.
@@ -91,6 +92,7 @@ export function usePeekPanelState({
    */
   onResized?: (widthFraction: number, trigger: "drag" | "keyboard") => void;
 }): PeekPanelView {
+  const { rightInsetPx } = usePageArea();
   const [store] = useState(() =>
     createPeekPanelStore({
       widthStorageKey,
@@ -201,9 +203,12 @@ export function usePeekPanelState({
   // (`viewport − sidebar`). Capping the widget too means dragging to the max
   // lands on the exact same width as expanded — no snap-back jump — and the
   // panel never paints over the sidebar even if a stored fraction is large.
-  const maxWidth = `calc(100vw - ${sidebarOffset}px)`;
+  // The panel stays inside the page area: it starts at the area's right edge
+  // and gives up that much of its maximum width.
+  const maxWidth = `calc(100vw - ${sidebarOffset}px - ${rightInsetPx}px)`;
   const panelStyle: CSSProperties & { "--peek-max-width": string } = {
     "--peek-max-width": maxWidth,
+    right: rightInsetPx,
     width: effectiveExpanded ? maxWidth : `min(${widgetWidth}, ${maxWidth})`,
   };
   const getPanelWidthPx = useCallback(() => {
@@ -213,10 +218,10 @@ export function usePeekPanelState({
       resolveEffectiveWidthFraction({
         widgetWidthFraction: draftFraction ?? widthFraction,
         isExpanded: effectiveExpanded,
-        sidebarOffsetPx: sidebarOffset,
+        sidebarOffsetPx: sidebarOffset + rightInsetPx,
       }) * window.innerWidth
     );
-  }, [store, effectiveExpanded, sidebarOffset]);
+  }, [store, effectiveExpanded, sidebarOffset, rightInsetPx]);
 
   // End an in-flight drag (drop listeners, restore body styles, clear drag
   // state) on unmount and whenever the peek closes — the host outlives
@@ -238,14 +243,18 @@ export function usePeekPanelState({
   const onPointerDown = useCallback(
     (event: ReactPointerEvent) => {
       cancelKeyboardResizeNotify();
-      // The drag flips to expanded at the sidebar edge (viewport − sidebar),
-      // clamped to the widget bounds, so it can't overshoot onto the sidebar.
+      // The drag flips to expanded at the sidebar edge (viewport − sidebar −
+      // right inset), clamped to the widget bounds, so it can't overshoot
+      // onto the sidebar.
       const vw = typeof window === "undefined" ? 0 : window.innerWidth;
       const expandAtFraction =
         vw > 0
           ? Math.min(
               PEEK_EXPAND_ENTER_FRACTION,
-              Math.max(PEEK_MIN_WIDTH_FRACTION, (vw - sidebarOffset) / vw),
+              Math.max(
+                PEEK_MIN_WIDTH_FRACTION,
+                (vw - sidebarOffset - rightInsetPx) / vw,
+              ),
             )
           : PEEK_EXPAND_ENTER_FRACTION;
       dragTeardownRef.current = beginPeekResize(
@@ -255,12 +264,14 @@ export function usePeekPanelState({
         expandAtFraction,
         effectiveExpanded,
         (fraction) => onResizedRef.current?.(fraction, "drag"),
+        rightInsetPx,
       );
     },
     [
       store,
       commitExpanded,
       sidebarOffset,
+      rightInsetPx,
       effectiveExpanded,
       cancelKeyboardResizeNotify,
     ],
