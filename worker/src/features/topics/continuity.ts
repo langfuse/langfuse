@@ -541,3 +541,84 @@ export function isCollapsedFit(labels: readonly number[]) {
     Math.max(...sizes.values()) >= clustered / 2
   );
 }
+
+const CLAIM_REBASE_GROWTH_FACTOR = 2;
+
+/** The fresh fit a carried map's granularity and numeric pipeline rest on. */
+export type ClaimBase = {
+  cohort: number;
+  runId: string;
+  numericVersion: string;
+};
+
+type ClaimRebaseReason =
+  | "cohort_growth"
+  | "numeric_version_changed"
+  | "invalid_claim_base";
+
+function readClaimBase(value: unknown): ClaimBase | null {
+  if (!value || typeof value !== "object") return null;
+  const { cohort, runId, numericVersion } = value as Record<string, unknown>;
+  if (
+    typeof cohort !== "number" ||
+    !Number.isFinite(cohort) ||
+    cohort <= 0 ||
+    typeof runId !== "string" ||
+    runId.length === 0 ||
+    typeof numericVersion !== "string" ||
+    numericVersion.length === 0
+  )
+    return null;
+  return { cohort, runId, numericVersion };
+}
+
+/**
+ * Decides whether a previous map eligible for the claim rule continues carrying or rebases to a fresh fit.
+ *
+ * Carrying stops and rebases when fitted rows reach twice the base fit's cohort or when the numeric version
+ * differs. Comparing fitted rows keeps rebases bounded by the fit cap until the cap rises. A map saved
+ * without `claimBase` acts as its own base when its numeric version matches, anchoring at the current
+ * fitted row count.
+ */
+export function evaluateClaimBase(input: {
+  previousRunId: string;
+  previousConfig: Record<string, unknown>;
+  fittedRows: number;
+  numericVersion: string;
+}):
+  | { carry: true; base: ClaimBase }
+  | {
+      carry: false;
+      reason: ClaimRebaseReason;
+      previousBase: ClaimBase | null;
+    } {
+  const { previousRunId, previousConfig, fittedRows, numericVersion } = input;
+  let base: ClaimBase | null;
+  if (previousConfig.claimBase === undefined) {
+    const previousNumericVersion = previousConfig.numericVersion;
+    base =
+      typeof previousNumericVersion === "string" &&
+      previousNumericVersion.length > 0 &&
+      Number.isFinite(fittedRows) &&
+      fittedRows > 0
+        ? {
+            cohort: fittedRows,
+            runId: previousRunId,
+            numericVersion: previousNumericVersion,
+          }
+        : null;
+  } else {
+    base = readClaimBase(previousConfig.claimBase);
+  }
+  if (!base)
+    return { carry: false, reason: "invalid_claim_base", previousBase: null };
+  if (base.numericVersion !== numericVersion)
+    return {
+      carry: false,
+      reason: "numeric_version_changed",
+      previousBase: base,
+    };
+  if (fittedRows >= CLAIM_REBASE_GROWTH_FACTOR * base.cohort)
+    return { carry: false, reason: "cohort_growth", previousBase: base };
+  return { carry: true, base };
+}
