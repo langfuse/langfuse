@@ -38,13 +38,22 @@ export function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
+  return indexNode(
+    container,
+    typeof key === "string" ? ValueNode.create(key) : key,
+    metadataLookup,
+  );
+}
+
+/** `container[index]`, for a map key or an array position. */
+export function indexNode<T>(
+  container: OperationNodeSource,
+  index: OperationNodeSource,
+  metadataLookup = false,
+): ChExpression<T> {
   return new ExpressionWrapper(
     asOperationNode(
-      ArrayIndexNode.create(
-        container.toOperationNode(),
-        typeof key === "string" ? ValueNode.create(key) : key.toOperationNode(),
-        metadataLookup,
-      ),
+      ArrayIndexNode.create(toNode(container), toNode(index), metadataLookup),
     ),
   );
 }

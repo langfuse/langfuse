@@ -16,36 +16,37 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param3": "golden-project",
       "param4": "2026-01-01 00:00:00.000",
       "param5": "2026-01-02 00:00:00.000",
-      "param6": "langfuse",
-      "param7": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param6": [
+        "facet-a",
+        "facet-b",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
-WHERE (project_id = {param3:String})
-    AND (unit_start_time >= {param4:DateTime64(3)})
-    AND (unit_start_time < {param5:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param6:String}))
-    AND (environment NOT IN ({param7:Array(String)}))
-GROUP BY facet_id",
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param3:String})
+    AND (s.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param6:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+GROUP BY s.facet_id",
   },
   {
     "fn": "queryClickhouse",
@@ -65,58 +66,59 @@ GROUP BY facet_id",
       "param4": "golden-project",
       "param5": "2026-01-01 00:00:00.000",
       "param6": "2026-01-02 00:00:00.000",
-      "param7": "langfuse",
-      "param8": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param7": [
+        "facet-a",
+        "facet-c",
       ],
-      "param9": [
+      "param8": [
         "run-a-rule",
         "run-c",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    rule_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    rule_id AS rule_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
 ARRAY JOIN {param3:Array(String)} AS rule_id
-WHERE (project_id = {param4:String})
-    AND (unit_start_time >= {param5:DateTime64(3)})
-    AND (unit_start_time < {param6:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param7:String}))
-    AND (environment NOT IN ({param8:Array(String)}))
-    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+WHERE (s.project_id = {param4:String})
+    AND (s.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param6:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param7:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (has(s.rule_ids, rule_id) OR ((s.facet_id, s.unit_hash, rule_id) IN (
         SELECT
-            facet_id,
-            unit_hash,
-            rule_id
-        FROM topic_assignments
-        WHERE (project_id = {param4:String})
-            AND (unit_start_time >= {param5:DateTime64(3)})
-            AND (unit_start_time < {param6:DateTime64(3)})
-            AND (trace_id != '')
-            AND (facet_id IN ({param2:Array(String)}))
-            AND (NOT startsWith(environment, {param7:String}))
-            AND (environment NOT IN ({param8:Array(String)}))
-            AND (clustering_run_id IN ({param9:Array(String)}))
+            a.facet_id,
+            a.unit_hash,
+            a.rule_id
+        FROM topic_assignments AS a
+        WHERE (a.project_id = {param4:String})
+            AND (a.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+            AND (a.unit_start_time < {param6:DateTime64(3, 'UTC')})
+            AND (a.trace_id != '')
+            AND (a.facet_id IN ({param7:Array(String)}))
+            AND (NOT startsWith(a.environment, 'langfuse'))
+            AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+            AND (a.clustering_run_id IN ({param8:Array(String)}))
     )))
 GROUP BY
-    facet_id,
+    s.facet_id,
     rule_id",
   },
   {
@@ -131,12 +133,7 @@ GROUP BY
         "facet-c",
         "facet-d",
       ],
-      "param5": "langfuse",
-      "param6": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
-      "param7": [
+      "param5": [
         "run-a",
         "run-a-rule",
         "run-c",
@@ -146,26 +143,26 @@ GROUP BY
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    clustering_run_id,
-    topic_stable_id,
-    grouping(topic_stable_id) AS is_facet_total,
-    uniqCombined(unit_hash) AS count,
-    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
-FROM topic_assignments
-WHERE (project_id = {param1:String})
-    AND (unit_start_time >= {param2:DateTime64(3)})
-    AND (unit_start_time < {param3:DateTime64(3)})
-    AND (trace_id != '')
-    AND (facet_id IN ({param4:Array(String)}))
-    AND (NOT startsWith(environment, {param5:String}))
-    AND (environment NOT IN ({param6:Array(String)}))
-    AND (clustering_run_id != '')
-    AND (clustering_run_id IN ({param7:Array(String)}))
+    a.facet_id AS facet_id,
+    a.clustering_run_id AS clustering_run_id,
+    a.topic_stable_id AS topic_stable_id,
+    grouping(a.topic_stable_id) AS is_facet_total,
+    uniqCombined(a.unit_hash) AS count,
+    uniqCombinedIf(a.unit_hash, a.topic_stable_id != '') AS assigned
+FROM topic_assignments AS a
+WHERE (a.project_id = {param1:String})
+    AND (a.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (a.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (a.trace_id != '')
+    AND (a.facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(a.environment, 'langfuse'))
+    AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (a.clustering_run_id != '')
+    AND (a.clustering_run_id IN ({param5:Array(String)}))
 GROUP BY
     GROUPING SETS (
-        (facet_id, clustering_run_id, topic_stable_id),
-        (facet_id, clustering_run_id))",
+        (a.facet_id, a.clustering_run_id, a.topic_stable_id),
+        (a.facet_id, a.clustering_run_id))",
   },
 ]
 `;
@@ -187,55 +184,55 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param4": "golden-project",
       "param5": "2026-01-01 00:00:00.000",
       "param6": "2026-01-02 00:00:00.000",
-      "param7": "langfuse",
-      "param8": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param7": [
+        "golden-facet",
       ],
-      "param9": [],
+      "param8": [],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    rule_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    rule_id AS rule_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
 ARRAY JOIN {param3:Array(String)} AS rule_id
-WHERE (project_id = {param4:String})
-    AND (unit_start_time >= {param5:DateTime64(3)})
-    AND (unit_start_time < {param6:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param7:String}))
-    AND (environment NOT IN ({param8:Array(String)}))
-    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+WHERE (s.project_id = {param4:String})
+    AND (s.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param6:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param7:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (has(s.rule_ids, rule_id) OR ((s.facet_id, s.unit_hash, rule_id) IN (
         SELECT
-            facet_id,
-            unit_hash,
-            rule_id
-        FROM topic_assignments
-        WHERE (project_id = {param4:String})
-            AND (unit_start_time >= {param5:DateTime64(3)})
-            AND (unit_start_time < {param6:DateTime64(3)})
-            AND (trace_id != '')
-            AND (facet_id IN ({param2:Array(String)}))
-            AND (NOT startsWith(environment, {param7:String}))
-            AND (environment NOT IN ({param8:Array(String)}))
-            AND (clustering_run_id IN ({param9:Array(String)}))
+            a.facet_id,
+            a.unit_hash,
+            a.rule_id
+        FROM topic_assignments AS a
+        WHERE (a.project_id = {param4:String})
+            AND (a.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+            AND (a.unit_start_time < {param6:DateTime64(3, 'UTC')})
+            AND (a.trace_id != '')
+            AND (a.facet_id IN ({param7:Array(String)}))
+            AND (NOT startsWith(a.environment, 'langfuse'))
+            AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+            AND (a.clustering_run_id IN ({param8:Array(String)}))
     )))
 GROUP BY
-    facet_id,
+    s.facet_id,
     rule_id",
   },
 ]
@@ -258,57 +255,57 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param4": "golden-project",
       "param5": "2026-01-01 00:00:00.000",
       "param6": "2026-01-02 00:00:00.000",
-      "param7": "langfuse",
-      "param8": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param7": [
+        "golden-facet",
       ],
-      "param9": [
+      "param8": [
         "golden-run",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    rule_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    rule_id AS rule_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
 ARRAY JOIN {param3:Array(String)} AS rule_id
-WHERE (project_id = {param4:String})
-    AND (unit_start_time >= {param5:DateTime64(3)})
-    AND (unit_start_time < {param6:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param7:String}))
-    AND (environment NOT IN ({param8:Array(String)}))
-    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+WHERE (s.project_id = {param4:String})
+    AND (s.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param6:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param7:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (has(s.rule_ids, rule_id) OR ((s.facet_id, s.unit_hash, rule_id) IN (
         SELECT
-            facet_id,
-            unit_hash,
-            rule_id
-        FROM topic_assignments
-        WHERE (project_id = {param4:String})
-            AND (unit_start_time >= {param5:DateTime64(3)})
-            AND (unit_start_time < {param6:DateTime64(3)})
-            AND (trace_id != '')
-            AND (facet_id IN ({param2:Array(String)}))
-            AND (NOT startsWith(environment, {param7:String}))
-            AND (environment NOT IN ({param8:Array(String)}))
-            AND (clustering_run_id IN ({param9:Array(String)}))
+            a.facet_id,
+            a.unit_hash,
+            a.rule_id
+        FROM topic_assignments AS a
+        WHERE (a.project_id = {param4:String})
+            AND (a.unit_start_time >= {param5:DateTime64(3, 'UTC')})
+            AND (a.unit_start_time < {param6:DateTime64(3, 'UTC')})
+            AND (a.trace_id != '')
+            AND (a.facet_id IN ({param7:Array(String)}))
+            AND (NOT startsWith(a.environment, 'langfuse'))
+            AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+            AND (a.clustering_run_id IN ({param8:Array(String)}))
     )))
 GROUP BY
-    facet_id,
+    s.facet_id,
     rule_id",
   },
   {
@@ -320,37 +317,32 @@ GROUP BY
       "param4": [
         "golden-facet",
       ],
-      "param5": "langfuse",
-      "param6": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
-      "param7": [
+      "param5": [
         "golden-run",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    clustering_run_id,
-    topic_stable_id,
-    grouping(topic_stable_id) AS is_facet_total,
-    uniqCombined(unit_hash) AS count,
-    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
-FROM topic_assignments
-WHERE (project_id = {param1:String})
-    AND (unit_start_time >= {param2:DateTime64(3)})
-    AND (unit_start_time < {param3:DateTime64(3)})
-    AND (trace_id != '')
-    AND (facet_id IN ({param4:Array(String)}))
-    AND (NOT startsWith(environment, {param5:String}))
-    AND (environment NOT IN ({param6:Array(String)}))
-    AND (clustering_run_id != '')
-    AND (clustering_run_id IN ({param7:Array(String)}))
+    a.facet_id AS facet_id,
+    a.clustering_run_id AS clustering_run_id,
+    a.topic_stable_id AS topic_stable_id,
+    grouping(a.topic_stable_id) AS is_facet_total,
+    uniqCombined(a.unit_hash) AS count,
+    uniqCombinedIf(a.unit_hash, a.topic_stable_id != '') AS assigned
+FROM topic_assignments AS a
+WHERE (a.project_id = {param1:String})
+    AND (a.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (a.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (a.trace_id != '')
+    AND (a.facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(a.environment, 'langfuse'))
+    AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (a.clustering_run_id != '')
+    AND (a.clustering_run_id IN ({param5:Array(String)}))
 GROUP BY
     GROUPING SETS (
-        (facet_id, clustering_run_id, topic_stable_id),
-        (facet_id, clustering_run_id))",
+        (a.facet_id, a.clustering_run_id, a.topic_stable_id),
+        (a.facet_id, a.clustering_run_id))",
   },
 ]
 `;
@@ -366,37 +358,32 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param4": [
         "golden-facet",
       ],
-      "param5": "langfuse",
-      "param6": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
-      "param7": [
+      "param5": [
         "golden-run",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    clustering_run_id,
-    topic_stable_id,
-    grouping(topic_stable_id) AS is_facet_total,
-    uniqCombined(unit_hash) AS count,
-    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
-FROM topic_assignments
-WHERE (project_id = {param1:String})
-    AND (unit_start_time >= {param2:DateTime64(3)})
-    AND (unit_start_time < {param3:DateTime64(3)})
-    AND (trace_id != '')
-    AND (facet_id IN ({param4:Array(String)}))
-    AND (NOT startsWith(environment, {param5:String}))
-    AND (environment NOT IN ({param6:Array(String)}))
-    AND (clustering_run_id != '')
-    AND (clustering_run_id IN ({param7:Array(String)}))
+    a.facet_id AS facet_id,
+    a.clustering_run_id AS clustering_run_id,
+    a.topic_stable_id AS topic_stable_id,
+    grouping(a.topic_stable_id) AS is_facet_total,
+    uniqCombined(a.unit_hash) AS count,
+    uniqCombinedIf(a.unit_hash, a.topic_stable_id != '') AS assigned
+FROM topic_assignments AS a
+WHERE (a.project_id = {param1:String})
+    AND (a.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (a.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (a.trace_id != '')
+    AND (a.facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(a.environment, 'langfuse'))
+    AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (a.clustering_run_id != '')
+    AND (a.clustering_run_id IN ({param5:Array(String)}))
 GROUP BY
     GROUPING SETS (
-        (facet_id, clustering_run_id, topic_stable_id),
-        (facet_id, clustering_run_id))",
+        (a.facet_id, a.clustering_run_id, a.topic_stable_id),
+        (a.facet_id, a.clustering_run_id))",
   },
 ]
 `;
@@ -415,36 +402,36 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param3": "golden-project",
       "param4": "2026-01-01 00:00:00.000",
       "param5": "2026-01-02 00:00:00.000",
-      "param6": "langfuse",
-      "param7": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param6": [
+        "golden-facet",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
-WHERE (project_id = {param3:String})
-    AND (unit_start_time >= {param4:DateTime64(3)})
-    AND (unit_start_time < {param5:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param6:String}))
-    AND (environment NOT IN ({param7:Array(String)}))
-GROUP BY facet_id",
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param3:String})
+    AND (s.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param6:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+GROUP BY s.facet_id",
   },
 ]
 `;
@@ -463,36 +450,36 @@ exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facet
       "param3": "golden-project",
       "param4": "2026-01-01 00:00:00.000",
       "param5": "2026-01-02 00:00:00.000",
-      "param6": "langfuse",
-      "param7": [
-        "llm-as-a-judge",
-        "topics-internal",
+      "param6": [
+        "golden-facet",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    uniqCombined(unit_hash) AS total,
-    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    s.facet_id AS facet_id,
+    uniqCombined(s.unit_hash) AS total,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'complete') AS complete,
     uniqCombinedIf(
-        unit_hash,
+        s.unit_hash,
         (
-            processing_state = 'complete'
-        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+            (
+                s.processing_state = 'complete'
+            ) AND (s.facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, s.facet_id)]))
+        )
     ) AS usable,
-    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-FROM topic_facet_summaries
-WHERE (project_id = {param3:String})
-    AND (unit_start_time >= {param4:DateTime64(3)})
-    AND (unit_start_time < {param5:DateTime64(3)})
-    AND (unit_type = 'trace')
-    AND (facet_id IN ({param2:Array(String)}))
-    AND (NOT startsWith(environment, {param6:String}))
-    AND (environment NOT IN ({param7:Array(String)}))
-GROUP BY facet_id",
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(s.unit_hash, s.processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param3:String})
+    AND (s.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param5:DateTime64(3, 'UTC')})
+    AND (s.unit_type = 'trace')
+    AND (s.facet_id IN ({param6:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+GROUP BY s.facet_id",
   },
   {
     "fn": "queryClickhouse",
@@ -503,37 +490,32 @@ GROUP BY facet_id",
       "param4": [
         "golden-facet",
       ],
-      "param5": "langfuse",
-      "param6": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
-      "param7": [
+      "param5": [
         "golden-run",
       ],
     },
     "route": "topics-counts",
     "sql": "SELECT
-    facet_id,
-    clustering_run_id,
-    topic_stable_id,
-    grouping(topic_stable_id) AS is_facet_total,
-    uniqCombined(unit_hash) AS count,
-    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
-FROM topic_assignments
-WHERE (project_id = {param1:String})
-    AND (unit_start_time >= {param2:DateTime64(3)})
-    AND (unit_start_time < {param3:DateTime64(3)})
-    AND (trace_id != '')
-    AND (facet_id IN ({param4:Array(String)}))
-    AND (NOT startsWith(environment, {param5:String}))
-    AND (environment NOT IN ({param6:Array(String)}))
-    AND (clustering_run_id != '')
-    AND (clustering_run_id IN ({param7:Array(String)}))
+    a.facet_id AS facet_id,
+    a.clustering_run_id AS clustering_run_id,
+    a.topic_stable_id AS topic_stable_id,
+    grouping(a.topic_stable_id) AS is_facet_total,
+    uniqCombined(a.unit_hash) AS count,
+    uniqCombinedIf(a.unit_hash, a.topic_stable_id != '') AS assigned
+FROM topic_assignments AS a
+WHERE (a.project_id = {param1:String})
+    AND (a.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (a.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (a.trace_id != '')
+    AND (a.facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(a.environment, 'langfuse'))
+    AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (a.clustering_run_id != '')
+    AND (a.clustering_run_id IN ({param5:Array(String)}))
 GROUP BY
     GROUPING SETS (
-        (facet_id, clustering_run_id, topic_stable_id),
-        (facet_id, clustering_run_id))",
+        (a.facet_id, a.clustering_run_id, a.topic_stable_id),
+        (a.facet_id, a.clustering_run_id))",
   },
 ]
 `;
