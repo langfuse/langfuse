@@ -7,6 +7,7 @@ import { UnrecoverableError } from "../../errors/UnrecoverableError";
 export const EvalFailureReason = {
   InvalidModelConfig: "invalid_model_config",
   InvalidModelOutput: "invalid_model_output",
+  NullVariables: "null_variables",
   ObservationDownload: "observation_download",
   InvalidObservationData: "invalid_observation_data",
   ScorePersistence: "score_persistence",
