@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { FilterCondition, FilterState } from "../../types";
 import { logger } from "../logger";
 import { encodeBooleanScoreEntry } from "../repositories/events-score-aggregates";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useRouter } from "next/router";
 import { AnnotationQueuesTable } from "@/src/features/annotation-queues/components/AnnotationQueuesTable";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";

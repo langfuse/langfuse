@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useState } from "react";
 import { type UseFormReturn } from "react-hook-form";
 import { SiSlack } from "@langfuse/icons/si";

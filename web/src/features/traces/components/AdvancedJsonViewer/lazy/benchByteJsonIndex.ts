@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * Node bench for the lazy UTF-8 JSON byte indexer (LFE-11082).
  *

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import { useMemo, useState } from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";

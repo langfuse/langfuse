@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useCallback, useMemo } from "react";
 import { useQueryParam, StringParam } from "use-query-params";
 import { useRouter } from "next/router";

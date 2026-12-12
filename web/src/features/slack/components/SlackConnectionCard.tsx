@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import React from "react";
 import { CheckCircle, Unlink } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";

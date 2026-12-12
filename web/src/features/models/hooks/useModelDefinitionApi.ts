@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { type ModelOwner } from "@/src/features/models/modelOwner";
 import {
   type TestModelMatchInput,

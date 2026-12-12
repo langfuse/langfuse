@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useController, type Control } from "react-hook-form";
 
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";

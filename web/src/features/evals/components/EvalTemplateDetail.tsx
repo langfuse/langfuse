@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import * as React from "react";

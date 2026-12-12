@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { type ScoreDomain } from "@langfuse/shared";
 import { traceNodeId } from "@/src/features/traces/fns/treeBuilding";

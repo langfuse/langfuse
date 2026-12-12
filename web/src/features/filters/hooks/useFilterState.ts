@@ -1,4 +1,4 @@
-/* oxlint-disable default-param-last -- baseline before rule enablement */
+/* oxlint-disable default-param-last, no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import {
   type FilterState,

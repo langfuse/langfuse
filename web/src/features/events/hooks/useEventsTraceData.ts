@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @repo/no-length-as-boolean */
 import { useMemo } from "react";
 import { keepPreviousData } from "@tanstack/react-query";

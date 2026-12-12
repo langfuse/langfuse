@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { api } from "@/src/utils/api";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
 import { useBoundRowHeightIO } from "@/src/components/table/data-table-row-height-switch";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useCallback, useMemo } from "react";
 import { Archive, PlusIcon } from "@langfuse/icons";
 import {

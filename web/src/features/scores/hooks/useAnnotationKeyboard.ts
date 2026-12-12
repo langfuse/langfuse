@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type {

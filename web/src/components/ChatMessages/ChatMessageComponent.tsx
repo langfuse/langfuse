@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import capitalize from "lodash/capitalize";
 import { GripVertical, MinusCircleIcon } from "@langfuse/icons";

@@ -1,4 +1,4 @@
-/* oxlint-disable prefer-const -- baseline before rule enablement */
+/* oxlint-disable prefer-const, no-implicit-coercion -- baseline before rule enablement */
 import { deepParseJson } from "@langfuse/shared";
 
 const MAX_PAYLOAD_DEPTH = 6;

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 // Shared keyboard-shortcut helpers for the annotation workflow (LFE-7628).
 //
 // Annotators process queue items keyboard-first: select scores, then complete /

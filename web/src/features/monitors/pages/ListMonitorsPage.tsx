@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { PlusIcon } from "@langfuse/icons";
 

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { LangfuseClient } from "@langfuse/client";
 import { z } from "zod/v4";
 import type {

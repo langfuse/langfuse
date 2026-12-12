@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * The eager JSON Beta viewer builds the full node tree on the main thread, so a
  * field with too many nodes freezes the tab (LFE-10847). These tests pin the

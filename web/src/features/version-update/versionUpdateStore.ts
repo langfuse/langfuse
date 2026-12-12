@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * External store behind the "reload to update" banner (LFE-10978): long-lived
  * tabs on a superseded bundle 404 on code-split chunks, so we offer (never

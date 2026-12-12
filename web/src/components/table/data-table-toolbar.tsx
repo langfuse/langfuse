@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @repo/no-style-props, @repo/component-file-structure */
 import React, {
   type Dispatch,

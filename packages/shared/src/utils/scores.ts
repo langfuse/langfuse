@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import z from "zod";
 
 export const applyScoreValidation = <T extends z.ZodType<any, any, any>>(

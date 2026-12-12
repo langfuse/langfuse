@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { Form } from "@/src/components/design-system/Form/Form";
 import { type UseFormReturn } from "react-hook-form";
 import { type SlackActionFormData } from "./SlackActionHandler";

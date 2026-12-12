@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import type { TopicDefinition } from "@langfuse/shared/topics";
 import { classifyTopic, normalizeVector } from "./classifier";
 import { createEventLoopYielder } from "./event-loop";

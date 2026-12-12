@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import type { Organization } from "@prisma/client";
 import { prisma } from "@langfuse/shared/src/db";
 import {

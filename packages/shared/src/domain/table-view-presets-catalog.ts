@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 // The system table-view preset catalog. Lives in the domain layer (not the
 // server TableViewService) because the definitions are plain data with
 // client-safe deps — client code (e.g. the events-table preset tests) reads

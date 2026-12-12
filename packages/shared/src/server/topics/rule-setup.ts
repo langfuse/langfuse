@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { redis } from "../redis/redis";
 import type { TopicRun } from "../../topics";
 import { enqueueTopicRuleSetup } from "./queue";

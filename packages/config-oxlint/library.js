@@ -140,6 +140,7 @@ export default {
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
         "prefer-exponentiation-operator": "warn",
+        "no-implicit-coercion": "warn",
         "no-param-reassign": "warn",
         "no-use-before-define": [
           "warn",

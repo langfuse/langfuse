@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * TraceDataContext - Provides read-only trace data and derived structures.
  *

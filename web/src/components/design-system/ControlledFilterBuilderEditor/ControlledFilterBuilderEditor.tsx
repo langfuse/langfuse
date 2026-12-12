@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
 import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
 import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";

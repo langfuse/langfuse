@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
