@@ -472,16 +472,49 @@ export type KeyedFieldOptionMaps = {
   filterValueByDisplayValue: ReadonlyMap<string, string>;
   /** Canonical FilterState value → display/query label. */
   displayValueByFilterValue: ReadonlyMap<string, string>;
+  /** Raw option names still accepted by backend fallback when display labels are disambiguated. */
+  knownRawNames?: ReadonlySet<string>;
 };
+
+/**
+ * Loaded option maps for a keyed option field when options exist for its key,
+ * or null while options are still loading or empty for that key.
+ */
+export function loadedKeyedOptionMaps(
+  registry: FieldRegistry,
+  ref: Extract<FieldRef, { type: "keyedOptions" }>,
+): KeyedFieldOptionMaps | null {
+  const maps = registry.keyedOptionMaps?.[ref.column]?.[ref.key];
+  if (maps === undefined || maps.filterValueByDisplayValue.size === 0) {
+    return null;
+  }
+  return maps;
+}
+
+export function isKnownKeyedOptionValue(
+  maps: KeyedFieldOptionMaps,
+  value: string,
+): boolean {
+  return (
+    maps.filterValueByDisplayValue.has(value) ||
+    maps.displayValueByFilterValue.has(value) ||
+    (maps.knownRawNames?.has(value) ?? false)
+  );
+}
 
 /** `registry` with per-key labeled options on a keyed categoryOptions column (e.g. `topics`). */
 export function withKeyedFieldOptions(
   registry: FieldRegistry,
   column: string,
-  optionsByKey: Readonly<Record<string, readonly SingleValueOption[]>>,
+  optionsByKey: Readonly<
+    Record<string, readonly (SingleValueOption & { name?: string })[]>
+  >,
 ): FieldRegistry {
   const columnMaps: Record<string, KeyedFieldOptionMaps> = {};
   for (const [key, options] of Object.entries(optionsByKey)) {
+    const knownRawNames = new Set(
+      options.flatMap((option) => (option.name ? [option.name] : [])),
+    );
     columnMaps[key] = {
       filterValueByDisplayValue: new Map(
         options.map((option) => [
@@ -495,6 +528,7 @@ export function withKeyedFieldOptions(
           option.displayValue ?? option.value,
         ]),
       ),
+      ...(knownRawNames.size > 0 ? { knownRawNames } : {}),
     };
   }
   return createFieldRegistry({

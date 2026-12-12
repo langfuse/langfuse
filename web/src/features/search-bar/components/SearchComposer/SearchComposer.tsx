@@ -90,24 +90,28 @@ export function SearchComposer({
 }) {
   const store = useSearchBarStoreApi();
   const commit = useSearchBarCommit();
-  const { draft, valid, diagnostics, invalidRevealDraft } = useSearchBarStore(
-    useShallow((state) => ({
-      draft: state.draft,
-      valid: state.draftValid,
-      diagnostics: state.draftDiagnostics,
-      invalidRevealDraft: state.invalidRevealDraft,
-    })),
-  );
+  const { draft, valid, diagnostics, invalidRevealDraft, warningsRevealed } =
+    useSearchBarStore(
+      useShallow((state) => ({
+        draft: state.draft,
+        valid: state.draftValid,
+        diagnostics: state.draftDiagnostics,
+        invalidRevealDraft: state.invalidRevealDraft,
+        warningsRevealed: state.warningsRevealed,
+      })),
+    );
   const scoreTypes = React.useMemo(
     () => scoreTypeContextFromObserved(observed),
     [observed],
   );
   const showDiagnostics = !valid && invalidRevealDraft === draft;
+  const showWarnings = warningsRevealed && valid;
   const tokens = deriveQueryTokens({
     draft,
     scoreTypes,
     registry,
     showDiagnostics,
+    showWarnings,
     fieldReason,
     freeTextReason,
   });

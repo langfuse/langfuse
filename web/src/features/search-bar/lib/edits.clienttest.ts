@@ -2,9 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { removeToken } from "./edits";
+import { removeToken, removeUnknownKeyedOptions } from "./edits";
 import { astToFilterState } from "./adapter";
-import { EVENTS_FIELD_REGISTRY } from "./fields";
+import {
+  createFieldRegistry,
+  EVENTS_FIELD_REGISTRY,
+  withKeyedFieldOptions,
+} from "./fields";
 import { parse } from "./langQ";
 import {
   applyTokenFacetAction,
@@ -531,5 +535,93 @@ describe("removeToken — semantic preservation", () => {
     expect(removeToken("-foo", spanOf("-foo", "-foo"))).toBe("");
     const text = "level:ERROR -foo";
     expect(removeToken(text, spanOf(text, "-foo"))).toBe("level:ERROR");
+  });
+});
+
+describe("removeUnknownKeyedOptions", () => {
+  const baseTopicsRegistry = createFieldRegistry({
+    ...EVENTS_FIELD_REGISTRY,
+    keyedOptionNamespaces: { topics: "topics" },
+  });
+  const loadedTopicsRegistry = withKeyedFieldOptions(
+    baseTopicsRegistry,
+    "topics",
+    {
+      Issues: [
+        { value: "topic-1", displayValue: "Login timeout" },
+        { value: "topic-2", displayValue: "Billing error" },
+      ],
+    },
+  );
+
+  it("drops stale clauses while preserving valid sibling filters and valid values in a group", () => {
+    expect(
+      removeUnknownKeyedOptions("topics.Issues:stale-id", loadedTopicsRegistry),
+    ).toBe("");
+
+    expect(
+      removeUnknownKeyedOptions(
+        "env:prod topics.Issues:stale-id level:ERROR",
+        loadedTopicsRegistry,
+      ),
+    ).toBe("env:prod level:ERROR");
+
+    expect(
+      removeUnknownKeyedOptions(
+        "-topics.Issues:stale-id env:prod",
+        loadedTopicsRegistry,
+      ),
+    ).toBe("env:prod");
+
+    expect(
+      removeUnknownKeyedOptions(
+        'topics.Issues:("Login timeout" OR stale-id)',
+        loadedTopicsRegistry,
+      ),
+    ).toBe('topics.Issues:"Login timeout"');
+  });
+
+  it("is a no-op when options are not loaded yet", () => {
+    const query = "topics.Issues:stale-id env:prod";
+    expect(removeUnknownKeyedOptions(query, baseTopicsRegistry)).toBe(query);
+  });
+
+  it("preserves legacy bare topic names when display values are disambiguated", () => {
+    const disambiguatedRegistry = withKeyedFieldOptions(
+      baseTopicsRegistry,
+      "topics",
+      {
+        Intent: [
+          {
+            value: "topic-a",
+            displayValue: "Support (Rule A)",
+            name: "Support",
+          },
+          {
+            value: "topic-b",
+            displayValue: "Support (Rule B)",
+            name: "Support",
+          },
+        ],
+      },
+    );
+    expect(
+      removeUnknownKeyedOptions(
+        "topics.Intent:Support topics.Intent:stale-id",
+        disambiguatedRegistry,
+      ),
+    ).toBe("topics.Intent:Support");
+  });
+
+  it("leaves invalid drafts unchanged instead of reserializing parse or semantic errors", () => {
+    const parseErrorDraft = "topics.Issues:stale-id -foo";
+    expect(
+      removeUnknownKeyedOptions(parseErrorDraft, loadedTopicsRegistry),
+    ).toBe(parseErrorDraft);
+
+    const semanticErrorDraft = "topics.Issues:stale-id OR level:ERROR";
+    expect(
+      removeUnknownKeyedOptions(semanticErrorDraft, loadedTopicsRegistry),
+    ).toBe(semanticErrorDraft);
   });
 });
