@@ -3,12 +3,20 @@ import { SpanKind } from "@opentelemetry/api";
 
 import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";
-import { cloudConfigPlans, planLabels, type Plan } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  cloudConfigPlans,
+  planLabels,
+  type Plan,
+} from "@langfuse/shared";
 import {
   instrumentAsync,
   logger,
   traceException,
 } from "@langfuse/shared/src/server";
+
+import { getSfdcResolvedPlan } from "./getSfdcResolvedPlan";
+import { deriveLeadSourceFromMemberships } from "./leadSource";
 
 /**
  * SFDC sync via Mulesoft (Langfuse Cloud only).
@@ -21,7 +29,10 @@ import {
  *                     on updateOrg, so the payload is org-only; members are
  *                     linked exclusively via setUserRole.
  *                   — setUserRole (type:"setUserRole") on member add or role change
- *                     (a NONE role is synced as removeUser instead)
+ *                     (a NONE role is synced as removeUser instead). When
+ *                     Mulesoft reports the Account or the Lead/Contact as
+ *                     missing, the missing record is pushed from the
+ *                     database and the member link retried.
  *                   — removeUser  (type:"removeUser")  on member removal
  *
  * Every payload carries `isLangfuse: true` to distinguish Langfuse traffic.
@@ -205,6 +216,17 @@ const SfdcResponse = z.looseObject({
   sfdcOrgId: z.string().optional(),
 });
 
+/**
+ * Error codes in a failed setUserRole response body that name an SFDC record
+ * the member link needs but that was never synced — orgs and users created
+ * before the live sync went live, and any create-time push that failed.
+ */
+const MISSING_RECORD_CODES = {
+  org: "ORG:NOT_FOUND",
+  user: "CONTACT_LEAD:NOT_FOUND",
+} as const;
+type MissingRecord = keyof typeof MISSING_RECORD_CODES;
+
 interface SfdcConfig {
   userUrl: string;
   orgUrl: string;
@@ -213,6 +235,13 @@ interface SfdcConfig {
 }
 
 export class SfdcService {
+  /**
+   * In-flight pushes of missing records, keyed by record. A bulk invite links
+   * many members of one org at once; they share one Account push instead of
+   * racing duplicate creates into SFDC.
+   */
+  private readonly missingRecordPushes = new Map<string, Promise<boolean>>();
+
   private constructor(private readonly config: SfdcConfig) {}
 
   static tryCreate(): SfdcService | null {
@@ -329,6 +358,11 @@ export class SfdcService {
    * role (project-only membership) means SFDC must hold no org-member bridge
    * for the user, so it is synced as a removal — that covers downgrades of
    * existing members.
+   *
+   * When Mulesoft rejects the link because the Account or the Lead/Contact
+   * does not exist in SFDC, that record is pushed from the database and the
+   * link retried. Each record is pushed at most once per call, so a call
+   * makes at most three link attempts.
    */
   async setUserRole(input: SetUserRoleInput): Promise<boolean> {
     if (input.role === "NONE") {
@@ -358,23 +392,122 @@ export class SfdcService {
           });
           return false;
         }
-        const { ok } = await this.post({
-          url: this.config.orgUrl,
-          payload: {
-            isLangfuse: true,
-            type: "setUserRole" as const,
-            ...parsed.data,
-          },
-          context: {
-            event: "setUserRole",
-            orgId: parsed.data.orgId,
-            userId: parsed.data.userId,
-          },
-          expectJsonResponse: false,
-        });
-        return ok;
+        const { orgId, userId } = parsed.data;
+        const pushed = new Set<MissingRecord>();
+        for (;;) {
+          const { ok, responseText } = await this.post({
+            url: this.config.orgUrl,
+            payload: {
+              isLangfuse: true,
+              type: "setUserRole" as const,
+              ...parsed.data,
+            },
+            context: { event: "setUserRole", orgId, userId },
+            expectJsonResponse: false,
+          });
+          if (ok) return true;
+
+          const missing = (
+            Object.keys(MISSING_RECORD_CODES) as MissingRecord[]
+          ).filter(
+            (record) =>
+              !pushed.has(record) &&
+              responseText.includes(MISSING_RECORD_CODES[record]),
+          );
+          if (missing.length === 0) return false;
+
+          logger.info("[SFDC] setUserRole found records missing in SFDC", {
+            orgId,
+            userId,
+            missing,
+          });
+          for (const record of missing) {
+            pushed.add(record);
+            const recordOk =
+              record === "org"
+                ? await this.pushMissingOrg(orgId)
+                : await this.pushMissingUser(userId);
+            if (!recordOk) return false;
+          }
+        }
       },
     );
+  }
+
+  private pushMissingOrg(orgId: string): Promise<boolean> {
+    return this.dedupeMissingRecordPush(`org:${orgId}`, async () => {
+      const org = await prisma.organization.findUnique({
+        where: { id: orgId },
+        select: {
+          id: true,
+          name: true,
+          createdAt: true,
+          cloudConfig: true,
+          cloudBillingCycleAnchor: true,
+        },
+      });
+      if (!org) {
+        logger.warn("[SFDC] cannot push missing org — not in the database", {
+          orgId,
+        });
+        return false;
+      }
+      const parsedConfig = CloudConfigSchema.safeParse(org.cloudConfig);
+      const cloudConfig = parsedConfig.success ? parsedConfig.data : undefined;
+      const resolvedPlan = getSfdcResolvedPlan(cloudConfig);
+      const plan = toSfdcPlan(resolvedPlan);
+      if (!plan) return false;
+      return this.upsertOrg({
+        orgId: org.id,
+        orgName: org.name,
+        createdAt: org.createdAt,
+        plan,
+        // The billing cycle anchor is the Hobby→paid conversion date only for
+        // orgs paid via Stripe; manual-plan orgs carry the row default.
+        convertedToPaidAt:
+          resolvedPlan !== "cloud:hobby" &&
+          cloudConfig?.stripe?.activeSubscriptionId
+            ? org.cloudBillingCycleAnchor
+            : undefined,
+        clickhouseOrgId: cloudConfig?.clickhouse?.organizationId,
+      });
+    });
+  }
+
+  private pushMissingUser(userId: string): Promise<boolean> {
+    return this.dedupeMissingRecordPush(`user:${userId}`, async () => {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, name: true, createdAt: true },
+      });
+      if (!user) {
+        logger.warn("[SFDC] cannot push missing user — not in the database", {
+          userId,
+        });
+        return false;
+      }
+      return this.upsertUser({
+        userId,
+        email: user.email,
+        name: user.name,
+        createdAt: user.createdAt,
+        leadSource: await deriveLeadSourceFromMemberships(
+          userId,
+          env.NEXT_PUBLIC_DEMO_ORG_ID ? [env.NEXT_PUBLIC_DEMO_ORG_ID] : [],
+        ),
+      });
+    });
+  }
+
+  private dedupeMissingRecordPush(
+    key: string,
+    push: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const inFlight = this.missingRecordPushes.get(key);
+    if (inFlight) return inFlight;
+    const promise = push().finally(() => this.missingRecordPushes.delete(key));
+    this.missingRecordPushes.set(key, promise);
+    return promise;
   }
 
   /** Remove a user from an org. Fires on membership deletion. */
@@ -469,7 +602,12 @@ export class SfdcService {
     context: Record<string, unknown>;
     /** The user endpoint acks with plain text — set false to skip JSON parsing. */
     expectJsonResponse?: boolean;
-  }): Promise<{ ok: boolean; data: z.infer<typeof SfdcResponse> | null }> {
+  }): Promise<{
+    ok: boolean;
+    data: z.infer<typeof SfdcResponse> | null;
+    /** Raw response body; empty when the request never got a response. */
+    responseText: string;
+  }> {
     const { url, payload, context, expectJsonResponse = true } = args;
     const controller = new AbortController();
     const timeout = setTimeout(
@@ -513,7 +651,7 @@ export class SfdcService {
           durationMs: Date.now() - startTime,
           responseBody: responseText.slice(0, 500),
         });
-        return { ok: false, data: null };
+        return { ok: false, data: null, responseText };
       }
 
       logger.info("[SFDC] Mulesoft request succeeded", {
@@ -524,7 +662,8 @@ export class SfdcService {
       });
 
       // Tolerate empty / non-JSON bodies; we only care if an ID comes back.
-      if (!expectJsonResponse || !responseText) return { ok: true, data: null };
+      if (!expectJsonResponse || !responseText)
+        return { ok: true, data: null, responseText };
 
       let parsed: unknown;
       try {
@@ -534,7 +673,7 @@ export class SfdcService {
           ...context,
           responseBody: responseText.slice(0, 500),
         });
-        return { ok: true, data: null };
+        return { ok: true, data: null, responseText };
       }
 
       const result = SfdcResponse.safeParse(parsed);
@@ -543,9 +682,9 @@ export class SfdcService {
           ...context,
           error: result.error.message,
         });
-        return { ok: true, data: null };
+        return { ok: true, data: null, responseText };
       }
-      return { ok: true, data: result.data };
+      return { ok: true, data: result.data, responseText };
     } catch (err) {
       const isAbort = err instanceof Error && err.name === "AbortError";
       traceException(err);
@@ -560,7 +699,7 @@ export class SfdcService {
           error: err instanceof Error ? err.message : String(err),
         },
       );
-      return { ok: false, data: null };
+      return { ok: false, data: null, responseText: "" };
     } finally {
       clearTimeout(timeout);
     }
