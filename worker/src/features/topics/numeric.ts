@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
 import { z } from "zod";
+import { env } from "../../env";
 
 const numericResultSchema = z.object({
   status: z.enum(["complete", "insufficient_data", "no_topics"]),
@@ -78,7 +79,14 @@ export async function runTopicClustering(
   embeddings: number[][],
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
-  const payload = JSON.stringify({ embeddings, ...settings });
+  // A fit on two threads would take CPU from ingestion where this worker also ingests.
+  const parallelLayouts = [
+    env.QUEUE_CONSUMER_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+  ].every((enabled) => enabled === "false");
+  const payload = JSON.stringify({ embeddings, ...settings, parallelLayouts });
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,

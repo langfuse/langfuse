@@ -296,6 +296,8 @@ export interface TopicClusteringSettings {
   minClusterSize: number
   /** Number of neighboring samples, excluding the sample itself. */
   minSamples: number
+  /** Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion. */
+  parallelLayouts?: boolean
 }
 
 /**
