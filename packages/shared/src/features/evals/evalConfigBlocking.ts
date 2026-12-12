@@ -218,7 +218,9 @@ export function deriveEvaluatorDisplayStateFromExecutionCounts(params: {
     blockedAt,
     timeScope,
     hasPendingJobs: executionCounts.some(
-      (executionCount) => executionCount.status === JobExecutionStatus.PENDING,
+      ({ status }) =>
+        status === JobExecutionStatus.PENDING ||
+        status === JobExecutionStatus.DELAYED,
     ),
     totalJobCount: executionCounts.reduce(
       (total, executionCount) => total + executionCount.count,
