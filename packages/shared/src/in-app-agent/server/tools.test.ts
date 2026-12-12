@@ -2,11 +2,31 @@ import { describe, expect, it } from "vitest";
 
 import {
   createInAppAgentToolPolicy,
+  canCallWithoutWriteApproval,
   getInAppAgentToolApprovalSource,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  withInAppAgentToolApproval,
 } from "./mcpPolicy";
 
 describe("createInAppAgentToolPolicy", () => {
+  it("allows readers to inspect reports and owners to edit without approval", () => {
+    const viewer = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "VIEWER" },
+    });
+    expect(viewer.available.has("getReport")).toBe(true);
+    expect(viewer.available.has("validateReport")).toBe(true);
+    expect(viewer.available.has("patchReportDraft")).toBe(false);
+    const owner = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+    });
+    expect(owner.available.has("patchReportDraft")).toBe(true);
+    expect(owner.autoApproved.has("patchReportDraft")).toBe(true);
+    expect(canCallWithoutWriteApproval("patchReportDraft")).toBe(true);
+    expect(
+      withInAppAgentToolApproval({ langfuse_patchReportDraft: {} }, owner)
+        .langfuse_patchReportDraft,
+    ).toEqual({});
+  });
   it("lists experiments with promptExperiments:read", () => {
     expect(
       IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperiments.availability,

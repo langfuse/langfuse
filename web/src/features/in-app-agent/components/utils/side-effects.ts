@@ -22,6 +22,7 @@ export type InAppAgentTrpcInvalidationTarget =
   | "experiments"
   | "externalMediaStorage"
   | "models"
+  | "reports"
   | "prompts"
   | "scoreAnalytics"
   | "scoreConfigs"
@@ -31,6 +32,10 @@ export type InAppAgentTrpcInvalidationTarget =
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
 const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
+  langfuse_getReport: [],
+  langfuse_getReportDocument: [],
+  langfuse_patchReportDraft: ["reports"],
+  langfuse_validateReport: [],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],
@@ -236,6 +241,9 @@ function performTargetInvalidation(
   }
   if (target === "models") {
     return utils.models.invalidate();
+  }
+  if (target === "reports") {
+    return utils.reports.invalidate();
   }
   if (target === "prompts") {
     return utils.prompts.invalidate();

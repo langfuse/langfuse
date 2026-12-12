@@ -21,6 +21,7 @@ export type InAppAgentUserAccess = {
 
 type InAppAgentMcpToolPolicy = {
   approval: InAppAgentMcpToolApproval;
+  allowWithoutWriteApproval?: true;
   availability: {
     scope: ProjectScope;
   };
@@ -32,6 +33,23 @@ type InAppAgentMcpToolPolicy = {
 // assertions in web's in-app-agent stream servertest, so new MCP tools must be
 // classified before the in-app agent can auto/approval-gate them.
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
+  getReport: {
+    approval: "auto",
+    availability: { scope: "reports:read" },
+  },
+  getReportDocument: {
+    approval: "auto",
+    availability: { scope: "reports:read" },
+  },
+  patchReportDraft: {
+    approval: "auto",
+    allowWithoutWriteApproval: true,
+    availability: { scope: "reports:CUD" },
+  },
+  validateReport: {
+    approval: "auto",
+    availability: { scope: "reports:read" },
+  },
   listAnnotationQueues: {
     approval: "auto",
     availability: { scope: "annotationQueues:read" },
@@ -552,6 +570,15 @@ export function isMcpToolName(
 ): input is InAppAgentLangfuseMcpToolName {
   return IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES.has(
     input as InAppAgentLangfuseMcpToolName,
+  );
+}
+
+export function canCallWithoutWriteApproval(name: string): boolean {
+  if (!isMcpToolName(name)) return false;
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[name];
+  return (
+    policy.approval === "auto" && policy.allowWithoutWriteApproval === true
   );
 }
 

@@ -200,6 +200,15 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Reports",
+    featureFlag: "reports",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/reports",
+    icon: ClipboardPen,
+    projectRbacScopes: ["reports:read"],
+    section: RouteSection.Main,
+  },
+  {
     title: "Tracing",
     icon: ListTree,
     productModule: "tracing",

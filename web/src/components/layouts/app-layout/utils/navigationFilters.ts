@@ -94,7 +94,8 @@ const filters = {
     if (route.featureFlag === undefined) return route;
 
     if (isInternalFeaturePreviewFlag(route.featureFlag)) {
-      return ctx.session?.user?.featureFlags?.[route.featureFlag] === true
+      return ctx.internalFeaturesEnabled &&
+        ctx.session?.user?.featureFlags?.[route.featureFlag] === true
         ? route
         : null;
     }
