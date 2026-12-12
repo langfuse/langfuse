@@ -118,12 +118,15 @@ const normalizeMetricOrderByFields = (
 /**
  * topNRetryHint returns the arguments that make a rejected grouping by a high
  * cardinality dimension valid, written with the query's own metric alias, or
- * an empty string when the query has no metric to order by.
+ * an empty string when the query has no metric that can be ordered by.
  */
 const topNRetryHint = (
   input: Pick<z.infer<typeof MetricsQueryObjectV2>, "metrics" | "config">,
 ): string => {
-  const firstMetric = input.metrics[0];
+  // A histogram can't be ordered by, so the hint skips it.
+  const firstMetric = input.metrics.find(
+    (metric) => metric.aggregation !== "histogram",
+  );
   if (!firstMetric) {
     return "";
   }

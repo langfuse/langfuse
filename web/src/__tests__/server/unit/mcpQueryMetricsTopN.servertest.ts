@@ -16,7 +16,10 @@ describe("queryMetrics high cardinality errors", () => {
         {
           view: "observations",
           dimensions: [{ field: "traceId" }],
-          metrics: [{ measure: "totalCost", aggregation: "sum" }],
+          metrics: [
+            { measure: "latency", aggregation: "histogram" },
+            { measure: "totalCost", aggregation: "sum" },
+          ],
           fromTimestamp: "2026-01-01T00:00:00.000Z",
           toTimestamp: "2026-01-02T00:00:00.000Z",
         } as unknown as Parameters<typeof handleQueryMetrics>[0],
