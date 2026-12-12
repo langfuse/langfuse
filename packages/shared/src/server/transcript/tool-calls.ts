@@ -11,13 +11,20 @@ import {
   type TranscriptObservation,
 } from "./threads";
 
+type ToolResponse = {
+  message: ThreadMessage;
+  /** One-based position among the responses attached to the same message. */
+  position: number;
+};
+
 type Call = {
   part: ToolCallPart;
   thread: ThreadState;
   message: ThreadMessage;
-  response?: ThreadMessage;
+  response?: ToolResponse;
   fromTool?: boolean;
 };
+type ToolStatus = NonNullable<ThreadMessage["toolStatus"]>;
 type Part = NormalizedMessage["parts"][number];
 const key = (traceId: string, id: string) => JSON.stringify([traceId, id]);
 
@@ -27,7 +34,12 @@ export function createToolCallRegistry() {
   const calls = new Map<string, Call>();
   const callsByThread = new WeakMap<ThreadState, Map<string, Call[]>>();
   const pending = new Map<string, { calls: Call[]; next: number }>();
-  const responseTails = new WeakMap<ThreadMessage, ThreadMessage>();
+  const responseTails = new WeakMap<ThreadMessage, ToolResponse>();
+  const statusExecutions: {
+    call: Call;
+    previousResponse: ToolResponse | undefined;
+    status: ToolStatus;
+  }[] = [];
 
   function register(
     observation: TranscriptObservation,
@@ -71,16 +83,20 @@ export function createToolCallRegistry() {
       startTime: observation.startTime,
       endTime: observation.endTime,
     };
-    if (call.response) Object.assign(call.response, response);
+    if (call.response) Object.assign(call.response.message, response);
     else {
-      const anchor = responseTails.get(call.message) ?? call.message;
+      const tail = responseTails.get(call.message);
+      const anchor = tail?.message ?? call.message;
       call.thread.messages.splice(
         call.thread.messages.indexOf(anchor) + 1,
         0,
         response,
       );
-      responseTails.set(call.message, response);
-      call.response = response;
+      call.response = {
+        message: response,
+        position: (tail?.position ?? 0) + 1,
+      };
+      responseTails.set(call.message, call.response);
     }
     call.fromTool = fromTool;
     addContributor(call.thread, observation);
@@ -181,7 +197,14 @@ export function createToolCallRegistry() {
     output: NormalizedMessage[],
   ) {
     const parts = output.flatMap((message) => message.parts);
-    if (parts.length === 0) return;
+    const statusOnly = parts.length === 0;
+    if (
+      statusOnly &&
+      observation.level !== "ERROR" &&
+      observation.level !== "WARNING" &&
+      !observation.statusMessage
+    )
+      return;
 
     let hasId = false;
     for (const part of parts) {
@@ -200,6 +223,23 @@ export function createToolCallRegistry() {
     const call = queue.calls[queue.next];
     if (!call) return;
     queue.next++;
+    if (statusOnly) {
+      statusExecutions.push({
+        call,
+        previousResponse: responseTails.get(call.message),
+        status: {
+          observationId: observation.id,
+          placeholder: {
+            type: "tool-result",
+            toolCallId: call.part.toolCallId,
+            toolName: call.part.toolName,
+            output: { type: "json", value: null },
+            isError: observation.level === "ERROR",
+          },
+        },
+      });
+      return;
+    }
     // Already-normalized results retain their output; ordinary content belongs
     // to the matched execution. Mixed call/result siblings remain separate parts.
     if (parts.length === 1 && parts[0]!.type === "tool-result") {
@@ -229,5 +269,28 @@ export function createToolCallRegistry() {
     }
   }
 
-  return { forGeneration, attachToolOutput };
+  function attachStatuses() {
+    const recoveredResponses = new WeakMap<ThreadMessage, ToolResponse>();
+    for (const { call, previousResponse, status } of statusExecutions) {
+      const recovered = recoveredResponses.get(call.message);
+      if (call.response) {
+        if (!call.fromTool) call.response.message.toolStatus = status;
+        if (call.response.position > (recovered?.position ?? 0)) {
+          recoveredResponses.set(call.message, call.response);
+        }
+        continue;
+      }
+      // A later replay can fill an earlier status slot. Project the remaining
+      // placeholder after that result and any responses already at its anchor.
+      const responseAnchor =
+        recovered && recovered.position > (previousResponse?.position ?? 0)
+          ? recovered
+          : previousResponse;
+      const anchor = responseAnchor?.message ?? call.message;
+      if (!anchor.pendingToolStatuses) anchor.pendingToolStatuses = [];
+      anchor.pendingToolStatuses.push(status);
+    }
+  }
+
+  return { forGeneration, attachToolOutput, attachStatuses };
 }

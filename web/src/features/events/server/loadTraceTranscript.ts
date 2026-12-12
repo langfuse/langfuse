@@ -10,6 +10,7 @@ import {
   type Transcript,
 } from "@langfuse/shared/src/server";
 import { sessionTraceFilterSchema, type FilterState } from "@langfuse/shared";
+import type { ThreadMessage } from "@langfuse/shared/src/server/transcript/types";
 import {
   toolCallPart,
   toolResultOutput,
@@ -23,20 +24,18 @@ const TRANSCRIPT_OBSERVATION_TYPES = new Set(["GENERATION", "TOOL"]);
 type Observation = Awaited<
   ReturnType<typeof getObservationsForTraceFromEventsTable>
 >["observations"][number];
-type SessionTranscript = Omit<Transcript, "threads"> & {
+type DisplayMessage = ThreadMessage & {
+  level?: Observation["level"];
+  statusMessage?: Observation["statusMessage"];
+};
+
+type DisplayTranscript = Omit<Transcript, "threads"> & {
   threads: Array<
     Omit<Transcript["threads"][number], "currentTurn"> & {
       currentTurn: Omit<
         Transcript["threads"][number]["currentTurn"],
         "messages"
-      > & {
-        messages: Array<
-          Transcript["threads"][number]["currentTurn"]["messages"][number] & {
-            level?: Observation["level"];
-            statusMessage?: Observation["statusMessage"];
-          }
-        >;
-      };
+      > & { messages: DisplayMessage[] };
     }
   >;
 };
@@ -86,10 +85,10 @@ export async function loadTraceTranscript(
     checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
     | { context: "session"; filter?: FilterState }
-    | { context: "other"; filter?: never }
+    | { context: "other" | "evaluation"; filter?: never }
   ),
 ): Promise<{
-  transcript: SessionTranscript | null;
+  transcript: DisplayTranscript | null;
   cutoff: boolean;
   tooLarge?: boolean;
 }> {
@@ -149,38 +148,7 @@ export async function loadTraceTranscript(
   // them out beats rendering them as empty turns. `cutoff` tells the caller.
   const observations = structure.observations.flatMap((o) => {
     const withContent = contentById.get(o.id);
-    if (withContent) {
-      // Status-only executions still need a response row. Use normal assembly
-      // matching without recovering IDs from metadata or inventing calls.
-      if (
-        withContent.type === "TOOL" &&
-        (withContent.level === "ERROR" ||
-          withContent.level === "WARNING" ||
-          withContent.statusMessage) &&
-        normalizeIO({
-          kind: "io",
-          io: {
-            input: undefined,
-            output: withContent.output,
-            metadata: withContent.metadata,
-          },
-        }).messages.every((message) => message.parts.length === 0)
-      ) {
-        return [
-          {
-            ...withContent,
-            output: {
-              type: "tool-result",
-              toolCallId: null,
-              toolName: withContent.name,
-              output: null,
-              isError: withContent.level === "ERROR",
-            },
-          },
-        ];
-      }
-      return [withContent];
-    }
+    if (withContent) return [withContent];
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
   const assembled = assembleTranscriptContext(orderObservations(observations));
@@ -232,7 +200,10 @@ export async function loadTraceTranscript(
     }
   }
   return {
-    transcript: withToolObservationStatus(transcript, contentById),
+    transcript:
+      context === "evaluation"
+        ? transcript
+        : withToolObservationStatus(transcript, contentById),
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,
@@ -317,7 +288,7 @@ function normalizeFilteredSessionObservation(
 function withToolObservationStatus(
   transcript: Transcript | null,
   observationsById: ReadonlyMap<string, Observation>,
-): SessionTranscript | null {
+): DisplayTranscript | null {
   if (!transcript) return null;
   const hasToolStatus = [...observationsById.values()].some(
     (observation) =>
@@ -326,25 +297,62 @@ function withToolObservationStatus(
         observation.statusMessage !== undefined),
   );
   if (!hasToolStatus) return transcript;
+
+  function toolObservation(id: string, traceId: string) {
+    const observation = observationsById.get(id);
+    return observation?.type === "TOOL" && observation.traceId === traceId
+      ? observation
+      : undefined;
+  }
+
+  function statusRow(
+    status: NonNullable<ThreadMessage["toolStatus"]>,
+    traceId: string,
+  ): DisplayMessage | undefined {
+    const observation = toolObservation(status.observationId, traceId);
+    if (!observation) return undefined;
+    return {
+      role: "tool",
+      source: "output",
+      parts: [status.placeholder],
+      observationId: observation.id,
+      traceId,
+      startTime: observation.startTime,
+      endTime: observation.endTime,
+      level: observation.level,
+      statusMessage: observation.statusMessage,
+    };
+  }
+
   return {
     ...transcript,
     threads: transcript.threads.map((thread) => ({
       ...thread,
       currentTurn: {
         ...thread.currentTurn,
-        messages: thread.currentTurn.messages.map((message) => {
-          const observation = observationsById.get(message.observationId);
-          if (
-            observation?.type !== "TOOL" ||
-            observation.traceId !== message.traceId
-          )
-            return message;
-          return {
-            ...message,
-            level: observation.level,
-            statusMessage: observation.statusMessage,
-          };
-        }),
+        messages: thread.currentTurn.messages.flatMap(
+          ({ toolStatus, pendingToolStatuses, ...message }) => {
+            const observation = toolObservation(
+              message.observationId,
+              message.traceId,
+            );
+            const actual = observation
+              ? {
+                  ...message,
+                  level: observation.level,
+                  statusMessage: observation.statusMessage,
+                }
+              : message;
+            const matched =
+              toolStatus && statusRow(toolStatus, message.traceId);
+            const rows = [matched ?? actual];
+            for (const status of pendingToolStatuses ?? []) {
+              const pending = statusRow(status, message.traceId);
+              if (pending) rows.push(pending);
+            }
+            return rows;
+          },
+        ),
       },
     })),
   };
