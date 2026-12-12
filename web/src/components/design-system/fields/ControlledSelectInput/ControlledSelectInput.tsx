@@ -11,6 +11,7 @@ import type { InputControl } from "../internal/InputControl/InputControl";
 import { InputDropdown } from "../../internal/InputDropdown/InputDropdown";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
+import { useDeferredElementRef } from "@/src/hooks/useScrollGradients";
 import { assertUnreachable } from "@/src/utils/types";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
@@ -92,9 +93,8 @@ export function ControlledSelectInput<V extends string>({
   };
   const listId = React.useId();
   const actionId = React.useId();
-  const [scrollNode, setScrollNode] = React.useState<HTMLDivElement | null>(
-    null,
-  );
+  const { element: scrollNode, register: registerScrollNode } =
+    useDeferredElementRef<HTMLDivElement>();
   const [activeValue, setActiveValue] = React.useState("");
   type Option = Extract<(typeof options)[number], { value: V }>;
   type Row =
@@ -292,7 +292,7 @@ export function ControlledSelectInput<V extends string>({
                 )}
                 <InputDropdown.List>
                   <Command.List
-                    ref={setScrollNode}
+                    ref={registerScrollNode}
                     id={listId}
                     aria-busy={Boolean(loading)}
                   >
