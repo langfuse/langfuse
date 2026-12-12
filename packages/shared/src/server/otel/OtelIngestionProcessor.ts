@@ -3421,6 +3421,19 @@ export class OtelIngestionProcessor {
           }
         }
 
+        // ai@5 and @ai-sdk/amazon-bedrock <=4.0.12 report input without cache
+        // writes; newer versions include them. Only subtract the write when the
+        // reported input equals the sum of its own breakdown.
+        const inputIncludesCacheWrite =
+          "ai.usage.inputTokenDetails.cacheWriteTokens" in attributes &&
+          Number(attributes["gen_ai.usage.input_tokens"]) ===
+            ["noCacheTokens", "cacheReadTokens", "cacheWriteTokens"].reduce(
+              (sum, k) =>
+                sum +
+                Number(attributes[`ai.usage.inputTokenDetails.${k}`] ?? NaN),
+              0,
+            );
+
         // Subtract cached token count from total input and output
         usageDetails["input"] = Math.max(
           inputExcludesCacheTokens
@@ -3430,7 +3443,10 @@ export class OtelIngestionProcessor {
                 (usageDetails["input_cache_creation"] ?? 0) -
                 (usageDetails["input_cache_creation_5m"] ?? 0) -
                 (usageDetails["input_cache_creation_1h"] ?? 0) -
-                (usageDetails["input_cache_read"] ?? 0),
+                (usageDetails["input_cache_read"] ?? 0) -
+                (inputIncludesCacheWrite
+                  ? (usageDetails["input_cache_write"] ?? 0)
+                  : 0),
           0,
         );
 
