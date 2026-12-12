@@ -369,6 +369,12 @@ export class ChbApiClient {
    */
   async getAttachedPlan(params: {
     chOrganizationId: string;
+    /**
+     * Billing-page reads only. An incomplete `scheduled` object becomes null
+     * so the page still renders. The webhook omits this so a bad payload
+     * stays a 500 and CHB retries it.
+     */
+    degradeIncompleteScheduled?: boolean;
   }): Promise<ChbAttachedPlan> {
     const body = await this.request({
       operation: "chb.attachedplan.get",
@@ -377,7 +383,38 @@ export class ChbApiClient {
       chOrganizationId: params.chOrganizationId,
       searchParams: { fields: "plan,period,payment,scheduled" },
     });
-    return ChbAttachedPlanSchema.parse(body);
+    const parsed = ChbAttachedPlanSchema.safeParse(body);
+    if (parsed.success) return parsed.data;
+    if (!params.degradeIncompleteScheduled) {
+      throw parsed.error;
+    }
+    const scheduledFailed = parsed.error.issues.some(
+      (issue) => issue.path[0] === "scheduled",
+    );
+    if (!scheduledFailed) {
+      throw parsed.error;
+    }
+    const record =
+      typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    const stripped = ChbAttachedPlanSchema.safeParse({
+      ...record,
+      scheduled: null,
+    });
+    if (!stripped.success) {
+      throw parsed.error;
+    }
+    logger.warn(
+      "[CHB API] Dropped incomplete attached-plan scheduled payload",
+      {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path,
+          code: issue.code,
+        })),
+      },
+    );
+    return stripped.data;
   }
 
   /** Upgrade now, schedule a downgrade for the cycle end, or cancel the plan. */
