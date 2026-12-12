@@ -62,17 +62,37 @@ RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
 
-# The FIPS crypto policy for OpenSSL ships as an opt-in config instead of
-# being activated system-wide, so installs without FIPS mode keep the default
-# TLS policy. entrypoint.sh points OPENSSL_CONF at it when
+# Post-quantum TLS key exchange. RHEL's DEFAULT and FIPS crypto policies leave
+# out the hybrid ML-KEM groups, so Node and Prisma (both on the system OpenSSL)
+# would only offer classical key exchange. The PQ subpolicy lists
+# X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first and keeps the
+# classical groups as fallback. Clients send key shares for X25519MLKEM768 and
+# X25519 (P-256 under FIPS), so servers without ML-KEM need no extra round
+# trip. The runtime image has no python, so update-crypto-policies from this
+# stage writes the rootfs policy through base_dir; the version check keeps the
+# generated configs in step with the rootfs crypto-policies package.
+#
+# The FIPS:PQ policy for OpenSSL ships as an opt-in config instead of being
+# activated system-wide, so installs without FIPS mode keep the default TLS
+# policy. entrypoint.sh points OPENSSL_CONF at it when
 # LANGFUSE_REQUIRE_FIPS=true; deployments that override the entrypoint set
 # OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf themselves. The FIPS provider
 # itself loads only when the host kernel runs in FIPS mode; with
 # LANGFUSE_REQUIRE_FIPS=true, startup fails unless it is active and an
 # enterprise license is configured.
-RUN sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/FIPS/opensslcnf.txt#' \
+# Keep in sync with web/Dockerfile.
+RUN test "$(rpm --root /mnt/rootfs -q crypto-policies)" = "$(rpm -q crypto-policies)" && \
+    cp -a /mnt/rootfs/etc/crypto-policies /tmp/fips-pq && \
+    base_dir=/tmp/fips-pq update-crypto-policies --no-reload --set FIPS:PQ && \
+    install -D -m 0644 /tmp/fips-pq/back-ends/opensslcnf.config \
+    /mnt/rootfs/etc/crypto-policies/fips-pq/opensslcnf.config && \
+    rm -rf /tmp/fips-pq && \
+    base_dir=/mnt/rootfs/etc/crypto-policies update-crypto-policies --no-reload --set DEFAULT:PQ && \
+    grep -q '^Groups = .*X25519MLKEM768' /mnt/rootfs/etc/crypto-policies/back-ends/opensslcnf.config && \
+    grep -q '^Groups = .*SecP256r1MLKEM768' /mnt/rootfs/etc/crypto-policies/fips-pq/opensslcnf.config && \
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/etc/crypto-policies/fips-pq/opensslcnf.config#' \
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
-    grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
+    grep -q '/etc/crypto-policies/fips-pq/opensslcnf.config' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
 
 # Both images ship the same pinned upstream dumb-init binaries as PID 1.
 RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
