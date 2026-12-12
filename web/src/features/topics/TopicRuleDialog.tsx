@@ -6,6 +6,10 @@ import {
   type TopicRule,
 } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { TOPIC_SETUP_BACKFILL_DAYS } from "./topic-setup-flow";
 import { TopicCostEstimate } from "./TopicCostEstimate";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
@@ -102,6 +106,13 @@ export function TopicRuleDialog({
       filterError={filterError}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={() =>
+        window.open(
+          topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+          "_blank",
+          "noopener",
+        )
+      }
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
       topicsOff={topicsOff}

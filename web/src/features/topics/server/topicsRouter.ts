@@ -12,6 +12,7 @@ import {
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
   topicFacetLabels,
+  TOPICS_MAX_RULES,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -42,6 +43,7 @@ import {
   updateTopicFacetOutputConfig,
   getTopicRule,
   saveTopicRule,
+  backfillTopicFacet,
   deleteTopicRule,
   deleteTopicAnalysis,
   getTopicRun,
@@ -77,6 +79,7 @@ import {
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { testTopicFacet } from "./facetTest";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import { createsSummaries } from "../topic-run-labels";
@@ -581,6 +584,20 @@ export const topicsRouter = createTRPCRouter({
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
     }),
+  /** Summarizes one trace with an unsaved facet; nothing is stored. */
+  testFacet: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+        traceId: z.string().min(1),
+        timestamp: z.date(),
+      }),
+    )
+    .mutation(({ input }) => {
+      if (input.outputDefinition?.labels) assertFacetLabelsEnabled();
+      return testTopicFacet(input);
+    }),
   /** Clustering and display config; built-in facets accept it too. */
   saveFacetOutputConfig: topicsWriteProcedure
     .input(
@@ -644,6 +661,47 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => applyTopicFacetUpdates(input)),
+  /** Adds a saved facet to live maps; optionally summarizes their recent traces with it. */
+  addFacetToMaps: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        ruleIds: z.array(topicIdSchema).min(1).max(TOPICS_MAX_RULES),
+        backfillTraces: z
+          .union([z.literal(500), z.literal(1000), z.literal(2000)])
+          .nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const rules = await listTopicRules(input.projectId);
+      for (const ruleId of input.ruleIds) {
+        const before = rules.find((rule) => rule.id === ruleId);
+        if (!before)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        if (before.facetIds.includes(input.facetId)) continue;
+        const after = await saveTopicRule({
+          ...before,
+          facetIds: [...before.facetIds, input.facetId],
+        });
+        await auditLog({
+          session: ctx.session,
+          resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+          resourceId: after.id,
+          action: "update",
+          before,
+          after,
+        });
+      }
+      if (input.backfillTraces)
+        await backfillTopicFacet({
+          projectId: input.projectId,
+          facetId: input.facetId,
+          ruleIds: input.ruleIds,
+          backfillTraces: input.backfillTraces,
+        });
+    }),
   saveRule: topicsWriteProcedure
     .input(
       topicRuleConfigSchema.extend({

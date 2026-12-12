@@ -36,6 +36,12 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_MAP_FACET_PARAM,
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
+import useLocalStorage from "@/src/components/useLocalStorage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -649,6 +655,23 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  // Tabs a user hid stay hidden per map, as a personal view setting.
+  const [hiddenFacetIds, setHiddenFacetIds] = useLocalStorage<string[]>(
+    `topics-hidden-facets:${projectId}:${analysisId ?? selectedRule?.id ?? "default"}`,
+    [],
+  );
+  const visibleFacets = shownFacets.some(
+    (facet) => !hiddenFacetIds.includes(facet.facetId),
+  )
+    ? shownFacets.filter((facet) => !hiddenFacetIds.includes(facet.facetId))
+    : shownFacets;
+  const facetKind = (facetId: string) => {
+    const stored = facets.data?.find((facet) => facet.id === facetId);
+    if (!stored) return "";
+    const version = Math.max(0, ...stored.versions.map((v) => v.version));
+    return stored.isBuiltIn ? "built-in" : `custom · v${version}`;
+  };
+  const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -716,9 +739,20 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      initialDialog={
+        typeof router.query[NEW_MAP_FACET_PARAM] === "string"
+          ? { kind: "map", facetIds: [router.query[NEW_MAP_FACET_PARAM]] }
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
-        const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const headerFacetId = resolveTopicFacetId(
+          visibleFacets,
+          selectedFacetId,
+        );
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -752,9 +786,89 @@ function TopicsWorkspaceContent({
               <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap">
                 Analyze
                 <TopicsFacetTabs
-                  facets={shownFacets}
+                  facets={visibleFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  activeMenu={
+                    storedFacet
+                      ? {
+                          kind: facetKind(storedFacet.id),
+                          items: [
+                            {
+                              type: "item",
+                              id: "open",
+                              title: storedFacet.isBuiltIn
+                                ? "View facet and label display"
+                                : "Edit facet",
+                              onClick: () => {
+                                router
+                                  .push(
+                                    topicFacetHref(projectId, storedFacet.id),
+                                  )
+                                  .catch(() => undefined);
+                              },
+                            },
+                            ...(storedFacet.isBuiltIn && canWrite
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "duplicate",
+                                    title: "Duplicate to customize",
+                                    onClick: () => {
+                                      router
+                                        .push(
+                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
+                                        )
+                                        .catch(() => undefined);
+                                    },
+                                  },
+                                ]
+                              : []),
+                            ...(visibleFacets.length > 1
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "hide",
+                                    title: "Hide tab",
+                                    onClick: () => {
+                                      setHiddenFacetIds([
+                                        ...hiddenFacetIds,
+                                        storedFacet.id,
+                                      ]);
+                                      const next = visibleFacets.find(
+                                        (facet) =>
+                                          facet.facetId !== storedFacet.id,
+                                      );
+                                      if (next)
+                                        traceFilters.selectFacet(next.facetId);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ],
+                        }
+                      : undefined
+                  }
+                  hiddenFacets={shownFacets
+                    .filter((facet) => hiddenFacetIds.includes(facet.facetId))
+                    .map((facet) => ({
+                      facetId: facet.facetId,
+                      name: facet.name,
+                      kind: facetKind(facet.facetId),
+                    }))}
+                  onShowFacet={(facetId) => {
+                    setHiddenFacetIds(
+                      hiddenFacetIds.filter((id) => id !== facetId),
+                    );
+                    traceFilters.selectFacet(facetId);
+                  }}
+                  onNewFacet={
+                    canWrite
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
+                        }
+                      : undefined
+                  }
                 />
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
