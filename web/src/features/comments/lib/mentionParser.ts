@@ -10,6 +10,12 @@ const MAX_MENTIONS_PER_COMMENT = 50;
 export const MENTION_USER_PREFIX = "user:";
 
 /**
+ * User ID part of a mention link: 1-30 characters (CUID is 25 chars, custom
+ * IDs may include hyphens/underscores).
+ */
+const MENTION_USER_ID_PATTERN = "[a-z0-9_-]{1,30}";
+
+/**
  * Mention format: @[Display Name](user:userId)
  * The display name is allowed to contain `[` or `]` (e.g. a user's display
  * name like `John Doe[ Platform Team ]`). The non-greedy match anchored on
@@ -19,13 +25,33 @@ export const MENTION_USER_PREFIX = "user:";
  * literal newline matches, matching the pre-PR behavior of the negated
  * class `[^[\]]{1,100}` which also matched line terminators. The hard
  * 1-100 cap on the capture keeps the engine bounded.
- * User ID: 1-30 characters (CUID is 25 chars, custom IDs may include
- * hyphens/underscores).
  */
 const MENTION_REGEX = new RegExp(
-  `@\\[([\\s\\S]{1,100}?)\\]\\(${MENTION_USER_PREFIX}([a-z0-9_-]{1,30})\\)`,
+  `@\\[([\\s\\S]{1,100}?)\\]\\(${MENTION_USER_PREFIX}(${MENTION_USER_ID_PATTERN})\\)`,
   "gi",
 );
+
+/**
+ * Matches exactly a mention user ID, with the same shape MENTION_REGEX
+ * enforces when a comment is stored. Applied to the part after the
+ * `user:` prefix.
+ */
+const MENTION_USER_ID_REGEX = new RegExp(`^${MENTION_USER_ID_PATTERN}$`, "i");
+
+/**
+ * Parses a mention link href into its user ID, or returns null when the href
+ * is not a well-formed mention. Renderers use this to decide whether a
+ * `user:` link may render as a mention; stored mention links always pass
+ * because the server enforces the same shape on write.
+ * @param href - Link href, e.g. `user:alice123`
+ * @returns The user ID, or null for anything else
+ */
+export function parseMentionUserHref(href: string): string | null {
+  if (!href.startsWith(MENTION_USER_PREFIX)) return null;
+
+  const userId = href.slice(MENTION_USER_PREFIX.length);
+  return MENTION_USER_ID_REGEX.test(userId) ? userId : null;
+}
 
 /**
  * Extract unique mentioned user IDs from markdown content
