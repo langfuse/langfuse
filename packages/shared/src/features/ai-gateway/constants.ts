@@ -54,6 +54,23 @@ export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
 export const AI_GATEWAY_GROUP_METADATA_PREFIX = "langfuse.gateway.groups.";
 
 /**
+ * Metadata key holding the MCP server ID stamped by the gateway on every MCP
+ * call span (`langfuse.gateway.mcp.server.id`). Always overwritten by the
+ * gateway, never caller-controlled.
+ */
+export const AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY =
+  "langfuse.gateway.mcp.server.id";
+
+/**
+ * Metadata key prefix stamped by the gateway for each MCP server called by a
+ * request: `langfuse.gateway.mcp.servers.<serverId> = "<serverName>"`.
+ * Presence in `metadata_names` lets ClickHouse filter and group on
+ * `events_core` via `idx_metadata_names` without reading `metadata_values`.
+ */
+export const AI_GATEWAY_MCP_SERVER_METADATA_PREFIX =
+  "langfuse.gateway.mcp.servers.";
+
+/**
  * Maximum number of organization groups attached to one gateway request's
  * resolve attribution and generation span metadata. Matches the Rust
  * gateway's per-request group cap (`MAX_USER_GROUPS`).

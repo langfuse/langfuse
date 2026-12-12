@@ -765,7 +765,7 @@ pub(crate) struct ModelPricing {
 /// A validated v1 execution. Construction is restricted to successful resolution.
 pub struct ResolvedRequestContext(ResolutionResponse);
 
-fn non_blank(value: Option<&str>) -> Option<&str> {
+pub(super) fn non_blank(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
 
@@ -868,7 +868,11 @@ struct IngestionClaims {
     project_id: ProjectId,
 }
 
-fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool {
+fn ingestion_claims_match_tenant(
+    token: &str,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
+) -> bool {
     let mut segments = token.split('.');
     let (Some(_header), Some(payload), Some(_signature), None) = (
         segments.next(),
@@ -883,17 +887,17 @@ fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool
         .ok()
         .and_then(|bytes| serde_json::from_slice::<IngestionClaims>(&bytes).ok())
         .is_some_and(|claims| {
-            claims.organization_id == attribution.organization_id
-                && Some(&claims.project_id) == attribution.project_id.as_ref()
+            claims.organization_id == *organization_id && Some(&claims.project_id) == project_id
         })
 }
 
 /// A grant must be valid and bound to the attributed tenant whenever it is sent;
 /// only [`IngestionMode::None`] may omit it.
-fn valid_ingestion(
+pub(super) fn valid_ingestion_for_tenant(
     ingestion: Option<&IngestionGrant>,
     ingestion_mode: IngestionMode,
-    attribution: &RequestAttribution,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
     now: u64,
 ) -> bool {
     match ingestion {
@@ -901,10 +905,25 @@ fn valid_ingestion(
         Some(grant) => {
             let token = grant.access_token.expose_secret();
             valid_token(token)
-                && ingestion_claims_match(token, attribution)
+                && ingestion_claims_match_tenant(token, organization_id, project_id)
                 && grant.expires_at > now
         }
     }
+}
+
+fn valid_ingestion(
+    ingestion: Option<&IngestionGrant>,
+    ingestion_mode: IngestionMode,
+    attribution: &RequestAttribution,
+    now: u64,
+) -> bool {
+    valid_ingestion_for_tenant(
+        ingestion,
+        ingestion_mode,
+        &attribution.organization_id,
+        attribution.project_id.as_ref(),
+        now,
+    )
 }
 
 fn valid_connection_credential(connection: &ProviderConnection) -> bool {

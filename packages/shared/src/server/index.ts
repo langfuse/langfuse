@@ -482,6 +482,7 @@ export {
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   type GatewayGuardrailTimeBucket,
 } from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";

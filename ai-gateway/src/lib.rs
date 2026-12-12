@@ -6,6 +6,7 @@ mod cpu;
 mod guardrails;
 pub mod http;
 pub mod inference;
+mod mcp;
 pub mod observability;
 mod policy_limits;
 pub mod providers;

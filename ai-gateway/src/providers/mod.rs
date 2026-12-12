@@ -225,6 +225,18 @@ impl ProviderTransport {
         self
     }
 
+    pub(crate) fn mcp_client(&self) -> &ClientWithMiddleware {
+        &self.destinations.custom_base_url_client
+    }
+
+    pub(crate) fn outbound_policy(&self) -> &OutboundPolicy {
+        &self.destinations.policy
+    }
+
+    pub(crate) fn execution_limits(&self) -> ExecutionLimits {
+        self.limits.execution
+    }
+
     /// Start the execution deadline. The execution's cost counts toward `spend_limits`
     /// once it finishes.
     pub(crate) fn admit(

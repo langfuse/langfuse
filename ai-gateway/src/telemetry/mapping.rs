@@ -9,7 +9,7 @@ use crate::{
     resolution::ApiFormat,
 };
 
-const USER_ID_ATTRIBUTE: &str = "user.id";
+pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
 
@@ -214,7 +214,7 @@ fn omit_content(
     true
 }
 
-fn reserved_metadata(key: &str) -> bool {
+pub(super) fn reserved_metadata(key: &str) -> bool {
     [
         "langfuse.gateway",
         "scope",
@@ -548,7 +548,7 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
     }
 }
 
-fn attribute(key: &str, value: impl Into<String>) -> Value {
+pub(super) fn attribute(key: &str, value: impl Into<String>) -> Value {
     json!({"key": key, "value": {"stringValue": value.into()}})
 }
 

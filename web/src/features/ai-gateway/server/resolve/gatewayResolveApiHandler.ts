@@ -53,26 +53,42 @@ export async function gatewayResolveApiHandler({
     });
     return res.status(200).json(GatewayResolveResponseSchema.parse(result));
   } catch (error) {
-    if (error instanceof GatewayRateLimitError) {
-      res.setHeader("Retry-After", String(error.retryAfterSeconds));
-      res.setHeader("langfuse-gateway-error-code", "rate_limit_exceeded");
-      return res.status(error.status).json({
-        error: error.message,
-        limit: error.limit,
-        organizationId: error.organizationId,
-      });
-    }
-    if (error instanceof GatewayResolveError) {
-      // The data plane retries a 503, so tell it when to come back rather than
-      // letting it hammer a database that is already struggling.
-      if (error.status === 503) res.setHeader("Retry-After", "1");
-      if (error.code) {
-        res.setHeader("langfuse-gateway-error-code", error.code);
-      }
-      return res.status(error.status).json({ error: error.message });
-    }
-    logger.error("Unexpected error resolving gateway request", error);
-    traceException(error);
-    return res.status(500).json({ error: "Internal server error" });
+    return handleGatewayResolveApiError({
+      res,
+      error,
+      logMessage: "Unexpected error resolving gateway request",
+    });
   }
+}
+
+export function handleGatewayResolveApiError({
+  res,
+  error,
+  logMessage,
+}: {
+  res: NextApiResponse;
+  error: unknown;
+  logMessage: string;
+}) {
+  if (error instanceof GatewayRateLimitError) {
+    res.setHeader("Retry-After", String(error.retryAfterSeconds));
+    res.setHeader("langfuse-gateway-error-code", "rate_limit_exceeded");
+    return res.status(error.status).json({
+      error: error.message,
+      limit: error.limit,
+      organizationId: error.organizationId,
+    });
+  }
+  if (error instanceof GatewayResolveError) {
+    // The data plane retries a 503, so tell it when to come back rather than
+    // letting it hammer a database that is already struggling.
+    if (error.status === 503) res.setHeader("Retry-After", "1");
+    if (error.code) {
+      res.setHeader("langfuse-gateway-error-code", error.code);
+    }
+    return res.status(error.status).json({ error: error.message });
+  }
+  logger.error(logMessage, error);
+  traceException(error);
+  return res.status(500).json({ error: "Internal server error" });
 }

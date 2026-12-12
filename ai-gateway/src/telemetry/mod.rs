@@ -2,6 +2,7 @@
 mod batch;
 mod context;
 mod mapping;
+mod mcp_mapping;
 mod otlp;
 mod retry;
 mod worker;
@@ -27,12 +28,15 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use crate::{
     capture::{InferenceFacts, InputOmissionReason},
-    resolution::{ControlPlaneConfig, ProjectId, ResolutionError, ResolvedRequestContext},
+    resolution::{
+        ControlPlaneConfig, McpResolvedContext, ProjectId, ResolutionError, ResolvedRequestContext,
+    },
 };
 pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
 pub(crate) use context::{agent_client_metadata, session_id_from_request};
+pub(crate) use mcp_mapping::{McpCallFacts, McpObservationKind, McpObservationLevel};
 use otlp::Uploader;
 use retry::RetryPolicy;
 use secrecy::{ExposeSecret, SecretString};
@@ -85,6 +89,19 @@ impl DeliveryContext {
                 expires_at: ingestion.expires_at(),
             },
             generation: GenerationContext::from_request(headers, client_metadata),
+        })
+    }
+
+    /// `None` when the request has nothing to deliver to, as in ingestion mode `none`.
+    pub(crate) fn from_mcp(context: &McpResolvedContext, headers: &HeaderMap) -> Option<Self> {
+        let (project_id, ingestion) = context.delivery_target()?;
+        Some(Self {
+            grant: Grant {
+                project_id: project_id.clone(),
+                access_token: ingestion.access_token().clone(),
+                expires_at: ingestion.expires_at(),
+            },
+            generation: GenerationContext::from_request(headers, None),
         })
     }
 
@@ -222,14 +239,23 @@ impl Telemetry {
     }
 
     pub(crate) fn record(&self, context: DeliveryContext, facts: InferenceFacts) {
+        let span = mapping::span(facts, &context.generation);
+        self.enqueue_span(context.grant, span);
+    }
+
+    pub(crate) fn record_mcp(&self, context: DeliveryContext, facts: McpCallFacts) {
+        let span = mcp_mapping::mcp_span(facts, &context.generation);
+        self.enqueue_span(context.grant, span);
+    }
+
+    fn enqueue_span(&self, grant: Grant, mut span: Value) {
         let link = tracing::Span::current()
             .context()
             .span()
             .span_context()
             .clone();
-        let mut span = mapping::span(facts, &context.generation);
-        let credentials = context.grant.access_token.expose_secret().len()
-            + context.grant.project_id.as_str().len();
+        let credentials =
+            grant.access_token.expose_secret().len() + grant.project_id.as_str().len();
         let limit = self.0.record_limit.saturating_sub(credentials);
         let acquire = |bytes: usize| {
             let permits = u32::try_from(bytes + credentials).ok()?;
@@ -257,7 +283,7 @@ impl Telemetry {
             }
         };
         let item = Pending::new(span, bytes, link, retained);
-        match self.0.queue.try_send(Message::Record(context.grant, item)) {
+        match self.0.queue.try_send(Message::Record(grant, item)) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => self.0.stats.record_dropped(1, "capacity"),
             Err(TrySendError::Closed(_)) => self.0.stats.record_dropped(1, "shutdown"),
