@@ -715,6 +715,24 @@ export const env = createEnv({
     LANGFUSE_AI_AWS_BEDROCK_REGION: z.string().optional(),
     LANGFUSE_AI_VERTEX_LOCATION: z.string().optional(),
     LANGFUSE_IN_APP_AGENT_ENABLED: z.enum(["true", "false"]).optional(),
+    // Master switch for Settings → Integrations → OTLP Exporter.
+    // Either LANGFUSE_OTLP_EXPORTER_ENABLED or LANGFUSE_OTLP_ENRICHMENT_ENABLED
+    // set to "true" enables the feature. Both unset defaults to enabled.
+    // Exports still require a per-project integration with enabled=true.
+    LANGFUSE_OTLP_ENRICHMENT_ENABLED: z.preprocess((val) => {
+      const enrichment =
+        typeof val === "string"
+          ? val
+          : process.env.LANGFUSE_OTLP_ENRICHMENT_ENABLED;
+      const exporter = process.env.LANGFUSE_OTLP_EXPORTER_ENABLED;
+      if (enrichment === "true" || exporter === "true") return "true";
+      if (enrichment === "false" || exporter === "false") return "false";
+      return "true";
+    }, z.enum(["true", "false"])),
+    /** Alias for LANGFUSE_OTLP_ENRICHMENT_ENABLED. */
+    LANGFUSE_OTLP_EXPORTER_ENABLED: z.enum(["true", "false"]).optional(),
+    // Optional bridge used only when direct OTLP to otlpEndpoint fails.
+    OTLP_ENRICHMENT_BRIDGE_URL: z.url().optional(),
     LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: z
       .enum(["url", "inline", "disabled"])
       .optional(),
@@ -1434,6 +1452,11 @@ export const env = createEnv({
     LANGFUSE_AI_AWS_BEDROCK_REGION: process.env.LANGFUSE_AI_AWS_BEDROCK_REGION,
     LANGFUSE_AI_VERTEX_LOCATION: process.env.LANGFUSE_AI_VERTEX_LOCATION,
     LANGFUSE_IN_APP_AGENT_ENABLED: process.env.LANGFUSE_IN_APP_AGENT_ENABLED,
+    LANGFUSE_OTLP_ENRICHMENT_ENABLED:
+      process.env.LANGFUSE_OTLP_ENRICHMENT_ENABLED,
+    LANGFUSE_OTLP_EXPORTER_ENABLED:
+      process.env.LANGFUSE_OTLP_EXPORTER_ENABLED,
+    OTLP_ENRICHMENT_BRIDGE_URL: process.env.OTLP_ENRICHMENT_BRIDGE_URL,
     LANGFUSE_EVALUATOR_MEDIA_TRANSPORT:
       process.env.LANGFUSE_EVALUATOR_MEDIA_TRANSPORT,
     LANGFUSE_EVALUATOR_MEDIA_INLINE_MAX_BYTES:

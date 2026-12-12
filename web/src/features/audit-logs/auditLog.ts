@@ -57,6 +57,7 @@ type AuditableResource =
   | "externalMediaStorageIntegration"
   | "posthogIntegration"
   | "mixpanelIntegration"
+  | "otlpEnrichmentIntegration"
   | "webCalloutEndpoint"
   | "llmApiKey"
   | "llmTool"
