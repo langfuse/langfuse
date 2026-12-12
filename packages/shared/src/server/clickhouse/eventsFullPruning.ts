@@ -1,5 +1,5 @@
 import { filterOperators, FTS_MATCH_OPERATOR } from "../../interfaces/filters";
-import { hasFtsSearchToken } from "../utils/searchText";
+import { shouldUseFtsTokenPrefilter } from "../utils/searchText";
 
 export const NGRAM_ACCELERATED_METADATA_OPERATORS = new Set<
   (typeof filterOperators)["stringObject"][number]
@@ -23,7 +23,7 @@ export const metadataFilterCanPruneEventsFull = (
     return value.length > 0;
   }
   if (operator === "=" || operator === FTS_MATCH_OPERATOR) {
-    return hasFtsSearchToken(value);
+    return shouldUseFtsTokenPrefilter(value);
   }
   return false;
 };
