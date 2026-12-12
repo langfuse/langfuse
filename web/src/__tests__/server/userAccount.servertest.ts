@@ -107,6 +107,30 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
       }),
     ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
+
+  it("lets only members of a session evals project turn on the session evals preview without Internal view", async () => {
+    const member = await createCaller({ sessionEvalsEnabled: true });
+    await member.caller.userAccount.setFeaturePreviewEnabled({
+      flag: "sessionTranscriptEvals",
+      enabled: true,
+    });
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: member.userId },
+      select: { featureFlags: true },
+    });
+    expect(user.featureFlags).toEqual([
+      "templateFlag",
+      "sessionTranscriptEvals",
+    ]);
+
+    const { caller } = await createCaller();
+    await expect(
+      caller.userAccount.setFeaturePreviewEnabled({
+        flag: "sessionTranscriptEvals",
+        enabled: true,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
 });
 
 describe("userAccountRouter.setViewMode", () => {
@@ -283,12 +307,14 @@ async function createCaller({
   aiFeaturesEnabled = true,
   featureFlags = ["templateFlag"],
   includeProjectInSession = true,
+  sessionEvalsEnabled = false,
   emailDomain = "example.com",
 }: {
   plan?: Plan;
   aiFeaturesEnabled?: boolean;
   featureFlags?: string[];
   includeProjectInSession?: boolean;
+  sessionEvalsEnabled?: boolean;
   // Domain only — the local part is always unique so reruns against the same
   // database do not trip the users.email unique constraint.
   emailDomain?: string;
@@ -351,6 +377,7 @@ async function createCaller({
                 name: project.name,
                 role: "ADMIN",
                 retentionDays: null,
+                sessionEvalsEnabled,
                 createdAt: project.createdAt.toISOString(),
               },
             ]
