@@ -42,6 +42,61 @@ LIMIT 1 BY
 ]
 `;
 
+exports[`golden: topics lookups > getTopicFacetSummariesHourlyForProject 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        "empty_input",
+        "input_too_large",
+      ],
+      "param2": "golden-project",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-02 00:00:00.000",
+    },
+    "route": "core-data-topics-usage-export",
+    "sql": "SELECT
+    formatDateTime(toStartOfHour(d.created_at), '%Y-%m-%dT%H:00:00.000Z') AS hour,
+    d.unit_type AS unitType,
+    d.trigger_type AS triggerType,
+    toString(d.processing_state) AS processingState,
+    count() AS summaryCount,
+    countIf(toString(d.processing_state) NOT IN ({param1:Array(String)})) AS billableSummaryCount
+FROM
+(
+    SELECT
+        s.created_at,
+        s.unit_type,
+        s.trigger_type,
+        s.processing_state
+    FROM topic_facet_summaries AS s
+    WHERE (s.project_id = {param2:String})
+        AND (s.created_at >= {param3:DateTime64(3, 'UTC')})
+        AND (s.created_at < {param4:DateTime64(3, 'UTC')})
+    ORDER BY s.created_at DESC
+    LIMIT 1 BY
+        s.project_id,
+        toStartOfHour(s.unit_start_time),
+        s.facet_id,
+        s.facet_version,
+        s.unit_type,
+        s.unit_hash
+) AS d
+GROUP BY
+    hour,
+    unitType,
+    triggerType,
+    processingState
+ORDER BY
+    hour ASC,
+    unitType ASC,
+    triggerType ASC,
+    processingState ASC",
+  },
+]
+`;
+
 exports[`golden: topics lookups > getTopicNames ids=one 1`] = `
 [
   {

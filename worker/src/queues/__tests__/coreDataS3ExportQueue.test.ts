@@ -355,6 +355,13 @@ describe("coreDataTableExports", () => {
         ].map((table) => `core/${table}.jsonl`),
       ),
     );
+    expect(
+      uploadedFiles.filter((file) =>
+        /^core\/topicsFacetSummariesHourly\/\d{4}\/\d{2}\/\d{2}\.jsonl$/.test(
+          file,
+        ),
+      ),
+    ).toHaveLength(3);
 
     const neverSelected: Array<[{ findMany: unknown }, string[]]> = [
       [
