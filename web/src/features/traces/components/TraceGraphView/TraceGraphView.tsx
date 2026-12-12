@@ -6,6 +6,7 @@
  */
 
 import { useCallback } from "react";
+import { StringParam, useQueryParam } from "use-query-params";
 import { TraceGraphView as TraceGraphViewComponent } from "@/src/features/trace-graph-view/components/TraceGraphView";
 import {
   type AgentGraphDataResponse,
@@ -34,6 +35,7 @@ function TraceGraphViewReady({
     selectionLocked,
   } = useSelection();
   const { graphViewMode, setGraphViewMode } = useViewPreferences();
+  const [, setViewParam] = useQueryParam("view", StringParam);
   // The trace panel's search box, resolved by the same hook the Timeline reads.
   // The graph projects these observation ids onto its own nodes, which is
   // view-mode dependent and therefore its job, not this wrapper's.
@@ -62,6 +64,15 @@ function TraceGraphViewReady({
     },
     [capture, graphViewMode, setGraphViewMode, analyticsDimensions],
   );
+  // The query lives in the search context, not the view, so it carries over.
+  const handleShowInTree = useCallback(() => {
+    capture("trace_detail:view_mode_switch", {
+      viewMode: "tree",
+      source: "graph_search",
+      ...analyticsDimensions,
+    });
+    setViewParam(null);
+  }, [capture, setViewParam, analyticsDimensions]);
   const handleSelectedObservationChange = useCallback(
     (id: string | null) => {
       // Synthetic graph nodes clear selection without opening details.
@@ -87,7 +98,11 @@ function TraceGraphViewReady({
       onObservationSelect={handleObservationSelect}
       search={
         search
-          ? { matchedObservationIds: search.matchedIds, label: search.label }
+          ? {
+              matchedObservationIds: search.matchedIds,
+              label: search.label,
+              onShowInTree: handleShowInTree,
+            }
           : undefined
       }
     />
