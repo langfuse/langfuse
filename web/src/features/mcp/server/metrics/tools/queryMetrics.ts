@@ -19,6 +19,7 @@ import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEnt
 import { z } from "zod";
 
 const DEFAULT_ROW_LIMIT = 100;
+const MAX_ROW_LIMIT = 1000;
 
 const normalizeMetricFilters = (
   input: z.infer<typeof MetricsQueryObjectV2>,
@@ -114,6 +115,25 @@ const normalizeMetricOrderByFields = (
   };
 };
 
+/**
+ * topNRetryHint returns the arguments that make a rejected grouping by a high
+ * cardinality dimension valid, written with the query's own metric alias, or
+ * an empty string when the query has no metric to order by.
+ */
+const topNRetryHint = (
+  input: Pick<z.infer<typeof MetricsQueryObjectV2>, "metrics" | "config">,
+): string => {
+  const firstMetric = input.metrics[0];
+  if (!firstMetric) {
+    return "";
+  }
+
+  const alias = `${firstMetric.aggregation}_${firstMetric.measure}`;
+  const rowLimit = input.config?.row_limit ?? DEFAULT_ROW_LIMIT;
+
+  return ` Retry with "config": {"row_limit": ${rowLimit}} and "orderBy": [{"field": "${alias}", "direction": "desc"}] to get the top ${rowLimit} rows by ${alias}. row_limit can be at most ${MAX_ROW_LIMIT}.`;
+};
+
 const MetricsQueryObjectV2BaseSchema = z.object({
   view: viewsV2,
   dimensions: z.array(dimension).optional().default([]),
@@ -141,7 +161,7 @@ const MetricsQueryObjectV2BaseSchema = z.object({
   config: z
     .object({
       bins: z.number().int().min(1).max(100).optional(),
-      row_limit: z.number().int().positive().lte(1000).optional(),
+      row_limit: z.number().int().positive().lte(MAX_ROW_LIMIT).optional(),
     })
     .optional(),
 });
@@ -150,7 +170,7 @@ export const [queryMetricsTool, handleQueryMetrics] = defineTool({
   name: "queryMetrics",
   action: "metrics:read",
   description:
-    "Answer analytics questions about the current Langfuse project, such as usage over time, model costs, latency, errors, scores, or grouped breakdowns by environment, trace, observation, model, user, session, tag, or score name.",
+    "Answer analytics questions about the current Langfuse project, such as usage over time, model costs, latency, errors, scores, or grouped breakdowns by environment, trace, observation, model, user, session, tag, or score name. Grouping by an ID-like dimension (id, traceId, userId, sessionId) returns top rows only: set config.row_limit and orderBy a metric alias such as sum_totalCost with direction desc.",
   baseSchema: MetricsQueryObjectV2BaseSchema,
   inputSchema: MetricsQueryObjectV2,
   handler: async (input, context) => {
@@ -177,7 +197,14 @@ export const [queryMetricsTool, handleQueryMetrics] = defineTool({
         const validation = validateQuery(normalizedInput, "v2");
 
         if (!validation.valid) {
-          throw new InvalidRequestError(validation.reason);
+          const needsTopN =
+            validation.highCardinality?.code === "missing_top_n" ||
+            validation.highCardinality?.code === "invalid_order_by";
+          throw new InvalidRequestError(
+            needsTopN
+              ? `${validation.reason}${topNRetryHint(normalizedInput)}`
+              : validation.reason,
+          );
         }
 
         const { config, ...query } = normalizedInput;
