@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "os";
 import { join } from "path";
 import { PassThrough, Readable } from "stream";
+import { pipeline } from "stream/promises";
 
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1218,5 +1219,124 @@ describe("S3StorageService attachment URLs", () => {
     expect(new URL(url).searchParams.get("response-content-disposition")).toBe(
       `attachment; filename="customer/__ _1_.png"; filename*=UTF-8''customer%2F%E5%9B%BE%E7%89%87%20%221%22.png`,
     );
+  });
+});
+
+describe("S3StorageService.downloadStream", () => {
+  // Not valid UTF-8, so a string round trip would corrupt it.
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x80]);
+
+  function serviceReturningBody(body: unknown) {
+    const service = StorageServiceFactory.getInstance({
+      credentials: storageKeys("test-access-key", "test-secret-key"),
+      bucketName: "test-bucket",
+      endpoint: undefined,
+      region: "us-east-1",
+      forcePathStyle: false,
+      useAzureBlob: false,
+      useGoogleCloudStorage: false,
+      useOCIObjectStorage: false,
+      awsSse: undefined,
+      awsSseKmsKeyId: undefined,
+    });
+    vi.spyOn(
+      (service as unknown as { client: { send: () => Promise<unknown> } })
+        .client,
+      "send",
+    ).mockResolvedValue({ Body: body });
+    return service;
+  }
+
+  async function readAll(stream: Readable) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns the object bytes unchanged from a Node stream body", async () => {
+    const stream = await serviceReturningBody(
+      Readable.from([bytes.subarray(0, 5), bytes.subarray(5)]),
+    ).downloadStream("media/key.png");
+
+    expect((await readAll(stream)).equals(bytes)).toBe(true);
+  });
+
+  it("returns the object bytes unchanged from a web stream body", async () => {
+    const stream = await serviceReturningBody(
+      new Blob([bytes]).stream(),
+    ).downloadStream("media/key.png");
+
+    expect((await readAll(stream)).equals(bytes)).toBe(true);
+  });
+});
+
+/**
+ * GCS createReadStream() reports a missing object or an auth failure as a
+ * stream error once reading starts. downloadStream must surface that as a
+ * rejection so the media proxy can answer 500 instead of a broken 200.
+ */
+describe("GoogleCloudStorageService.downloadStream", () => {
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x80]);
+
+  function serviceWithReadStream(createReadStream: () => Readable) {
+    const service = StorageServiceFactory.getInstance({
+      credentials: storageKeys(undefined, undefined),
+      bucketName: "test-bucket",
+      endpoint: undefined,
+      region: undefined,
+      forcePathStyle: false,
+      useGoogleCloudStorage: true,
+      awsSse: undefined,
+      awsSseKmsKeyId: undefined,
+    });
+    (
+      service as unknown as { bucket: { file: (name: string) => unknown } }
+    ).bucket = { file: () => ({ createReadStream }) };
+    return service;
+  }
+
+  it("rejects when the object stream fails before the first chunk", async () => {
+    const service = serviceWithReadStream(
+      () =>
+        new Readable({
+          read() {
+            this.destroy(
+              Object.assign(new Error("No such object"), { code: 404 }),
+            );
+          },
+        }),
+    );
+
+    await expect(service.downloadStream("media/missing.png")).rejects.toThrow(
+      "Failed to stream file from Google Cloud Storage",
+    );
+  });
+
+  it("returns a stream that still yields every byte", async () => {
+    const service = serviceWithReadStream(() =>
+      Readable.from([bytes.subarray(0, 5), bytes.subarray(5)]),
+    );
+
+    const stream = await service.downloadStream("media/key.png");
+    const out = new PassThrough();
+    const chunks: Buffer[] = [];
+    out.on("data", (c) => chunks.push(Buffer.from(c)));
+    await pipeline(stream, out);
+
+    expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+  });
+
+  it("resolves for an empty object", async () => {
+    const service = serviceWithReadStream(() => Readable.from([]));
+
+    const stream = await service.downloadStream("media/empty.png");
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+
+    expect(Buffer.concat(chunks).length).toBe(0);
   });
 });

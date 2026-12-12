@@ -106,6 +106,11 @@ export class EncryptingStorageService implements StorageService {
     }
   }
 
+  // Decryption needs the whole envelope, so the object is buffered first.
+  async downloadStream(path: string): Promise<Readable> {
+    return Readable.from([await this.downloadBytes(path)]);
+  }
+
   listFiles(prefix: string) {
     return this.inner.listFiles(prefix);
   }
