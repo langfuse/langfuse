@@ -490,6 +490,48 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
     expect(afterRename.minVersion).toBe(1);
   });
 
+  it("renames a widget whose stored filter no longer validates", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const staleFilter = {
+      type: "string" as const,
+      column: "notAWidgetFilterColumn",
+      operator: "=" as const,
+      value: "value",
+    };
+    const widget = await DashboardService.createWidget(projectId, {
+      ...legacyTracesWidgetInput,
+      view: DashboardWidgetViews.OBSERVATIONS,
+      dimensions: [],
+      filters: [staleFilter],
+    });
+
+    const response = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${widget.id}`,
+      { name: "Renamed widget" },
+      auth,
+    );
+    expect(response.body).toMatchObject({
+      name: "Renamed widget",
+      filters: [staleFilter],
+    });
+
+    // A read-modify-write client echoes the stored filters back unchanged.
+    const { id: _id, createdAt: _c, updatedAt: _u, ...echoed } = response.body;
+    const echoResponse = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${widget.id}`,
+      { ...echoed, name: "Renamed again" },
+      auth,
+    );
+    expect(echoResponse.body).toMatchObject({
+      name: "Renamed again",
+      filters: [staleFilter],
+    });
+  });
+
   it("rejects patching a widget into the legacy traces view", async () => {
     const { auth } = await createOrgProjectAndApiKey();
 
