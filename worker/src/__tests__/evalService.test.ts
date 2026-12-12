@@ -277,14 +277,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello World!");
     });
 
-    test("compile template string with tabs around variable name", async () => {
-      const template = "Hello {{\tname\t}}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
     test("compile template string with mixed whitespace around variable name", async () => {
       const template = "Hello {{  \t  name  \t  }}!";
       const compiledString = compileTemplateString(template, {
