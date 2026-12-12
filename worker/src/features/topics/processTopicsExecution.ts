@@ -56,6 +56,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   nameTopicGroup,
   prepareTopicNamingGroup,
+  retryNamingEvidenceOptions,
   type NamingConflict,
 } from "./llm/models";
 import {
@@ -88,6 +89,7 @@ import {
   type ClaimTopicState,
   isCollapsedFit,
   matchTopicContinuity,
+  shouldRetryTopicNaming,
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
@@ -538,6 +540,7 @@ async function clusterFacet(
           | Record<string, ClaimTopicState>
           | undefined) ?? {},
         (topicVersionId) => topicHash([run.id, topicVersionId]).slice(0, 48),
+        models.clustering.model,
       );
       // The claim rule runs on global maps only, whose topics have no label.
       candidates = carried.candidates.map((candidate) => ({
@@ -649,14 +652,20 @@ async function clusterFacet(
     const reused = new Map<string, TopicDefinition>();
     // Continued topics whose definition changed are named again with their previous name as context.
     const renamedFrom = new Map<string, TopicDefinition>();
+    // Carried unnamed topics retried once on this model with shorter evidence.
+    const retriedWithShorterEvidence = new Set<string>();
     candidates = candidates.map((candidate) => {
       const old = previous?.topics.find(
         (topic) => topic.topicId === candidate.topicId,
       );
+      const retryNaming =
+        compatiblePrevious &&
+        old !== undefined &&
+        shouldRetryTopicNaming(old, models.clustering.model);
       if (
         compatiblePrevious &&
         old &&
-        !old.metadata.namingFailure &&
+        !retryNaming &&
         sameTopicGeometry(old, candidate)
       ) {
         reused.set(old.topicVersionId, old);
@@ -669,6 +678,13 @@ async function clusterFacet(
       }
       if (compatiblePrevious && old && !old.metadata.namingFailure)
         renamedFrom.set(candidate.topicVersionId, old);
+      if (
+        retryNaming &&
+        old &&
+        (typeof old.metadata.namingModel !== "string" ||
+          old.metadata.namingModel === models.clustering.model)
+      )
+        retriedWithShorterEvidence.add(candidate.topicVersionId);
       return candidate;
     });
     // Final version IDs also determine the serving classifier's distance ties.
@@ -704,7 +720,7 @@ async function clusterFacet(
     const named: NamedTopics = new Map();
     for (const group of evidence) {
       const retained = reused.get(group.id);
-      if (retained)
+      if (retained && !retained.metadata.namingFailure)
         named.set(retained.name.toLowerCase(), {
           name: retained.name,
           description: retained.description,
@@ -712,6 +728,7 @@ async function clusterFacet(
         });
     }
     const nameGroup = async (group: (typeof evidence)[number]) => {
+      const shorterEvidence = retriedWithShorterEvidence.has(group.id);
       const costDetails: Record<string, number> = {};
       const outcome = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
@@ -719,6 +736,7 @@ async function clusterFacet(
           span.setAttributes({
             "langfuse.topics.group_id": group.id,
             "langfuse.topics.group_members": group.members.length,
+            ...(shorterEvidence && { "langfuse.topics.naming_retry": true }),
           });
           return metrics.measure("naming", async () => {
             const prepared = await prepareTopicNamingGroup(
@@ -730,6 +748,9 @@ async function clusterFacet(
                 })),
               },
               topicHash([run.id, group.id]),
+              shorterEvidence
+                ? retryNamingEvidenceOptions(group.members.length)
+                : undefined,
             );
             const label = await nameGroupAvoidingConflicts(
               metrics,
@@ -756,6 +777,7 @@ async function clusterFacet(
                 group_id: group.id,
                 effective_member_count: group.count,
                 selected_member_count: prepared.members.length,
+                ...(shorterEvidence && { naming_retry: true }),
               },
               (attemptCost) => {
                 for (const [key, value] of Object.entries(attemptCost))
@@ -839,6 +861,16 @@ async function clusterFacet(
           ? previousTopic
           : undefined;
       const failure = kept ? null : outcome.failure;
+      const retryExhausted =
+        Boolean(failure) && retriedWithShorterEvidence.has(group.id);
+      let failureDescription =
+        "Naming this topic failed. Its traces and assignments were preserved, and the next update retries naming.";
+      if (failure === "content_filter")
+        failureDescription =
+          "The model's content filter prevented naming this topic. Its traces and assignments were preserved.";
+      else if (retryExhausted)
+        failureDescription =
+          "Naming this topic failed after retrying with shorter evidence. Its traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.";
       if (kept) keptNames++;
       topics.push({
         ...candidate,
@@ -849,11 +881,7 @@ async function clusterFacet(
         labels: candidate.labels,
         name: label?.name ?? kept?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
-          label?.description ??
-          kept?.description ??
-          (failure === "content_filter"
-            ? "The model's content filter prevented naming this topic. Its traces and assignments were preserved."
-            : "Naming this topic failed. Its traces and assignments were preserved, and the next update retries naming."),
+          label?.description ?? kept?.description ?? failureDescription,
         representativeSummaries:
           label?.representativeSummaries ?? kept?.representativeSummaries ?? [],
         metadata: {
@@ -864,7 +892,10 @@ async function clusterFacet(
             namingSampled: label.namingSampled,
           }),
           namingModel: models.clustering.model,
-          ...(failure && { namingFailure: failure }),
+          ...(failure && {
+            namingFailure: failure,
+            ...(retryExhausted && { namingRetryExhausted: true }),
+          }),
         },
       });
       if (label) metrics.result("naming", "generated");
@@ -889,6 +920,11 @@ async function clusterFacet(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
     const failedNaming = namingFailures.length - filtered;
+    const retryingNaming = namingFailures.filter(
+      (topic) =>
+        topic.metadata.namingFailure !== "content_filter" &&
+        topic.metadata.namingRetryExhausted !== true,
+    ).length;
     const plural = (count: number) => `${count} topic${count === 1 ? "" : "s"}`;
     run = await saveTopicRun({
       ...run,
@@ -898,7 +934,9 @@ async function clusterFacet(
           filtered &&
             `The model's content filter prevented naming ${plural(filtered)}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`,
           failedNaming &&
-            `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved; the next update retries naming.`,
+            (retryingNaming > 0
+              ? `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved; the next update retries naming.`
+              : `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`),
           keptNames &&
             `Naming failed for ${plural(keptNames)}, which kept the previous ${keptNames === 1 ? "name" : "names"}.`,
         ]
