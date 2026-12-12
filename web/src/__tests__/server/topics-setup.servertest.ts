@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
   generateTopicText: vi.fn(),
   generateTopicEmbeddings: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText: mocks.generateTopicText,
 }));
 vi.mock(
