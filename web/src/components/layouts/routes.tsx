@@ -67,6 +67,7 @@ export enum RouteGroup {
 
 export type Route = {
   id?:
+    | "apps"
     | "v4-migration"
     | "ai-gateway"
     | "gateway-ingestion-project"
@@ -197,6 +198,14 @@ export const ROUTES: Route[] = [
     ]),
     icon: LayoutDashboard,
     productModule: "dashboards",
+    section: RouteSection.Main,
+  },
+  {
+    id: "apps",
+    title: "Apps",
+    href: "/project/[projectId]/apps",
+    icon: Grid2X2,
+    featureFlag: "internalFeatures",
     section: RouteSection.Main,
   },
   {

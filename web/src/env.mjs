@@ -292,6 +292,8 @@ export const env = createEnv({
     AUTH_EMAIL_VERIFICATION_REQUIRED: z
       .enum(["true", "false"])
       .default("false"),
+    // Explicit authenticated user IDs for the internal Cloud Apps trial.
+    LANGFUSE_APPS_INTERNAL_USER_IDS: z.string().default(""),
     AUTH_SESSION_MAX_AGE: z.coerce
       .number()
       .int()
@@ -1230,6 +1232,8 @@ export const env = createEnv({
       process.env.LANGFUSE_DISABLE_SIGNUP_ONBOARDING,
     AUTH_EMAIL_VERIFICATION_REQUIRED:
       process.env.AUTH_EMAIL_VERIFICATION_REQUIRED,
+    LANGFUSE_APPS_INTERNAL_USER_IDS:
+      process.env.LANGFUSE_APPS_INTERNAL_USER_IDS,
     AUTH_SESSION_MAX_AGE: process.env.AUTH_SESSION_MAX_AGE,
     AUTH_HTTP_PROXY: process.env.AUTH_HTTP_PROXY,
     AUTH_HTTPS_PROXY: process.env.AUTH_HTTPS_PROXY,

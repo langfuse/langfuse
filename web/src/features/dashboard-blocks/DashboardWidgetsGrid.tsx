@@ -8,6 +8,7 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import { DashboardGrid } from "@/src/features/widgets/components/DashboardGrid";
+import { AppPlacements } from "@/src/features/apps/components/AppPlacements";
 import {
   useDashboardBlocks,
   type HomePresetDraft,
@@ -25,6 +26,14 @@ export function DashboardWidgetsGrid({
 }) {
   return (
     <DashboardChartSyncProvider>
+      <AppPlacements
+        projectId={gridProps.projectId}
+        target={{
+          surface: "dashboard_widget",
+          dashboardId: gridProps.dashboardId,
+        }}
+        resource={null}
+      />
       {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
         <ManagedDashboardCanvas
           gridProps={gridProps}

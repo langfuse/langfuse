@@ -226,6 +226,7 @@ model Project {
   PromptProtectedLabels             PromptProtectedLabels[]
   Dashboard                         Dashboard[]
   DashboardWidget                   DashboardWidget[]
+  apps                              App[]
   TableViewPreset                   TableViewPreset[]
   sessionViews                      SessionView[]
   sessionViewPinOverrides           SessionViewPinOverride[]
@@ -2404,6 +2405,47 @@ model DashboardWidget {
   revision   Int @default(0)
 
   @@map("dashboard_widgets")
+}
+
+model App {
+  id        String       @id @default(cuid())
+  projectId String       @map("project_id")
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime     @default(now()) @map("created_at")
+  versions  AppVersion[]
+  placements AppPlacement[]
+
+  @@index([projectId])
+  @@map("apps")
+}
+
+model AppVersion {
+  appId       String   @map("app_id")
+  version     Int
+  app         App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  html        String?
+  externalUrl String?  @map("external_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  placements  AppPlacement[]
+
+  @@id([appId, version])
+  @@map("app_versions")
+}
+
+model AppPlacement {
+  id            String     @id @default(cuid())
+  appId         String     @map("app_id")
+  app           App        @relation(fields: [appId], references: [id], onDelete: Cascade)
+  version       Int
+  pinnedVersion AppVersion @relation(fields: [appId, version], references: [appId, version], onDelete: Cascade)
+  surface       String
+  config        Json       @default("{}")
+  enabled       Boolean    @default(true)
+  revision      Int        @default(1)
+
+  @@index([appId, version])
+  @@map("app_placements")
 }
 
 model TableViewPreset {

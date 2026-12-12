@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import type { PostHogConfig } from "posthog-js";
+import type {
+  CaptureResult,
+  CapturedNetworkRequest,
+  PostHogConfig,
+} from "posthog-js";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   QueryInput,
@@ -27,10 +31,50 @@ vi.mock("posthog-js/react", () => ({
 }));
 
 describe("PostHog session replay privacy", () => {
+  const originalUrl = window.location.href;
   beforeEach(() => {
     vi.resetModules();
     vi.unstubAllEnvs();
     initMock.mockReset();
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", originalUrl);
+  });
+
+  it("excludes app sessions from Replay and scrubs app query keys from analytics and network URLs", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+    vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "EU");
+    window.history.replaceState(
+      null,
+      "",
+      "/project/p/apps/a/view?placementId=x&app_PRIVATE-SENTINEL=PRIVATE-SENTINEL",
+    );
+    await import("@/src/pages/_app");
+    const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
+    expect(config.disable_session_recording).toBe(true);
+    if (typeof config.before_send !== "function")
+      throw new Error("Missing telemetry scrubber");
+    const event = config.before_send({
+      uuid: "00000000-0000-4000-8000-000000000001",
+      event: "$pageview",
+      properties: {
+        $current_url: window.location.href,
+        $referrer: window.location.href,
+        $set_once: { $initial_current_url: window.location.href },
+      },
+    } satisfies CaptureResult);
+    expect(event?.event).toBe("$pageview");
+    expect(JSON.stringify(event)).not.toContain("PRIVATE-SENTINEL");
+    const request = config.session_recording?.maskCapturedNetworkRequestFn?.({
+      name: window.location.href,
+      requestBody: "private request",
+      responseBody: "private response",
+    } as CapturedNetworkRequest);
+    expect(request?.name).toContain("placementId=x");
+    expect(JSON.stringify(request)).not.toContain("PRIVATE-SENTINEL");
+    expect(request?.requestBody).toBe("REDACTED");
+    expect(request?.responseBody).toBe("REDACTED");
   });
 
   it("blocks observed search values outside the masked input", () => {

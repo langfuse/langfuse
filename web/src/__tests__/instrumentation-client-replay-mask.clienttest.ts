@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import type { init } from "@sentry/nextjs";
+
 /**
  * Session Replay masking and SDK data collection guard.
  *
@@ -17,11 +19,12 @@ type ReplayOptions = {
   maskAllInputs: boolean;
   blockAllMedia: boolean;
 };
+type SentryOptions = NonNullable<Parameters<typeof init>[0]>;
 
 const { initMock, replayIntegrationMock, replaySentinel } = vi.hoisted(() => {
   const replaySentinel = { name: "Replay-sentinel" };
   return {
-    initMock: vi.fn<(options: { integrations: unknown[] }) => void>(),
+    initMock: vi.fn<(options: SentryOptions) => void>(),
     replayIntegrationMock: vi.fn((_options: ReplayOptions) => replaySentinel),
     replaySentinel,
   };
@@ -55,9 +58,31 @@ async function loadSentryOptions(region: string | undefined) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("Sentry browser privacy settings", () => {
+  it("excludes app sessions from Replay while retaining sanitized real error events", async () => {
+    const url =
+      "https://cloud.example/project/p/apps/a/view?placementId=x&app_PRIVATE-SENTINEL=PRIVATE-SENTINEL";
+    vi.stubGlobal("window", { location: { href: url } });
+    const options = await loadSentryOptions("EU");
+    expect(replayIntegrationMock).not.toHaveBeenCalled();
+    expect(options.integrations).toContainEqual({ name: "BrowserTracing" });
+    const event = await options.beforeSend?.(
+      {
+        type: undefined,
+        message: "A real application error",
+        request: { url },
+      },
+      {},
+    );
+    expect(event?.message).toBe("A real application error");
+    expect(event?.request?.url).toBe(
+      "https://cloud.example/project/p/apps/a/view?placementId=x",
+    );
+  });
+
   const regions: [string | undefined, string][] = [
     ["EU", "the EU cloud region"],
     ["US", "the US cloud region"],
