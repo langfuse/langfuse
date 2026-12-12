@@ -26,6 +26,7 @@ const OTHER_PRJ = "prj_2";
 const USER = "user_1";
 const MEMBER_USER = "user_member";
 const ADMIN_USER = "user_admin";
+const PROJECT_USER = "user_project";
 const TENANT = OrganizationId(ORG);
 const ORGANIZATION_CREATED_AT = new Date("2026-09-16T00:00:00.000Z");
 
@@ -87,6 +88,15 @@ const assignmentsFor = (principalId: string) => {
     return [orgAssignment(principal, "MEMBER")];
   if (principalId === `user/${ADMIN_USER}`)
     return [orgAssignment(principal, "ADMIN")];
+  if (principalId === `user/${PROJECT_USER}`)
+    return [
+      orgAssignment(principal, "NONE"),
+      {
+        ...orgAssignment(principal, "VIEWER"),
+        ownerId: `project/${PRJ}`,
+        projectId: PRJ,
+      },
+    ];
   if (principalId === "apiKey/key_v")
     return [
       {
@@ -106,6 +116,7 @@ const mockPrisma = (row: OrganizationWithProjects | null): PrismaClient =>
     organization: {
       findUnique: async () => row,
       findFirst: async () => row,
+      findMany: async () => (row ? [row] : []),
     },
     roleAssignment: {
       findMany: async ({ where }: { where: { principalId?: string } }) =>
@@ -417,6 +428,90 @@ describe("expansion table: scope USER, privateKey", () => {
     const resolved = await resolverFor(orgRow()).resolve({
       authorization: "privateKey",
       apiKey: userKey({ orgId: null }),
+    });
+    expect(resolved.success).toBe(false);
+    if (!resolved.success) {
+      expect(resolved.error).toBeInstanceOf(InternalServerError);
+    }
+  });
+});
+
+describe("resolves an ephemeral credential", () => {
+  it("allows only what both the credential and its user allow, on the granted resources", async () => {
+    const ctx = await contextFor({
+      authorization: "ephemeral",
+      userId: MEMBER_USER,
+      actions: ["prompts:read", "organization:CRUD_apiKeys"],
+      resources: [ProjectId(PRJ), OrganizationId(ORG)],
+    });
+    expect(ctx.principal).toMatchObject({
+      kind: "ephemeral",
+      userId: MEMBER_USER,
+    });
+    expect(authorize(ctx, TENANT, "prompts:read", ProjectId(PRJ)).success).toBe(
+      true,
+    );
+    expect(
+      authorize(ctx, TENANT, "prompts:read", ProjectId(OTHER_PRJ)).success,
+    ).toBe(false);
+    expect(
+      authorize(ctx, TENANT, "datasets:read", ProjectId(PRJ)).success,
+    ).toBe(false);
+    expect(
+      authorize(ctx, TENANT, "organization:CRUD_apiKeys", OrganizationId(ORG))
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("resolves a session", () => {
+  it("binds the user to their orgs, keeping only the projects they can read, with their policies", async () => {
+    const ctx = await contextFor({
+      authorization: "session",
+      user: {
+        id: PROJECT_USER,
+        name: "Project User",
+        email: "p@example.com",
+        organizationMemberships: [
+          {
+            organization: orgRow({
+              cloudFreeTierUsageThresholdState: "BLOCKED",
+              accessAuditLogEnabled: true,
+            }),
+          },
+        ],
+      },
+    });
+    expect(ctx.principal).toMatchObject({
+      kind: "user",
+      user: { id: PROJECT_USER, name: "Project User", email: "p@example.com" },
+      organizations: [
+        {
+          orgId: ORG,
+          organizationCreatedAt: ORGANIZATION_CREATED_AT.toISOString(),
+          rateLimitOverrides: [],
+          projectIds: [PRJ],
+          isIngestionSuspended: true,
+          accessAuditLogEnabled: true,
+        },
+      ],
+    });
+    expect(new Set(ctx.policies.flat().map((policy) => policy.roleId))).toEqual(
+      new Set([SystemRoleId("NONE"), SystemRoleId("VIEWER")]),
+    );
+  });
+
+  it("fails to resolve an org whose cloud config does not parse", async () => {
+    const resolved = await resolverFor(orgRow()).resolve({
+      authorization: "session",
+      user: {
+        id: PROJECT_USER,
+        name: "Project User",
+        email: "p@example.com",
+        organizationMemberships: [
+          { organization: orgRow({ cloudConfig: { plan: 42 } }) },
+        ],
+      },
     });
     expect(resolved.success).toBe(false);
     if (!resolved.success) {

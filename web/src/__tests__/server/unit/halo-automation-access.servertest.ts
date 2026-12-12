@@ -1,5 +1,5 @@
 import type * as ModelProvider from "@langfuse/shared/in-app-agent/server/modelProvider";
-import type { Session } from "next-auth";
+import type { Role } from "@langfuse/shared";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { haloAutomationRouter } from "@/src/features/in-app-agent/server/automationRouter";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -7,6 +7,7 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { EventType } from "@ag-ui/core";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 vi.mock("@/src/features/audit-logs/auditLog", () => ({ auditLog: vi.fn() }));
 vi.mock("@langfuse/shared/in-app-agent/server/automationReadiness", () => ({
@@ -34,8 +35,7 @@ function requestAutomation(
   req: Request,
   email: string | null,
   prisma?: PrismaClient,
-  scopes: string[] = [],
-  automationScopes: string[] = ["haloAutomations:read", "haloAutomations:CUD"],
+  role: Role = "OWNER",
 ) {
   return fetchRequestHandler({
     endpoint: "/api/trpc",
@@ -47,27 +47,16 @@ function requestAutomation(
         session:
           email === null
             ? null
-            : ({
-                policies: [
-                  [
-                    {
-                      tenantId: "organization/org-1",
-                      resources: [`project/${projectId}`],
-                      actions: [...automationScopes, ...scopes],
-                      effect: "ALLOW",
-                      roleId: "role/test",
-                    },
-                  ],
+            : createSession({
+                user: { id: "user-1", email },
+                organizations: [
+                  {
+                    id: "org-1",
+                    role: "NONE",
+                    projects: [{ id: projectId, role }],
+                  },
                 ],
-                user: {
-                  id: "user-1",
-                  email,
-                  featureFlags: {},
-                  organizations: [
-                    { id: "org-1", projects: [{ id: projectId }] },
-                  ],
-                },
-              } as unknown as Session),
+              }),
       }),
       ...(prisma ? { prisma } : {}),
     }),
@@ -113,8 +102,7 @@ it("requires automation permissions on every endpoint", async () => {
       new Request(url),
       "staff@langfuse.com",
       undefined,
-      [],
-      [],
+      "NONE",
     );
     expect(response.status, path).toBe(403);
   }
@@ -127,8 +115,7 @@ it("requires automation permissions on every endpoint", async () => {
       }),
       "staff@langfuse.com",
       undefined,
-      [],
-      ["haloAutomations:read"],
+      "VIEWER",
     );
     expect(response.status, `${path} ${JSON.stringify(input)}`).toBe(403);
   }
@@ -205,12 +192,7 @@ it("returns the final transcript together with a signal to stop polling", async 
   });
 });
 
-function mutation(
-  path: string,
-  input: object,
-  prisma: PrismaClient,
-  scopes: string[] = [],
-) {
+function mutation(path: string, input: object, prisma: PrismaClient) {
   return requestAutomation(
     new Request(`http://localhost/api/trpc/${path}`, {
       method: "POST",
@@ -219,7 +201,6 @@ function mutation(
     }),
     "staff@langfuse.com",
     prisma,
-    scopes,
   );
 }
 

@@ -108,9 +108,11 @@ import {
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
-import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import {
+  ContextResolver,
+  type SessionCredential,
+} from "@/src/features/auth/policy/contextResolver";
 import { authorize } from "@/src/features/rbac/authorize";
-import { type Policy } from "@/src/features/rbac/types";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -991,10 +993,14 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          const policies = await sessionPolicies(dbUser);
+          const { principal, policies } = await getAuthorizationContext(
+            dbUser,
+            organizationMemberships,
+          );
 
           return {
             ...session,
+            principal,
             policies,
             environment: {
               enableExperimentalFeatures:
@@ -1409,10 +1415,16 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** sessionPolicies loads the signed-in user's policy set, and none for a token without a live user. */
-async function sessionPolicies(
-  user: { id: string } | null,
-): Promise<Policy[][]> {
-  if (!user) return [];
-  return [await getPoliciesForUser(prisma, user.id)];
+/** getAuthorizationContext resolves a session user's principal and policies */
+async function getAuthorizationContext(
+  user: Omit<SessionCredential["user"], "organizationMemberships"> | null,
+  organizationMemberships: SessionCredential["user"]["organizationMemberships"],
+): Promise<Pick<Session, "principal" | "policies">> {
+  if (!user) return { policies: [] };
+  const resolved = await new ContextResolver().resolve({
+    authorization: "session",
+    user: { ...user, organizationMemberships },
+  });
+  if (!resolved.success) throw resolved.error;
+  return resolved.context;
 }

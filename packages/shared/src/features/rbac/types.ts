@@ -30,6 +30,10 @@ export const SystemRoleId = (role: SystemRole): SystemRoleId =>
 export type CustomRoleId = `custom/${string}`;
 export const CustomRoleId = (id: string): CustomRoleId => `custom/${id}`;
 
+/** EphemeralRoleId tags the policies an ephemeral credential binds, which no stored role backs. */
+export type EphemeralRoleId = "ephemeral";
+export const ephemeralRoleId: EphemeralRoleId = "ephemeral";
+
 /** PrincipalKind is the tag of a principal id. */
 export type PrincipalKind = "user" | "apiKey" | "group";
 

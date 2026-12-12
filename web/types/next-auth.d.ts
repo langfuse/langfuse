@@ -5,7 +5,7 @@ import {
   type Organization as PrismaOrganization,
 } from "@langfuse/shared/src/db";
 import { type Flags } from "@/src/features/feature-flags/types";
-import { type Policy } from "@/src/features/rbac/types";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { type CloudConfigSchema, type Plan } from "@langfuse/shared";
 
 /**
@@ -63,8 +63,10 @@ declare module "next-auth" {
         } & DefaultSession["user"])
       | null; // null if user does not exist anymore in the database but has active jwt
 
+    principal?: AuthorizationContext["principal"];
+
     // The user's policy sets; empty when the session has no user.
-    policies: Policy[][];
+    policies: AuthorizationContext["policies"];
 
     environment: {
       // Run-time environment variables that need to be available client-side

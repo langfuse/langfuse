@@ -396,6 +396,23 @@ describe("project API keys trpc", () => {
       expect(apiKey).not.toHaveProperty("hashedSecretKey");
     });
 
+    it("records the signed-in user's org role in the delete audit log", async () => {
+      const { caller, projectId, orgId } = await createProjectCaller();
+      const key = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+        createdBy: UserId("user-1"),
+      });
+
+      await caller.projectApiKeys.delete({ projectId, id: key.id });
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
+      });
+      expect(audit.userOrgRole).toBe(SystemRoleId("OWNER"));
+    });
+
     it("keeps a deleted key rejected when a request that read it before the delete caches it afterwards", async () => {
       const { caller, projectId, orgId } = await createProjectCaller();
       const key = await createApiKey(prisma, {
