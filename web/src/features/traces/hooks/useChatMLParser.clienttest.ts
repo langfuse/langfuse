@@ -3,11 +3,8 @@ import { normalizeSpanIO } from "@langfuse/shared/src/utils/normalized-io";
 import { toIOPreview } from "../parsers/toIOPreview";
 import { hasThinkingContent } from "../fns/chatMessageUtils";
 import { getSkillLoadRequests } from "../fns/getSkillLoadRequests";
-import {
-  parseChatML,
-  type ChatMLParserResult,
-  useChatMLParser,
-} from "./useChatMLParser";
+import { parseChatML, type ChatMLParserResult } from "./useChatMLParser";
+import { useIOPreviewParser } from "./useIOPreviewParser";
 
 const parserImplementations = [
   {
@@ -429,8 +426,7 @@ describe("useChatMLParser", () => {
     };
 
     const { result } = renderHook(() =>
-      useChatMLParser(
-        undefined,
+      useIOPreviewParser(
         undefined,
         undefined,
         undefined,
