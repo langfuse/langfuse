@@ -1,6 +1,6 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { InvalidRequestError } from "@langfuse/shared";
-import { GroupSource, Prisma, prisma } from "@langfuse/shared/src/db";
+import { GroupSource, type Prisma, prisma } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern, logger } from "@langfuse/shared/src/server";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
@@ -16,6 +16,7 @@ import {
   deleteGroup,
   groupMemberUserIds,
   GroupMembersNotInOrgError,
+  groupUniqueViolation,
   lockGroup,
   removeGroupMembers,
   replaceGroupMembers,
@@ -269,13 +270,11 @@ async function transactOrConflict<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   try {
     return await prisma.$transaction(fn);
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    const field = groupUniqueViolation(error);
+    if (field) {
       throw new ScimError(
         409,
-        "A group with this externalId already exists in the organization",
+        `A group with this ${field} already exists in the organization`,
         "uniqueness",
       );
     }
