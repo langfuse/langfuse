@@ -1,6 +1,5 @@
 import { TRPCError } from "@trpc/server";
 
-import { env } from "@/src/env.mjs";
 import { type OrgAuthedContext } from "@/src/server/api/trpc";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type CancellationFeedback } from "@/src/ee/features/billing/utils/cancellationReasons";
@@ -10,6 +9,7 @@ import {
   getBillingCycleEnd,
   getBillingCycleStart,
   logger,
+  getProductBaseUrl,
 } from "@langfuse/shared/src/server";
 
 import { type BillingSubscriptionInfo } from "../stripe/stripeBillingService";
@@ -76,7 +76,10 @@ export class ChbBillingService {
   }
 
   private returnUrl(orgId: string) {
-    return `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+    return new URL(
+      `organization/${orgId}/settings/billing`,
+      getProductBaseUrl(),
+    ).toString();
   }
 
   // The plan is attached by a webhook that lands after the user is back, so
