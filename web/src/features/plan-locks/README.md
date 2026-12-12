@@ -9,7 +9,7 @@ The entitlements themselves (which plan has what) stay in `features/entitlements
 - `resolveLock`: the lock's state for a user, plan and usage; `lowestPlanWith` reads the lifting plan from the entitlements table.
 - `describeLock`: the state as sentences, one action and, for a feature, its docs. `describePageLock` does the same for a locked page.
 - `useLock`: the state for the signed-in user on the current page.
-- `usePlanLockTracking`: sends `plan_lock:shown` once and returns the click tracker.
+- `usePlanLockTracking`: sends `plan_lock:shown` once (with `isVisible` when given the lock's element) and returns the reporters for a click (`plan_lock:action_clicked`) and for a message read (`plan_lock:opened`).
 
 ## Components
 

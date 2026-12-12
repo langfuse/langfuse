@@ -121,6 +121,7 @@ export const ProjectRolesLocked = meta.story({
     ...defaultArgs,
     project: { id: "project-1", name: "Support assistant" },
     projectRoleLock: {
+      onAfterRead: fn(),
       id: "project-roles",
       state: { kind: "plan", liftingPlan: "cloud:team", via: "upgrade" },
       plan: "cloud:hobby",

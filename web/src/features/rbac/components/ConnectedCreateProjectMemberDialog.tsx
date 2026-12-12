@@ -77,7 +77,10 @@ export function ConnectedCreateProjectMemberDialog({
   });
   const hasOnlySingleProjectAccess =
     !hasOrgAccess && hasProjectAccess && hasProjectRoleEntitlement;
-  const trackProjectRoleLock = usePlanLockTracking({
+  const {
+    onActionClick: trackProjectRoleLock,
+    onAfterRead: trackProjectRoleLockRead,
+  } = usePlanLockTracking({
     lockId: "project-roles",
     surface: "invite",
     // Counted only where the dialog shows the lock: to people who manage the
@@ -123,6 +126,17 @@ export function ConnectedCreateProjectMemberDialog({
             : undefined,
         }
       : undefined;
+  const seatLock = useLock("members", {
+    hasAccess: hasOrgAccess,
+    used: seatLimit?.used,
+  });
+  const { onActionClick: trackSeatLock } = usePlanLockTracking({
+    lockId: "members",
+    surface: "invite",
+    // Counted where the dialog shows the seats line: once the seat counts have loaded.
+    state: seatLimit ? seatLock.state : { kind: "open" },
+    plan: seatLock.plan,
+  });
 
   return (
     <CreateProjectMemberDialog
@@ -138,6 +152,7 @@ export function ConnectedCreateProjectMemberDialog({
               id: "project-roles",
               ...projectRoleLock,
               onActionClick: trackProjectRoleLock,
+              onAfterRead: trackProjectRoleLockRead,
             }
           : null
       }
@@ -177,14 +192,15 @@ export function ConnectedCreateProjectMemberDialog({
         });
         closeDialog();
       }}
-      onBeforeOpenBilling={(chipCount) =>
+      onBeforeOpenBilling={(chipCount) => {
         capture("members:invite_upgrade_click", {
           surface,
           seatState: getSeatState(seatLimit, chipCount),
           emailCount: chipCount,
           isOwner: canManageBilling,
-        })
-      }
+        });
+        trackSeatLock("upgrade");
+      }}
     />
   );
 }
