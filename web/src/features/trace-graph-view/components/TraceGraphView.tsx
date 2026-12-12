@@ -377,21 +377,24 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
               are off-canvas" look identical. Carries the switch's own
               background so it stays legible over nodes and edges. */}
           {search && (
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="bg-background/80 text-muted-foreground flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs backdrop-blur">
               <span
-                className="bg-background/80 text-muted-foreground truncate rounded-md border px-2 py-1 text-xs backdrop-blur"
+                className="truncate"
                 title={search.label}
                 data-testid="graph-search-count"
               >
                 {search.label}
               </span>
               {hasOnlyOffGraphMatches && (
-                <span className="bg-background/80 shrink-0 rounded-md border px-2 py-1 text-xs backdrop-blur">
-                  <InlineButton
-                    text="Show in tree"
-                    onClick={search.onShowInTree}
-                  />
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="shrink-0">
+                    <InlineButton
+                      text="Show in tree"
+                      onClick={search.onShowInTree}
+                    />
+                  </span>
+                </>
               )}
             </div>
           )}
