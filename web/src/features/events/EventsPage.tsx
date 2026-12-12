@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import React from "react";
 import { useRouter } from "next/router";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";

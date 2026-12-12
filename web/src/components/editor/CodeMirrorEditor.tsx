@@ -1,4 +1,4 @@
-/* oxlint-disable no-param-reassign -- baseline before rule enablement */
+/* oxlint-disable no-param-reassign, no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @repo/no-style-props */
 import CodeMirror, {
   EditorView,

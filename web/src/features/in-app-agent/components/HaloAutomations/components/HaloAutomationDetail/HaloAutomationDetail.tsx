@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { Play } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { HaloRunTable } from "../HaloRunHistory/components/HaloRunTable/HaloRunTable";

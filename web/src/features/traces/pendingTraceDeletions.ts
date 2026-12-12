@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { type TraceDeletePredicateSource } from "@langfuse/shared";
 

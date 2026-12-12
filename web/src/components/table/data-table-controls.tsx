@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
 /* eslint-disable @repo/no-margin-on-root-elements */
 import {

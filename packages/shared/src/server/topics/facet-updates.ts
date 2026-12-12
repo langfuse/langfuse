@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";

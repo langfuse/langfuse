@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { type IncomingHttpHeaders } from "node:http";
 import { type NextApiRequest } from "next";
 import { type Session } from "next-auth";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   auditLog,

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * useSelectedObservation - resolves the selected node WITHOUT the trace tree.
  *

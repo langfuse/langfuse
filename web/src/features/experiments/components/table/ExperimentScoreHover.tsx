@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { cloneElement, type ReactElement, useState } from "react";
 import { type AggregatedScoreData } from "@langfuse/shared";
 import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";

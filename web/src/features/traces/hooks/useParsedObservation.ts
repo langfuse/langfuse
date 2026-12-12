@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * useParsedObservation - Fetches and parses observation data in background
  *

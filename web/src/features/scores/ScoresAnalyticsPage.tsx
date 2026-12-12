@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import { useMemo, useEffect, useRef } from "react";

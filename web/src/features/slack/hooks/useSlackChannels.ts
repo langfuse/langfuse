@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useEffect, useMemo } from "react";
 
 import { api, reportNonTrpcError } from "@/src/utils/api";

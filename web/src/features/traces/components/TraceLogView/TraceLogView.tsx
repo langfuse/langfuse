@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * TraceLogView - Log view of trace observations with conditional virtualization.
  *

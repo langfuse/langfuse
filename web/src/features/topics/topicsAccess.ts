@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { type Session } from "next-auth";
 import { useSession } from "next-auth/react";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";

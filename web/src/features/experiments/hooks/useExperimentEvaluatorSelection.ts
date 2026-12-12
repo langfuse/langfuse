@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useMemo } from "react";
 import { isEvalRuleExecutable, singleFilterList } from "@langfuse/shared";

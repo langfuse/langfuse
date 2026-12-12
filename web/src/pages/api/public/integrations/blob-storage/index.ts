@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { prisma, type BlobStorageIntegration } from "@langfuse/shared/src/db";
 import { type NextApiRequest, type NextApiResponse } from "next";

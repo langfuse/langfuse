@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { buildColoredAttachmentSlackMessage } from "../../../server/services/buildColoredAttachmentSlackMessage";
 import { buildSlackLinkSection } from "../../../server/services/buildSlackLinkSection";
 import { type SlackMessage } from "../../../server/services/SlackService";

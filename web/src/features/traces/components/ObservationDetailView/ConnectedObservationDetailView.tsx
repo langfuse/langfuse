@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * ConnectedObservationDetailView - Connects observation details to application data.
  *

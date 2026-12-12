@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import {
   type AnnotationQueueItem,

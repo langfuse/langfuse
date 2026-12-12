@@ -1,4 +1,4 @@
-/* oxlint-disable prefer-const -- baseline before rule enablement */
+/* oxlint-disable prefer-const, no-implicit-coercion -- baseline before rule enablement */
 import type { NormalizerContext, ProviderAdapter } from "../types";
 import {
   removeNullFields,

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import Page from "@/src/components/layouts/Page";
 import {
   BreadcrumbSeparator,

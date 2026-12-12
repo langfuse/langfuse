@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
 import type { TracingCheckResult } from "../types";

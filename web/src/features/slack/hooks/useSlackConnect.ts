@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useEffect, useRef, useState } from "react";
 
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { type TraceProps } from "../components/Trace";
 
 export function resolveTraceScope({

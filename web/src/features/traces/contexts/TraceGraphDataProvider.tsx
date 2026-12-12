@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 /**
  * TraceGraphDataContext - Provides agent graph data for visualization.
  *

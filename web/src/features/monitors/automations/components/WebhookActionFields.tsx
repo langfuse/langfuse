@@ -1,3 +1,4 @@
+/* oxlint-disable no-implicit-coercion -- baseline before rule enablement */
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Lock, LockOpen, Plus, X } from "@langfuse/icons";
 
