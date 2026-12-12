@@ -20,6 +20,13 @@ export type ScoreFieldGroupV3 = (typeof SCORE_FIELD_GROUPS_V3)[number];
 
 const fieldsParam = commaSeparatedEnumArray(SCORE_FIELD_GROUPS_V3, ["core"]);
 
+// Coercion would otherwise interpret empty or whitespace-only bounds as 0.
+const optionalValueBound = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.coerce.number().optional(),
+);
+
 // Accepts case-insensitive input for uppercase enum allowedValues (e.g. "api"
 // or "API" both parse to "API"). Downstream code only sees the canonical form.
 const csvEnumParam = <T extends readonly string[]>(
@@ -66,17 +73,8 @@ export const GetScoresQueryV3 = z
     authorUserId: optionalCommaSeparatedStringArray,
     // Value filters
     value: optionalCommaSeparatedStringArray,
-    // Treat empty string as absent so `?valueMin=` doesn't silently coerce to 0
-    // and narrow results to `value >= 0`. Zod 4 rejects ±Infinity / NaN out of
-    // the box, so `.finite()` is not needed.
-    valueMin: z.preprocess(
-      (v) => (v === "" ? undefined : v),
-      z.coerce.number().optional(),
-    ),
-    valueMax: z.preprocess(
-      (v) => (v === "" ? undefined : v),
-      z.coerce.number().optional(),
-    ),
+    valueMin: optionalValueBound,
+    valueMax: optionalValueBound,
     // Entity-bounded filters
     traceId: optionalCommaSeparatedStringArray,
     sessionId: optionalCommaSeparatedStringArray,
