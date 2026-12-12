@@ -1,4 +1,5 @@
 const mockFinalizeEvaluatorBlocks = vi.hoisted(() => vi.fn());
+const mockGetAzureEntraAccessToken = vi.hoisted(() => vi.fn());
 
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
@@ -7,6 +8,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
     finalizeEvaluatorBlocks: mockFinalizeEvaluatorBlocks,
     generateLLMText: vi.fn(),
     embedLLMText: vi.fn(),
+    getAzureEntraAccessToken: mockGetAzureEntraAccessToken,
   };
 });
 
@@ -2357,6 +2359,125 @@ describe("llmApiKey.all RPC", () => {
     } finally {
       auditLogSpy.mockRestore();
     }
+  });
+
+  it("offers Azure Entra ID service principals to Enterprise plans only, without exposing the client secret", async () => {
+    const callerWithPlan = (plan: "cloud:hobby" | "cloud:enterprise") =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            organizations: [
+              {
+                id: orgId,
+                role: "OWNER",
+                plan,
+                projects: [
+                  { id: projectId, role: "ADMIN", retentionDays: null },
+                ],
+              },
+            ],
+          }),
+          headers: {},
+        }),
+        prisma,
+      });
+    const input = {
+      projectId,
+      provider: "azure-entra",
+      adapter: LLMAdapter.Azure,
+      baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      customModels: ["gpt-4o"],
+      secretKey: JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "client-id-1",
+        clientSecret: "client-secret-1",
+      }),
+    };
+
+    await expect(
+      callerWithPlan("cloud:hobby").llmApiKey.create(input),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("Enterprise plan"),
+    });
+
+    const enterprise = callerWithPlan("cloud:enterprise");
+    await enterprise.llmApiKey.create(input);
+    const { data } = await enterprise.llmApiKey.all({ projectId });
+    expect(data).toEqual([
+      expect.objectContaining({
+        provider: "azure-entra",
+        authMethod: AuthMethod.ServicePrincipal,
+        displaySecretKey: "Service principal (client-id-1)",
+      }),
+    ]);
+  });
+
+  it("lists and deletes an Azure connection whose stored secret no longer decrypts", async () => {
+    const connection = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "azure-undecryptable",
+        adapter: LLMAdapter.Azure,
+        secretKey: "encrypted-with-a-rotated-key",
+        displaySecretKey: "...-key",
+        baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      },
+    });
+
+    const { data } = await caller.llmApiKey.all({ projectId });
+    expect(data).toEqual([
+      expect.objectContaining({ id: connection.id, authMethod: undefined }),
+    ]);
+
+    await caller.llmApiKey.delete({ projectId, id: connection.id });
+    expect(
+      await prisma.llmApiKeys.findUnique({ where: { id: connection.id } }),
+    ).toBeNull();
+  });
+
+  it("re-exchanges an Azure service principal on every connection test instead of reusing cached tokens", async () => {
+    const enterprise = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              plan: "cloud:enterprise",
+              projects: [{ id: projectId, role: "ADMIN", retentionDays: null }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    mockGetAzureEntraAccessToken.mockRejectedValueOnce(
+      new Error("AADSTS7000215: Invalid client secret provided."),
+    );
+
+    const result = await enterprise.llmApiKey.test({
+      projectId,
+      provider: "azure-entra",
+      adapter: LLMAdapter.Azure,
+      baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      customModels: ["gpt-4o"],
+      secretKey: JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "client-id-1",
+        clientSecret: "revoked-secret",
+      }),
+    });
+
+    expect(mockGetAzureEntraAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRefresh: true }),
+    );
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringContaining("Invalid client secret"),
+    });
+    expect(mockGenerateLLMText).not.toHaveBeenCalled();
   });
 
   describe("deleting a connection pauses the evaluators that ran on it", () => {

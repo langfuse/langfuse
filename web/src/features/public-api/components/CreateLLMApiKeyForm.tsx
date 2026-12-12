@@ -4,6 +4,8 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  AZURE_TENANT_ID_PATTERN,
+  type AzureEntraServicePrincipal,
   type BedrockApiKey,
   type BedrockAccessKeys,
   type BedrockConfig,
@@ -53,6 +55,9 @@ import { TypeSafeUpstreamCards } from "@/src/features/llm-api-key/components/Typ
 import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/components/AnthropicModelFamilyCheckbox/AnthropicModelFamilyCheckbox";
 import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
 import { useBedrockIamRoleAuth } from "@/src/features/llm-api-key/useBedrockIamRoleAuth";
+import { AzureServicePrincipalFields } from "@/src/components/AzureServicePrincipalFields/AzureServicePrincipalFields";
+import { parseAzureDisplayClientId } from "@/src/features/ai-gateway/fns/parseAzureDisplayClientId";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   api,
@@ -69,11 +74,16 @@ import {
 } from "@/src/features/public-api/fns/getLlmConnectionSaveErrorTarget";
 import {
   AuthMethod,
+  AzureAuthMethodSchema,
+  type AzureAuthMethod,
   BedrockAuthMethodSchema,
   type BedrockAuthMethod,
 } from "@/src/features/llm-api-key/types";
 
 const isLangfuseCloud = Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION);
+
+const AZURE_ENTRA_ID_UNAVAILABLE_REASON =
+  "Microsoft Entra ID auth is available on the Enterprise plan. Upgrade to use it.";
 
 /**
  * UI-only sentinel value for the adapter dropdown. Selecting it does not set a
@@ -103,7 +113,7 @@ const hasText = (value?: string) => Boolean(value?.trim());
  */
 const isMatchingBedrockAuthMethod = (
   newAuthMethod: BedrockAuthMethod,
-  existingAuthMethod?: BedrockAuthMethod,
+  existingAuthMethod?: BedrockAuthMethod | AzureAuthMethod,
 ): boolean =>
   (newAuthMethod === AuthMethod.ApiKey &&
     existingAuthMethod === AuthMethod.ApiKey) ||
@@ -119,7 +129,7 @@ export type LlmApiKeyListItem =
 
 const getInitialBedrockAuthMethod = (params: {
   mode: "create" | "update";
-  existingAuthMethod?: BedrockAuthMethod;
+  existingAuthMethod?: BedrockAuthMethod | AzureAuthMethod;
 }): BedrockAuthMethod => {
   if (params.mode === "update") {
     return params.existingAuthMethod === AuthMethod.ApiKey ||
@@ -133,7 +143,7 @@ const getInitialBedrockAuthMethod = (params: {
 
 const createFormSchema = (params: {
   mode: "create" | "update";
-  existingAuthMethod?: BedrockAuthMethod;
+  existingAuthMethod?: BedrockAuthMethod | AzureAuthMethod;
   existingBaseURL?: string | null;
 }) =>
   z
@@ -171,6 +181,10 @@ const createFormSchema = (params: {
       bedrockApiKey: z.string().optional(),
       bedrockRoleArn: z.string().optional(),
       authMethod: BedrockAuthMethodSchema,
+      azureAuthMethod: AzureAuthMethodSchema,
+      azureTenantId: z.string().optional(),
+      azureClientId: z.string().optional(),
+      azureClientSecret: z.string().optional(),
       awsRegion: z.string().optional(),
       vertexAILocation: z.string().optional(),
       openAIUseResponsesApi: z.boolean(),
@@ -262,6 +276,67 @@ const createFormSchema = (params: {
         });
       }
     })
+    .superRefine((data, ctx) => {
+      if (data.adapter !== LLMAdapter.Azure) return;
+
+      const hasServicePrincipal =
+        params.mode === "update" &&
+        params.existingAuthMethod === AuthMethod.ServicePrincipal;
+
+      if (data.azureAuthMethod === AuthMethod.ApiKey) {
+        if (hasServicePrincipal && !hasText(data.secretKey)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "API key is required.",
+            path: ["secretKey"],
+          });
+        }
+        return;
+      }
+
+      const tenantId = data.azureTenantId?.trim() ?? "";
+      const hasClientId = hasText(data.azureClientId);
+      const hasClientSecret = Boolean(data.azureClientSecret);
+      // The server only keeps stored credentials while the base URL is unchanged.
+      if (
+        hasServicePrincipal &&
+        data.baseURL === params.existingBaseURL &&
+        !tenantId &&
+        !hasClientId &&
+        !hasClientSecret
+      ) {
+        return;
+      }
+
+      if (!tenantId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Tenant ID is required.",
+          path: ["azureTenantId"],
+        });
+      } else if (!AZURE_TENANT_ID_PATTERN.test(tenantId)) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Tenant ID must be a directory (tenant) ID or a verified domain name.",
+          path: ["azureTenantId"],
+        });
+      }
+      if (!hasClientId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Client ID is required.",
+          path: ["azureClientId"],
+        });
+      }
+      if (!hasClientSecret) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Client secret is required.",
+          path: ["azureClientSecret"],
+        });
+      }
+    })
     .refine(
       (data) => {
         if (isCustomModelsRequired(data.adapter)) {
@@ -310,6 +385,8 @@ const createFormSchema = (params: {
       (data) =>
         data.adapter === LLMAdapter.Bedrock ||
         data.adapter === LLMAdapter.VertexAI ||
+        (data.adapter === LLMAdapter.Azure &&
+          data.azureAuthMethod === AuthMethod.ServicePrincipal) ||
         params.mode === "update" ||
         data.secretKey,
       {
@@ -520,6 +597,13 @@ export function CreateLLMApiKeyForm({
               mode,
               existingAuthMethod: existingKey.authMethod,
             }),
+            azureAuthMethod:
+              existingKey.authMethod === AuthMethod.ServicePrincipal
+                ? AuthMethod.ServicePrincipal
+                : AuthMethod.ApiKey,
+            azureTenantId: "",
+            azureClientId: "",
+            azureClientSecret: "",
           }
         : {
             adapter: defaultAdapter,
@@ -540,6 +624,10 @@ export function CreateLLMApiKeyForm({
             authMethod: getInitialBedrockAuthMethod({
               mode,
             }),
+            azureAuthMethod: AuthMethod.ApiKey,
+            azureTenantId: "",
+            azureClientId: "",
+            azureClientSecret: "",
           },
   });
 
@@ -566,6 +654,28 @@ export function CreateLLMApiKeyForm({
   const iamRoleDisabledReason = isIamRoleDisabled
     ? bedrockIamRoleAuth.unavailableReason
     : null;
+  const currentAzureAuthMethod = form.watch("azureAuthMethod");
+  const hasAzureEntraIdEntitlement = useHasEntitlement("azure-entra-id-auth");
+  // A connection that already uses a service principal keeps it selectable,
+  // so a downgraded organization can still edit it or switch to an API key.
+  const usesAzureServicePrincipal =
+    existingKey?.authMethod === AuthMethod.ServicePrincipal;
+  const azureEntraIdDisabledReason =
+    !hasAzureEntraIdEntitlement && !usesAzureServicePrincipal
+      ? AZURE_ENTRA_ID_UNAVAILABLE_REASON
+      : null;
+  const showsAzureServicePrincipal =
+    currentAdapter === LLMAdapter.Azure &&
+    currentAzureAuthMethod === AuthMethod.ServicePrincipal;
+  const setAzureServicePrincipalField = (
+    name: "azureTenantId" | "azureClientId" | "azureClientSecret",
+    value: string,
+  ) => {
+    form.setValue(name, value, {
+      shouldDirty: true,
+      shouldValidate: form.formState.isSubmitted,
+    });
+  };
   const isUsingDefaultAwsCredentialsForCurrentAuthMethod =
     currentAuthMethod === AuthMethod.AccessKeys &&
     existingKey?.authMethod === AuthMethod.DefaultCredentials;
@@ -589,6 +699,132 @@ export function CreateLLMApiKeyForm({
     control: form.control,
     name: "extraHeaders",
   });
+
+  const azureServicePrincipalTabDisabled = azureEntraIdDisabledReason
+    ? { disabledReason: azureEntraIdDisabledReason }
+    : false;
+  const azureServicePrincipalTabIcon = azureEntraIdDisabledReason
+    ? Lock
+    : undefined;
+  const keepAzureCredentialsHint = usesAzureServicePrincipal
+    ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
+    : null;
+  const savedAzureClientId =
+    usesAzureServicePrincipal && existingKey
+      ? parseAzureDisplayClientId(existingKey.displaySecretKey)
+      : undefined;
+  const apiKeyLabel =
+    currentAdapter === LLMAdapter.TypeSafe
+      ? currentTypeSafeUpstream.apiKeyLabel
+      : "API Key";
+  const secretKeyPlaceholder =
+    mode === "update" ? existingKey?.displaySecretKey : undefined;
+  const secretKeyStorageDescription = isLangfuseCloud
+    ? "Your API keys are stored encrypted on our servers."
+    : "Your API keys are stored encrypted in your database.";
+
+  const renderSecretKeyField = () => (
+    <FormField
+      control={form.control}
+      name="secretKey"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{apiKeyLabel}</FormLabel>
+          <FormDescription>{secretKeyStorageDescription}</FormDescription>
+          <FormControl>
+            <PasswordInput
+              {...field}
+              placeholder={secretKeyPlaceholder}
+              autoComplete="off"
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  const renderAzureAuthMethodField = () => (
+    <FormField
+      control={form.control}
+      name="azureAuthMethod"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>Authentication method</FormLabel>
+          <FormDescription>
+            Select how Langfuse should authenticate to Azure.
+          </FormDescription>
+          <FormControl>
+            <div className="w-full">
+              <Tabs
+                value={field.value}
+                onValueChange={(value) =>
+                  field.onChange(value as AzureAuthMethod)
+                }
+              >
+                <Tabs.List variant="inset" layout="full" gap="sm" size="md">
+                  <Tabs.Trigger value={AuthMethod.ApiKey} label="API key" />
+                  <Tabs.Trigger
+                    value={AuthMethod.ServicePrincipal}
+                    label="Service principal"
+                    disabled={azureServicePrincipalTabDisabled}
+                    icon={azureServicePrincipalTabIcon}
+                  />
+                </Tabs.List>
+              </Tabs>
+            </div>
+          </FormControl>
+          {azureEntraIdDisabledReason ? (
+            <FormDescription>{azureEntraIdDisabledReason}</FormDescription>
+          ) : null}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  const renderAzureServicePrincipalFields = () => (
+    <AzureServicePrincipalFields
+      description={
+        <>
+          Langfuse exchanges this Microsoft Entra ID app registration for
+          short-lived bearer tokens. Grant the app the{" "}
+          <code>Cognitive Services OpenAI User</code> role on the Azure OpenAI
+          resource.
+          {keepAzureCredentialsHint}
+        </>
+      }
+      tenantId={form.watch("azureTenantId") ?? ""}
+      tenantIdError={form.formState.errors.azureTenantId?.message}
+      onTenantIdChange={(value) =>
+        setAzureServicePrincipalField("azureTenantId", value)
+      }
+      clientId={form.watch("azureClientId") ?? ""}
+      clientIdError={form.formState.errors.azureClientId?.message}
+      onClientIdChange={(value) =>
+        setAzureServicePrincipalField("azureClientId", value)
+      }
+      clientSecret={form.watch("azureClientSecret") ?? ""}
+      clientSecretError={form.formState.errors.azureClientSecret?.message}
+      onClientSecretChange={(value) =>
+        setAzureServicePrincipalField("azureClientSecret", value)
+      }
+      hasSavedServicePrincipal={usesAzureServicePrincipal}
+      savedServicePrincipalClientId={savedAzureClientId}
+    />
+  );
+
+  const renderSecretKeyCredentialFields = () => {
+    if (currentAdapter !== LLMAdapter.Azure) return renderSecretKeyField();
+    return (
+      <>
+        {renderAzureAuthMethodField()}
+        {showsAzureServicePrincipal
+          ? renderAzureServicePrincipalFields()
+          : renderSecretKeyField()}
+      </>
+    );
+  };
 
   const renderCustomModelsField = () => (
     <FormField
@@ -839,6 +1075,21 @@ export function CreateLLMApiKeyForm({
       // If config is empty, set to undefined
       config =
         Object.keys(vertexAIConfig).length > 0 ? vertexAIConfig : undefined;
+    } else if (
+      currentAdapter === LLMAdapter.Azure &&
+      values.azureAuthMethod === AuthMethod.ServicePrincipal
+    ) {
+      const tenantId = values.azureTenantId?.trim() ?? "";
+      const clientId = values.azureClientId?.trim() ?? "";
+      const clientSecret = values.azureClientSecret ?? "";
+      secretKey =
+        usesAzureServicePrincipal && !tenantId && !clientId && !clientSecret
+          ? undefined
+          : JSON.stringify({
+              tenantId,
+              clientId,
+              clientSecret,
+            } satisfies AzureEntraServicePrincipal);
     } else if (currentAdapter === LLMAdapter.OpenAI) {
       config =
         values.openAIUseResponsesApi || mode === "update"
@@ -1579,36 +1830,7 @@ export function CreateLLMApiKeyForm({
                     )}
                 </>
               ) : (
-                <FormField
-                  control={form.control}
-                  name="secretKey"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {currentAdapter === LLMAdapter.TypeSafe
-                          ? currentTypeSafeUpstream.apiKeyLabel
-                          : "API Key"}
-                      </FormLabel>
-                      <FormDescription>
-                        {isLangfuseCloud
-                          ? "Your API keys are stored encrypted on our servers."
-                          : "Your API keys are stored encrypted in your database."}
-                      </FormDescription>
-                      <FormControl>
-                        <PasswordInput
-                          {...field}
-                          placeholder={
-                            mode === "update"
-                              ? existingKey?.displaySecretKey
-                              : undefined
-                          }
-                          autoComplete="off"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                renderSecretKeyCredentialFields()
               )}
 
               {/* Azure Base URL - Always required for Azure */}
