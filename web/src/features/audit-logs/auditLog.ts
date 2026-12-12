@@ -22,8 +22,12 @@ import {
   type StageAuditLogEventInput,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
+
+/** adminApiKeyId names the instance admin key in audit records */
+const adminApiKeyId = "ADMIN_API_KEY";
 
 type AuditableResource =
   | "annotationQueue"
@@ -101,7 +105,16 @@ export type AuditLogActor =
       projectId?: string;
     };
 
-export type AuditLog = {
+/** AuditLogParams is an audited change in one org, and optionally one of its projects */
+export type AuditLogParams = AuditedChange & {
+  orgId: string;
+  projectId?: string;
+};
+
+export type AuditLog = AuditedChange & AuditLogActor;
+
+/** AuditedChange is what an audit record says happened to a resource */
+type AuditedChange = {
   resourceType: AuditableResource;
   resourceId: string;
   action: string;
@@ -111,7 +124,7 @@ export type AuditLog = {
   // Only the staged ClickHouse event stores it; the Postgres row has no column
   // for it.
   request?: AuditRequestContext;
-} & AuditLogActor;
+};
 
 const STAGED_RECORD_SELECT = {
   id: true,
@@ -156,10 +169,50 @@ function logAuditEvent(
   );
 }
 
-export async function auditLog(
-  log: AuditLog,
-  prisma?: typeof _prisma | Prisma.TransactionClient,
-) {
+/** auditLog records a change as the caller ctx authorizes, or as the actor the log names */
+export async function auditLog(...args: AuditLogArgs) {
+  if (isContextArgs(args)) {
+    const [ctx, params, prisma] = args;
+    return writeAuditLog(
+      { ...params, ...toAuditLogActor(ctx, params) },
+      prisma,
+    );
+  }
+  const [log, prisma] = args;
+  return writeAuditLog(log, prisma);
+}
+
+/** isContextArgs reports whether auditLog was called with an authorization context */
+function isContextArgs(args: AuditLogArgs): args is ContextAuditLogArgs {
+  return "principal" in args[0];
+}
+
+/** toAuditLogActor names the caller ctx authorizes in the org and project of a change */
+function toAuditLogActor(
+  { principal, policies }: AuthorizationContext,
+  { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
+): AuditLogActor {
+  if (principal.kind === "apiKey") {
+    return { apiKeyId: principal.apiKeyId, orgId, projectId };
+  }
+  if (principal.kind === "admin") {
+    return { apiKeyId: adminApiKeyId, orgId, projectId };
+  }
+  if (principal.kind === "ephemeral") {
+    return { userId: principal.userId, orgId, projectId };
+  }
+  const user = {
+    ...principal.user,
+    organizations: principal.organizations.map((org) => ({
+      id: org.orgId,
+      supportAccess: org.supportAccess,
+    })),
+  };
+  return { session: { user, policies, orgId, projectId } };
+}
+
+/** writeAuditLog persists and stages one audit record as the actor the log names */
+async function writeAuditLog(log: AuditLog, prisma?: AuditLogClient) {
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
   // NOT gated: it is operator telemetry rather than the audited record itself
@@ -469,11 +522,25 @@ async function stageInSavepoint(
 
 /** UserSession is the part of a signed-in session an audit log names its actor from. */
 type UserSession = Pick<Session, "policies"> & {
-  user: Pick<
-    NonNullable<Session["user"]>,
-    "id" | "name" | "email" | "organizations"
-  >;
+  user: Pick<NonNullable<Session["user"]>, "id" | "name" | "email"> & {
+    organizations: { id: string; supportAccess?: boolean }[];
+  };
 };
+
+/** AuditLogClient is the client or transaction an audit record is written through */
+type AuditLogClient = typeof _prisma | Prisma.TransactionClient;
+
+/** ContextAuditLogArgs records a change as the caller an authorization context names */
+type ContextAuditLogArgs = [
+  ctx: AuthorizationContext,
+  log: AuditLogParams,
+  prisma?: AuditLogClient,
+];
+
+/** AuditLogArgs are auditLog's arguments: a context and its change, or a change naming its actor */
+type AuditLogArgs =
+  | ContextAuditLogArgs
+  | [log: AuditLog, prisma?: AuditLogClient];
 
 /** UserAccess is the roles a user holds on an org and project, and whether they act through a support access grant. */
 type UserAccess = {

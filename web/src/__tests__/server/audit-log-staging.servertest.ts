@@ -558,6 +558,73 @@ describe("audit log staging", () => {
       ).toEqual([{ support_access: true }]);
     });
 
+    it("names the same actor for an authorization context as for its session", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const session = createSession({
+        user: {
+          id: "support-user-2",
+          name: "Grace Hopper",
+          email: "grace@example.com",
+        },
+        organizations: [
+          {
+            id: orgId,
+            role: "VIEWER",
+            supportAccess: true,
+            projects: [{ id: projectId, role: "MEMBER" }],
+          },
+        ],
+      });
+      const change = {
+        resourceType: "comment",
+        action: "create",
+        after: { content: "checked" },
+      } as const;
+      const sessionResourceId = randomUUID();
+      const contextResourceId = randomUUID();
+
+      await auditLog({
+        session: { ...session, orgId, projectId },
+        resourceId: sessionResourceId,
+        ...change,
+      });
+      await auditLog(session, {
+        orgId,
+        projectId,
+        resourceId: contextResourceId,
+        ...change,
+      });
+
+      const [fromSession, fromContext] = await Promise.all(
+        [sessionResourceId, contextResourceId].map(async (resourceId) => {
+          const { record, staged } = await findRecordAndStagedEvent(resourceId);
+          const row = convertAuditLogStagingRowToClickhouse(staged);
+          return {
+            record: {
+              type: record.type,
+              userId: record.userId,
+              userOrgRole: record.userOrgRole,
+              userProjectRole: record.userProjectRole,
+            },
+            staged: {
+              actor_type: row.actor_type,
+              user_id: row.user_id,
+              actor_name: row.actor_name,
+              actor_email: row.actor_email,
+              user_org_role: row.user_org_role,
+              user_project_role: row.user_project_role,
+              support_access: row.support_access,
+            },
+          };
+        }),
+      );
+      expect(fromContext).toEqual(fromSession);
+      expect(fromContext.staged).toMatchObject({
+        user_project_role: "system/MEMBER",
+        support_access: true,
+      });
+    });
+
     it("stages SYSTEM, API key and in-app agent actors", async () => {
       const { orgId, projectId, publicKey } = await createOrgProjectAndApiKey();
       const { id: projectApiKeyId } = await prisma.apiKey.findUniqueOrThrow({

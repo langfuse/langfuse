@@ -73,6 +73,7 @@ function principalOrganization(
     projectIds: org.projects.map((project) => project.id),
     isIngestionSuspended: false,
     accessAuditLogEnabled: org.accessAuditLogEnabled,
+    supportAccess: org.supportAccess,
   };
 }
 
@@ -151,7 +152,7 @@ function kindFilter(kind: "organization" | "project") {
   return hasProjectKind;
 }
 
-type SignedInSession = Session & { user: SessionUser };
+type SignedInSession = Session & { user: SessionUser; principal: Principal };
 
 type SessionUser = NonNullable<Session["user"]>;
 

@@ -115,11 +115,12 @@ export class ContextResolver {
   /** resolveSession binds a signed-in user to their orgs and readable projects */
   private async resolveSession({ user }: SessionCredential): Promise<Resolved> {
     const policies = [await getPoliciesForUser(this.prisma, user.id)];
-    const organizations = user.organizationMemberships.map((membership) =>
-      withProjectReadAccess(
-        policies,
-        toPrincipalOrganization(membership.organization),
-      ),
+    const organizations = user.organizationMemberships.map(
+      ({ organization, supportAccess }) =>
+        withProjectReadAccess(policies, {
+          ...toPrincipalOrganization(organization),
+          supportAccess,
+        }),
     );
     const principal: Principal = {
       kind: "user",
@@ -416,7 +417,10 @@ export type EphemeralCredential = {
 export type SessionCredential = {
   authorization: "session";
   user: Pick<User, "id" | "name" | "email"> & {
-    organizationMemberships: { organization: OrganizationWithProjects }[];
+    organizationMemberships: {
+      organization: OrganizationWithProjects;
+      supportAccess?: boolean;
+    }[];
   };
 };
 

@@ -478,6 +478,7 @@ describe("resolves a session", () => {
               cloudFreeTierUsageThresholdState: "BLOCKED",
               accessAuditLogEnabled: true,
             }),
+            supportAccess: true,
           },
         ],
       },
@@ -493,6 +494,7 @@ describe("resolves a session", () => {
           projectIds: [PRJ],
           isIngestionSuspended: true,
           accessAuditLogEnabled: true,
+          supportAccess: true,
         },
       ],
     });
