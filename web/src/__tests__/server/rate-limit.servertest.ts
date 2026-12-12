@@ -362,6 +362,60 @@ describe("RateLimitService", () => {
     expect(result?.isRateLimited()).toBe(false);
   });
 
+  it("should apply the published Core read limits", async () => {
+    // Mirrors https://langfuse.com/faq/all/api-limits for the Core column.
+    const cases = [
+      { resource: "public-api" as const, points: 100, durationInSec: 60 },
+      { resource: "datasets" as const, points: 200, durationInSec: 60 },
+      {
+        resource: "public-api-metrics" as const,
+        points: 200,
+        durationInSec: 86400,
+      },
+      {
+        resource: "public-api-daily-metrics-legacy" as const,
+        points: 20,
+        durationInSec: 86400,
+      },
+      {
+        resource: "public-api-v2-metrics" as const,
+        points: 100,
+        durationInSec: 3600,
+      },
+      { resource: "ingestion" as const, points: 20_000, durationInSec: 60 },
+    ];
+
+    const rateLimitService = RateLimitService.getInstance(redis as Redis);
+
+    for (const testCase of cases) {
+      await redis.del(
+        `${RATE_LIMIT_REDIS_KEY_PREFIX}:${testCase.resource}:${orgId}`,
+      );
+
+      const result = await rateLimitService.rateLimitRequest(
+        asScope({
+          orgId,
+          plan: "cloud:core",
+          projectId,
+          rateLimitOverrides: [],
+        }),
+        testCase.resource,
+      );
+
+      expect(result?.res).toMatchObject({
+        resource: testCase.resource,
+        points: testCase.points,
+        remainingPoints: testCase.points - 1,
+      });
+      expect(result?.res?.msBeforeNext).toBeLessThanOrEqual(
+        testCase.durationInSec * 1000,
+      );
+      expect(result?.res?.msBeforeNext).toBeGreaterThan(
+        (testCase.durationInSec - 5) * 1000,
+      );
+    }
+  });
+
   it("should apply annotation queue rate limits by cloud plan", async () => {
     const cases = [
       { plan: "cloud:hobby" as const, points: 100 },
