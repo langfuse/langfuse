@@ -41,6 +41,29 @@ type TopicErrorReason =
   | "assignment_visibility"
   | "unknown";
 
+export type TopicClaimSkipReason =
+  | "flag_off"
+  | "not_allowlisted"
+  | "per_label"
+  | "incompatible"
+  | "provisional"
+  | "exploratory"
+  | "collapsed"
+  | "no_previous_topics";
+
+export type TopicRefitMapMetrics = {
+  claim: { applied: true } | { applied: false; reason: TopicClaimSkipReason };
+  claimCounts?: {
+    carried: number;
+    added: number;
+    driftSuccessors: number;
+    retired: number;
+  };
+  topicCount: number;
+  largestTopicShare: number;
+  collapsed: boolean;
+};
+
 /** Who has to act on a failure. Topics builds the request, so rejected input is ours; a trace over the size limit or unusable output from the customer's model is the customer's. */
 export function topicFailureOwner(
   reason: string,
@@ -261,6 +284,38 @@ export class TopicMetrics {
       trigger,
       unit: "milliseconds",
     });
+  }
+
+  /** Per-refit claim decision, topic transitions, and published map shape. */
+  refitMap(input: TopicRefitMapMetrics): void {
+    const claimApplied = String(input.claim.applied);
+    recordIncrement("langfuse.topics.refit_claim", 1, {
+      applied: claimApplied,
+      ...(input.claim.applied ? {} : { reason: input.claim.reason }),
+    });
+    if (input.claimCounts) {
+      const actions = [
+        ["carried", input.claimCounts.carried],
+        ["added", input.claimCounts.added],
+        ["drift_successor", input.claimCounts.driftSuccessors],
+        ["retired", input.claimCounts.retired],
+      ] as const;
+      for (const [action, count] of actions) {
+        if (count > 0)
+          recordIncrement("langfuse.topics.refit_claim_topics", count, {
+            action,
+          });
+      }
+    }
+    recordDistribution("langfuse.topics.refit_topic_count", input.topicCount, {
+      claim_applied: claimApplied,
+    });
+    recordDistribution(
+      "langfuse.topics.refit_largest_topic_share",
+      input.largestTopicShare,
+      { claim_applied: claimApplied },
+    );
+    if (input.collapsed) recordIncrement("langfuse.topics.refit_collapsed", 1);
   }
 
   clusteringWorkload(vectors: number, dimensions: number): void {
