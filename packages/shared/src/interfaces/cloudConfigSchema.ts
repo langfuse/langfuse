@@ -2,6 +2,34 @@ import { z } from "zod";
 import { CloudConfigRateLimit } from "./rate-limits";
 import { chbPlanCodes, cloudConfigPlans } from "../features/entitlements/plans";
 
+/**
+ * A move of a Stripe-billed org to ClickHouse Billing (CHB) at a fixed cutover,
+ * `startDate`: the end of the Stripe billing period and the start of the CHB
+ * plan. Strict, so a writer fails on a bad value; the stored
+ * `cloudConfig.migration` field below contains one instead.
+ */
+export const CloudConfigMigrationSchema = z.object({
+  // "scheduled": CHB starts the plan at startDate and the Stripe subscription
+  // ends then. Until the switch the org bills and resolves its plan through
+  // `stripe`, exactly as before.
+  // "switched": CHB billing took over. `stripe` is null; `fromStripe` keeps
+  // the ids the org was billed under.
+  status: z.enum(["scheduled", "switched"]),
+  // The CHB organization the migration attached the plan to. Kept here rather
+  // than in `clickhouse.organizationId` until the switch, because that field
+  // routes the org to CHB billing the moment it is set.
+  chbOrganizationId: z.uuid(),
+  planCode: z.enum(chbPlanCodes),
+  startDate: z.iso.datetime({ offset: true }),
+  scheduledAt: z.iso.datetime({ offset: true }),
+  switchedAt: z.iso.datetime({ offset: true }).nullish(),
+  fromStripe: z.object({
+    customerId: z.string(),
+    subscriptionId: z.string(),
+    productId: z.string(),
+  }),
+});
+
 export const CloudConfigSchema = z.object({
   plan: z.enum(cloudConfigPlans).optional(),
   monthlyObservationLimit: z.number().int().positive().optional(),
@@ -69,6 +97,12 @@ export const CloudConfigSchema = z.object({
       lastEventCreatedAt: z.string().nullish(),
     })
     .nullish(),
+
+  // Stripe → CHB billing migration. The invariant above holds throughout:
+  // while scheduled the org carries only `stripe` state, after the switch
+  // only `clickhouse` state. `.catch(null)` keeps a malformed block from
+  // failing the whole cloudConfig in parseDbOrg.
+  migration: CloudConfigMigrationSchema.nullish().catch(null),
 
   // Self-serve enterprise trial, written when an org redeems a trial coupon.
   // Not paid billing state: plan resolution ranks it below every paid plan and
