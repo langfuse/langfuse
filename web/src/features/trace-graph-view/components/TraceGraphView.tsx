@@ -23,6 +23,7 @@ import {
   transformLanggraphToGeneralized,
 } from "../buildGraphCanvasData";
 import { buildExpandedGraph } from "../buildExpandedGraph";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   matchedGraphNodeNames,
   nearestGraphNodeName,
@@ -57,6 +58,11 @@ type TraceGraphViewProps = {
     matchedObservationIds: ReadonlySet<string>;
     /** Quiet readout — the same "N matches" / "No matches" the timeline shows. */
     label: string;
+    /**
+     * Switches to the Tree with the query kept. Offered when there are matches
+     * but none of them has a node here, e.g. the trace root.
+     */
+    onShowInTree: () => void;
   };
 };
 
@@ -172,6 +178,12 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
       resolution: nodeResolution,
     });
   }, [search, nodeToObservationsMap, nodeResolution]);
+
+  // The count stays the trace-wide count, so it can name matches the graph has
+  // no node for. When that is every match, point at the view that shows them
+  // rather than lighting a node that is not one of them.
+  const hasOnlyOffGraphMatches =
+    !!search?.matchedObservationIds.size && matchedNodeNames?.size === 0;
 
   // Reset indices when graph data changes (new trace loaded)
   useEffect(() => {
@@ -356,6 +368,11 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
               data-testid="graph-search-count"
             >
               {search.label}
+            </span>
+          )}
+          {search && hasOnlyOffGraphMatches && (
+            <span className="bg-background/80 rounded-md border px-2 py-1 text-xs backdrop-blur">
+              <InlineButton text="Show in tree" onClick={search.onShowInTree} />
             </span>
           )}
         </div>
