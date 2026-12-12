@@ -118,6 +118,7 @@ function isTraceTranscriptJob(
 type ProcessEvalParams = {
   event: EvalJobExecutionInput;
   executionType: ObservationEvalExecutionType;
+  isRetry?: boolean;
   deps?: ObservationEvalProcessorDeps;
 };
 
@@ -154,6 +155,19 @@ export async function processEval(
   ) {
     logger.debug(`Job execution ${event.jobExecutionId} is already terminal.`);
 
+    return "skipped";
+  }
+
+  // A redelivery can enqueue after observing PENDING and after the original
+  // queue job has already scheduled its retry and been removed.
+  if (
+    job.status === JobExecutionStatus.DELAYED &&
+    !params.isRetry &&
+    !isTraceTranscriptJob(event)
+  ) {
+    logger.debug(
+      `Job execution ${event.jobExecutionId} is waiting for its retry.`,
+    );
     return "skipped";
   }
 
