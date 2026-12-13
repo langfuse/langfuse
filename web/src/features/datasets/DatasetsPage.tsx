@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
 import { DatasetsTable } from "@/src/features/datasets/components/DatasetsTable";
+import { Button } from "@/src/components/design-system/Button/Button";
 import Page from "@/src/components/layouts/Page";
 import { ButtonWithIcon } from "@/src/components/ButtonWithIcon";
 import { DialogTrigger } from "@/src/components/ui/dialog";
@@ -16,7 +17,12 @@ export default function DatasetsPage() {
   const [currentFolderPath] = useQueryParam("folder", StringParam);
 
   // Check if the project has any datasets
-  const { data: hasAnyDataset, isLoading } = api.datasets.hasAny.useQuery(
+  const {
+    data: hasAnyDataset,
+    isError,
+    isFetching,
+    refetch,
+  } = api.datasets.hasAny.useQuery(
     { projectId },
     {
       enabled: !!projectId,
@@ -28,9 +34,7 @@ export default function DatasetsPage() {
     },
   );
 
-  const showOnboarding = !isLoading && !hasAnyDataset;
-
-  if (showOnboarding) {
+  if (isError || hasAnyDataset === false) {
     return (
       <Page
         headerProps={{
@@ -43,7 +47,19 @@ export default function DatasetsPage() {
         }}
         scrollable
       >
-        <DatasetsOnboarding projectId={projectId} />
+        {isError ? (
+          <div role="alert" className="flex flex-col items-center gap-3 py-12">
+            <p>Couldn’t load datasets.</p>
+            <Button
+              text="Retry"
+              variant="outline"
+              loading={isFetching}
+              onClick={() => refetch()}
+            />
+          </div>
+        ) : (
+          <DatasetsOnboarding projectId={projectId} />
+        )}
       </Page>
     );
   }
