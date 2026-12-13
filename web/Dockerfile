@@ -255,6 +255,12 @@ ENV NEXT_MANUAL_SIG_HANDLE true
 # set the CI flag to true to get CI specific logs
 ENV CI true
 
+RUN if [ -z "$NEXT_PUBLIC_BUILD_ID" ]; then \
+    printf '%s\n' \
+        'Warning: NEXT_PUBLIC_BUILD_ID is empty. Next.js will generate a random build ID.' \
+        'Pass --build-arg NEXT_PUBLIC_BUILD_ID=<commit-sha> with the same value for all web images in a deployment.' >&2; \
+    fi
+
 RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
 
 # Next copies .next/server/pages into the standalone output wholesale, including
