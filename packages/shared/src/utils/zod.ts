@@ -163,9 +163,13 @@ export const optionalPaginationZod = {
     .optional(),
 };
 
-export const queryStringZod = z
-  .string()
-  .transform((val) => decodeURIComponent(val));
+export const queryStringZod = z.string().transform((val) => {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+});
 
 /**
  * Top-level `_deprecation` metadata returned by legacy public API endpoints.
