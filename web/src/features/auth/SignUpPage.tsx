@@ -504,10 +504,14 @@ function VerifiedSignupFlow({
     }
 
     capture("sign_up:button_click", { provider: "email" });
-    sessionStorage.setItem(
-      PASSWORD_SETUP_EMAIL_STORAGE_KEY,
-      values.email.toLowerCase(),
-    );
+    try {
+      sessionStorage.setItem(
+        PASSWORD_SETUP_EMAIL_STORAGE_KEY,
+        values.email.toLowerCase(),
+      );
+    } catch {
+      // sessionStorage can be unavailable or full (e.g. private browsing)
+    }
     await router.push(setupPasswordPath);
   }
 
