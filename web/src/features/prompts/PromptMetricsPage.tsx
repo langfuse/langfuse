@@ -96,11 +96,15 @@ export default function PromptMetricsPage({
   const router = useRouter();
   const projectId = useProjectIdFromURL() ?? "";
   const promptNameFromQuery = router.query.promptName;
-  const promptName =
-    promptNameProp ||
-    (typeof promptNameFromQuery === "string"
-      ? decodeURIComponent(promptNameFromQuery)
-      : "");
+  let decodedPromptName = "";
+  if (typeof promptNameFromQuery === "string") {
+    try {
+      decodedPromptName = decodeURIComponent(promptNameFromQuery);
+    } catch {
+      decodedPromptName = promptNameFromQuery;
+    }
+  }
+  const promptName = promptNameProp || decodedPromptName;
 
   const [paginationState, setPaginationState] = useQueryParams({
     pageIndex: withDefault(NumberParam, 0),
