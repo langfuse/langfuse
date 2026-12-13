@@ -221,7 +221,12 @@ export function usePeekNavigation(config: PeekConfig | PeekConfigWithExpand) {
 
       // Update peek param to the new id
       // DetailPageNav passes an encoded path segment; query values must be raw.
-      const id = decodeURIComponent(entry.id);
+      let id = entry.id;
+      try {
+        id = decodeURIComponent(entry.id);
+      } catch {
+        // Keep raw entry.id when percent-decoding fails.
+      }
       params.set(PEEK_PARAM, id);
 
       // Set URL params to the same value as peek ID
