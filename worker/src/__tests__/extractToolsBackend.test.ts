@@ -645,6 +645,33 @@ describe("extractToolsFromObservation", () => {
       ]);
     });
 
+    it("extracts OTel GenAI tool_call parts from a single message object", () => {
+      const output = {
+        role: "assistant",
+        parts: [
+          { type: "text", content: "Checking the weather" },
+          {
+            type: "tool_call",
+            id: "call_1",
+            name: "get_weather",
+            arguments: { city: "Amsterdam" },
+          },
+        ],
+        finish_reason: "tool_call",
+      };
+
+      const { toolArguments } = extractToolsFromObservation(null, output);
+
+      expect(toolArguments).toEqual([
+        {
+          id: "call_1",
+          name: "get_weather",
+          arguments: '{"city":"Amsterdam"}',
+          type: "tool_call",
+        },
+      ]);
+    });
+
     it("extracts AI SDK tool-call content parts and input arguments from ingestion output", () => {
       const output = [
         {

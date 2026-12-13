@@ -373,6 +373,15 @@ function extractToolCallsFromRawOutput(
     }
   }
 
+  // OTel GenAI single message: {role, parts: [{type: "tool_call"}]}
+  if (Array.isArray(obj.parts)) {
+    for (const part of obj.parts) {
+      if (isPlainRecord(part) && part.type === "tool_call") {
+        addToolArgumentFromContentPart(args, part);
+      }
+    }
+  }
+
   // LangChain additional_kwargs: {additional_kwargs: {tool_calls: [...]}}
   const additionalKwargs = obj.additional_kwargs as
     | Record<string, unknown>
