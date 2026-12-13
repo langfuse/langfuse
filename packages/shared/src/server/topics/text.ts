@@ -434,7 +434,7 @@ function topicReasoning(
   /** Compatible endpoints choose their own supported reasoning settings. */
   if (
     model.adapter === LLMAdapter.OpenAI &&
-    model.connection.config?.useResponsesApi !== true
+    (model.connection.config?.useResponsesApi !== true || !isOpenAIModel(model))
   )
     return undefined;
   return "none";

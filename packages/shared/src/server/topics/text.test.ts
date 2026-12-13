@@ -831,6 +831,58 @@ describe("generateTopicText", () => {
     },
   );
 
+  it("reserves reasoning tokens for a custom Responses API model", async () => {
+    const model = "qwen4-max";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          id: "resp_1",
+          created_at: 1,
+          model,
+          output: [
+            {
+              type: "message",
+              id: "msg_1",
+              role: "assistant",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({ summary: "Account access" }),
+                  annotations: [],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    await generateTopicText({
+      model: {
+        slot: "summary",
+        provider: "openai-topics",
+        adapter: LLMAdapter.OpenAI,
+        model,
+        connection: {
+          secretKey: encrypt("sk-test"),
+          baseURL: "https://gateway.example/v1",
+          config: { useResponsesApi: true },
+        },
+      },
+      system: [{ text: "Summarize the request." }],
+      input: "I cannot sign in.",
+      schema: z.object({ summary: z.string() }),
+      maxOutputTokens: 2048,
+    });
+
+    const request = new Request(...vi.mocked(globalThis.fetch).mock.calls[0]);
+    expect(request.url).toBe("https://gateway.example/v1/responses");
+    const body = (await request.json()) as Record<string, unknown>;
+    expect(body.max_output_tokens).toBe(TOPICS_REASONING_OUTPUT_TOKENS);
+    expect(body.reasoning).toBeUndefined();
+  });
+
   it("reads the answer from Mistral reasoning content chunks", async () => {
     vi.stubGlobal(
       "fetch",
