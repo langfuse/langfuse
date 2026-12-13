@@ -131,7 +131,13 @@ export const GetPromptsMetaSchema = z.object({
 export type GetPromptsMetaType = z.infer<typeof GetPromptsMetaSchema>;
 
 export const GetPromptSchema = z.object({
-  name: z.string().transform((v) => decodeURIComponent(v)),
+  name: z.string().transform((v) => {
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  }),
   version: z.coerce.number().int().nullish(),
 });
 
