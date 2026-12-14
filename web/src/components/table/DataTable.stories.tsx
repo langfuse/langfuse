@@ -698,6 +698,23 @@ export const Error = meta.story({
       isError: true,
     },
     errorMessage: "Couldn't load traces",
+    onRetry: fn(),
+    pagination: {
+      totalCount: null,
+      onChange: fn(),
+      state: { pageIndex: 0, pageSize: 10 },
+    },
+  },
+});
+
+export const ErrorRetryTest = meta.story({
+  name: "(Test) Error State Retry",
+  args: {
+    data: {
+      isLoading: false,
+      isError: true,
+    },
+    errorMessage: "Couldn't load traces",
     errorDescription: "Please narrow your request.",
     onRetry: fn(),
     peekView: {

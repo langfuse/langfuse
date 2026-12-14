@@ -76,7 +76,7 @@ import {
   useTableRowIsSelected,
   useTableSelectAll,
 } from "@/src/components/table/table-selection-store";
-import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 
 interface DataTableProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
@@ -1705,14 +1705,14 @@ function TableBodyComponent<TData>({
             >
               <div className="w-full max-w-lg">
                 {onRetry ? (
-                  <InlineErrorState
+                  <ErrorBanner
                     message={errorMessage}
                     description={errorDescription}
                     onRetry={onRetry}
                     isRetrying={isRetrying}
                   />
                 ) : (
-                  <InlineErrorState
+                  <ErrorBanner
                     message={errorMessage}
                     description={errorDescription}
                   />
