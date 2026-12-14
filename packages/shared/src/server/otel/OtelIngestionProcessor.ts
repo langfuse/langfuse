@@ -671,12 +671,11 @@ export class OtelIngestionProcessor {
                   endTimeISO,
 
                   level,
-                  statusMessage:
-                    spanAttributes[
-                      LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE
-                    ] ??
-                    span.status?.message ??
-                    null,
+                  statusMessage: this.extractStatusMessage(
+                    spanAttributes,
+                    span,
+                    level,
+                  ),
 
                   ...extractSkillsFromObservation({
                     skillsAvailable:
@@ -1362,10 +1361,7 @@ export class OtelIngestionProcessor {
       ),
       metadata: normalizedToolMetadata.metadata,
       level,
-      statusMessage:
-        attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] ??
-        span.status?.message ??
-        null,
+      statusMessage: this.extractStatusMessage(attributes, span, level),
       version: this.extractVersion(attributes, resourceAttributes),
       modelParameters: this.extractModelParameters(
         attributes,
@@ -2923,12 +2919,40 @@ export class OtelIngestionProcessor {
       [
         ...sessionIdKeys,
         "gen_ai.conversation.id",
+        "mcp.session.id",
         `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_session_id`,
         `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_session_id`,
         `ai.telemetry.metadata.sessionId`,
       ],
       decodeMetadataValues,
     );
+  }
+
+  private extractStatusMessage(
+    attributes: Record<string, unknown>,
+    span: any,
+    level: ObservationLevelType,
+  ): string | null {
+    const explicit =
+      attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE];
+    if (explicit !== undefined && explicit !== null) {
+      return explicit as string;
+    }
+
+    const spanMessage = span.status?.message;
+    if (typeof spanMessage === "string" && spanMessage.length > 0) {
+      return spanMessage;
+    }
+
+    if (
+      level === ObservationLevel.ERROR &&
+      typeof attributes["error.type"] === "string" &&
+      attributes["error.type"].length > 0
+    ) {
+      return attributes["error.type"];
+    }
+
+    return spanMessage ?? null;
   }
 
   /**
