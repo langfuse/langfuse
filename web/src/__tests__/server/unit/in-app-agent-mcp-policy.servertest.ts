@@ -4,6 +4,7 @@ import {
   createInAppAgentToolPolicy,
   getInAppAgentMcpAllowedToolNames,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  InAppAgentMcpRunOverrideSchema,
   type InAppAgentLangfuseMcpToolName,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { MCP_TOOLS, type McpToolName } from "@/src/features/mcp/server/tools";
@@ -78,6 +79,21 @@ describe("IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES", () => {
       expect([...policy.available]).not.toContain(definition.name);
       expect([...policy.autoApproved]).not.toContain(definition.name);
     }
+  });
+
+  it("resolves former tool names in stored grants and run overrides", () => {
+    const policy = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+      alwaysAllowedTools: ["langfuse_attachEvaluatorToEvaluationRule"],
+    });
+    expect([...policy.autoApproved]).toContain("attachEvaluatorToRule");
+
+    expect(
+      InAppAgentMcpRunOverrideSchema.parse({
+        toolName: "attachEvaluatorToEvaluationRule",
+        toolNames: ["attachEvaluatorToEvaluationRule", "upsertDataset"],
+      }),
+    ).toEqual({ toolNames: ["attachEvaluatorToRule", "upsertDataset"] });
   });
 
   it("classifies every Langfuse MCP tool exactly once", () => {
