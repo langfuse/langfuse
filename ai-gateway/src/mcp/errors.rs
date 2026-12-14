@@ -9,11 +9,23 @@ use axum::{
 use serde_json::{Value, json};
 
 use crate::{
-    correlation::RequestCorrelation, http::InferenceHttpError, inference::MemoryReservation,
-    observability::ErrorOrigin, resolution::ResolutionError, transport,
+    correlation::RequestCorrelation,
+    http::InferenceHttpError,
+    inference::MemoryReservation,
+    observability::ErrorOrigin,
+    resolution::{McpAuthType, McpCredentialStatus, McpServerTarget, ResolutionError},
+    transport,
 };
 
-use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER};
+use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error};
+
+const JSONRPC_UPSTREAM_AUTH_ERROR: i64 = -32001;
+
+#[derive(Clone, Copy)]
+pub(super) enum CredentialErrorReason {
+    Missing,
+    UpstreamRejected,
+}
 
 pub(super) enum UpstreamReadError {
     Timeout,
@@ -168,4 +180,96 @@ pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &
             }
         }),
     )
+}
+
+pub(super) fn upstream_credential_error_response(
+    server: &McpServerTarget,
+    request_id: &Value,
+    reason: CredentialErrorReason,
+    correlation: &RequestCorrelation,
+) -> Response {
+    let auth_scope = match server.auth_type() {
+        McpAuthType::ApiKeyUser => "user",
+        McpAuthType::ApiKeyShared => "shared",
+        McpAuthType::None => "none",
+    };
+    let setup_url = server.setup_url();
+    let (origin, code, message) = match reason {
+        CredentialErrorReason::Missing => match server.credential_status() {
+            McpCredentialStatus::MissingUserIdentity => (
+                ErrorOrigin::Client,
+                "mcp_user_gateway_key_required",
+                format_credential_hint(
+                    &format!(
+                        "MCP server \"{}\" requires a personal API key, so it must be called with a user-scoped gateway key. Create a personal gateway key and add your API key in Langfuse",
+                        server.name()
+                    ),
+                    setup_url,
+                ),
+            ),
+            McpCredentialStatus::MissingSharedCredential => (
+                ErrorOrigin::Client,
+                "mcp_upstream_credential_required",
+                format_credential_hint(
+                    &format!(
+                        "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                        server.name()
+                    ),
+                    setup_url,
+                ),
+            ),
+            McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => (
+                ErrorOrigin::Client,
+                "mcp_upstream_credential_required",
+                format_credential_hint(
+                    &format!(
+                        "API key required for MCP server \"{}\". Add your API key in Langfuse",
+                        server.name()
+                    ),
+                    setup_url,
+                ),
+            ),
+        },
+        CredentialErrorReason::UpstreamRejected => {
+            let base = match server.auth_type() {
+                McpAuthType::ApiKeyUser => format!(
+                    "Upstream MCP server \"{}\" rejected your API key (HTTP 401). Update your API key in Langfuse",
+                    server.name()
+                ),
+                McpAuthType::ApiKeyShared | McpAuthType::None => format!(
+                    "Upstream MCP server \"{}\" rejected the organization's API key (HTTP 401). Ask an organization admin to update it in Langfuse",
+                    server.name()
+                ),
+            };
+            (
+                ErrorOrigin::Provider,
+                "mcp_upstream_credential_invalid",
+                format_credential_hint(&base, setup_url),
+            )
+        }
+    };
+
+    correlation.observation().record_error(origin, code);
+    let data = json!({
+        "code": code,
+        "server": server.name(),
+        "authScope": auth_scope,
+        "setupUrl": setup_url,
+    });
+    json_mcp_response(
+        StatusCode::OK,
+        jsonrpc_error(
+            request_id,
+            JSONRPC_UPSTREAM_AUTH_ERROR,
+            &message,
+            Some(data),
+        ),
+    )
+}
+
+fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {
+    match setup_url {
+        Some(url) => format!("{base}: {url}"),
+        None => format!("{base}."),
+    }
 }

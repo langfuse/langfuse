@@ -134,6 +134,133 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(filtered.organizationCount).toBe(2);
     expect(filtered.gatewayBaseUrl).toBe(expectedBaseUrl);
   });
+
+  it("encrypts shared and per-user static credentials, redacts secrets on read paths, enforces RBAC, and clears user keys on origin or mode change", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+    });
+
+    const orgId = await createOrganization("MCP static creds org");
+    const [owner, member, viewer] = await Promise.all([
+      createUser("MCP Owner"),
+      createUser("MCP Member"),
+      createUser("MCP Viewer"),
+    ]);
+
+    const ownerCaller = createCaller({
+      userId: owner.id,
+      organization: { id: orgId, role: Role.OWNER },
+    });
+    const memberCaller = createCaller({
+      userId: member.id,
+      organization: { id: orgId, role: Role.MEMBER },
+    });
+    const viewerCaller = createCaller({
+      userId: viewer.id,
+      organization: { id: orgId, role: Role.VIEWER },
+    });
+
+    const sharedSecret = "sk-shared-mcp-super-secret-value";
+    const sharedServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "shared-srv",
+      url: "https://1.1.1.1/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: sharedSecret,
+    });
+    expect(sharedServer.authType).toBe("API_KEY_SHARED");
+    expect(sharedServer.hasSharedCredential).toBe(true);
+    expect(JSON.stringify(sharedServer)).not.toContain(sharedSecret);
+
+    // Stored encrypted in Postgres (never plaintext).
+    const storedShared = await prisma.gatewayMcpServer.findUniqueOrThrow({
+      where: { id: sharedServer.id },
+      select: { encryptedAuthHeaders: true },
+    });
+    expect(JSON.stringify(storedShared.encryptedAuthHeaders)).not.toContain(
+      sharedSecret,
+    );
+
+    // Negative read-path checks for least-privileged VIEWER role on list & getById.
+    const viewerList = await viewerCaller.aiGateway.mcp.list({
+      orgId,
+      page: 0,
+      limit: 20,
+    });
+    const viewerDetail = await viewerCaller.aiGateway.mcp.getById({
+      orgId,
+      id: sharedServer.id,
+    });
+    for (const payload of [viewerList.servers[0], viewerDetail.server]) {
+      expect(payload).not.toHaveProperty("encryptedAuthHeaders");
+      expect(payload).not.toHaveProperty("authHeaderValue");
+      expect(JSON.stringify(payload)).not.toContain(sharedSecret);
+    }
+
+    // Changing URL origin on API_KEY_SHARED without supplying a new key is rejected.
+    await expect(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: sharedServer.id,
+        url: "https://8.8.8.8/mcp",
+      }),
+    ).rejects.toThrow(/new API key is required/i);
+
+    // Per-user mode: MEMBER can set/delete own credential; VIEWER is forbidden (403).
+    const userServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "user-srv",
+      url: "https://1.1.1.1/mcp",
+      authType: "API_KEY_USER",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: null,
+    });
+
+    const viewerSetErr = await viewerCaller.aiGateway.mcp
+      .setUserCredential({
+        orgId,
+        id: userServer.id,
+        apiKey: "viewer-cannot-set",
+      })
+      .catch((caught: unknown) => caught);
+    expect(viewerSetErr).toBeInstanceOf(TRPCError);
+    expect(getHTTPStatusCodeFromError(viewerSetErr as TRPCError)).toBe(403);
+
+    const memberSecret = "sk-member-personal-mcp-key";
+    await memberCaller.aiGateway.mcp.setUserCredential({
+      orgId,
+      id: userServer.id,
+      apiKey: memberSecret,
+    });
+
+    const memberDetail = await memberCaller.aiGateway.mcp.getById({
+      orgId,
+      id: userServer.id,
+    });
+    const ownerDetail = await ownerCaller.aiGateway.mcp.getById({
+      orgId,
+      id: userServer.id,
+    });
+    expect(memberDetail.server.hasUserCredential).toBe(true);
+    expect(ownerDetail.server.hasUserCredential).toBe(false);
+    expect(JSON.stringify(memberDetail.server)).not.toContain(memberSecret);
+
+    // Changing URL origin on API_KEY_USER deletes stored user credentials.
+    await ownerCaller.aiGateway.mcp.update({
+      orgId,
+      id: userServer.id,
+      url: "https://8.8.8.8/mcp",
+    });
+    const afterOriginChange = await memberCaller.aiGateway.mcp.getById({
+      orgId,
+      id: userServer.id,
+    });
+    expect(afterOriginChange.server.hasUserCredential).toBe(false);
+  });
 });
 
 async function createOrganization(name: string) {

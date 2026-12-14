@@ -12,6 +12,7 @@ import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gateway
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
+import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -98,20 +99,19 @@ export function ConnectedGatewayMcpServersTable({
 
   return (
     <DialogController<GatewayMcpServerRow>
-      renderDialog={({ state: server }) => (
-        <GatewayMcpConnectDialog
-          serverName={server.name}
-          endpointUrl={buildGatewayMcpEndpointUrl(
-            resolvedGatewayBaseUrl,
-            server.name,
-          )}
-          manageApiKeysHref={
-            canConnect
-              ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
-              : undefined
-          }
-        />
-      )}
+      renderDialog={({ state: initialServer }) => {
+        const liveServer =
+          rows?.find((candidate) => candidate.id === initialServer.id) ??
+          initialServer;
+        return (
+          <ConnectedServerConnectDialog
+            organizationId={organizationId}
+            server={liveServer}
+            gatewayBaseUrl={resolvedGatewayBaseUrl}
+            canConnect={canConnect}
+          />
+        );
+      }}
     >
       {({ openDialog: openConnectDialog }) => (
         <ConfirmationDialogController<GatewayMcpServerRow>
@@ -155,6 +155,36 @@ export function ConnectedGatewayMcpServersTable({
         </ConfirmationDialogController>
       )}
     </DialogController>
+  );
+}
+
+function ConnectedServerConnectDialog({
+  organizationId,
+  server,
+  gatewayBaseUrl,
+  canConnect,
+}: {
+  organizationId: string;
+  server: GatewayMcpServerRow;
+  gatewayBaseUrl: string;
+  canConnect: boolean;
+}) {
+  const userCredential = useGatewayMcpUserCredentialControl({
+    organizationId,
+    server,
+  });
+
+  return (
+    <GatewayMcpConnectDialog
+      serverName={server.name}
+      endpointUrl={buildGatewayMcpEndpointUrl(gatewayBaseUrl, server.name)}
+      manageApiKeysHref={
+        canConnect
+          ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
+          : undefined
+      }
+      userCredential={userCredential}
+    />
   );
 }
 

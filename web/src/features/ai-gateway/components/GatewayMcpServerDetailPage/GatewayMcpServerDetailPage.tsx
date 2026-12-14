@@ -11,6 +11,10 @@ import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/componen
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import {
+  GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+  GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import {
   GATEWAY_MCP_DETAIL_TABS,
   type GatewayMcpDetailTab,
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
@@ -19,9 +23,13 @@ import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewa
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
-import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpCapability,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import {
   api,
@@ -113,6 +121,11 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
+  const userCredentialControl = useGatewayMcpUserCredentialControl({
+    organizationId: organizationId ?? "",
+    server: serverQuery.data?.server ?? null,
+  });
+
   if (
     !organizationId ||
     !serverId ||
@@ -193,19 +206,47 @@ export function GatewayMcpServerDetailPage() {
     toolsCount,
     canConnect,
   );
+  const canRefreshTools =
+    access.canManageGateway ||
+    (server.authType === "API_KEY_USER" &&
+      canConnect &&
+      server.hasUserCredential);
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
     const trimmedName = values.name.trim();
     const trimmedUrl = values.url.trim();
+    const trimmedHeaderName = values.authHeaderName.trim();
+    const trimmedHeaderPrefix = values.authHeaderPrefix.trim() || null;
+    const trimmedHeaderValue = values.authHeaderValue.trim();
+
     const patch: {
       name?: string;
       url?: string;
+      authType?: GatewayMcpAuthType;
+      authHeaderName?: string | null;
+      authHeaderPrefix?: string | null;
+      authHeaderValue?: string;
       disabledCapabilities?: GatewayMcpCapability[];
     } = {};
 
     if (trimmedName !== server.name) patch.name = trimmedName;
     if (trimmedUrl !== server.url) patch.url = trimmedUrl;
+    if (values.authType !== server.authType) patch.authType = values.authType;
+
+    if (values.authType !== "NONE") {
+      if (trimmedHeaderName !== (server.authHeaderName ?? "")) {
+        patch.authHeaderName = trimmedHeaderName;
+      }
+      if (trimmedHeaderPrefix !== (server.authHeaderPrefix ?? null)) {
+        patch.authHeaderPrefix = trimmedHeaderPrefix;
+      }
+    }
+
+    if (values.authType === "API_KEY_SHARED" && trimmedHeaderValue.length > 0) {
+      patch.authHeaderValue = trimmedHeaderValue;
+    }
+
     if (
       !haveSameCapabilities(
         values.disabledCapabilities,
@@ -276,7 +317,7 @@ export function GatewayMcpServerDetailPage() {
           isToolsCapabilityDisabled={server.disabledCapabilities.includes(
             "TOOLS",
           )}
-          canManage={access.canManageGateway}
+          canManage={canRefreshTools}
         />
       ) : null}
 
@@ -293,6 +334,7 @@ export function GatewayMcpServerDetailPage() {
                 organizationId,
                 GATEWAY_PAGE_SLUGS.apiKeys,
               )}
+              userCredential={userCredentialControl}
             />
           </div>
         </div>
@@ -321,7 +363,20 @@ export function GatewayMcpServerDetailPage() {
               initialValues={{
                 name: server.name,
                 url: server.url,
+                authType: server.authType,
+                authHeaderName:
+                  server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+                authHeaderPrefix:
+                  server.authType === "NONE"
+                    ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
+                    : (server.authHeaderPrefix ?? ""),
+                authHeaderValue: "",
                 disabledCapabilities: server.disabledCapabilities,
+              }}
+              existingServer={{
+                url: server.url,
+                authType: server.authType,
+                hasSharedCredential: server.hasSharedCredential,
               }}
               readOnly={!access.canManageGateway}
               isSubmitting={updateMutation.isPending}

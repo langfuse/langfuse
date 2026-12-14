@@ -2,6 +2,7 @@ import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { describe, expect, it } from "vitest";
 
+import { getGatewayMcpAuthHeaderNameError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderNameError";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpServerNameSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -25,6 +26,22 @@ describe("GatewayMcpServerNameSchema", () => {
     expect(GatewayMcpServerNameSchema.safeParse("a".repeat(33)).success).toBe(
       false,
     );
+  });
+});
+
+describe("getGatewayMcpAuthHeaderNameError", () => {
+  it("allows Authorization and custom API key headers while blocking reserved headers", () => {
+    expect(getGatewayMcpAuthHeaderNameError("Authorization")).toBeNull();
+    expect(getGatewayMcpAuthHeaderNameError("X-API-Key")).toBeNull();
+    expect(getGatewayMcpAuthHeaderNameError("Host")).not.toBeNull();
+    expect(
+      getGatewayMcpAuthHeaderNameError("MCP-Protocol-Version"),
+    ).not.toBeNull();
+    expect(getGatewayMcpAuthHeaderNameError("Mcp-Param-Foo")).not.toBeNull();
+    expect(
+      getGatewayMcpAuthHeaderNameError("Langfuse-Gateway-Key"),
+    ).not.toBeNull();
+    expect(getGatewayMcpAuthHeaderNameError("Bad Header")).not.toBeNull();
   });
 });
 
@@ -77,5 +94,44 @@ describe("GatewayMcpServerService", () => {
         }),
       ).rejects.toThrow(InvalidRequestError);
     }
+  });
+
+  it("enforces static-credential configuration rules for shared and per-user modes", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "shared-missing-key",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_SHARED",
+        authHeaderName: "Authorization",
+        authHeaderPrefix: "Bearer",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "user-with-shared-key",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_USER",
+        authHeaderName: "X-API-Key",
+        authHeaderValue: "secret",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "reserved-header",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_USER",
+        authHeaderName: "Host",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
   });
 });

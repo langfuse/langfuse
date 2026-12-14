@@ -18,7 +18,9 @@ pub(crate) use contracts::{
 };
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
-pub(crate) use mcp_contracts::{McpAuthType, McpCapability, McpResolvedContext, McpServerTarget};
+pub(crate) use mcp_contracts::{
+    McpAuthType, McpCapability, McpCredentialStatus, McpResolvedContext, McpServerTarget,
+};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},

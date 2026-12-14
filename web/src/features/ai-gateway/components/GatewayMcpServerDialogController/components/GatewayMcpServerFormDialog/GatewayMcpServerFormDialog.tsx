@@ -24,10 +24,11 @@ export function GatewayMcpServerFormDialog({
   onSubmit,
 }: GatewayMcpServerFormDialogProps) {
   const formId = useId();
-  const { form, endpointUrl, submitDisabledReason } = useGatewayMcpServerForm({
-    initialValues,
-    gatewayBaseUrl,
-  });
+  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
+    useGatewayMcpServerForm({
+      initialValues,
+      gatewayBaseUrl,
+    });
 
   const handleSubmit = form.handleSubmit(onSubmit);
 
@@ -58,6 +59,7 @@ export function GatewayMcpServerFormDialog({
           <GatewayMcpServerFormFields
             form={form}
             endpointUrl={endpointUrl}
+            requiresSharedApiKey={requiresSharedApiKey}
             errorMessage={errorMessage}
           />
         </Form>

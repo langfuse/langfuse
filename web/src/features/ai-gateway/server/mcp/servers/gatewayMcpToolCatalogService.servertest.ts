@@ -1,8 +1,10 @@
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
+  GatewayMcpAuthType,
   GatewayMcpCapability,
   PrismaClient,
 } from "@langfuse/shared/src/db";
+import { encryptSecretHeaders } from "@langfuse/shared/src/server";
 import type { Redis } from "ioredis";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,12 +13,28 @@ import {
   invalidateGatewayMcpToolsCache,
 } from "./gatewayMcpToolCatalogService";
 
-const BASE_SERVER = {
+const BASE_SERVER: {
+  id: string;
+  organizationId: string;
+  name: string;
+  url: string;
+  authType: GatewayMcpAuthType;
+  authHeaderName: string | null;
+  authHeaderPrefix: string | null;
+  encryptedAuthHeaders: Record<string, { secret: true; value: string }> | null;
+  disabledCapabilities: GatewayMcpCapability[];
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+} = {
   id: "srv-1",
   organizationId: "org-1",
   name: "github",
   url: "https://mcp.example.com/v1",
-  authType: "NONE" as const,
+  authType: "NONE",
+  authHeaderName: null,
+  authHeaderPrefix: null,
+  encryptedAuthHeaders: null,
   disabledCapabilities: [] as GatewayMcpCapability[],
   createdBy: "user-1",
   createdAt: new Date("2026-12-10T00:00:00.000Z"),
@@ -49,11 +67,34 @@ function createFakeRedis() {
   return { redis, store };
 }
 
-function createFakePrisma(server: typeof BASE_SERVER | null = BASE_SERVER) {
+function createFakePrisma(
+  server: typeof BASE_SERVER | null = BASE_SERVER,
+  userCredentials: Map<
+    string,
+    Record<string, { secret: true; value: string }>
+  > = new Map(),
+) {
   let currentServer = server;
   const prisma = {
     gatewayMcpServer: {
       findFirst: vi.fn(async () => currentServer),
+    },
+    gatewayMcpUserCredential: {
+      findUnique: vi.fn(
+        async (args: {
+          where: {
+            organizationId_serverId_userId: {
+              organizationId: string;
+              serverId: string;
+              userId: string;
+            };
+          };
+        }) => {
+          const { userId } = args.where.organizationId_serverId_userId;
+          const encryptedAuthHeaders = userCredentials.get(userId);
+          return encryptedAuthHeaders ? { encryptedAuthHeaders } : null;
+        },
+      ),
     },
   } as unknown as PrismaClient;
   return {
@@ -339,7 +380,7 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(failedRefresh.syncedAt).toBe(initial.syncedAt);
 
     // Server URL updated -> cache and refresh lock invalidated & fresh tools fetched.
-    await invalidateGatewayMcpToolsCache("org-1", "srv-1", redis);
+    await invalidateGatewayMcpToolsCache("org-1", "srv-1", { redis });
     expect(store.size).toBe(0);
     setServer({
       ...BASE_SERVER,
@@ -385,5 +426,59 @@ describe("GatewayMcpToolCatalogService", () => {
       error:
         "Upstream MCP server returned error: Method tools/list not supported",
     });
+  });
+
+  it("injects decrypted per-user credentials and isolates Redis tool caches per user", async () => {
+    const userServer: typeof BASE_SERVER = {
+      ...BASE_SERVER,
+      authType: "API_KEY_USER",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: null,
+      encryptedAuthHeaders: null,
+    };
+    const userCredentials = new Map([
+      [
+        "user-a",
+        encryptSecretHeaders({
+          "X-API-Key": { secret: true, value: "user-a-secret" },
+        }) as Record<string, { secret: true; value: string }>,
+      ],
+    ]);
+    const { prisma } = createFakePrisma(userServer, userCredentials);
+    const { redis } = createFakeRedis();
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-api-key")).toBe("user-a-secret");
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: [{ name: "private_tool" }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+
+    const userAResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+    });
+    expect(userAResult.error).toBeNull();
+    expect(userAResult.tools.map((tool) => tool.name)).toEqual([
+      "private_tool",
+    ]);
+
+    // User B has no saved credential and must never read User A's cached tools.
+    const userBResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-b",
+    });
+    expect(userBResult.tools).toEqual([]);
+    expect(userBResult.error).toContain("Connect tab");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

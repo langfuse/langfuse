@@ -16,14 +16,17 @@ use crate::{
     http::{InferenceHttpError, read_request_body},
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
-    resolution::{McpAuthType, McpResolvedContext, McpServerTarget, ResolutionError},
+    resolution::{
+        McpAuthType, McpCredentialStatus, McpResolvedContext, McpServerTarget, ResolutionError,
+    },
     telemetry::McpObservationLevel,
 };
 
 use super::{
     errors::{
-        UpstreamReadError, accepted_response, buffered_mcp_response, http_error_response,
-        json_mcp_response, mcp_http_error, resolution_error_response,
+        CredentialErrorReason, UpstreamReadError, accepted_response, buffered_mcp_response,
+        http_error_response, json_mcp_response, mcp_http_error, resolution_error_response,
+        upstream_credential_error_response,
     },
     protocol::{
         CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
@@ -124,9 +127,14 @@ pub(crate) async fn handle_mcp_post(
 
     correlation.record_mcp_resolution(&resolved);
 
-    // Public servers only (auth_type == None); enforced explicitly for future auth extensions.
-    match resolved.server().auth_type() {
-        McpAuthType::None => {}
+    if resolved.server().credential_status() != McpCredentialStatus::Ready {
+        let request_id = parsed.id.as_ref().unwrap_or(&Value::Null);
+        return upstream_credential_error_response(
+            resolved.server(),
+            request_id,
+            CredentialErrorReason::Missing,
+            correlation,
+        );
     }
 
     let (parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
@@ -197,15 +205,17 @@ async fn forward_mcp_request(
         }
     };
 
-    let (telemetry_session, upstream_headers, is_notification, method) = {
+    let (telemetry_session, upstream_headers, is_notification, request_id, method) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
-        let upstream_headers = build_upstream_headers(incoming_headers, &parsed);
+        let upstream_headers = build_upstream_headers(incoming_headers, &parsed, resolved.server());
         let is_notification = parsed.is_notification();
+        let request_id = parsed.id.unwrap_or(Value::Null);
         (
             telemetry_session,
             upstream_headers,
             is_notification,
+            request_id,
             parsed.method,
         )
     };
@@ -232,30 +242,16 @@ async fn forward_mcp_request(
         }
     };
 
-    if upstream_response.status().is_redirection() {
-        let message = "Configured MCP server URL returned a redirect; configure the final URL";
-        telemetry_session.finish(
-            Some(upstream_response.status().as_u16()),
-            McpObservationLevel::Error,
-            Some(message.to_owned()),
-            None,
-        );
-        return mcp_http_error(
-            StatusCode::BAD_GATEWAY,
-            "upstream_redirect",
-            message,
-            correlation,
-        );
-    }
-
-    if is_notification && upstream_response.status() == StatusCode::ACCEPTED {
-        telemetry_session.finish(
-            Some(StatusCode::ACCEPTED.as_u16()),
-            McpObservationLevel::Default,
-            None,
-            None,
-        );
-        return accepted_response();
+    if let Some(early_response) = handle_upstream_short_circuit(
+        upstream_response.status(),
+        resolved.server(),
+        &request_id,
+        is_notification,
+        correlation,
+    ) {
+        let (status, level, error_message, response) = early_response;
+        telemetry_session.finish(Some(status), level, error_message, None);
+        return response;
     }
 
     if is_sse_content_type(upstream_response.headers()) {
@@ -279,6 +275,51 @@ async fn forward_mcp_request(
         execution_limits,
     )
     .await
+}
+
+fn handle_upstream_short_circuit(
+    status: StatusCode,
+    server: &McpServerTarget,
+    request_id: &Value,
+    is_notification: bool,
+    correlation: &RequestCorrelation,
+) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
+    if status.is_redirection() {
+        let message = "Configured MCP server URL returned a redirect; configure the final URL";
+        return Some((
+            status.as_u16(),
+            McpObservationLevel::Error,
+            Some(message.to_owned()),
+            mcp_http_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_redirect",
+                message,
+                correlation,
+            ),
+        ));
+    }
+    if status == StatusCode::UNAUTHORIZED && server.auth_type() != McpAuthType::None {
+        return Some((
+            StatusCode::UNAUTHORIZED.as_u16(),
+            McpObservationLevel::Error,
+            Some("Upstream MCP server rejected configured credentials (HTTP 401)".to_owned()),
+            upstream_credential_error_response(
+                server,
+                request_id,
+                CredentialErrorReason::UpstreamRejected,
+                correlation,
+            ),
+        ));
+    }
+    if is_notification && status == StatusCode::ACCEPTED {
+        return Some((
+            StatusCode::ACCEPTED.as_u16(),
+            McpObservationLevel::Default,
+            None,
+            accepted_response(),
+        ));
+    }
+    None
 }
 
 fn validate_upstream_url(
@@ -570,7 +611,11 @@ fn process_buffered_response(
     }
 }
 
-fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> HeaderMap {
+fn build_upstream_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedMcpRequest,
+    server: &McpServerTarget,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
@@ -599,6 +644,12 @@ fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> He
         if lower.starts_with(MCP_PARAM_HEADER_PREFIX) || FORWARDED_TRACE_HEADERS.contains(&lower) {
             headers.append(name.clone(), value.clone());
         }
+    }
+
+    if let Some(auth_header) = server.auth_header()
+        && let Some((name, value)) = auth_header.to_header_pair()
+    {
+        headers.insert(name, value);
     }
 
     headers

@@ -45,6 +45,23 @@ export const GATEWAY_RESOLVE_KEY_NON_EXISTENT = "gateway-key-non-existent";
 const GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT =
   "gateway-mcp-server-non-existent";
 
+const GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT =
+  "gateway-mcp-user-credential-non-existent";
+
+export const EncryptedMcpAuthHeadersSchema = z.record(
+  z.string().min(1),
+  z
+    .object({
+      secret: z.literal(true),
+      value: z.string().min(1),
+    })
+    .strict(),
+);
+
+export type EncryptedMcpAuthHeaders = z.infer<
+  typeof EncryptedMcpAuthHeadersSchema
+>;
+
 const CachedVirtualModelStepSchema = z.object({
   strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
   targets: z.array(
@@ -68,6 +85,10 @@ const CachedMcpServerSchema = z.object({
   name: z.string(),
   url: z.string(),
   authType: GatewayMcpAuthTypeSchema,
+  authHeaderName: z.string().nullable(),
+  authHeaderPrefix: z.string().nullable(),
+  /** Still encrypted via encryptSecretHeaders; decrypted only when resolving a request. */
+  encryptedAuthHeaders: EncryptedMcpAuthHeadersSchema.nullable(),
   disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
 });
 export type CachedMcpServer = z.infer<typeof CachedMcpServerSchema>;
@@ -148,8 +169,19 @@ const CachedMcpServerCacheEntrySchema = z.union([
   z.literal(GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT),
 ]);
 
+const CachedMcpUserCredentialCacheEntrySchema = z.union([
+  EncryptedMcpAuthHeadersSchema,
+  z.literal(GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT),
+]);
+
 const mcpServerCacheKey = (organizationId: string, name: string) =>
   `${CACHE_PREFIX}:mcp:${organizationId}:${name}`;
+
+const mcpUserCredentialCacheKey = (
+  organizationId: string,
+  serverId: string,
+  userId: string,
+) => `${CACHE_PREFIX}:mcp-user-cred:${organizationId}:${serverId}:${userId}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -401,6 +433,96 @@ export class GatewayResolveCache {
     }
   }
 
+  async getMcpUserCredential(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+  }): Promise<
+    | { hit: false }
+    | { hit: true; encryptedAuthHeaders: EncryptedMcpAuthHeaders | null }
+  > {
+    if (!this.enabled) return { hit: false };
+
+    const key = mcpUserCredentialCacheKey(
+      params.organizationId,
+      params.serverId,
+      params.userId,
+    );
+    try {
+      const cached = await this.redis!.get(key);
+      if (!cached) return { hit: false };
+
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) return { hit: false };
+
+      const parsed = CachedMcpUserCredentialCacheEntrySchema.safeParse(entry);
+      if (!parsed.success) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      return {
+        hit: true,
+        encryptedAuthHeaders:
+          parsed.data === GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT
+            ? null
+            : parsed.data,
+      };
+    } catch (error) {
+      logger.error(
+        "Error reading gateway MCP user credential resolve cache",
+        error,
+      );
+      return { hit: false };
+    }
+  }
+
+  async setMcpUserCredential(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    encryptedAuthHeaders: EncryptedMcpAuthHeaders | null;
+  }) {
+    if (!this.enabled) return;
+
+    const key = mcpUserCredentialCacheKey(
+      params.organizationId,
+      params.serverId,
+      params.userId,
+    );
+    const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    try {
+      // Negative entries stay outside the organization index to keep the set bounded.
+      if (params.encryptedAuthHeaders === null) {
+        await this.redis!.set(
+          key,
+          JSON.stringify(GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT),
+          "EX",
+          configuredTtl,
+          "NX",
+        );
+        return;
+      }
+
+      const index = organizationIndexKey(params.organizationId);
+      await Promise.all([
+        this.redis!.set(
+          key,
+          JSON.stringify(params.encryptedAuthHeaders),
+          "EX",
+          configuredTtl,
+          "NX",
+        ),
+        this.redis!.sadd(index, key),
+        this.redis!.expire(index, configuredTtl + invalidatedEntryTtlSeconds),
+      ]);
+    } catch (error) {
+      logger.error(
+        "Error writing gateway MCP user credential resolve cache",
+        error,
+      );
+    }
+  }
+
   /**
    * Drops every cached resolve context for an organization. Call this after any
    * change that alters what /resolve would answer: connections, credentials,
@@ -412,8 +534,10 @@ export class GatewayResolveCache {
     try {
       const index = organizationIndexKey(organizationId);
       const keys = await this.redis!.smembers(index);
-      const mcpKeys = keys.filter((key) =>
-        key.startsWith(`${CACHE_PREFIX}:mcp:${organizationId}:`),
+      const mcpKeys = keys.filter(
+        (key) =>
+          key.startsWith(`${CACHE_PREFIX}:mcp:${organizationId}:`) ||
+          key.startsWith(`${CACHE_PREFIX}:mcp-user-cred:${organizationId}:`),
       );
       const otherKeys = keys.filter((key) => !mcpKeys.includes(key));
       await Promise.all([
@@ -456,6 +580,31 @@ export class GatewayResolveCache {
     }
   }
 
+  async invalidateMcpUserCredentials(
+    organizationId: string,
+    serverId: string,
+    userIds: readonly string[],
+  ) {
+    if (!this.enabled || userIds.length === 0) return;
+
+    try {
+      const uniqueUserIds = [...new Set(userIds)];
+      const keys = uniqueUserIds.map((userId) =>
+        mcpUserCredentialCacheKey(organizationId, serverId, userId),
+      );
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
+      );
+    } catch (error) {
+      logger.error(
+        "Error invalidating gateway MCP user credential resolve cache",
+        error,
+      );
+    }
+  }
+
   /** invalidateApiKey marks a gateway API key's cached contexts invalidated */
   async invalidateApiKey(fastHashedSecretKey: string) {
     if (!this.enabled) return;
@@ -483,6 +632,17 @@ export const invalidateGatewayMcpServerCache = (
   organizationId: string,
   names: readonly string[],
 ) => new GatewayResolveCache().invalidateMcpServers(organizationId, names);
+
+export const invalidateGatewayMcpUserCredentialCache = (
+  organizationId: string,
+  serverId: string,
+  userIds: readonly string[],
+) =>
+  new GatewayResolveCache().invalidateMcpUserCredentials(
+    organizationId,
+    serverId,
+    userIds,
+  );
 
 export const invalidateGatewayResolveCacheForApiKey = (
   fastHashedSecretKey: string,

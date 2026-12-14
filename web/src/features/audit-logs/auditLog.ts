@@ -79,6 +79,7 @@ type AuditableResource =
   | "gatewayModelAccessPolicy"
   | "gatewayVirtualModel"
   | "gatewayMcpServer"
+  | "gatewayMcpUserCredential"
   | "topicConfig"
   | "group"
   | "supportAccess"
