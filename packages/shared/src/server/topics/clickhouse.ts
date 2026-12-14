@@ -58,7 +58,7 @@ const sourceKeySql =
   "project_id, facet_id, facet_version, trace_id, if(trace_id = '', session_id, '')";
 
 export const unitTimeFilterSql =
-  "unit_start_time >= {from:DateTime64(3)} AND unit_start_time < {to:DateTime64(3)}";
+  "unit_start_time >= {from:DateTime64(3, 'UTC')} AND unit_start_time < {to:DateTime64(3, 'UTC')}";
 
 const summaryVersionKeySql =
   "facet_id, facet_version, trace_id, if(trace_id = '', session_id, ''), unit_start_time, created_at";
@@ -74,8 +74,8 @@ export function latestSummaryFilterSql(
   return `(${summaryVersionKeySql}) IN (
     SELECT ${summaryVersionKeySql} FROM topic_facet_summaries
     WHERE project_id = {projectId:String}
-      AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-      AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+      AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+      AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
       AND (${summarySourceKeySql}) IN (
         SELECT ${summarySourceKeySql} FROM topic_facet_summaries
         WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
@@ -1146,10 +1146,10 @@ export async function countTopicTraceSummaries(
           AND embedding.size0 = {embeddingDimensions:UInt32}) AS complete
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String}
-        AND unit_start_time >= {from:DateTime64(3)}
+        AND unit_start_time >= {from:DateTime64(3, 'UTC')}
         AND trace_id IN {traceIds:Array(String)}
         AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
-        AND created_at >= {since:DateTime64(3)}
+        AND created_at >= {since:DateTime64(3, 'UTC')}
       GROUP BY facet_id`,
     params: {
       projectId,
@@ -1580,8 +1580,8 @@ export function currentTopicTraceIdsCondition(
           SELECT trace_id, facet_version, unit_start_time, created_at, processing_state
           FROM topic_facet_summaries
           WHERE project_id = {projectId:String}
-            AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-            AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+            AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+            AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
             AND unit_type = 'trace'
             AND facet_id = {facetId:String}
             AND trace_id IN (${candidateTraceIdsSql})
@@ -1715,7 +1715,7 @@ export async function deleteTopicResultsOlderThan(
       ] as const
     ).map(async (table) => {
       const where =
-        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3)}";
+        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3, 'UTC')}";
       const tags = { route: "topics-retention", projectId };
       const rows = await queryClickhouse<{ 1: number }>({
         query: `SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`,

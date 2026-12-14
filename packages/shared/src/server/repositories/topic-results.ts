@@ -147,7 +147,7 @@ const inSql = (
   `${expression} ${match.operator === "none of" ? "NOT IN" : "IN"} ${params.add("Array(String)", match.values)}`;
 
 const dateSql = (expression: string, match: DateMatch, params: SqlParams) =>
-  `${expression} ${match.operator} ${params.add("DateTime64(3)", convertDateToClickhouseDateTime(match.value))}`;
+  `${expression} ${match.operator} ${params.add("DateTime64(3, 'UTC')", convertDateToClickhouseDateTime(match.value))}`;
 
 /** Conditions on the summary row; they filter inside `summaries`. */
 function summaryConditionSql(
@@ -531,7 +531,7 @@ function candidateQuery(
   const perRun = input.kind === "assignments";
   if (cursor)
     conditions.push(
-      `(unit_start_time, trace_id, facet_id${perRun && cursor.runId !== undefined ? ", clustering_run_id" : ""}) ${descending ? "<" : ">"} (${params.add("DateTime64(3)", convertDateToClickhouseDateTime(cursor.timestamp))}, ${params.add("String", cursor.traceId)}, ${params.add("String", cursor.facetId)}${perRun && cursor.runId !== undefined ? `, ${params.add("String", cursor.runId)}` : ""})`,
+      `(unit_start_time, trace_id, facet_id${perRun && cursor.runId !== undefined ? ", clustering_run_id" : ""}) ${descending ? "<" : ">"} (${params.add("DateTime64(3, 'UTC')", convertDateToClickhouseDateTime(cursor.timestamp))}, ${params.add("String", cursor.traceId)}, ${params.add("String", cursor.facetId)}${perRun && cursor.runId !== undefined ? `, ${params.add("String", cursor.runId)}` : ""})`,
     );
   const direction = descending ? "DESC" : "ASC";
   return {
@@ -647,7 +647,7 @@ async function listCurrentRows<T extends CandidateRow>(
       "Array(String)",
       found.map((row) => row.trace_id),
     )}, ${params.add(
-      "Array(DateTime64(3))",
+      "Array(DateTime64(3, 'UTC'))",
       found.map((row) => row.unit_start_time),
     )}${
       perRun
@@ -1199,8 +1199,8 @@ export async function getTopicFacetSummaryCountsByProjectInCreationInterval({
     query: `
       SELECT project_id, count() AS count
       FROM topic_facet_summaries
-      WHERE created_at >= {start: DateTime64(3)}
-        AND created_at < {end: DateTime64(3)}
+      WHERE created_at >= {start: DateTime64(3, 'UTC')}
+        AND created_at < {end: DateTime64(3, 'UTC')}
         AND processing_state NOT IN ('empty_input', 'input_too_large')
       GROUP BY project_id
     `,
