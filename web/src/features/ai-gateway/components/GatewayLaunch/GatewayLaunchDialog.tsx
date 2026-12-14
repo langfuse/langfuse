@@ -26,7 +26,6 @@ const copy = {
     features: [
       "Open source",
       "BYOK",
-      "Tracing",
       "Spend dashboard",
       "Budgets",
       "Guardrails",
@@ -34,7 +33,6 @@ const copy = {
       "Fallbacks",
       "Routing",
       "Data export",
-      "+ more",
     ],
   },
   member: {
@@ -117,7 +115,7 @@ export function GatewayLaunchDialog({
                 >
                   {features.map((feature) => (
                     <li key={feature} className="flex">
-                      <Badge size="lg" text={feature} />
+                      <Badge color="filled" text={feature} />
                     </li>
                   ))}
                 </ul>
