@@ -180,7 +180,7 @@ export async function createMcpServer(
       args,
     );
     if (context.inAppAgent?.permissions === "automation") {
-      await context.inAppAgent.assertToolAccess(registeredTool.definition.name);
+      await context.inAppAgent.assertToolAccess(name);
     }
 
     // Execute handler with context
@@ -190,7 +190,7 @@ export async function createMcpServer(
       apiKeyId: context.apiKeyId,
       clickhouse: {
         surface: "mcp",
-        route: registeredTool.definition.name,
+        route: name,
       },
     });
     try {

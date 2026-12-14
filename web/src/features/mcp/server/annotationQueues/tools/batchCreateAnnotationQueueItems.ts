@@ -13,7 +13,6 @@ export const [
   handleBatchCreateAnnotationQueueItems,
 ] = defineTool({
   name: "batchCreateQueueItems",
-  legacyNames: ["batchCreateAnnotationQueueItems"],
   description: `Add up to ${MAX_BATCH_CREATE_ANNOTATION_QUEUE_ITEMS} annotation queue items, traces or observations to review, to one queue. Either all items are added or none.`,
   action: "annotationQueues:CUD",
   baseSchema: BatchCreateAnnotationQueueItemsToolSchema,

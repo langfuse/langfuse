@@ -500,41 +500,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES =
     ) as InAppAgentLangfuseMcpToolName[],
   );
 
-/**
- * Former tool names, mapped to the current ones. Stored "always allow" grants
- * and run overrides from workers or web pods that predate a rename still carry
- * these, so every name lookup resolves them.
- */
-const IN_APP_AGENT_LANGFUSE_MCP_LEGACY_TOOL_NAMES = new Map<
-  string,
-  InAppAgentLangfuseMcpToolName
->([
-  ["attachEvaluatorToEvaluationRule", "attachEvaluatorToRule"],
-  ["detachEvaluatorFromEvaluationRule", "detachEvaluatorFromRule"],
-  ["listManagedEvaluatorTemplates", "listEvaluatorTemplates"],
-  ["batchCreateAnnotationQueueItems", "batchCreateQueueItems"],
-  ["createAnnotationQueueAssignment", "createQueueAssignment"],
-  ["deleteAnnotationQueueAssignment", "deleteQueueAssignment"],
-  ["configureExternalMediaStorage", "configureMediaStorage"],
-]);
-
-const IN_APP_AGENT_LANGFUSE_MCP_FORMER_TOOL_NAMES = new Map(
-  [...IN_APP_AGENT_LANGFUSE_MCP_LEGACY_TOOL_NAMES].map(
-    ([legacyName, toolName]) => [toolName, legacyName],
-  ),
-);
-
-function resolveMcpToolName(
-  input: string,
-): InAppAgentLangfuseMcpToolName | undefined {
-  return isMcpToolName(input)
-    ? input
-    : IN_APP_AGENT_LANGFUSE_MCP_LEGACY_TOOL_NAMES.get(input);
-}
-
-const InAppAgentLangfuseMcpToolNameSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" ? (resolveMcpToolName(value) ?? value) : value,
+const InAppAgentLangfuseMcpToolNameSchema =
   z.custom<InAppAgentLangfuseMcpToolName>(
     (value) =>
       typeof value === "string" &&
@@ -542,8 +508,7 @@ const InAppAgentLangfuseMcpToolNameSchema = z.preprocess(
         value as InAppAgentLangfuseMcpToolName,
       ),
     { message: "Invalid MCP tool name" },
-  ),
-);
+  );
 
 export const InAppAgentMcpRunOverrideSchema = z
   .union([
@@ -558,15 +523,10 @@ export const InAppAgentMcpRunOverrideSchema = z
 export async function createInAppAgentMcpRunOverride(params: {
   toolNames: InAppAgentLangfuseMcpToolName[];
 }) {
-  // Former names, so web pods that predate a rename accept the override too.
-  const toolNames = params.toolNames.map(
-    (toolName) =>
-      IN_APP_AGENT_LANGFUSE_MCP_FORMER_TOOL_NAMES.get(toolName) ?? toolName,
-  );
   return JSON.stringify({
     // Older web pods read the singular field during rolling deploys.
-    toolName: toolNames[0],
-    toolNames,
+    toolName: params.toolNames[0],
+    toolNames: params.toolNames,
   });
 }
 
@@ -602,7 +562,9 @@ export function getInAppAgentRegistryToolName(
     return undefined;
   }
 
-  return resolveMcpToolName(toolName.slice("langfuse_".length));
+  const registryToolName = toolName.slice("langfuse_".length);
+
+  return isMcpToolName(registryToolName) ? registryToolName : undefined;
 }
 
 export function getInAppAgentPrefixedToolName(

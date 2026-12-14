@@ -10,7 +10,6 @@ export const [
   handleDeleteAnnotationQueueAssignment,
 ] = defineTool({
   name: "deleteQueueAssignment",
-  legacyNames: ["deleteAnnotationQueueAssignment"],
   description: "Remove a project user's assignment from an annotation queue.",
   action: "annotationQueueAssignments:CUD",
   baseSchema: DeleteAnnotationQueueAssignmentToolSchema,

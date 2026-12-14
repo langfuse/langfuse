@@ -12,7 +12,6 @@ export const [
   handleAttachEvaluatorToEvaluationRule,
 ] = defineTool({
   name: "attachEvaluatorToRule",
-  legacyNames: ["attachEvaluatorToEvaluationRule"],
   description: [
     "Attach a project evaluator to an evaluation rule using their stable IDs.",
     "For LLM-as-a-judge and decision-model evaluators, omit variableMapping to inherit the evaluator version's mapping or provide an override. Code evaluators must omit variableMapping.",
@@ -50,7 +49,6 @@ export const [
   handleDetachEvaluatorFromEvaluationRule,
 ] = defineTool({
   name: "detachEvaluatorFromRule",
-  legacyNames: ["detachEvaluatorFromEvaluationRule"],
   description:
     "Detach a project evaluator from an evaluation rule using their stable IDs.",
   action: "evaluationRule:CUD",
