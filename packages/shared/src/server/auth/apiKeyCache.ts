@@ -17,3 +17,11 @@ export const createGatewayResolveContextCacheKey = (
   apiFormat: string,
   hash: string,
 ) => `ai-gateway:resolve:context:${apiFormat}:${hash}`;
+
+/** createGatewayMcpUserCredentialCacheKey is the gateway resolve cache key for one user's MCP server credential */
+export const createGatewayMcpUserCredentialCacheKey = (
+  organizationId: string,
+  serverName: string,
+  userId: string,
+) =>
+  `ai-gateway:resolve:mcp-user-cred:${organizationId}:${serverName}:${userId}`;
