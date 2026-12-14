@@ -9,7 +9,8 @@ use super::{FileSource, SkillNameSource, ToolRule};
 pub(super) const TOOL_RULES: &[ToolRule] = &[
     ToolRule {
         names: &["skill"],
-        skill_name: SkillNameSource::CanonicalArgument(&["name", "skill"]),
+        // OpenCode 2 identifies the skill as `id`.
+        skill_name: SkillNameSource::CanonicalArgument(&["name", "skill", "id"]),
         file_path: FileSource::Literal("SKILL.md"),
     },
     ToolRule {

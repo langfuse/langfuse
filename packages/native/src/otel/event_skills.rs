@@ -396,6 +396,26 @@ mod tests {
         assert!(get_skill_resources_from_command(Some(&command), &available).is_empty());
     }
 
+    #[test]
+    fn skill_tool_reads_opencode_id_argument() {
+        let metadata = JsonObject::new();
+        let input = json!({"id": "alpha"});
+        let (_, loaded) = extract_skills(
+            &JsonObject::new(),
+            &metadata,
+            "TOOL",
+            "skill",
+            Some(&input),
+            Some(&Value::Bool(true)),
+            false,
+        );
+        let loaded = loaded
+            .iter()
+            .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(loaded, [("alpha", "SKILL.md")]);
+    }
+
     proptest! {
         #[test]
         fn skill_names_use_unicode_character_limits(
