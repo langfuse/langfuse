@@ -1,6 +1,4 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
@@ -21,46 +19,59 @@ import {
   withGatewayApiKey,
 } from "./gatewayE2eHarness";
 
+const LANGFUSE_BASE_URL = (
+  process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
+).replace(/\/$/, "");
+const LANGFUSE_MCP_URL = `${LANGFUSE_BASE_URL}/api/public/mcp`;
+const LANGFUSE_MCP_HOST = new URL(LANGFUSE_MCP_URL).hostname;
 const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const MCP_2026_META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientCapabilities": {},
+  "io.modelcontextprotocol/clientInfo": {
+    name: "langfuse-gateway-e2e",
+    version: "1.0.0",
+  },
 };
 
 describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   const suite = setUpGatewayE2e(undefined, {
     gatewayEnv: {
-      // Unset cloud region on the spawned gateway so the loopback whitelist applies to the local mock MCP upstream.
+      // Unset cloud region on the spawned gateway so the host whitelist applies to Langfuse's own /api/public/mcp.
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
-      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: [
-        ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS
-          ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS]
+      LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: [
+        ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
+          ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST]
           : []),
-        "127.0.0.1",
+        LANGFUSE_MCP_HOST,
       ].join(","),
     },
   });
 
-  const originalWhitelistedIps = [
-    ...sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS,
+  const originalWhitelistedHosts = [
+    ...sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST,
   ];
   const originalSharedCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
 
   beforeAll(() => {
     sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     if (
-      !sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.includes("127.0.0.1")
+      !sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.includes(
+        LANGFUSE_MCP_HOST,
+      )
     ) {
-      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.push("127.0.0.1");
+      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.push(
+        LANGFUSE_MCP_HOST,
+      );
     }
   });
 
   afterAll(() => {
     sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedCloudRegion;
-    sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.splice(
+    sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.splice(
       0,
-      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.length,
-      ...originalWhitelistedIps,
+      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.length,
+      ...originalWhitelistedHosts,
     );
   });
 
@@ -280,35 +291,71 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   );
 
   it(
-    "injects admin-shared and per-user static credentials and returns setup URL hints when missing or rejected",
+    "proxies Langfuse /api/public/mcp with admin-shared and per-user static credentials, isolates users, and returns 401 hints when missing or rejected",
     async () => {
-      const sharedSecret = `shared-${randomBytes(8).toString("hex")}`;
-      const adminUserSecret = `admin-user-${randomBytes(8).toString("hex")}`;
-      const memberUserSecret = `member-user-${randomBytes(8).toString("hex")}`;
-      const receivedAuthHeaders: Array<{
-        authorization: string | undefined;
-        customKey: string | undefined;
-      }> = [];
+      const suffix = randomBytes(4).toString("hex");
+      const adminPromptName = `e2e-admin-prompt-${suffix}`;
+      const memberPromptName = `e2e-member-prompt-${suffix}`;
 
-      const upstream = await startLocalAuthMcpServer((headers) => {
-        receivedAuthHeaders.push({
-          authorization: headers.authorization,
-          customKey:
-            typeof headers["x-custom-mcp-key"] === "string"
-              ? headers["x-custom-mcp-key"]
-              : undefined,
-        });
-        if (headers.authorization === `Bearer ${sharedSecret}`) {
-          return { ok: true, label: "shared-ok" };
-        }
-        if (headers["x-custom-mcp-key"] === adminUserSecret) {
-          return { ok: true, label: "admin-user-ok" };
-        }
-        if (headers["x-custom-mcp-key"] === memberUserSecret) {
-          return { ok: true, label: "member-user-ok" };
-        }
-        return { ok: false, label: "unauthorized" };
-      });
+      const [projectA, projectB] = await Promise.all([
+        prisma.project.create({
+          data: {
+            orgId: ORGANIZATION_ID,
+            name: `MCP E2E Project A ${suffix}`,
+          },
+        }),
+        prisma.project.create({
+          data: {
+            orgId: ORGANIZATION_ID,
+            name: `MCP E2E Project B ${suffix}`,
+          },
+        }),
+      ]);
+
+      const projectKeyCaller = createProjectOwnerCaller(
+        suite.admin.userId,
+        suite.admin.userName,
+        [projectA, projectB],
+      );
+      const [projectAKey, projectBKey] = await Promise.all([
+        projectKeyCaller.projectApiKeys.create({
+          projectId: projectA.id,
+          name: `MCP E2E Key A ${suffix}`,
+        }),
+        projectKeyCaller.projectApiKeys.create({
+          projectId: projectB.id,
+          name: `MCP E2E Key B ${suffix}`,
+        }),
+        prisma.prompt.create({
+          data: {
+            projectId: projectA.id,
+            name: adminPromptName,
+            version: 1,
+            prompt: "Admin project prompt",
+            createdBy: suite.admin.userId,
+            labels: ["production"],
+            type: "text",
+          },
+        }),
+        prisma.prompt.create({
+          data: {
+            projectId: projectB.id,
+            name: memberPromptName,
+            version: 1,
+            prompt: "Member project prompt",
+            createdBy: suite.admin.userId,
+            labels: ["production"],
+            type: "text",
+          },
+        }),
+      ]);
+
+      const adminBasicCredential = Buffer.from(
+        `${projectAKey.publicKey}:${projectAKey.secretKey}`,
+      ).toString("base64");
+      const memberBasicCredential = Buffer.from(
+        `${projectBKey.publicKey}:${projectBKey.secretKey}`,
+      ).toString("base64");
 
       const memberUser = await prisma.user.create({
         data: {
@@ -332,21 +379,21 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
         const sharedServer = await suite.admin.caller.aiGateway.mcp.create({
           orgId: ORGANIZATION_ID,
           name: sharedServerName,
-          url: upstream.url,
+          url: LANGFUSE_MCP_URL,
           authType: "API_KEY_SHARED",
           authHeaderName: "Authorization",
           authHeaderPrefix: "Bearer",
-          authHeaderValue: sharedSecret,
+          authHeaderValue: projectAKey.secretKey,
         });
         createdServerIds.push(sharedServer.id);
 
         const userServer = await suite.admin.caller.aiGateway.mcp.create({
           orgId: ORGANIZATION_ID,
           name: userServerName,
-          url: upstream.url,
+          url: LANGFUSE_MCP_URL,
           authType: "API_KEY_USER",
-          authHeaderName: "X-Custom-Mcp-Key",
-          authHeaderPrefix: null,
+          authHeaderName: "Authorization",
+          authHeaderPrefix: "Basic",
         });
         createdServerIds.push(userServer.id);
 
@@ -361,7 +408,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             serverName: string,
             gatewaySecret: string,
             id: number,
-            method = "tools/call",
+            method:
+              | "server/discover"
+              | "tools/list"
+              | "tools/call" = "tools/call",
           ) =>
             fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
               method: "POST",
@@ -371,7 +421,9 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
                 Accept: "application/json, text/event-stream",
                 "MCP-Protocol-Version": "2026-07-28",
                 "Mcp-Method": method,
-                ...(method === "tools/call" ? { "Mcp-Name": "whoami" } : {}),
+                ...(method === "tools/call"
+                  ? { "Mcp-Name": "listPrompts" }
+                  : {}),
               },
               body: JSON.stringify({
                 jsonrpc: "2.0",
@@ -379,33 +431,65 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
                 method,
                 params:
                   method === "tools/call"
-                    ? { name: "whoami", arguments: {}, _meta: MCP_2026_META }
+                    ? {
+                        name: "listPrompts",
+                        arguments: { limit: 10 },
+                        _meta: MCP_2026_META,
+                      }
                     : { _meta: MCP_2026_META },
               }),
             });
 
-          // 1. Admin/shared mode works for both admin and member, injecting shared Bearer key (never gateway key).
-          const sharedRes = await postMcp(
+          // 1. Admin/shared mode (Bearer) proxies real server/discover, tools/list, and tools/call for any org member.
+          const discoverRes = await postMcp(
+            sharedServerName,
+            memberGatewayKey.secretKey,
+            100,
+            "server/discover",
+          );
+          expect(discoverRes.status).toBe(200);
+          const discoverBody = (await discoverRes.json()) as {
+            result?: {
+              supportedVersions?: string[];
+              capabilities?: Record<string, unknown>;
+            };
+          };
+          expect(discoverBody.result?.supportedVersions).toContain(
+            "2026-07-28",
+          );
+          expect(discoverBody.result?.capabilities?.tools).toBeDefined();
+
+          const sharedListRes = await postMcp(
             sharedServerName,
             memberGatewayKey.secretKey,
             101,
+            "tools/list",
           );
-          expect(sharedRes.status).toBe(200);
-          const sharedBody = (await sharedRes.json()) as {
-            result?: { content?: Array<{ text?: string }> };
+          expect(sharedListRes.status).toBe(200);
+          const sharedListBody = (await sharedListRes.json()) as {
+            result?: { tools?: Array<{ name?: string }> };
           };
-          expect(sharedBody.result?.content?.[0]?.text).toBe("shared-ok");
-          expect(receivedAuthHeaders.at(-1)?.authorization).toBe(
-            `Bearer ${sharedSecret}`,
+          expect(
+            sharedListBody.result?.tools?.map((tool) => tool.name),
+          ).toContain("listPrompts");
+
+          const sharedCallRes = await postMcp(
+            sharedServerName,
+            memberGatewayKey.secretKey,
+            102,
+            "tools/call",
           );
+          expect(sharedCallRes.status).toBe(200);
+          const sharedPrompts = await readListedPromptNames(sharedCallRes);
+          expect(sharedPrompts).toContain(adminPromptName);
+          expect(sharedPrompts).not.toContain(memberPromptName);
 
           // 2. Per-user mode without a saved credential returns HTTP 401 with
           //    WWW-Authenticate: Bearer and setupUrl — without calling upstream.
-          const callsBeforeMissing = receivedAuthHeaders.length;
           const missingRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
-            102,
+            103,
             "tools/list",
           );
           expect(missingRes.status).toBe(401);
@@ -430,33 +514,30 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(missingBody.error?.message).toContain(
             missingBody.error?.setupUrl ?? "",
           );
-          expect(receivedAuthHeaders.length).toBe(callsBeforeMissing);
 
-          // 3. Each user saves their own API key; gateway injects each user's credential independently.
+          // 3. Each user saves their own project Basic credential; gateway isolates their upstream views.
           await suite.admin.caller.aiGateway.mcp.setUserCredential({
             orgId: ORGANIZATION_ID,
             id: userServer.id,
-            apiKey: adminUserSecret,
+            apiKey: adminBasicCredential,
           });
 
           const adminUserRes = await postMcp(
             userServerName,
             adminKey.secretKey,
-            103,
+            104,
+            "tools/call",
           );
           expect(adminUserRes.status).toBe(200);
-          const adminUserBody = (await adminUserRes.json()) as {
-            result?: { content?: Array<{ text?: string }> };
-          };
-          expect(adminUserBody.result?.content?.[0]?.text).toBe(
-            "admin-user-ok",
-          );
+          const adminPrompts = await readListedPromptNames(adminUserRes);
+          expect(adminPrompts).toContain(adminPromptName);
+          expect(adminPrompts).not.toContain(memberPromptName);
 
           // Member still has no key and must not inherit admin's key.
           const memberStillMissingRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
-            104,
+            105,
             "tools/call",
           );
           expect(memberStillMissingRes.status).toBe(401);
@@ -468,37 +549,38 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             "mcp_upstream_credential_required",
           );
 
-          // Member saves their own key and succeeds.
+          // Member saves Project B's key and sees only Project B's prompt.
           await memberCaller.aiGateway.mcp.setUserCredential({
             orgId: ORGANIZATION_ID,
             id: userServer.id,
-            apiKey: memberUserSecret,
+            apiKey: memberBasicCredential,
           });
 
           const memberUserRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
-            105,
+            106,
+            "tools/call",
           );
           expect(memberUserRes.status).toBe(200);
-          const memberUserBody = (await memberUserRes.json()) as {
-            result?: { content?: Array<{ text?: string }> };
-          };
-          expect(memberUserBody.result?.content?.[0]?.text).toBe(
-            "member-user-ok",
-          );
-          expect(receivedAuthHeaders.at(-1)?.customKey).toBe(memberUserSecret);
+          const memberPrompts = await readListedPromptNames(memberUserRes);
+          expect(memberPrompts).toContain(memberPromptName);
+          expect(memberPrompts).not.toContain(adminPromptName);
 
-          // 4. Invalid/revoked upstream credential (HTTP 401) returns HTTP 401 with setupUrl and strips upstream WWW-Authenticate.
+          // 4. Invalid/revoked upstream credential hits real /api/public/mcp 401 (with Basic WWW-Authenticate);
+          //    gateway strips upstream challenge and returns HTTP 401 with Bearer challenge + setupUrl.
           await memberCaller.aiGateway.mcp.setUserCredential({
             orgId: ORGANIZATION_ID,
             id: userServer.id,
-            apiKey: "revoked-member-key",
+            apiKey: Buffer.from("pk-lf-invalid:sk-lf-invalid").toString(
+              "base64",
+            ),
           });
           const rejectedRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
-            106,
+            107,
+            "tools/call",
           );
           expect(rejectedRes.status).toBe(401);
           expect(rejectedRes.headers.get("www-authenticate")).toBe(
@@ -521,16 +603,17 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             rejectedBody.error?.setupUrl ?? "",
           );
 
-          // 5. Invalid shared key (HTTP 401) returns HTTP 401 pointing admins to Settings tab.
+          // 5. Invalid shared key (HTTP 401 from /api/public/mcp) returns HTTP 401 pointing admins to Settings tab.
           await suite.admin.caller.aiGateway.mcp.update({
             orgId: ORGANIZATION_ID,
             id: sharedServer.id,
-            authHeaderValue: "revoked-shared-key",
+            authHeaderValue: "sk-lf-invalid-shared-e2e-key",
           });
           const rejectedSharedRes = await postMcp(
             sharedServerName,
             adminKey.secretKey,
-            107,
+            108,
+            "tools/call",
           );
           expect(rejectedSharedRes.status).toBe(401);
           expect(rejectedSharedRes.headers.get("www-authenticate")).toBe(
@@ -569,15 +652,65 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             .delete({ orgId: ORGANIZATION_ID, id })
             .catch(() => {});
         }
+        await prisma.project
+          .deleteMany({ where: { id: { in: [projectA.id, projectB.id] } } })
+          .catch(() => {});
         await prisma.user
           .delete({ where: { id: memberUser.id } })
           .catch(() => {});
-        await upstream.close();
       }
     },
     COMPLETION_TIMEOUT_MS,
   );
 });
+
+async function readListedPromptNames(response: Response): Promise<string[]> {
+  const body = (await response.json()) as {
+    result?: {
+      isError?: boolean;
+      content?: Array<{ type?: string; text?: string }>;
+    };
+  };
+  expect(body.result?.isError).toBeFalsy();
+  const payload = JSON.parse(body.result?.content?.[0]?.text ?? "{}") as {
+    data?: Array<{ name?: string }>;
+  };
+  return (payload.data ?? [])
+    .map((entry) => entry.name)
+    .filter((name): name is string => typeof name === "string");
+}
+
+function createProjectOwnerCaller(
+  userId: string,
+  name: string | null,
+  projects: Array<{ id: string; name: string }>,
+) {
+  const session = createSession({
+    user: {
+      id: userId,
+      name,
+      featureFlags: testFeatureFlags({ templateFlag: false }),
+    },
+    organizations: [
+      {
+        id: ORGANIZATION_ID,
+        role: Role.OWNER,
+        name: "Seed Org",
+        plan: "oss",
+        projects: projects.map((project) => ({
+          id: project.id,
+          name: project.name,
+          role: Role.OWNER,
+          deletedAt: null,
+          retentionDays: null,
+        })),
+      },
+    ],
+  });
+  return appRouter.createCaller(
+    createInnerTRPCContext({ session, headers: {} }),
+  );
+}
 
 function createMemberCaller(userId: string, name: string | null) {
   const session = createSession({
@@ -598,53 +731,4 @@ function createMemberCaller(userId: string, name: string | null) {
   return appRouter.createCaller(
     createInnerTRPCContext({ session, headers: {} }),
   );
-}
-
-async function startLocalAuthMcpServer(
-  authorize: (headers: IncomingMessage["headers"]) => {
-    ok: boolean;
-    label: string;
-  },
-): Promise<{ url: string; close: () => Promise<void> }> {
-  const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const decision = authorize(req.headers);
-      if (!decision.ok) {
-        res.writeHead(401, {
-          "Content-Type": "application/json",
-          "WWW-Authenticate":
-            'Bearer resource_metadata="https://upstream.invalid/.well-known/oauth-protected-resource"',
-        });
-        res.end(JSON.stringify({ error: "unauthorized" }));
-        return;
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-        id?: unknown;
-        method?: string;
-      };
-      const result =
-        body.method === "tools/list"
-          ? { tools: [{ name: "whoami", description: "Check auth" }] }
-          : {
-              content: [{ type: "text", text: decision.label }],
-              isError: false,
-            };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id ?? null, result }));
-    });
-  });
-
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  const address = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${address.port}/mcp`,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
-  };
 }
