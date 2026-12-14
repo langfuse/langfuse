@@ -11,6 +11,11 @@ import {
   projectedWidget,
   validatedWidgetProjection,
 } from "../../../packages/shared/src/server/services/DashboardService/widget-definition-storage";
+import {
+  getCuratedWidget,
+  resolveCuratedDashboard,
+} from "../../../packages/shared/src/server/services/DashboardService/curated-dashboard";
+import { DashboardDomainSchema } from "../../../packages/shared/src/server/services/DashboardService/types";
 
 describe("langfuse template dashboards", () => {
   it("selects valid managed charts on both read paths and preserves project copies", () => {
@@ -28,52 +33,118 @@ describe("langfuse template dashboards", () => {
       { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
     ]) {
       for (const isV4 of [false, true]) {
-        const current = selectCuratedDashboard(dashboard, isV4);
-        expect(current.id).toBe(dashboard.id);
-        expect(
-          current.definition.widgets.every(
-            (placement) => placement.type === "widget",
-          ),
-        ).toBe(true);
-        expect(
-          current.definition.widgets.some(
-            (placement) =>
-              placement.type === "widget" &&
-              definitions.get(placement.widgetId)?.kind === "markdown",
-          ),
-        ).toBe(true);
-        for (const placement of current.definition.widgets) {
-          if (placement.type === "widget")
-            expect(definitions.has(placement.widgetId)).toBe(true);
+        for (const includeBillableUnits of [false, true]) {
+          const current = selectCuratedDashboard(
+            dashboard,
+            isV4,
+            includeBillableUnits,
+          );
+          expect(current.id).toBe(dashboard.id);
+          expect(
+            current.definition.widgets.every(
+              (placement) => placement.type === "widget",
+            ),
+          ).toBe(true);
+          expect(
+            current.definition.widgets.some(
+              (placement) =>
+                placement.type === "widget" &&
+                definitions.get(placement.widgetId)?.kind === "markdown",
+            ),
+          ).toBe(true);
+          for (const placement of current.definition.widgets) {
+            if (placement.type === "widget")
+              expect(definitions.has(placement.widgetId)).toBe(true);
+          }
+          if (dashboard.id === LANGFUSE_HOME_DASHBOARD.id) {
+            const traces = current.definition.widgets
+              .flatMap((placement) =>
+                placement.type === "widget"
+                  ? [definitions.get(placement.widgetId)]
+                  : [],
+              )
+              .find((definition) => definition?.config.title === "Traces");
+            expect(traces).toMatchObject({
+              kind: "multiQuery",
+              config: {
+                queries: [
+                  isV4
+                    ? {
+                        view: "observations",
+                        metrics: [{ measure: "traceId", aggregation: "uniq" }],
+                      }
+                    : {
+                        view: "traces",
+                        metrics: [{ measure: "count", aggregation: "count" }],
+                      },
+                ],
+              },
+            });
+          }
+          const projectCopy = { ...dashboard, owner: "PROJECT" };
+          expect(
+            selectCuratedDashboard(projectCopy, isV4, includeBillableUnits),
+          ).toBe(projectCopy);
         }
-        if (dashboard.id === LANGFUSE_HOME_DASHBOARD.id) {
-          const traces = current.definition.widgets
-            .flatMap((placement) =>
-              placement.type === "widget"
-                ? [definitions.get(placement.widgetId)]
-                : [],
-            )
-            .find((definition) => definition?.config.title === "Traces");
-          expect(traces).toMatchObject({
-            kind: "multiQuery",
-            config: {
-              queries: [
-                isV4
-                  ? {
-                      view: "observations",
-                      metrics: [{ measure: "traceId", aggregation: "uniq" }],
-                    }
-                  : {
-                      view: "traces",
-                      metrics: [{ measure: "count", aggregation: "count" }],
-                    },
-              ],
-            },
-          });
-        }
-        const projectCopy = { ...dashboard, owner: "PROJECT" };
-        expect(selectCuratedDashboard(projectCopy, isV4)).toBe(projectCopy);
       }
+    }
+  });
+
+  it("gates Usage Management billable-units and facet summary cards on non-legacy write mode", () => {
+    const rawUsage = langfuseDashboards.dashboards.find(
+      (dashboard) => dashboard.id === "cmawln8k700xqad07000k1q8b",
+    )!;
+    const usageDashboard = DashboardDomainSchema.parse({
+      ...rawUsage,
+      createdAt: new Date(rawUsage.createdAt),
+      updatedAt: new Date(rawUsage.updatedAt),
+    });
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    try {
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+      const legacy = resolveCuratedDashboard(usageDashboard, false);
+      const legacyWidgets = legacy.definition.widgets.map((placement) => {
+        if (placement.type !== "widget") throw new Error("Expected widget");
+        return getCuratedWidget(placement.widgetId);
+      });
+      expect(legacyWidgets.every((widget) => widget !== null)).toBe(true);
+      expect(
+        legacyWidgets.some((widget) => widget?.view === "BILLABLE_UNITS"),
+      ).toBe(false);
+
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "dual";
+      const resolved = resolveCuratedDashboard(usageDashboard, true);
+      const resolvedWidgets = resolved.definition.widgets.map((placement) => {
+        if (placement.type !== "widget") throw new Error("Expected widget");
+        return getCuratedWidget(placement.widgetId);
+      });
+      expect(resolvedWidgets.every((widget) => widget !== null)).toBe(true);
+      const billableWidgets = resolvedWidgets.filter(
+        (widget) => widget?.view === "BILLABLE_UNITS",
+      );
+      expect(billableWidgets).toHaveLength(4);
+      const facetSummaryWidgets = billableWidgets.filter((widget) =>
+        widget?.filters.some(
+          (filter) =>
+            filter.column === "unitType" &&
+            filter.type === "stringOptions" &&
+            filter.value.includes("topic_facet_summary"),
+        ),
+      );
+      expect(facetSummaryWidgets).toHaveLength(2);
+      // Preserves all existing legacy entity-view widgets alongside billable units.
+      const resolvedIds = new Set(
+        resolved.definition.widgets.map((placement) =>
+          placement.type === "widget" ? placement.widgetId : placement.id,
+        ),
+      );
+      for (const placement of legacy.definition.widgets) {
+        if (placement.type === "widget") {
+          expect(resolvedIds.has(placement.widgetId)).toBe(true);
+        }
+      }
+    } finally {
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
     }
   });
 

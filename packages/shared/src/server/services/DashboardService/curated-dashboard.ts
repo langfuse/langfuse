@@ -1,3 +1,4 @@
+import { env } from "../../../env";
 import {
   curatedDashboardWidgets,
   selectCuratedDashboard,
@@ -29,5 +30,9 @@ export function resolveCuratedDashboard(
   dashboard: DashboardDomain,
   isV4 = false,
 ): DashboardDomain {
-  return selectCuratedDashboard(dashboard, isV4);
+  return selectCuratedDashboard(
+    dashboard,
+    isV4,
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy",
+  );
 }
