@@ -86,15 +86,6 @@ export type InAppAgentSubmitOptions = {
     | "home_composer";
 };
 
-const SET_UP_LLM_JUDGE_EVALUATOR_ACTION: InAppAgentQuickAction = {
-  id: "set-up-llm-judge-evaluator",
-  label: "Set up LLM-as-a-judge evaluator",
-  description: "Score outputs with a model judge",
-  icon: WandSparkles,
-  prompt:
-    "Help me set up an LLM-as-a-judge evaluator. First ask what I want to score — a quality like hallucination, helpfulness, or toxicity, or something tied to a specific use case — then help me pick a managed template or write a custom rubric, map its variables, and choose whether it runs on live observations or an experiment and which data it targets. If it helps, look at a few recent traces first to ground your understanding.",
-};
-
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage
 // supports a stronger ranking. Prompts are somewhat product-generic and act on the
 // current page context without copying customer data.
@@ -178,7 +169,14 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
     },
   ],
   evaluation: [
-    SET_UP_LLM_JUDGE_EVALUATOR_ACTION,
+    {
+      id: "set-up-llm-judge-evaluator",
+      label: "Set up LLM-as-a-judge evaluator",
+      description: "Score outputs with a model judge",
+      icon: WandSparkles,
+      prompt:
+        "Help me set up an LLM-as-a-judge evaluator. First ask what I want to score — a quality like hallucination, helpfulness, or toxicity, or something tied to a specific use case — then help me pick a managed template or write a custom rubric, map its variables, and choose whether it runs on live observations or an experiment and which data it targets. If it helps, look at a few recent traces first to ground your understanding.",
+    },
     {
       id: "set-up-annotation-queue",
       label: "Set up an annotation queue",

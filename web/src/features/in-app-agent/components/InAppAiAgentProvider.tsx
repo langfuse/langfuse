@@ -144,7 +144,6 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   messages: [],
   liveMessageVersion: 0,
   conversations: [],
-  isLoadingConversations: false,
   hasMoreConversations: false,
   isLoadingMoreConversations: false,
   activityByConversationId: new Map(),
@@ -214,8 +213,6 @@ type InAppAiAgentContextType = {
   messages: InAppAiAgentMessage[];
   liveMessageVersion: number;
   conversations: InAppAiAgentConversation[];
-  /** True until the first page of conversations has loaded. */
-  isLoadingConversations: boolean;
   hasMoreConversations: boolean;
   isLoadingMoreConversations: boolean;
   /** Conversations wanting attention, by id. */
@@ -369,10 +366,8 @@ function InAppAiAgentProviderInner({
     api.inAppAgent.listConversations.useInfiniteQuery(
       { projectId },
       {
-        // The server rejects the query while AI features are off. A
-        // full-page-only page lists the latest conversations while the window
-        // is closed.
-        enabled: canUseAssistant && (open || isFullPageOnly),
+        // The server rejects the query while AI features are off.
+        enabled: canUseAssistant && open,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -412,7 +407,6 @@ function InAppAiAgentProviderInner({
       [],
     [conversationListQuery.data?.pages],
   );
-  const isLoadingConversations = conversationListQuery.isLoading;
   const hasMoreConversations = conversationListQuery.hasNextPage === true;
   const isLoadingMoreConversations = conversationListQuery.isFetchingNextPage;
 
@@ -648,16 +642,6 @@ function InAppAiAgentProviderInner({
     hasMoreConversations,
     isLoadingMoreConversations,
   ]);
-  // A full-page-only page lists the latest conversations, so a conversation
-  // started in the window is listed when the page comes back into view.
-  const refreshFullPageOnlyConversations = useCallback(() => {
-    Promise.resolve(
-      utils.inAppAgent.listConversations.invalidate({ projectId }, undefined, {
-        cancelRefetch: false,
-      }),
-    ).catch(() => undefined);
-  }, [projectId, utils.inAppAgent.listConversations]);
-
   const invalidateConversations = useCallback(() => {
     Promise.resolve(
       utils.inAppAgent.listConversations.invalidate({ projectId }),
@@ -1307,10 +1291,6 @@ function InAppAiAgentProviderInner({
         // Full page does not outlive the open window.
         leaveFullPage();
 
-        if (isFullPageOnly && layoutMode === "full") {
-          refreshFullPageOnlyConversations();
-        }
-
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
@@ -1331,7 +1311,6 @@ function InAppAiAgentProviderInner({
       layoutMode,
       leaveFullPage,
       open,
-      refreshFullPageOnlyConversations,
       releaseSubmitLock,
       selectedConversationId,
       setLayoutMode,
@@ -1341,18 +1320,16 @@ function InAppAiAgentProviderInner({
 
   const setAgentLayoutMode = useCallback(
     (nextLayoutMode: InAppAgentLayoutMode) => {
-      const returnsToPage =
-        nextLayoutMode !== "full" && layoutMode === "full" && isFullPageOnly;
-
-      // A window with no conversation closes instead of docking on the next
-      // page.
-      if (returnsToPage && !selectedConversationId) {
+      // A full-page-only window with no conversation closes instead of
+      // docking on the next page.
+      if (
+        isFullPageOnly &&
+        layoutMode === "full" &&
+        nextLayoutMode !== "full" &&
+        !selectedConversationId
+      ) {
         setAgentOpen(false);
         return;
-      }
-
-      if (returnsToPage) {
-        refreshFullPageOnlyConversations();
       }
 
       setLayoutMode(nextLayoutMode);
@@ -1360,7 +1337,6 @@ function InAppAiAgentProviderInner({
     [
       isFullPageOnly,
       layoutMode,
-      refreshFullPageOnlyConversations,
       selectedConversationId,
       setAgentOpen,
       setLayoutMode,
@@ -1373,8 +1349,6 @@ function InAppAiAgentProviderInner({
     if (open && !selectedConversationId && layoutMode !== "full") {
       setAgentOpen(false);
     }
-
-    refreshFullPageOnlyConversations();
   };
   const handleFullPageOnlySetRef = useRef(handleFullPageOnlySet);
   handleFullPageOnlySetRef.current = handleFullPageOnlySet;
@@ -1613,7 +1587,6 @@ function InAppAiAgentProviderInner({
       messages: messagesWithUiState,
       liveMessageVersion,
       conversations,
-      isLoadingConversations,
       hasMoreConversations,
       isLoadingMoreConversations,
       activityByConversationId,
@@ -1642,7 +1615,6 @@ function InAppAiAgentProviderInner({
       conversations,
       effectiveError,
       hasMoreConversations,
-      isLoadingConversations,
       isLoadingMoreConversations,
       isOpen,
       isRunning,
