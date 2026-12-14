@@ -127,7 +127,7 @@ export function GatewayMcpConnectPanel({
       </Stepper>
 
       <p className="text-muted-foreground pt-6 text-xs">
-        Calls are traced in Langfuse and count against your budget.
+        Calls are traced in Langfuse.
       </p>
     </div>
   );

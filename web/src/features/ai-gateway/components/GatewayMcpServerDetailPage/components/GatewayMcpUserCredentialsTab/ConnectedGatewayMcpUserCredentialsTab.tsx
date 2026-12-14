@@ -177,12 +177,16 @@ export function ConnectedGatewayMcpUserCredentialsTab({
               label: row.user.name ?? row.user.email ?? "this user",
             })
           }
-          onRequestBulkRevoke={() =>
+          onRequestBulkRevoke={() => {
+            const singleRow =
+              selectedRows.length === 1 ? selectedRows[0] : undefined;
             openDialog({
               userIds: selectedRows.map((row) => row.userId),
-              label: `${selectedRows.length} users`,
-            })
-          }
+              label: singleRow
+                ? (singleRow.user.name ?? singleRow.user.email ?? "this user")
+                : `${selectedRows.length} users`,
+            });
+          }}
         />
       )}
     </ConfirmationDialogController>

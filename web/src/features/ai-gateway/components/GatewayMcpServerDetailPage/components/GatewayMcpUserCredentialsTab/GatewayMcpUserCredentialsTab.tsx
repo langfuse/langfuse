@@ -51,7 +51,7 @@ const credentialColumn = createTextTableColumn<
 });
 
 const addedColumn = createDateTableColumn<GatewayMcpUserCredentialRow>({
-  accessorFn: (row) => row.updatedAt,
+  accessorFn: (row) => row.createdAt,
   id: "added",
   header: "Added",
   size: 160,
