@@ -4,9 +4,9 @@ import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
-  deriveExportSignals,
   EXPORT_SIGNALS_UI,
   HUB_TRACES_WARNING,
+  initialExportSignals,
   otlpEnrichmentFormSchema,
   resolveSignalFlags,
   type ExportSignalsUi,
@@ -51,22 +51,8 @@ const SIGNAL_LABELS: Record<ExportSignalsUi, string> = {
 const selectClassName =
   "border-input bg-background w-full rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50";
 
-function initialExportSignals(
-  defaults: Partial<OtlpEnrichmentFormInput>,
-): ExportSignalsUi {
-  if (
-    defaults.exportSignals === "logs" ||
-    defaults.exportSignals === "metrics" ||
-    defaults.exportSignals === "all"
-  ) {
-    return defaults.exportSignals;
-  }
-  return (
-    deriveExportSignals(
-      defaults.signalLogs ?? true,
-      defaults.signalMetrics ?? false,
-    ) ?? "logs"
-  );
+function isExportSignalsUi(value: unknown): value is ExportSignalsUi {
+  return value === "logs" || value === "metrics" || value === "all";
 }
 
 export function OtlpEnrichmentForm(props: Props) {
@@ -74,6 +60,8 @@ export function OtlpEnrichmentForm(props: Props) {
   const initialSignals = initialExportSignals(defaults);
   const syncedFlags = resolveSignalFlags({
     exportSignals: initialSignals,
+    signalLogs: defaults.signalLogs,
+    signalMetrics: defaults.signalMetrics,
     signalTraces: defaults.signalTraces ?? false,
   });
 
@@ -240,15 +228,15 @@ export function OtlpEnrichmentForm(props: Props) {
           <select
             id="exportSignals"
             className={selectClassName}
-            value={
-              exportSignals === "logs" ||
-              exportSignals === "metrics" ||
-              exportSignals === "all"
-                ? exportSignals
-                : "logs"
-            }
-            onChange={(e) => applySignals(e.target.value as ExportSignalsUi)}
+            value={isExportSignalsUi(exportSignals) ? exportSignals : ""}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (isExportSignalsUi(next)) applySignals(next);
+            }}
           >
+            {!isExportSignalsUi(exportSignals) && (
+              <option value="">None (traces only)</option>
+            )}
             {EXPORT_SIGNALS_UI.map((value) => (
               <option key={value} value={value}>
                 {SIGNAL_LABELS[value]}

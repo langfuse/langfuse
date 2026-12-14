@@ -61,6 +61,29 @@ export function deriveExportSignals(
   return undefined;
 }
 
+/**
+ * Initial Export-as select value.
+ * A traces-only row (both logs and metrics false) has no Export-as choice.
+ * Returning undefined keeps that row from being saved as logs.
+ */
+export function initialExportSignals(defaults: {
+  exportSignals?: ExportSignalsUi | null;
+  signalLogs?: boolean | null;
+  signalMetrics?: boolean | null;
+}): ExportSignalsUi | undefined {
+  if (
+    defaults.exportSignals === "logs" ||
+    defaults.exportSignals === "metrics" ||
+    defaults.exportSignals === "all"
+  ) {
+    return defaults.exportSignals;
+  }
+  return deriveExportSignals(
+    defaults.signalLogs ?? true,
+    defaults.signalMetrics ?? false,
+  );
+}
+
 /** At least one export signal must be on when the integration is enabled. */
 export function hasAnyExportSignal(flags: {
   signalLogs?: boolean;

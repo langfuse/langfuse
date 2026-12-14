@@ -2,6 +2,7 @@ import Header from "@/src/components/layouts/header";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Card } from "@/src/components/ui/card";
+import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
 import { OtlpEnrichmentForm } from "@/src/features/otlp-enrichment/components/OtlpEnrichmentForm";
 import { useOtlpEnrichment } from "@/src/features/otlp-enrichment/useOtlpEnrichment";
 import { deriveExportSignals } from "@/src/features/otlp-enrichment/types";
@@ -82,46 +83,57 @@ export default function OtlpEnrichmentPage() {
         <>
           <Header title="Configuration" />
           <Card className="p-3">
-            <OtlpEnrichmentForm
-              key={`${projectId}:${cfg ? "cfg" : "new"}`}
-              hasConfig={Boolean(cfg)}
-              hasHeaders={Boolean(cfg?.hasHeaders)}
-              isSaving={mut.isPending}
-              isTesting={mutTest.isPending}
-              lastExportAt={cfg?.lastExportAt ?? null}
-              lastError={cfg?.lastError ?? null}
-              lastErrorAt={cfg?.lastErrorAt ?? null}
-              testResult={testResult}
-              defaultValues={{
-                enabled: cfg?.enabled ?? false,
-                otlpEndpoint: cfg?.otlpEndpoint ?? "http://127.0.0.1:4318",
-                protocol:
-                  (cfg?.protocol as "http/protobuf" | "http/json") ??
-                  "http/protobuf",
-                exportScores: cfg?.exportScores ?? true,
-                exportCost: cfg?.exportCost ?? false,
-                signalLogs: cfg?.signalLogs ?? true,
-                signalMetrics: cfg?.signalMetrics ?? false,
-                signalTraces: cfg?.signalTraces ?? false,
-                exportSignals: deriveExportSignals(
-                  cfg?.signalLogs ?? true,
-                  cfg?.signalMetrics ?? false,
-                ),
-                filterEvalNames: cfg?.filterEvalNames ?? "",
-                filterEnvironment: cfg?.filterEnvironment ?? "",
-                headersJson: "",
-              }}
-              onSubmit={async (values) => {
-                await mut.mutateAsync({ projectId, ...values });
-              }}
-              onTest={async () => {
-                setTestResult(null);
-                await mutTest.mutateAsync({ projectId });
-              }}
-              onDelete={async () => {
-                await mutDelete.mutateAsync({ projectId });
-              }}
-            />
+            {!state.data ? (
+              state.isError ? (
+                <p className="text-destructive text-sm">
+                  Could not load the OTLP Exporter configuration. Refresh and
+                  try again.
+                </p>
+              ) : (
+                <IntegrationSettingsSkeleton />
+              )
+            ) : (
+              <OtlpEnrichmentForm
+                key={`${projectId}:${cfg ? "cfg" : "new"}`}
+                hasConfig={Boolean(cfg)}
+                hasHeaders={Boolean(cfg?.hasHeaders)}
+                isSaving={mut.isPending}
+                isTesting={mutTest.isPending}
+                lastExportAt={cfg?.lastExportAt ?? null}
+                lastError={cfg?.lastError ?? null}
+                lastErrorAt={cfg?.lastErrorAt ?? null}
+                testResult={testResult}
+                defaultValues={{
+                  enabled: cfg?.enabled ?? false,
+                  otlpEndpoint: cfg?.otlpEndpoint ?? "http://127.0.0.1:4318",
+                  protocol:
+                    (cfg?.protocol as "http/protobuf" | "http/json") ??
+                    "http/protobuf",
+                  exportScores: cfg?.exportScores ?? true,
+                  exportCost: cfg?.exportCost ?? false,
+                  signalLogs: cfg?.signalLogs ?? true,
+                  signalMetrics: cfg?.signalMetrics ?? false,
+                  signalTraces: cfg?.signalTraces ?? false,
+                  exportSignals: deriveExportSignals(
+                    cfg?.signalLogs ?? true,
+                    cfg?.signalMetrics ?? false,
+                  ),
+                  filterEvalNames: cfg?.filterEvalNames ?? "",
+                  filterEnvironment: cfg?.filterEnvironment ?? "",
+                  headersJson: "",
+                }}
+                onSubmit={async (values) => {
+                  await mut.mutateAsync({ projectId, ...values });
+                }}
+                onTest={async () => {
+                  setTestResult(null);
+                  await mutTest.mutateAsync({ projectId });
+                }}
+                onDelete={async () => {
+                  await mutDelete.mutateAsync({ projectId });
+                }}
+              />
+            )}
           </Card>
         </>
       )}

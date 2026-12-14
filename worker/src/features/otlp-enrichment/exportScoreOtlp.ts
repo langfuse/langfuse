@@ -526,19 +526,55 @@ async function buildObservationTreeSpans(
 
   let rows: ObsRow[] = [];
   try {
-    rows = (await getObservationsForTrace({
+    const legacy = (await getObservationsForTrace({
       traceId: traceIdRaw,
       projectId: payload.projectId,
       includeIO: false,
       preferredClickhouseService: "ReadOnly",
     })) as ObsRow[];
+    if (legacy.length > 0) rows = legacy;
   } catch (e) {
-    logger.warn(
+    logger.debug(
       "otlp-enrichment: getObservationsForTrace failed for hub traces",
       e,
     );
-    return null;
   }
+
+  // Spans that live only in the events table are invisible to the legacy
+  // observations list. Same fallback as resolveAppResourceContext.
+  if (rows.length === 0) {
+    try {
+      const events = await getObservationsForTraceFromEventsTable({
+        projectId: payload.projectId,
+        traceId: traceIdRaw,
+        selectMetadata: true,
+      });
+      rows = events.observations.flatMap((row) =>
+        row?.id
+          ? [
+              {
+                id: row.id,
+                name: row.name,
+                type: row.type,
+                parentObservationId: row.parentObservationId,
+                startTime: row.startTime,
+                endTime: row.endTime,
+                metadata: (row.metadata ?? null) as Record<
+                  string,
+                  unknown
+                > | null,
+              },
+            ]
+          : [],
+      );
+    } catch (eventsErr) {
+      logger.debug(
+        "otlp-enrichment: events-table observation list failed for hub traces",
+        eventsErr,
+      );
+    }
+  }
+
   if (!rows.length) {
     logger.debug("otlp-enrichment: no observations for hub traces", {
       traceId: traceIdRaw,

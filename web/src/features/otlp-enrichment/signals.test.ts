@@ -4,6 +4,7 @@ import {
   deriveExportSignals,
   hasAnyExportSignal,
   HUB_TRACES_WARNING,
+  initialExportSignals,
   isCostOnlyMetricsConfig,
   otlpEnrichmentFormSchema,
   resolveSignalFlags,
@@ -89,6 +90,29 @@ describe("OTLP Exporter signals (fanout + hub)", () => {
     expect(deriveExportSignals(false, true)).toBe("metrics");
     expect(deriveExportSignals(true, true)).toBe("all");
     expect(deriveExportSignals(false, false)).toBeUndefined();
+  });
+
+  it("does not default a traces-only config to logs", () => {
+    expect(
+      initialExportSignals({
+        signalLogs: false,
+        signalMetrics: false,
+      }),
+    ).toBeUndefined();
+    expect(initialExportSignals({})).toBe("logs");
+    const parsed = otlpEnrichmentFormSchema.parse({
+      enabled: true,
+      otlpEndpoint: "http://127.0.0.1:4318",
+      protocol: "http/protobuf",
+      exportScores: true,
+      exportCost: false,
+      signalLogs: false,
+      signalMetrics: false,
+      signalTraces: true,
+    });
+    expect(parsed.signalLogs).toBe(false);
+    expect(parsed.signalMetrics).toBe(false);
+    expect(parsed.signalTraces).toBe(true);
   });
 
   it("hasAnyExportSignal requires at least one of logs|metrics|traces", () => {
