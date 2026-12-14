@@ -229,7 +229,7 @@ const originalAllowlist = [
  * connection. Everything is restored after the suite.
  */
 export function setUpGatewayE2e(
-  connectionSpec: () => ConnectionSpec,
+  connectionSpec?: () => ConnectionSpec,
 ): GatewayE2eSuite {
   beforeAll(async () => {
     assertLocalTestTarget();
@@ -239,7 +239,7 @@ export function setUpGatewayE2e(
         "Set LANGFUSE_AI_GATEWAY_SERVICE_KEY in .env and restart the web server before running the gateway E2E suite.",
       );
     }
-    const spec = connectionSpec();
+    const spec = connectionSpec?.();
 
     const health = await fetch(`${BASE_URL}/api/public/health`);
     if (!health.ok) {
@@ -303,7 +303,9 @@ export function setUpGatewayE2e(
       env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(ORGANIZATION_ID);
     }
     suite.admin = await createGatewayAdmin();
-    suite.connection = await addProviderConnection(spec);
+    if (spec) {
+      suite.connection = await addProviderConnection(spec);
+    }
     const gateway = await startGatewayProcess();
     suite.gatewayBaseUrl = gateway.url;
     stopGateway = gateway.stop;
@@ -363,7 +365,9 @@ export async function withGatewayApiKey(
     guardrails?: GatewayKeyGuardrail[];
   } = {},
 ) {
-  const { provider } = suite.connection;
+  const provider =
+    (suite.connection as { provider?: GatewayProviderName } | undefined)
+      ?.provider ?? "mcp";
   const gatewayKey = await suite.admin.caller.aiGateway.createApiKey({
     orgId: ORGANIZATION_ID,
     name: `Gateway E2E ${provider} ${apiFormat}`,

@@ -1,0 +1,179 @@
+import { z } from "zod/v4";
+
+import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import {
+  requireGatewayMcpAdmin,
+  requireGatewayMcpRead,
+} from "@/src/features/ai-gateway/server/gatewayAccess";
+import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
+import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
+import {
+  GatewayMcpCapabilitySchema,
+  GatewayMcpServerNameSchema,
+  GatewayMcpServerUrlSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import {
+  createTRPCRouter,
+  protectedOrganizationProcedure,
+} from "@/src/server/api/trpc";
+
+const organizationInput = z.object({ orgId: z.string() });
+const mcpServerIdInput = organizationInput.extend({ id: z.string() });
+const MIN_TIME_SERIES_TIMESTAMP = new Date("1970-01-01T00:00:00.000Z");
+const MAX_TIME_SERIES_TIMESTAMP = new Date("2100-01-01T00:00:00.000Z");
+const offsetPaginatedOrganizationInput = organizationInput.extend({
+  page: z.number().int().min(0).default(0),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION)
+    .default(50),
+});
+
+export const gatewayMcpServerRouter = createTRPCRouter({
+  list: protectedOrganizationProcedure
+    .input(
+      offsetPaginatedOrganizationInput.extend({
+        searchQuery: z.string().trim().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).list({
+        organizationId: input.orgId,
+        searchQuery: input.searchQuery || undefined,
+        page: input.page,
+        limit: input.limit,
+      });
+    }),
+
+  create: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        name: GatewayMcpServerNameSchema,
+        url: GatewayMcpServerUrlSchema,
+        disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).create({
+        organizationId: input.orgId,
+        name: input.name,
+        url: input.url,
+        disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  update: protectedOrganizationProcedure
+    .input(
+      mcpServerIdInput.extend({
+        name: GatewayMcpServerNameSchema.optional(),
+        url: GatewayMcpServerUrlSchema.optional(),
+        disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).update({
+        organizationId: input.orgId,
+        id: input.id,
+        name: input.name,
+        url: input.url,
+        disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  delete: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).delete({
+        organizationId: input.orgId,
+        id: input.id,
+        session: ctx.session,
+      });
+    }),
+
+  listTools: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
+        organizationId: input.orgId,
+        serverId: input.id,
+      });
+    }),
+
+  refreshTools: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
+        organizationId: input.orgId,
+        serverId: input.id,
+        forceRefresh: true,
+      });
+    }),
+
+  listMatching: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        searchQuery: z.string().trim().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).listMatching({
+        organizationId: input.orgId,
+        searchQuery: input.searchQuery || undefined,
+      });
+    }),
+
+  getCallsTimeSeries: protectedOrganizationProcedure
+    .input(
+      organizationInput
+        .extend({
+          fromTimestamp: z
+            .date()
+            .min(MIN_TIME_SERIES_TIMESTAMP)
+            .max(MAX_TIME_SERIES_TIMESTAMP),
+          toTimestamp: z
+            .date()
+            .min(MIN_TIME_SERIES_TIMESTAMP)
+            .max(MAX_TIME_SERIES_TIMESTAMP),
+          granularity: z.enum(["day", "week", "month"]),
+          selection: z
+            .discriminatedUnion("type", [
+              z.object({
+                type: z.literal("ids"),
+                ids: z
+                  .array(z.string().min(1))
+                  .max(GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION),
+              }),
+              z.object({
+                type: z.literal("matching"),
+                searchQuery: z.string().trim().optional(),
+              }),
+            ])
+            .optional(),
+        })
+        .refine(
+          ({ fromTimestamp, toTimestamp }) => fromTimestamp <= toTimestamp,
+          "fromTimestamp must be before or equal to toTimestamp",
+        ),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).getCallsTimeSeries({
+        organizationId: input.orgId,
+        fromTimestamp: input.fromTimestamp,
+        toTimestamp: input.toTimestamp,
+        granularity: input.granularity,
+        selection: input.selection,
+      });
+    }),
+});
