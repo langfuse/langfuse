@@ -19,6 +19,11 @@ import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks
 import type { GatewayMcpAuthType } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const DEFAULT_CUSTOM_HEADER_NAME = "X-API-Key";
+const AUTH_FIELD_NAMES = [
+  "authHeaderName",
+  "authHeaderPrefix",
+  "authHeaderValue",
+] as const;
 
 const METHOD_OPTIONS = [
   {
@@ -68,15 +73,27 @@ export function McpServerAuthSection({
 }) {
   const [open, setOpen] = useState(true);
   const authType = form.watch("authType");
+  const headerName = form.watch("authHeaderName");
+  const headerPrefix = form.watch("authHeaderPrefix");
+
   const isApiKey = authType !== "NONE";
-  const methodValue = isApiKey ? "API_KEY" : "NONE";
   const authSummary = GATEWAY_MCP_AUTH_LABELS[authType];
+  const isBearerConfig =
+    headerName.trim().toLowerCase() ===
+      GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME.toLowerCase() &&
+    headerPrefix.trim() === GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX;
+  const headerFormat = isBearerConfig ? "bearer" : "custom";
+  const previewName = headerName.trim() || GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME;
+  const previewPrefix = headerPrefix.trim();
+  const headerPreview = previewPrefix
+    ? `${previewName}: ${previewPrefix} ••••••••`
+    : `${previewName}: ••••••••`;
+  const canKeepExisting = hasExistingSharedApiKey && !requiresSharedApiKey;
 
   const handleMethodChange = (value: string) => {
     const nextAuthType: GatewayMcpAuthType =
       value === "API_KEY" ? "API_KEY_SHARED" : "NONE";
     form.setValue("authType", nextAuthType, { shouldDirty: true });
-
     if (nextAuthType !== "NONE" && !form.getValues("authHeaderName").trim()) {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
         shouldDirty: true,
@@ -90,7 +107,38 @@ export function McpServerAuthSection({
     if (nextAuthType === "NONE") {
       form.setValue("authHeaderValue", "", { shouldDirty: true });
     }
-    form.clearErrors(["authHeaderName", "authHeaderPrefix", "authHeaderValue"]);
+    form.clearErrors([...AUTH_FIELD_NAMES]);
+  };
+
+  const handleScopeChange = (value: string) => {
+    const nextAuthType: GatewayMcpAuthType =
+      value === "API_KEY_USER" ? "API_KEY_USER" : "API_KEY_SHARED";
+    form.setValue("authType", nextAuthType, { shouldDirty: true });
+    if (nextAuthType === "API_KEY_USER") {
+      form.setValue("authHeaderValue", "", { shouldDirty: true });
+    }
+    form.clearErrors([...AUTH_FIELD_NAMES]);
+  };
+
+  const handleHeaderFormatChange = (value: string) => {
+    if (value === "custom") {
+      if (isBearerConfig) {
+        form.setValue("authHeaderName", DEFAULT_CUSTOM_HEADER_NAME, {
+          shouldDirty: true,
+        });
+        form.setValue("authHeaderPrefix", "", { shouldDirty: true });
+      }
+    } else {
+      form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
+        shouldDirty: true,
+      });
+      form.setValue(
+        "authHeaderPrefix",
+        GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
+        { shouldDirty: true },
+      );
+    }
+    form.clearErrors(["authHeaderName", "authHeaderPrefix"]);
   };
 
   return (
@@ -112,23 +160,118 @@ export function McpServerAuthSection({
       }
     >
       <div className="flex flex-col gap-4 pt-2">
-        <SegmentedTabField
+        <TabSelectField
           label="Method"
           ariaLabel="Authentication method"
-          value={methodValue}
+          value={isApiKey ? "API_KEY" : "NONE"}
           options={METHOD_OPTIONS}
           disabled={readOnly}
           onChange={handleMethodChange}
         />
 
         {isApiKey ? (
-          <ApiKeyAuthFields
-            form={form}
-            authType={authType}
-            readOnly={readOnly}
-            requiresSharedApiKey={requiresSharedApiKey}
-            hasExistingSharedApiKey={hasExistingSharedApiKey}
-          />
+          <>
+            <TabSelectField
+              label="Credentials"
+              ariaLabel="Credential scope"
+              value={authType}
+              options={CREDENTIAL_SCOPE_OPTIONS}
+              disabled={readOnly}
+              onChange={handleScopeChange}
+            />
+
+            <div className="flex flex-col gap-2">
+              <TabSelectField
+                label="Header format"
+                ariaLabel="Header format"
+                value={headerFormat}
+                options={HEADER_FORMAT_OPTIONS}
+                disabled={readOnly}
+                onChange={handleHeaderFormatChange}
+              />
+
+              {headerFormat === "custom" ? (
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="authHeaderName"
+                    label="Header name"
+                    required
+                  >
+                    {({
+                      id,
+                      inputDescribedById,
+                      error,
+                      value,
+                      onChange,
+                      onBlur,
+                    }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={inputDescribedById}
+                        aria-invalid={Boolean(error)}
+                        placeholder={DEFAULT_CUSTOM_HEADER_NAME}
+                        maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
+                        value={value}
+                        onChange={(event) => onChange(event.target.value)}
+                        onBlur={onBlur}
+                        disabled={readOnly}
+                        error={Boolean(error)}
+                        noCapture
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField
+                    control={form.control}
+                    name="authHeaderPrefix"
+                    label="Value prefix"
+                    description="Optional token prefix before the key."
+                  >
+                    {({
+                      id,
+                      inputDescribedById,
+                      error,
+                      value,
+                      onChange,
+                      onBlur,
+                    }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={inputDescribedById}
+                        aria-invalid={Boolean(error)}
+                        placeholder="None"
+                        maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
+                        value={value}
+                        onChange={(event) => onChange(event.target.value)}
+                        onBlur={onBlur}
+                        disabled={readOnly}
+                        error={Boolean(error)}
+                        noCapture
+                      />
+                    )}
+                  </FormField>
+                </div>
+              ) : null}
+
+              <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+                <span>Sent upstream as:</span>
+                <span className="ph-no-capture inline-flex max-w-full min-w-0">
+                  <Badge color="filled" size="sm" text={headerPreview} />
+                </span>
+              </div>
+            </div>
+
+            {authType === "API_KEY_SHARED" ? (
+              <SharedApiKeyField
+                form={form}
+                readOnly={readOnly}
+                requiresSharedApiKey={requiresSharedApiKey}
+                canKeepExisting={canKeepExisting}
+                hasExistingSharedApiKey={hasExistingSharedApiKey}
+              />
+            ) : null}
+          </>
         ) : null}
 
         {willClearUserCredentials ? (
@@ -142,175 +285,17 @@ export function McpServerAuthSection({
   );
 }
 
-function ApiKeyAuthFields({
-  form,
-  authType,
-  readOnly,
-  requiresSharedApiKey,
-  hasExistingSharedApiKey,
-}: {
-  form: UseFormReturn<GatewayMcpServerFormValues>;
-  authType: Exclude<GatewayMcpAuthType, "NONE">;
-  readOnly: boolean;
-  requiresSharedApiKey: boolean;
-  hasExistingSharedApiKey: boolean;
-}) {
-  const headerName = form.watch("authHeaderName");
-  const headerPrefix = form.watch("authHeaderPrefix");
-
-  const isBearerConfig =
-    headerName.trim().toLowerCase() ===
-      GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME.toLowerCase() &&
-    headerPrefix.trim() === GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX;
-  const headerFormat = isBearerConfig ? "bearer" : "custom";
-  const previewName = headerName.trim() || GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME;
-  const previewPrefix = headerPrefix.trim();
-  const headerPreview = previewPrefix
-    ? `${previewName}: ${previewPrefix} ••••••••`
-    : `${previewName}: ••••••••`;
-
-  const handleScopeChange = (value: string) => {
-    const nextAuthType: GatewayMcpAuthType =
-      value === "API_KEY_USER" ? "API_KEY_USER" : "API_KEY_SHARED";
-    form.setValue("authType", nextAuthType, { shouldDirty: true });
-    if (nextAuthType === "API_KEY_USER") {
-      form.setValue("authHeaderValue", "", { shouldDirty: true });
-    }
-    form.clearErrors(["authHeaderName", "authHeaderPrefix", "authHeaderValue"]);
-  };
-
-  const handleHeaderFormatChange = (value: string) => {
-    const nextFormat = value === "custom" ? "custom" : "bearer";
-    if (nextFormat === "bearer") {
-      form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
-        shouldDirty: true,
-      });
-      form.setValue(
-        "authHeaderPrefix",
-        GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
-        { shouldDirty: true },
-      );
-    } else if (isBearerConfig) {
-      form.setValue("authHeaderName", DEFAULT_CUSTOM_HEADER_NAME, {
-        shouldDirty: true,
-      });
-      form.setValue("authHeaderPrefix", "", { shouldDirty: true });
-    }
-    form.clearErrors(["authHeaderName", "authHeaderPrefix"]);
-  };
-
-  return (
-    <>
-      <SegmentedTabField
-        label="Credentials"
-        ariaLabel="Credential scope"
-        value={authType}
-        options={CREDENTIAL_SCOPE_OPTIONS}
-        disabled={readOnly}
-        onChange={handleScopeChange}
-      />
-
-      <div className="flex flex-col gap-2">
-        <SegmentedTabField
-          label="Header format"
-          ariaLabel="Header format"
-          value={headerFormat}
-          options={HEADER_FORMAT_OPTIONS}
-          disabled={readOnly}
-          onChange={handleHeaderFormatChange}
-        />
-
-        {headerFormat === "custom" ? (
-          <CustomHeaderInputs form={form} readOnly={readOnly} />
-        ) : null}
-
-        <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-          <span>Sent upstream as:</span>
-          <span className="ph-no-capture inline-flex max-w-full min-w-0">
-            <Badge color="filled" size="sm" text={headerPreview} />
-          </span>
-        </div>
-      </div>
-
-      {authType === "API_KEY_SHARED" ? (
-        <SharedApiKeyField
-          form={form}
-          readOnly={readOnly}
-          requiresSharedApiKey={requiresSharedApiKey}
-          hasExistingSharedApiKey={hasExistingSharedApiKey}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function CustomHeaderInputs({
-  form,
-  readOnly,
-}: {
-  form: UseFormReturn<GatewayMcpServerFormValues>;
-  readOnly: boolean;
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-      <FormField
-        control={form.control}
-        name="authHeaderName"
-        label="Header name"
-        required
-      >
-        {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-          <Input
-            id={id}
-            aria-describedby={inputDescribedById}
-            aria-invalid={Boolean(error)}
-            placeholder={DEFAULT_CUSTOM_HEADER_NAME}
-            maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onBlur={onBlur}
-            disabled={readOnly}
-            error={Boolean(error)}
-            noCapture
-          />
-        )}
-      </FormField>
-
-      <FormField
-        control={form.control}
-        name="authHeaderPrefix"
-        label="Value prefix"
-        description="Optional token prefix before the key."
-      >
-        {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-          <Input
-            id={id}
-            aria-describedby={inputDescribedById}
-            aria-invalid={Boolean(error)}
-            placeholder="None"
-            maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onBlur={onBlur}
-            disabled={readOnly}
-            error={Boolean(error)}
-            noCapture
-          />
-        )}
-      </FormField>
-    </div>
-  );
-}
-
 function SharedApiKeyField({
   form,
   readOnly,
   requiresSharedApiKey,
+  canKeepExisting,
   hasExistingSharedApiKey,
 }: {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   readOnly: boolean;
   requiresSharedApiKey: boolean;
+  canKeepExisting: boolean;
   hasExistingSharedApiKey: boolean;
 }) {
   if (readOnly) {
@@ -325,8 +310,6 @@ function SharedApiKeyField({
       </div>
     );
   }
-
-  const canKeepExisting = hasExistingSharedApiKey && !requiresSharedApiKey;
 
   return (
     <FormField
@@ -363,7 +346,7 @@ function SharedApiKeyField({
   );
 }
 
-function SegmentedTabField({
+function TabSelectField({
   label,
   ariaLabel,
   value,
@@ -382,28 +365,26 @@ function SegmentedTabField({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  const activeOption = options.find((option) => option.value === value);
+  const description = options.find((o) => o.value === value)?.description;
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-foreground text-sm font-bold">{label}</span>
-      <Tabs value={value} activationMode="manual" onValueChange={onChange}>
-        <Tabs.List variant="inset" size="md" aria-label={ariaLabel}>
-          {options.map((option) => (
-            <Tabs.Trigger
-              key={option.value}
-              value={option.value}
-              label={option.label}
-              disabled={disabled}
-            />
-          ))}
-        </Tabs.List>
-      </Tabs>
-      {activeOption?.description ? (
-        <p className="text-muted-foreground text-xs">
-          {activeOption.description}
-        </p>
-      ) : null}
-    </div>
+    <FormField label={label} description={description}>
+      {({ id, inputDescribedById }) => (
+        <div id={id} aria-describedby={inputDescribedById}>
+          <Tabs value={value} activationMode="manual" onValueChange={onChange}>
+            <Tabs.List variant="inset" size="md" aria-label={ariaLabel}>
+              {options.map((option) => (
+                <Tabs.Trigger
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  disabled={disabled}
+                />
+              ))}
+            </Tabs.List>
+          </Tabs>
+        </div>
+      )}
+    </FormField>
   );
 }

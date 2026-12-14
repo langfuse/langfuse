@@ -56,6 +56,14 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
   },
 ];
 
+const DEFAULT_PAGINATION = {
+  mode: "offset" as const,
+  totalCount: SAMPLE_CREDENTIALS.length,
+  state: { pageIndex: 0, pageSize: 20 },
+  onChange: fn(),
+  pageSizeOptions: [10, 20, 50],
+};
+
 const meta = preview.meta({
   component: GatewayMcpUserCredentialsTab,
   args: {
@@ -63,13 +71,7 @@ const meta = preview.meta({
     search: { value: "", onChange: fn() },
     selectColumn,
     selectedCount: 0,
-    pagination: {
-      mode: "offset" as const,
-      totalCount: SAMPLE_CREDENTIALS.length,
-      state: { pageIndex: 0, pageSize: 20 },
-      onChange: fn(),
-      pageSizeOptions: [10, 20, 50],
-    },
+    pagination: DEFAULT_PAGINATION,
     isRevoking: false,
     onRequestRevokeRow: fn(),
     onRequestBulkRevoke: fn(),
@@ -81,13 +83,7 @@ export const Populated = meta.story({});
 export const Empty = meta.story({
   args: {
     data: { status: "success" as const, data: [] },
-    pagination: {
-      mode: "offset" as const,
-      totalCount: 0,
-      state: { pageIndex: 0, pageSize: 20 },
-      onChange: fn(),
-      pageSizeOptions: [10, 20, 50],
-    },
+    pagination: { ...DEFAULT_PAGINATION, totalCount: 0 },
   },
 });
 

@@ -80,17 +80,15 @@ export function GatewayMcpUserCredentialSection({
               noCapture
             />
           </div>
-          <div className="flex shrink-0 items-center">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              text="Revoke"
-              loading={isDeleting}
-              disabled={isBusy}
-              onClick={handleRevoke}
-            />
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            text="Revoke"
+            loading={isDeleting}
+            disabled={isBusy}
+            onClick={handleRevoke}
+          />
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-2">
@@ -114,15 +112,13 @@ export function GatewayMcpUserCredentialSection({
                 </div>
               )}
             />
-            <div className="flex shrink-0 items-center">
-              <Button
-                type="submit"
-                size="sm"
-                text="Save"
-                loading={isSaving}
-                disabled={isDeleting || watchedApiKey.trim().length === 0}
-              />
-            </div>
+            <Button
+              type="submit"
+              size="sm"
+              text="Save"
+              loading={isSaving}
+              disabled={isDeleting || watchedApiKey.trim().length === 0}
+            />
           </div>
           <FormError message={fieldError} />
         </form>
