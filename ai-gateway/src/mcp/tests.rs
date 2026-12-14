@@ -860,19 +860,31 @@ async fn filters_cr_and_bom_sse_discover_and_redacts_jsonrpc_error_in_usage_mode
     let upstream = FakeServer::start(|req| async move {
         let bytes = req.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
-        let (ct, payload) = match body["method"].as_str().unwrap_or("") {
-            "server/discover" => (
-                "text/event-stream",
-                "\u{feff}id: 0\rdata:\r\revent: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"tools\":{},\"prompts\":{}}}}\r\r",
-            ),
-            _ if body["params"]["name"].as_str() == Some("sse_big_int") => (
+        if body["method"].as_str() == Some("server/discover") {
+            let chunk = "\u{feff}id: 0\rdata:\r\revent: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"tools\":{},\"prompts\":{}}}}\r\r";
+            // Keep the SSE stream open after sending the discover result to verify we don't wait for EOF.
+            let stream = futures_util::StreamExt::chain(
+                futures_util::stream::once(async move {
+                    Ok::<_, std::io::Error>(axum::body::Bytes::from_static(chunk.as_bytes()))
+                }),
+                futures_util::stream::pending(),
+            );
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .body(Body::from_stream(stream))
+                .unwrap();
+        }
+        let (ct, payload) = if body["params"]["name"].as_str() == Some("sse_big_int") {
+            (
                 "text/event-stream",
                 "id: 1\ndata:\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"wei\":20000000000000000000001}}\n\n",
-            ),
-            _ => (
+            )
+        } else {
+            (
                 "application/json",
                 r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"secret-caller-arg leaked"}}"#,
-            ),
+            )
         };
         Response::builder()
             .status(StatusCode::OK)
@@ -892,53 +904,40 @@ async fn filters_cr_and_bom_sse_discover_and_redacts_jsonrpc_error_in_usage_mode
     let mut gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/docs", gateway.url);
+    let post = |payload: Value| {
+        post_json(&client, &endpoint, &payload)
+            .header(header::AUTHORIZATION, "Bearer lg_test_key")
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
 
-    let discover_text = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap()
-    .text()
-    .await
-    .unwrap();
+    let discover_text = post(json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     assert!(
         discover_text.contains("\"tools\"")
             && !discover_text.contains("\"prompts\"")
             && !discover_text.contains("-32603")
     );
 
-    let big_int_text = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sse_big_int", "arguments": {}}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap()
-    .text()
-    .await
-    .unwrap();
+    let big_int_text = post(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sse_big_int", "arguments": {}}}))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     assert!(big_int_text.contains("20000000000000000000001") && !big_int_text.contains("-32603"));
 
-    let err_status = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rpc_err", "arguments": {}}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap()
-    .status();
-    assert_eq!(err_status, StatusCode::OK);
+    assert_eq!(
+        post(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rpc_err", "arguments": {}}}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
 
     if let Some(telemetry) = gateway.telemetry.take() {
         telemetry

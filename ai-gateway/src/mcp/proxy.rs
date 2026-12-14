@@ -31,7 +31,9 @@ use super::{
         check_request_capabilities, extract_response_outcome, filter_upstream_json_response,
         needs_response_filtering, parse_mcp_request, validate_http_headers,
     },
-    sse::{apply_sse_headers, filter_discover_sse_body, relay_sse_response},
+    sse::{
+        apply_sse_headers, complete_sse_prefix_len, filter_discover_sse_body, relay_sse_response,
+    },
     telemetry::McpTelemetrySession,
 };
 
@@ -363,23 +365,27 @@ async fn handle_filtered_discover_sse(
     let remaining_budget = execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
-    let body_bytes =
-        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
-            .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let (status, code, message) = error.details();
-                telemetry_session.finish(
-                    Some(status.as_u16()),
-                    McpObservationLevel::Error,
-                    Some(message.to_owned()),
-                    None,
-                );
-                return mcp_http_error(status, code, message, correlation);
-            }
-        };
-    let filtered = filter_discover_sse_body(&body_bytes, method, server);
+    let filtered = match read_filtered_discover_sse_body(
+        upstream_response,
+        method,
+        server,
+        remaining_budget,
+        &mut reservation,
+    )
+    .await
+    {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let (status, code, message) = error.details();
+            telemetry_session.finish(
+                Some(status.as_u16()),
+                McpObservationLevel::Error,
+                Some(message.to_owned()),
+                None,
+            );
+            return mcp_http_error(status, code, message, correlation);
+        }
+    };
     let remaining_after = execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -402,6 +408,55 @@ async fn handle_filtered_discover_sse(
     );
     apply_sse_headers(response.headers_mut());
     response
+}
+
+/// Reads a `server/discover` SSE response until a complete SSE event delivers a
+/// JSON-RPC response (or EOF), so keep-alive streams return immediately instead
+/// of waiting until execution timeout.
+async fn read_filtered_discover_sse_body(
+    mut upstream_response: reqwest::Response,
+    method: &str,
+    server: &McpServerTarget,
+    timeout: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<Vec<u8>, UpstreamReadError> {
+    tokio::time::timeout(timeout, async move {
+        let mut bytes = Vec::new();
+        let mut reserved_capacity = 0usize;
+        while let Some(chunk) = upstream_response.chunk().await.map_err(|error| {
+            if error.is_timeout() {
+                UpstreamReadError::Timeout
+            } else {
+                UpstreamReadError::Transport
+            }
+        })? {
+            if chunk.len() > MAX_MCP_RESPONSE_BYTES.saturating_sub(bytes.len()) {
+                return Err(UpstreamReadError::Transport);
+            }
+            let next_len = bytes.len() + chunk.len();
+            reserve_buffer_capacity(
+                &mut bytes,
+                next_len,
+                MAX_MCP_RESPONSE_BYTES,
+                reservation,
+                &mut reserved_capacity,
+            )
+            .map_err(|_| UpstreamReadError::Capacity)?;
+            bytes.extend_from_slice(&chunk);
+
+            if let Some(prefix_len) = complete_sse_prefix_len(&bytes)
+                && let Some(prefix) = bytes.get(..prefix_len)
+            {
+                let (filtered, saw_response) = filter_discover_sse_body(prefix, method, server);
+                if saw_response {
+                    return Ok(filtered);
+                }
+            }
+        }
+        Ok(filter_discover_sse_body(&bytes, method, server).0)
+    })
+    .await
+    .map_err(|_| UpstreamReadError::Timeout)?
 }
 
 #[expect(

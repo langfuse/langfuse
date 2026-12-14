@@ -148,13 +148,14 @@ pub(super) fn apply_sse_headers(headers: &mut axum::http::HeaderMap) {
 
 /// Filters a buffered `server/discover` SSE payload to strip disabled server
 /// capabilities while normalizing WHATWG SSE line endings and leading UTF-8 BOM.
+/// Returns `(filtered_bytes, saw_jsonrpc_response)`.
 pub(super) fn filter_discover_sse_body(
     body: &[u8],
     method: &str,
     server: &McpServerTarget,
-) -> Vec<u8> {
+) -> (Vec<u8>, bool) {
     let Ok(raw_text) = std::str::from_utf8(body) else {
-        return unparseable_sse_error_frame();
+        return (unparseable_sse_error_frame(), true);
     };
     let normalized = raw_text
         .strip_prefix('\u{feff}')
@@ -163,13 +164,37 @@ pub(super) fn filter_discover_sse_body(
         .replace('\r', "\n");
 
     let mut out = Vec::with_capacity(normalized.len());
+    let mut saw_response = false;
     for frame in normalized.split("\n\n") {
         if frame.is_empty() {
             continue;
         }
-        out.extend_from_slice(&filter_sse_frame(frame, method, server));
+        let (rendered, frame_has_response) = filter_sse_frame(frame, method, server);
+        out.extend_from_slice(&rendered);
+        if frame_has_response {
+            saw_response = true;
+        }
     }
-    out
+    (out, saw_response)
+}
+
+/// Returns the byte offset immediately after the last complete SSE event
+/// delimiter (`\n\n`, `\r\n\r\n`, or `\r\r`), or `None` if no complete frame
+/// has arrived yet.
+pub(super) fn complete_sse_prefix_len(bytes: &[u8]) -> Option<usize> {
+    let lf = bytes
+        .windows(2)
+        .rposition(|window| window == b"\n\n")
+        .map(|pos| pos + 2);
+    let cr = bytes
+        .windows(2)
+        .rposition(|window| window == b"\r\r")
+        .map(|pos| pos + 2);
+    let crlf = bytes
+        .windows(4)
+        .rposition(|window| window == b"\r\n\r\n")
+        .map(|pos| pos + 4);
+    [lf, cr, crlf].into_iter().flatten().max()
 }
 
 fn unparseable_sse_error_frame() -> Vec<u8> {
@@ -178,7 +203,7 @@ fn unparseable_sse_error_frame() -> Vec<u8> {
     format!("event: message\ndata: {payload}\n\n").into_bytes()
 }
 
-fn filter_sse_frame(frame: &str, method: &str, server: &McpServerTarget) -> Vec<u8> {
+fn filter_sse_frame(frame: &str, method: &str, server: &McpServerTarget) -> (Vec<u8>, bool) {
     let mut non_data_lines = Vec::new();
     let mut data_lines = Vec::new();
     for line in frame.split('\n') {
@@ -198,21 +223,23 @@ fn filter_sse_frame(frame: &str, method: &str, server: &McpServerTarget) -> Vec<
         }
     }
     if data_lines.is_empty() {
-        return render_sse_lines(&non_data_lines, None);
+        return (render_sse_lines(&non_data_lines, None), false);
     }
     let payload = data_lines.join("\n");
     if payload.trim().is_empty() {
-        return render_sse_lines(&non_data_lines, Some(""));
+        return (render_sse_lines(&non_data_lines, Some("")), false);
     }
     let Ok(mut json_value) = serde_json::from_str::<Value>(&payload) else {
-        return unparseable_sse_error_frame();
+        return (unparseable_sse_error_frame(), true);
     };
+    let is_response = json_value.get("result").is_some() || json_value.get("error").is_some();
 
-    if filter_upstream_json_response(&mut json_value, method, server) {
+    let rendered = if filter_upstream_json_response(&mut json_value, method, server) {
         render_sse_lines(&non_data_lines, Some(&json_value.to_string()))
     } else {
         render_sse_lines(&non_data_lines, Some(&payload))
-    }
+    };
+    (rendered, is_response)
 }
 
 fn render_sse_lines(non_data_lines: &[&str], data: Option<&str>) -> Vec<u8> {
