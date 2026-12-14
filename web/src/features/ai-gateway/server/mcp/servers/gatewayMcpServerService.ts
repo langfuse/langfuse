@@ -11,10 +11,12 @@ import {
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
 
+import { env } from "@/src/env.mjs";
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -24,6 +26,7 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
+import { getProductBaseUrl } from "@/src/utils/base-url";
 import {
   type GatewayMcpServerRecord,
   GatewayMcpServerRepository,
@@ -45,16 +48,52 @@ export class GatewayMcpServerService {
     this.configService = new GatewayConfigService(prisma);
   }
 
+  private getGatewayBaseUrl(): string {
+    return getGatewayBaseUrl(
+      getProductBaseUrl(),
+      env.LANGFUSE_AI_GATEWAY_PUBLIC_URL,
+    );
+  }
+
   async list(params: {
     organizationId: string;
     searchQuery?: string;
     page: number;
     limit: number;
-  }): Promise<{ servers: GatewayMcpServerRow[]; totalCount: number }> {
-    const { servers, totalCount } = await this.repo.list(params);
+  }): Promise<{
+    servers: GatewayMcpServerRow[];
+    totalCount: number;
+    organizationCount: number;
+    gatewayBaseUrl: string;
+  }> {
+    const [{ servers, totalCount }, organizationCount] = await Promise.all([
+      this.repo.list(params),
+      params.searchQuery
+        ? this.repo.countByOrganization(params.organizationId)
+        : Promise.resolve(null),
+    ]);
     return {
       servers: servers.map(toRow),
       totalCount,
+      organizationCount: organizationCount ?? totalCount,
+      gatewayBaseUrl: this.getGatewayBaseUrl(),
+    };
+  }
+
+  async getById(params: { organizationId: string; id: string }): Promise<{
+    server: GatewayMcpServerRow;
+    gatewayBaseUrl: string;
+  }> {
+    const existing = await this.repo.findById({
+      organizationId: params.organizationId,
+      id: params.id,
+    });
+    if (!existing) {
+      throw new LangfuseNotFoundError("MCP server not found");
+    }
+    return {
+      server: toRow(existing),
+      gatewayBaseUrl: this.getGatewayBaseUrl(),
     };
   }
 
