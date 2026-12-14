@@ -785,6 +785,7 @@ export default function ObservationsEventsTable({
     // "Total ≈ X" rides the facet scan (uniq(span_id) over facetRefiningFilter); skip for embedded/preview tables.
     includeApproxCount: !limitRows,
     lazy: true,
+    silence422: true,
   });
 
   // Partial scope (over-counts) when the server dropped filters (input/output/comment) or a full-text search is active.
@@ -810,6 +811,9 @@ export default function ObservationsEventsTable({
     {
       loading: isFilterOptionsPending,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       // v4 fast-mode surface — drives `isV4` on filters:* analytics (LFE-10781).
       isV4: true,
     },

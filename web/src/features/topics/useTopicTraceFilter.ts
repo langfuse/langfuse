@@ -111,6 +111,7 @@ function useTopicTraceSuggestions({
     lazy: !allColumns,
     columns: allColumns ? OPTION_COLUMNS : undefined,
     enabled,
+    silence422: !allColumns,
   });
   const { filterOptions, isFilterOptionsPending, requestColumns, retryColumn } =
     options;

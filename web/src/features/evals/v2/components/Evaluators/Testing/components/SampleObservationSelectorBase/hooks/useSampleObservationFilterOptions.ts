@@ -82,6 +82,7 @@ export function useSampleObservationFilterOptions({
     lazy: filterMode === "query",
     columns:
       filterMode === "builder" ? BUILDER_FILTER_OPTION_COLUMNS : undefined,
+    silence422: filterMode === "query",
   });
   const { filterOptions, isFilterOptionsPending } = options;
   const searchRegistry = useMemo(

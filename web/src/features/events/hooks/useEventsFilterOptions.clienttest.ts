@@ -340,16 +340,27 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       refetch: userIdRefetch,
     };
 
-    const { result, rerender } = renderHook(() =>
-      useEventsFilterOptions({
-        projectId: "p",
-        startTimeFilter: [START_TIME],
-        refiningFilter: [],
-        lazy: true,
-      }),
+    const { result, rerender } = renderHook(
+      ({ silence422 }: { silence422?: boolean }) =>
+        useEventsFilterOptions({
+          projectId: "p",
+          startTimeFilter: [START_TIME],
+          refiningFilter: [],
+          lazy: true,
+          silence422,
+        }),
+      { initialProps: { silence422: false } },
     );
 
     act(() => result.current.requestColumns(["userId"]));
+
+    expect(mocks.bulkOptions.at(-1)?.meta).toMatchObject({
+      tableDataScope: expect.objectContaining({ projectId: "p" }),
+    });
+    expect(mocks.bulkOptions.at(-1)?.meta?.silentHttpCodes).toBeUndefined();
+    expect(mocks.perColumnOptions.at(-1)?.meta).toBeUndefined();
+
+    rerender({ silence422: true });
 
     expect(mocks.bulkOptions.at(-1)?.meta).toMatchObject({
       tableDataScope: expect.objectContaining({ projectId: "p" }),
@@ -370,7 +381,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       refetch: userIdRefetch,
     };
     act(() => result.current.retryColumn("userId"));
-    rerender();
+    rerender({ silence422: true });
     expect(userIdRefetch).toHaveBeenCalledTimes(1);
     expect(bulkRefetch).not.toHaveBeenCalled();
     expect(result.current.retryingColumns.has("userId")).toBe(true);
@@ -388,7 +399,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       refetch: bulkRefetch,
     };
     act(() => result.current.retryColumn("level"));
-    rerender();
+    rerender({ silence422: true });
     expect(bulkRefetch).toHaveBeenCalledTimes(1);
     expect(result.current.retryingColumns.has("level")).toBe(true);
 

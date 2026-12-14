@@ -189,6 +189,16 @@ function ScoreTraceTags({
   );
 }
 
+const SCORES_FILTER_OPTION_COLUMNS: ReadonlySet<string> = new Set([
+  "name",
+  "booleanValue",
+  "stringValue",
+  "traceName",
+  "userId",
+  "tags",
+]);
+const EMPTY_COLUMN_SET: ReadonlySet<string> = new Set();
+
 export default function ScoresTable({
   projectId,
   userId,
@@ -450,6 +460,31 @@ export default function ScoresTable({
     ? filterOptionsV4
     : filterOptionsV3;
 
+  const [isRetryingFilterOptions, setIsRetryingFilterOptions] = useState(false);
+  const filterOptionsRefetch = filterOptions.refetch;
+  const retryFilterOptions = useCallback(
+    (column: string) => {
+      if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
+      setIsRetryingFilterOptions(true);
+      try {
+        Promise.resolve(filterOptionsRefetch()).finally(() => {
+          setIsRetryingFilterOptions(false);
+        });
+      } catch {
+        setIsRetryingFilterOptions(false);
+      }
+    },
+    [filterOptionsRefetch],
+  );
+  const filterOptionErroredColumns =
+    filterOptions.isError && !filterOptions.data
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
+  const filterOptionRetryingColumns =
+    isRetryingFilterOptions && !filterOptions.data
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
+
   const newFilterOptions = React.useMemo(
     () => ({
       name:
@@ -494,6 +529,9 @@ export default function ScoresTable({
       onExplicitFilterStateChange,
       isV4,
       loading: isSidebarFilterLoading,
+      erroredColumns: filterOptionErroredColumns,
+      retryingColumns: filterOptionRetryingColumns,
+      onRetryColumn: retryFilterOptions,
       implicitDefaultConfig: showAllEnvironments
         ? undefined
         : DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -521,7 +559,10 @@ export default function ScoresTable({
     };
   }, [
     disableUrlPersistence,
+    filterOptionErroredColumns,
+    filterOptionRetryingColumns,
     onExplicitFilterStateChange,
+    retryFilterOptions,
     isV4,
     isSidebarFilterLoading,
     peekContext,
@@ -1182,6 +1223,9 @@ export default function ScoresTable({
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
+      erroredColumns={filterOptionErroredColumns}
+      retryingColumns={filterOptionRetryingColumns}
+      onRetryColumn={retryFilterOptions}
       inset={insetToolbar}
     />
   );

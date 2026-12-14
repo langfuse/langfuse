@@ -54,6 +54,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -529,6 +530,9 @@ export function DataTableControls({
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
           conditionCount={filter.conditionCount}
+          hasLoadError={filter.hasLoadError}
+          isRetrying={filter.isRetrying}
+          onRetry={filter.onRetry}
         />
       );
     }
@@ -1242,6 +1246,9 @@ interface CategoricalFacetProps extends BaseFacetProps {
   getOptionTitle?: (value: string, displayLabel: string) => string;
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
   textFilters?: TextFilterEntry[];
   onTextFilterAdd?: (
     operator: "contains" | "does not contain",
@@ -1454,6 +1461,9 @@ export function CategoricalFacet({
   textFilters,
   onTextFilterAdd,
   onTextFilterRemove,
+  hasLoadError,
+  isRetrying,
+  onRetry,
 }: CategoricalFacetProps) {
   const capture = usePostHogClientCapture();
   const { tableName } = useContext(ControlsContext) ?? {};
@@ -1520,22 +1530,39 @@ export function CategoricalFacet({
 
           {/* SELECT MODE: checkboxes with optional counts */}
           {filterMode === "select" && (
-            <CategoricalFilterSelect
-              tableName={tableName}
-              filterKey={filterKey}
-              loading={loading}
-              options={options}
-              counts={counts}
-              displayByValue={displayByValue}
-              value={value}
-              onChange={onChange}
-              onOnlyChange={onOnlyChange}
-              renderIcon={renderIcon}
-              renderOptionSuffix={renderOptionSuffix}
-              getOptionTitle={getOptionTitle}
-              operator={operator}
-              onOperatorChange={onOperatorChange}
-            />
+            <>
+              {hasLoadError ? (
+                <div className="px-2 py-1">
+                  {onRetry ? (
+                    <InlineErrorState
+                      message="Couldn't load values"
+                      onRetry={onRetry}
+                      isRetrying={isRetrying}
+                    />
+                  ) : (
+                    <InlineErrorState message="Couldn't load values" />
+                  )}
+                </div>
+              ) : null}
+              {!(hasLoadError && options.length === 0) ? (
+                <CategoricalFilterSelect
+                  tableName={tableName}
+                  filterKey={filterKey}
+                  loading={loading}
+                  options={options}
+                  counts={counts}
+                  displayByValue={displayByValue}
+                  value={value}
+                  onChange={onChange}
+                  onOnlyChange={onOnlyChange}
+                  renderIcon={renderIcon}
+                  renderOptionSuffix={renderOptionSuffix}
+                  getOptionTitle={getOptionTitle}
+                  operator={operator}
+                  onOperatorChange={onOperatorChange}
+                />
+              ) : null}
+            </>
           )}
 
           {/* TEXT MODE: Contains/Does Not Contain filters */}

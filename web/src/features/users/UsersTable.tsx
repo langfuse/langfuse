@@ -247,6 +247,7 @@ export function UsersTable({
     refiningFilter: filterCore.filterState,
     lazy: true,
     enabled: isV4,
+    silence422: true,
   });
 
   const isSidebarFilterLoading = isV4
@@ -261,6 +262,9 @@ export function UsersTable({
     {
       loading: isSidebarFilterLoading,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       isV4,
     },
   );

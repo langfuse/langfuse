@@ -108,9 +108,6 @@ const FILTER_OPTION_QUERY_OPTIONS = {
   refetchOnReconnect: false,
   staleTime: Infinity,
   placeholderData: <T>(prev: T) => prev,
-  meta: {
-    silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
-  },
 } as const;
 
 type LazyFilterOptionResult = {
@@ -159,6 +156,11 @@ type UseEventsFilterOptionsParams = {
    * if that flag were passed through unchanged.
    */
   enabled?: boolean;
+  /**
+   * Silence global error toasts for HTTP 422 query-resource-limit responses.
+   * Enable only when the caller renders `erroredColumns` / `retryColumn` inline.
+   */
+  silence422?: boolean;
 };
 
 export function useEventsFilterOptions({
@@ -170,6 +172,7 @@ export function useEventsFilterOptions({
   columns,
   lazy = false,
   enabled = true,
+  silence422 = false,
 }: UseEventsFilterOptionsParams) {
   // User-authored start-time conditions (search-bar `startTime:>…`) merge into
   // the authoritative startTimeFilter channel — the server ignores them in
@@ -277,10 +280,12 @@ export function useEventsFilterOptions({
       enabled,
       trpc: { context: { skipBatch: true } },
       ...FILTER_OPTION_QUERY_OPTIONS,
-      meta: {
-        ...countPlaceholderOptions.meta,
-        silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
-      },
+      meta: silence422
+        ? {
+            ...countPlaceholderOptions.meta,
+            silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
+          }
+        : countPlaceholderOptions.meta,
       // Facets remain visible across scopes; counts also require matching scope.
       placeholderData: (previousData, previousQuery) =>
         countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
@@ -347,7 +352,13 @@ export function useEventsFilterOptions({
       perColumnPlan.map(({ column, filter }) =>
         t.events.filterOptions(
           { ...baseInput, filter, columns: [column] },
-          { enabled, ...FILTER_OPTION_QUERY_OPTIONS },
+          {
+            enabled,
+            ...FILTER_OPTION_QUERY_OPTIONS,
+            ...(silence422
+              ? { meta: { silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES } }
+              : {}),
+          },
         ),
       ),
     { combine: combineLazy },
