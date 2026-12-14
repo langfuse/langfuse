@@ -55,10 +55,6 @@ pub(crate) struct McpAuthHeader {
 }
 
 impl McpAuthHeader {
-    pub(crate) fn is_valid(&self) -> bool {
-        self.to_header_pair().is_some()
-    }
-
     pub(crate) fn to_header_pair(&self) -> Option<(HeaderName, HeaderValue)> {
         let name = HeaderName::from_bytes(self.name.as_bytes()).ok()?;
         let secret = self.value.expose_secret();
@@ -174,30 +170,6 @@ fn valid_mcp_server_url(raw_url: &str) -> bool {
     })
 }
 
-fn valid_server_credentials(server: &McpServerTarget) -> bool {
-    if server
-        .setup_url
-        .as_deref()
-        .is_some_and(|url| !valid_mcp_server_url(url))
-    {
-        return false;
-    }
-    match server.auth_type {
-        McpAuthType::None => {
-            server.credential_status == McpCredentialStatus::Ready && server.auth_header.is_none()
-        }
-        McpAuthType::ApiKeyShared | McpAuthType::ApiKeyUser => match server.credential_status {
-            McpCredentialStatus::Ready => server
-                .auth_header
-                .as_ref()
-                .is_some_and(McpAuthHeader::is_valid),
-            McpCredentialStatus::MissingUserCredential
-            | McpCredentialStatus::MissingUserIdentity
-            | McpCredentialStatus::MissingSharedCredential => server.auth_header.is_none(),
-        },
-    }
-}
-
 pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, ResolutionError> {
     let wire: WireMcpResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
@@ -205,7 +177,6 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         || wire.server.id.trim().is_empty()
         || wire.server.name.trim().is_empty()
         || !valid_mcp_server_url(&wire.server.url)
-        || !valid_server_credentials(&wire.server)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),

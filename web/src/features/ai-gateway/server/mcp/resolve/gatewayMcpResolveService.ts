@@ -112,26 +112,39 @@ export class GatewayMcpResolveService {
       );
     }
 
-    // Overlap only the Redis cache lookup with rate limiting so a rate-limited
-    // caller never falls through to Postgres.
+    // Overlap both Redis cache lookups with rate limiting so a rate-limited
+    // caller never falls through to Postgres and warm API_KEY_USER resolves save a serial RTT.
     const cachedServerPromise = this.cache.getMcpServer({
       organizationId: context.organizationId,
       name: params.serverName,
     });
     cachedServerPromise.catch(() => {});
 
+    const cachedUserCredPromise = context.userId
+      ? this.cache.getMcpUserCredential({
+          organizationId: context.organizationId,
+          serverName: params.serverName,
+          userId: context.userId,
+        })
+      : Promise.resolve({ hit: false } as const);
+    cachedUserCredPromise.catch(() => {});
+
     await enforceGatewayRateLimits({
       context,
       requestBytes: params.requestBytes,
     });
 
-    const cachedServer = await cachedServerPromise;
-    const server = await this.resolveServer({
+    const [cachedServer, cachedUserCred] = await Promise.all([
+      cachedServerPromise,
+      cachedUserCredPromise,
+    ]);
+    const resolvedServer = await this.resolveServer({
       organizationId: context.organizationId,
       serverName: params.serverName,
+      userId: context.userId,
       cached: cachedServer,
     });
-    if (!server) {
+    if (!resolvedServer) {
       throw new GatewayControlPlaneError(
         `MCP server '${params.serverName}' not found`,
         404,
@@ -145,8 +158,12 @@ export class GatewayMcpResolveService {
     const credential = await this.resolveCredential({
       organizationId: context.organizationId,
       userId: context.userId,
-      server,
+      server: resolvedServer.server,
+      loadedUserCredential: resolvedServer.userCredential,
+      cachedUserCredential: cachedUserCred,
     });
+
+    const { server } = resolvedServer;
 
     return {
       version: 1,
@@ -178,17 +195,22 @@ export class GatewayMcpResolveService {
   private async resolveServer(params: {
     organizationId: string;
     serverName: string;
+    userId: string | null;
     cached: Awaited<ReturnType<GatewayResolveCache["getMcpServer"]>>;
-  }): Promise<CachedMcpServer | null> {
+  }): Promise<{
+    server: CachedMcpServer;
+    userCredential?: string | null;
+  } | null> {
     if (params.cached.hit) {
-      return params.cached.server;
+      return params.cached.server ? { server: params.cached.server } : null;
     }
 
-    const server = await this.repo.findByNameWithCredentials({
+    const loaded = await this.repo.findByNameWithCredentials({
       organizationId: params.organizationId,
       name: params.serverName,
+      userId: params.userId ?? undefined,
     });
-    if (!server) {
+    if (!loaded) {
       await this.cache.setMcpServer({
         organizationId: params.organizationId,
         name: params.serverName,
@@ -198,28 +220,56 @@ export class GatewayMcpResolveService {
     }
 
     const cacheEntry: CachedMcpServer = {
-      id: server.id,
-      name: server.name,
-      url: server.url,
-      authType: server.authType,
-      authHeaderName: server.authHeaderName,
-      authHeaderPrefix: server.authHeaderPrefix,
-      encryptedCredential: server.encryptedCredential,
-      disabledCapabilities: server.disabledCapabilities,
+      id: loaded.id,
+      name: loaded.name,
+      url: loaded.url,
+      authType: loaded.authType,
+      authHeaderName: loaded.authHeaderName,
+      authHeaderPrefix: loaded.authHeaderPrefix,
+      encryptedCredential: loaded.encryptedCredential,
+      disabledCapabilities: loaded.disabledCapabilities,
+      updatedAt: loaded.updatedAt.getTime(),
     };
-    await this.cache.setMcpServer({
-      organizationId: params.organizationId,
-      name: server.name,
-      server: cacheEntry,
-    });
+    const cacheWrites: Promise<unknown>[] = [
+      this.cache.setMcpServer({
+        organizationId: params.organizationId,
+        name: loaded.name,
+        server: cacheEntry,
+      }),
+    ];
+    if (loaded.authType === "API_KEY_USER" && params.userId) {
+      cacheWrites.push(
+        this.cache.setMcpUserCredential({
+          organizationId: params.organizationId,
+          serverName: loaded.name,
+          userId: params.userId,
+          entry: {
+            serverId: loaded.id,
+            serverUpdatedAt: cacheEntry.updatedAt,
+            encryptedCredential: loaded.userEncryptedCredential ?? null,
+          },
+        }),
+      );
+    }
+    await Promise.all(cacheWrites);
 
-    return cacheEntry;
+    return {
+      server: cacheEntry,
+      userCredential:
+        params.userId !== null
+          ? (loaded.userEncryptedCredential ?? null)
+          : undefined,
+    };
   }
 
   private async resolveCredential(params: {
     organizationId: string;
     userId: string | null;
     server: CachedMcpServer;
+    loadedUserCredential?: string | null;
+    cachedUserCredential: Awaited<
+      ReturnType<GatewayResolveCache["getMcpUserCredential"]>
+    >;
   }): Promise<ResolvedMcpCredential> {
     const { organizationId, userId, server } = params;
 
@@ -273,9 +323,10 @@ export class GatewayMcpResolveService {
         }
         const encryptedCredential = await this.resolveUserEncryptedCredential({
           organizationId,
-          serverId: server.id,
-          urlOrigin: new URL(server.url).origin,
+          server,
           userId,
+          loadedUserCredential: params.loadedUserCredential,
+          cached: params.cachedUserCredential,
         });
         const authHeader = this.credentialService.decryptHeader({
           encryptedCredential,
@@ -306,23 +357,36 @@ export class GatewayMcpResolveService {
 
   private async resolveUserEncryptedCredential(params: {
     organizationId: string;
-    serverId: string;
-    urlOrigin: string;
+    server: CachedMcpServer;
     userId: string;
+    loadedUserCredential?: string | null;
+    cached: Awaited<ReturnType<GatewayResolveCache["getMcpUserCredential"]>>;
   }): Promise<string | null> {
-    const cached = await this.cache.getMcpUserCredential(params);
-    if (cached.hit) {
-      return cached.encryptedCredential;
+    if (params.loadedUserCredential !== undefined) {
+      return params.loadedUserCredential;
+    }
+    if (
+      params.cached.hit &&
+      params.cached.entry.serverId === params.server.id &&
+      params.cached.entry.serverUpdatedAt === params.server.updatedAt
+    ) {
+      return params.cached.entry.encryptedCredential;
     }
 
     const encryptedCredential = await this.repo.findUserEncryptedCredential({
       organizationId: params.organizationId,
-      serverId: params.serverId,
+      serverId: params.server.id,
       userId: params.userId,
     });
     await this.cache.setMcpUserCredential({
-      ...params,
-      encryptedCredential,
+      organizationId: params.organizationId,
+      serverName: params.server.name,
+      userId: params.userId,
+      entry: {
+        serverId: params.server.id,
+        serverUpdatedAt: params.server.updatedAt,
+        encryptedCredential,
+      },
     });
     return encryptedCredential;
   }

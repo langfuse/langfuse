@@ -155,9 +155,6 @@ function ApiKeyAuthFields({
   requiresSharedApiKey: boolean;
   hasExistingSharedApiKey: boolean;
 }) {
-  const [headerFormatOverride, setHeaderFormatOverride] = useState<
-    "bearer" | "custom" | null
-  >(null);
   const headerName = form.watch("authHeaderName");
   const headerPrefix = form.watch("authHeaderPrefix");
 
@@ -165,8 +162,7 @@ function ApiKeyAuthFields({
     headerName.trim().toLowerCase() ===
       GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME.toLowerCase() &&
     headerPrefix.trim() === GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX;
-  const headerFormat =
-    headerFormatOverride ?? (isBearerConfig ? "bearer" : "custom");
+  const headerFormat = isBearerConfig ? "bearer" : "custom";
   const previewName = headerName.trim() || GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME;
   const previewPrefix = headerPrefix.trim();
   const headerPreview = previewPrefix
@@ -185,7 +181,6 @@ function ApiKeyAuthFields({
 
   const handleHeaderFormatChange = (value: string) => {
     const nextFormat = value === "custom" ? "custom" : "bearer";
-    setHeaderFormatOverride(nextFormat);
     if (nextFormat === "bearer") {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
         shouldDirty: true,

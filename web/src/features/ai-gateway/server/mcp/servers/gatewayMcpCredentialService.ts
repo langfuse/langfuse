@@ -93,8 +93,7 @@ export class GatewayMcpCredentialService {
     await Promise.all([
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
-        server.id,
-        new URL(server.url).origin,
+        server.name,
         [userId],
       ),
       invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
@@ -140,8 +139,7 @@ export class GatewayMcpCredentialService {
     await Promise.all([
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
-        server.id,
-        new URL(server.url).origin,
+        server.name,
         [userId],
       ),
       invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
@@ -235,8 +233,7 @@ export class GatewayMcpCredentialService {
     await Promise.all([
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
-        server.id,
-        new URL(server.url).origin,
+        server.name,
         uniqueUserIds,
       ),
       ...uniqueUserIds.map((userId) =>

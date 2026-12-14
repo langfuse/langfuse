@@ -19,10 +19,7 @@ import {
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
-import {
-  invalidateGatewayMcpServerCache,
-  invalidateGatewayMcpUserCredentialCache,
-} from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderNameSchema,
   GatewayMcpAuthHeaderPrefixSchema,
@@ -316,9 +313,8 @@ export class GatewayMcpServerService {
     });
 
     let updated: GatewayMcpServerRecord;
-    let clearedUserIds: string[];
     try {
-      const result = await this.repo.update({
+      updated = await this.repo.update({
         organizationId: params.organizationId,
         id: params.id,
         name: normalizedName,
@@ -330,8 +326,6 @@ export class GatewayMcpServerService {
         disabledCapabilities,
         clearUserCredentials: authConfig.clearUserCredentials,
       });
-      updated = result.server;
-      clearedUserIds = result.clearedUserIds;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
@@ -339,29 +333,12 @@ export class GatewayMcpServerService {
       throw error;
     }
 
-    // Invalidate per-user credential entries before the server entry so a
-    // concurrent resolve can never pair a cached credential with the updated URL.
-    if (clearedUserIds.length > 0) {
-      await invalidateGatewayMcpUserCredentialCache(
-        params.organizationId,
-        updated.id,
-        new URL(existing.url).origin,
-        clearedUserIds,
-      );
-    }
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
       updated.name,
     ]);
     if (existing.url !== updated.url || authConfig.authChanged) {
       await invalidateGatewayMcpToolsCache(params.organizationId, updated.id);
-      await Promise.all(
-        clearedUserIds.map((userId) =>
-          invalidateGatewayMcpToolsCache(params.organizationId, updated.id, {
-            userId,
-          }),
-        ),
-      );
     }
     await auditLog({
       session: params.session,
@@ -402,30 +379,15 @@ export class GatewayMcpServerService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
 
-    const { clearedUserIds } = await this.repo.delete({
+    await this.repo.delete({
       organizationId: params.organizationId,
       id: params.id,
     });
 
-    if (clearedUserIds.length > 0) {
-      await invalidateGatewayMcpUserCredentialCache(
-        params.organizationId,
-        existing.id,
-        new URL(existing.url).origin,
-        clearedUserIds,
-      );
-    }
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
     ]);
     await invalidateGatewayMcpToolsCache(params.organizationId, existing.id);
-    await Promise.all(
-      clearedUserIds.map((userId) =>
-        invalidateGatewayMcpToolsCache(params.organizationId, existing.id, {
-          userId,
-        }),
-      ),
-    );
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
