@@ -160,7 +160,7 @@ export function InAppAgentToolCallCard({
                   disabled={isDisabled || isDecisionSubmitting}
                   aria-busy={activeDecision === "conversation"}
                   onClick={() => {
-                    decide("conversation", alwaysAllowHandler).catch(
+                    decide("conversation", onAlwaysAllowToolCall).catch(
                       () => undefined,
                     );
                   }}

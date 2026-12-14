@@ -165,7 +165,7 @@ When working in the sandbox, assume this layout:
 const SANDBOX_WORKSPACE_RESET_INSTRUCTION = `<sandbox_workspace_reset>
 The sandbox session from earlier turns has expired and been replaced.
 - Files created earlier with write, edit, or bash are gone, along with installed packages and process state.
-- Persisted tool-output files explicitly named in tool results remain available.
+- Persisted tool-output files explicitly named in tool results remain available, except /workspace/batch files from langfuse_batch: run the batch again if you need them.
 - Do not assume any other path exists; read it first and recreate it if needed.
 </sandbox_workspace_reset>`;
 

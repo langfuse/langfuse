@@ -9,23 +9,20 @@ import {
   type InAppAgentBatchResult,
   type InAppAgentBatchStepResult,
 } from "@langfuse/shared/in-app-agent";
-import { cn } from "@/src/utils/tailwind";
+import { type ComponentProps } from "react";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { InAppAgentToolPayload } from "./InAppAgentToolPayload";
 import { InAppAgentToolResultPayload } from "./InAppAgentToolResultPayload";
 import type { InAppAgentToolCallContent } from "./utils/utils";
 
-const STEP_STATUS_LABEL: Record<InAppAgentBatchStepResult["status"], string> = {
-  ok: "Done",
-  error: "Failed",
-  skipped: "Skipped",
-  timeout: "Timed out",
-};
-
-const STEP_STATUS_CLASS: Record<InAppAgentBatchStepResult["status"], string> = {
-  ok: "text-green-700 dark:text-green-400",
-  error: "text-destructive",
-  skipped: "text-muted-foreground",
-  timeout: "text-amber-700 dark:text-amber-400",
+const STEP_STATUS_BADGE: Record<
+  InAppAgentBatchStepResult["status"],
+  Pick<ComponentProps<typeof Badge>, "text" | "color">
+> = {
+  ok: { text: "Done", color: "success" },
+  error: { text: "Failed", color: "error" },
+  skipped: { text: "Skipped", color: "filled" },
+  timeout: { text: "Timed out", color: "warning" },
 };
 
 export function parseInAppAgentBatchArgs(
@@ -47,8 +44,10 @@ export function InAppAgentBatchToolCallDetails({
       : undefined;
   const stepResults = new Map(result?.steps.map((step) => [step.id, step]));
 
+  // Step ids, errors and previews can carry project data: keep them out of
+  // session replay.
   return (
-    <div className="flex flex-col gap-2">
+    <div className="ph-no-capture flex flex-col gap-2">
       <ol className="border-border bg-muted divide-border divide-y overflow-hidden rounded-md border text-xs">
         {args.steps.map((step, index) => (
           <BatchStepRow
@@ -100,8 +99,11 @@ function BatchStepRow({
           <span className="text-muted-foreground w-4 shrink-0 text-right tabular-nums">
             {index + 1}
           </span>
-          <span className="min-w-0 flex-1 truncate">
-            <span className="font-medium">{toolName}</span>
+          <span
+            className="min-w-0 flex-1 truncate"
+            title={[toolName, id, ...details].join(" · ")}
+          >
+            <span className="font-bold">{toolName}</span>
             <span className="text-muted-foreground"> · {id}</span>
             {details.length > 0 ? (
               <span className="text-muted-foreground">
@@ -159,9 +161,7 @@ function StepOutcome({ result }: { result: InAppAgentBatchStepResult }) {
           {facts.join(" · ")}
         </span>
       ) : null}
-      <span className={cn("font-medium", STEP_STATUS_CLASS[result.status])}>
-        {STEP_STATUS_LABEL[result.status]}
-      </span>
+      <Badge size="sm" {...STEP_STATUS_BADGE[result.status]} />
     </span>
   );
 }

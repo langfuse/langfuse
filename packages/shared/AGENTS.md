@@ -207,8 +207,12 @@
   run requests/status/errors, approval events, constants, message helpers,
   interrupt parsing, and the questionnaire tool contract (`questionnaire.ts`:
   args, positional answers carried on `approvalDecision` requests, result, and
-  the shared resolver web and worker both validate with). Never re-export
-  server code here.
+  the shared resolver web and worker both validate with), and the batch tool
+  contract (`batch.ts`: step args with `$ref` references, limits, and the
+  result the drawer renders). Never re-export server code here.
+- `mcpPolicy` also decides what a human approval unlocks:
+  `getInAppAgentApprovedMcpToolNames` expands an approved `langfuse_batch` call
+  into every step tool for that continuation's MCP run override.
 - In-app-agent server contracts use explicit subpaths only:
   `persistence`, `runLifecycle`, `tunables`, `eventCompaction`, `mcpPolicy`,
   `toolResults`, `toolErrors`, `systemPrompt`, and `modelProvider`. These are

@@ -49,6 +49,8 @@ type ExecutableTool = {
 
 class BatchStepError extends Error {}
 class BatchTimeoutError extends Error {}
+/** The run was cancelled; rethrown so the run unwinds instead of continuing. */
+class BatchCancelledError extends Error {}
 
 type BatchStepValue = {
   value: unknown;
@@ -67,31 +69,26 @@ export function createBatchTool(params: {
     id: IN_APP_AGENT_BATCH_TOOL_NAME,
     description: BATCH_TOOL_DESCRIPTION,
     inputSchema: InAppAgentBatchArgsSchema,
-    // A batch that cannot run (invalid args, or a step tool this user cannot
-    // call) skips the approval pause and fails right away, so the user is
-    // never asked to approve something that would not run.
+    // A batch that cannot run skips the approval pause and fails before any
+    // step runs, so the user is never asked to approve something doomed.
     requireApproval: (input) => {
       const parsed = InAppAgentBatchArgsSchema.safeParse(input);
-      if (!parsed.success) {
-        return false;
-      }
-
-      const registryToolNames = parsed.data.steps.map((step) =>
-        getInAppAgentRegistryToolName(`langfuse_${toBareToolName(step.tool)}`),
-      );
       if (
-        registryToolNames.some(
-          (toolName) =>
-            toolName === undefined || !params.tools[`langfuse_${toolName}`],
-        )
+        !parsed.success ||
+        parsed.data.steps.some((step) => getStepProblem(step, params.tools))
       ) {
         return false;
       }
 
-      return registryToolNames.some(
-        (toolName) =>
-          toolName !== undefined && !params.policy.autoApproved.has(toolName),
-      );
+      return parsed.data.steps.some((step) => {
+        const registryToolName = getInAppAgentRegistryToolName(
+          `langfuse_${toBareToolName(step.tool)}`,
+        );
+        return (
+          registryToolName !== undefined &&
+          !params.policy.autoApproved.has(registryToolName)
+        );
+      });
     },
     execute: async (input, context) =>
       runBatch({
@@ -101,6 +98,34 @@ export function createBatchTool(params: {
         sandbox: params.sandbox,
       }),
   });
+}
+
+/** Why a step can never run, checked for every step before any of them runs. */
+function getStepProblem(
+  step: InAppAgentBatchStep,
+  tools: Record<string, unknown>,
+): string | undefined {
+  const bareToolName = toBareToolName(step.tool);
+  const registryToolName = getInAppAgentRegistryToolName(
+    `langfuse_${bareToolName}`,
+  );
+
+  if (
+    !registryToolName ||
+    IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES.has(registryToolName) ||
+    !hasCallableExecute(tools[`langfuse_${bareToolName}`])
+  ) {
+    return `Tool "${bareToolName}" is not available in a batch.`;
+  }
+
+  if (
+    step.paginate &&
+    !IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES.has(registryToolName)
+  ) {
+    return `"${bareToolName}" does not support paginate. Remove paginate or use a cursor-paginated list tool.`;
+  }
+
+  return undefined;
 }
 
 const STOP_NOTES = {
@@ -116,14 +141,34 @@ async function runBatch(params: {
   sandbox: InAppAgentSandbox;
 }): Promise<InAppAgentBatchResult> {
   const startedAt = Date.now();
+  const problems = params.input.steps.map((step) =>
+    getStepProblem(step, params.tools),
+  );
+
+  if (problems.some(Boolean)) {
+    return {
+      status: "failed",
+      elapsedMs: 0,
+      steps: params.input.steps.map((step, index) => {
+        const problem = problems[index];
+        return {
+          id: step.id,
+          tool: toBareToolName(step.tool),
+          status: problem ? "error" : "skipped",
+          ...(problem ? { error: problem } : {}),
+        };
+      }),
+      note: "Nothing ran: fix the failed steps and send the whole batch again.",
+    };
+  }
+
   const deadline = startedAt + IN_APP_AGENT_BATCH_TIMEOUT_MS;
   const batchId = toFileSegment(
     getToolCallId(params.context) ?? `batch-${startedAt}`,
   );
   const values = new Map<string, unknown>();
   const steps: InAppAgentBatchStepResult[] = [];
-  const pendingFiles: { step: InAppAgentBatchStepResult; value: unknown }[] =
-    [];
+  const pendingFiles: { stepId: string; value: unknown }[] = [];
   let stoppedBy: "error" | "timeout" | undefined;
 
   for (const step of params.input.steps) {
@@ -150,7 +195,8 @@ async function runBatch(params: {
       values.set(step.id, outcome.value);
 
       const serialized = safeStringify(outcome.value);
-      const result: InAppAgentBatchStepResult = {
+      const isInline = serialized.length <= INLINE_RESULT_MAX_CHARS;
+      steps.push({
         id: step.id,
         tool,
         status: "ok",
@@ -158,17 +204,17 @@ async function runBatch(params: {
         ...(outcome.pages !== undefined ? { pages: outcome.pages } : {}),
         ...(outcome.items !== undefined ? { items: outcome.items } : {}),
         ...(outcome.nextCursor ? { nextCursor: outcome.nextCursor } : {}),
-        preview:
-          serialized.length <= INLINE_RESULT_MAX_CHARS
-            ? serialized
-            : buildPreview(outcome.value),
-      };
-      steps.push(result);
+        preview: isInline ? serialized : buildPreview(outcome.value),
+      });
 
-      if (serialized.length > INLINE_RESULT_MAX_CHARS) {
-        pendingFiles.push({ step: result, value: outcome.value });
+      if (!isInline) {
+        pendingFiles.push({ stepId: step.id, value: outcome.value });
       }
     } catch (error) {
+      if (error instanceof BatchCancelledError) {
+        throw error;
+      }
+
       const isTimeout = error instanceof BatchTimeoutError;
       stoppedBy = isTimeout ? "timeout" : "error";
       steps.push({
@@ -183,7 +229,7 @@ async function runBatch(params: {
 
   // Files are written after the calls so sandbox start-up never eats into the
   // tool-call time limit.
-  await writeResultFiles({
+  const savedFiles = await writeResultFiles({
     sandbox: params.sandbox,
     batchId,
     files: pendingFiles,
@@ -195,7 +241,7 @@ async function runBatch(params: {
   return {
     status: getBatchStatus(okCount, steps.length),
     elapsedMs: Date.now() - startedAt,
-    steps,
+    steps: steps.map((step) => ({ ...step, ...savedFiles.get(step.id) })),
     ...(note ? { note } : {}),
   };
 }
@@ -224,11 +270,8 @@ async function runStep(params: {
   );
   const tool = params.tools[`langfuse_${bareToolName}`];
 
-  if (
-    !registryToolName ||
-    IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES.has(registryToolName) ||
-    !hasCallableExecute(tool)
-  ) {
+  // getStepProblem has already rejected these before the batch started.
+  if (!registryToolName || !hasCallableExecute(tool)) {
     throw new BatchStepError(
       `Tool "${bareToolName}" is not available in a batch.`,
     );
@@ -250,12 +293,6 @@ async function runStep(params: {
 
   if (!params.step.paginate) {
     return { value: await call(args) };
-  }
-
-  if (!IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES.has(registryToolName)) {
-    throw new BatchStepError(
-      `"${bareToolName}" does not support paginate. Remove paginate or use a cursor-paginated list tool.`,
-    );
   }
 
   const data: unknown[] = [];
@@ -311,8 +348,13 @@ async function callTool(params: {
     throw new BatchTimeoutError("Not started: the batch time limit was hit.");
   }
 
-  const timeoutSignal = AbortSignal.timeout(remainingMs);
   const parentSignal = getAbortSignal(params.context);
+
+  if (parentSignal?.aborted) {
+    throw new BatchCancelledError("The run was cancelled.");
+  }
+
+  const timeoutSignal = AbortSignal.timeout(remainingMs);
   const signal = parentSignal
     ? AbortSignal.any([parentSignal, timeoutSignal])
     : timeoutSignal;
@@ -328,7 +370,7 @@ async function callTool(params: {
           ? new BatchTimeoutError(
               "Stopped: the batch time limit was hit during this call.",
             )
-          : new BatchStepError("The run was cancelled."),
+          : new BatchCancelledError("The run was cancelled."),
       );
     signal.addEventListener("abort", onAbort, { once: true });
   });
@@ -460,25 +502,31 @@ function buildPreview(value: unknown): string {
 async function writeResultFiles(params: {
   sandbox: InAppAgentSandbox;
   batchId: string;
-  files: { step: InAppAgentBatchStepResult; value: unknown }[];
-}) {
-  for (const { step, value } of params.files) {
-    const path = `/workspace/batch/${params.batchId}/${step.id}.json`;
+  files: { stepId: string; value: unknown }[];
+}): Promise<Map<string, { file: string } | { error: string }>> {
+  const saved = new Map<string, { file: string } | { error: string }>();
+
+  for (const { stepId, value } of params.files) {
+    const path = `/workspace/batch/${params.batchId}/${stepId}.json`;
     try {
       await params.sandbox.write({
         path,
         content: JSON.stringify(value, null, 2),
       });
-      step.file = path;
+      saved.set(stepId, { file: path });
     } catch (error) {
       logger.warn("In-app agent batch could not save a step result", {
         error,
-        stepId: step.id,
+        stepId,
       });
-      step.error =
-        "The full result could not be saved to the sandbox; only the preview is available.";
+      saved.set(stepId, {
+        error:
+          "The full result could not be saved to the sandbox; only the preview is available.",
+      });
     }
   }
+
+  return saved;
 }
 
 function getAbortSignal(context: unknown): AbortSignal | undefined {
