@@ -50,16 +50,22 @@ const LINK_CLASS_NAME =
 function GlanceLink({
   action,
   icon: Icon,
+  noCapture,
 }: {
   action: GlanceAction;
   icon?: IconComponent;
+  /** Keeps a label that carries project data out of session replay. */
+  noCapture?: boolean;
 }) {
   const content = (
     <>
       {Icon ? (
         <Icon size="base" color="inherit" __rawClassName="self-center" />
       ) : null}
-      <span className="truncate" title={action.label}>
+      <span
+        className={noCapture ? "ph-no-capture truncate" : "truncate"}
+        title={action.label}
+      >
         {action.label}
       </span>
     </>
@@ -99,7 +105,7 @@ function GlanceBarRows({
       {items.map((item) => (
         <li key={item.name} className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate" title={item.name}>
+            <span className="ph-no-capture min-w-0 truncate" title={item.name}>
               {item.name}
             </span>
             <span className="text-foreground-secondary font-mono text-xs">
@@ -141,7 +147,7 @@ function GlanceTable({
         {items.map((item) => (
           <tr key={item.id}>
             <td
-              className="w-full max-w-0 truncate py-1 align-baseline"
+              className="ph-no-capture w-full max-w-0 truncate py-1 align-baseline"
               title={item.cells[0]}
             >
               {item.cells[0]}
@@ -156,6 +162,29 @@ function GlanceTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+// One line high for both variants, so the cards stay level.
+const FOOTER_CLASS_NAME = "flex min-h-5 items-center";
+
+/** The line under a card's rows: its next step, or why it has no rows. */
+function GlanceCardFooter({
+  nextStep,
+  emptyText,
+}: Pick<HomeGlanceCard, "nextStep" | "emptyText">) {
+  if (nextStep) {
+    return (
+      <div className={FOOTER_CLASS_NAME}>
+        <GlanceLink action={nextStep} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={FOOTER_CLASS_NAME}>
+      <p className="text-muted-foreground text-sm">{emptyText}</p>
+    </div>
   );
 }
 
@@ -219,16 +248,10 @@ function GlanceCard({ card }: { card: HomeGlanceCard | null }) {
               />
             ) : null}
             {isEmpty || card.nextStep ? (
-              // One line high for both variants, so the cards stay level.
-              <div className="flex min-h-5 items-center">
-                {card.nextStep ? (
-                  <GlanceLink action={card.nextStep} />
-                ) : (
-                  <p className="text-muted-foreground text-sm">
-                    {card.emptyText}
-                  </p>
-                )}
-              </div>
+              <GlanceCardFooter
+                nextStep={card.nextStep}
+                emptyText={card.emptyText}
+              />
             ) : null}
           </>
         ) : null}
@@ -259,7 +282,7 @@ export function HomeAtAGlanceView({
         <h2 id="home-at-a-glance-title" className="text-lg font-bold">
           At a glance
         </h2>
-        <GlanceLink action={dashboardLink} icon={LayoutDashboard} />
+        <GlanceLink action={dashboardLink} icon={LayoutDashboard} noCapture />
       </div>
       <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
         <GlanceCard card={cards[0]} />

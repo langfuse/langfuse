@@ -60,7 +60,10 @@ function ContinueList({
                 }}
               >
                 <MessageSquare size="base" color="muted" aria-hidden />
-                <span className="min-w-0 truncate" title={chat.title}>
+                <span
+                  className="ph-no-capture min-w-0 truncate"
+                  title={chat.title}
+                >
                   {chat.title}
                 </span>
               </button>
@@ -153,7 +156,7 @@ export function InAppAgentHomeComposerView({
               onRequestChange(event.target.value);
             }}
             onKeyDown={handleKeyDown}
-            className="placeholder:text-foreground-tertiary block min-h-18 w-full resize-none border-0 bg-transparent px-4 pt-4 pb-1 text-lg leading-relaxed outline-none focus:ring-0"
+            className="ph-no-capture placeholder:text-foreground-tertiary block min-h-18 w-full resize-none border-0 bg-transparent px-4 pt-4 pb-1 text-lg leading-relaxed outline-none focus:ring-0"
           />
         </div>
         <div className="flex justify-end p-2">
