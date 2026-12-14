@@ -56,4 +56,23 @@ describe("buildGatewayMcpConnectSnippet", () => {
 
     expect(snippet.code).toContain("[mcp_servers.docs-api]");
   });
+
+  it("keeps every Claude Desktop mcp-remote arg free of whitespace for Windows", () => {
+    const snippet = buildGatewayMcpConnectSnippet({
+      client: "claude-desktop",
+      serverName: "docs-mcp",
+      endpointUrl,
+    });
+
+    const parsed = JSON.parse(snippet.code) as {
+      mcpServers: Record<
+        string,
+        { args: string[]; env: Record<string, string> }
+      >;
+    };
+    const serverConfig = parsed.mcpServers["docs-mcp"];
+
+    expect(serverConfig.args.every((arg) => !/\s/.test(arg))).toBe(true);
+    expect(serverConfig.env.LANGFUSE_GATEWAY_KEY).toBe("<your-gateway-key>");
+  });
 });

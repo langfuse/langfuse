@@ -50,7 +50,10 @@ export function buildGatewayMcpConnectSnippet({
                   "mcp-remote",
                   endpointUrl,
                   "--header",
-                  "Authorization:Bearer ${LANGFUSE_GATEWAY_KEY}",
+                  // Use x-api-key instead of "Authorization: Bearer ..." so no
+                  // arg contains spaces (Claude Desktop on Windows splits spaces
+                  // in npx args).
+                  "x-api-key:${LANGFUSE_GATEWAY_KEY}",
                   "--header",
                   `MCP-Protocol-Version:${GATEWAY_MCP_PROTOCOL_VERSION}`,
                 ],
