@@ -64,7 +64,9 @@
         "design-components-charts-horizontalbarchart--category-colors",
         "design-components-charts-horizontalbarchart--long-and-duplicate-labels",
         "design-components-charts-horizontalbarchart--many-rows",
-        "design-components-charts-horizontalbarchart--side-tooltip"
+        "design-components-charts-horizontalbarchart--side-tooltip",
+        "design-components-charts-horizontalbarchart--zero-negative-and-missing",
+        "design-components-charts-horizontalbarchart--tiny-bars-beside-outlier"
       ]
     },
     "LineChart": {
@@ -88,7 +90,9 @@
         "design-components-fields-selectinput--searchable-with-badges",
         "design-components-fields-selectinput--empty",
         "design-components-fields-selectinput--test-forwards-trigger-props",
-        "design-components-fields-selectinput--test-disabled-option-shows-reason"
+        "design-components-fields-selectinput--test-disabled-option-shows-reason",
+        "design-components-fields-selectinput--searchable-with-additional-option",
+        "design-components-fields-selectinput--test-caret-opens-menu"
       ]
     },
     "StackedBarChart": {
@@ -203,7 +207,8 @@
     },
     "Input": {
       "skip": [
-        "design-components-fields-input--test-accepts-text"
+        "design-components-fields-input--test-accepts-text",
+        "design-components-fields-input--with-prefixes"
       ]
     },
     "SearchInput": {
@@ -265,7 +270,9 @@
       "cardMode": "column",
       "skip": [
         "playground-keyvaluefilterbuilder--test-observed-key-suggestion-preserves-value",
-        "playground-keyvaluefilterbuilder--test-session-replay-block"
+        "playground-keyvaluefilterbuilder--test-session-replay-block",
+        "playground-keyvaluefilterbuilder--test-replaces-filled-value",
+        "playground-keyvaluefilterbuilder--test-flags-non-numeric-value"
       ]
     },
     "MediaTag": {
@@ -351,7 +358,12 @@
       "cardMode": "column"
     },
     "DataCard": {
-      "cardMode": "column"
+      "cardMode": "column",
+      "skip": [
+        "design-components-datacard--short-table",
+        "design-components-datacard--consistent-header-height",
+        "design-components-datacard--table"
+      ]
     },
     "LangfuseWordmark": {
       "cardMode": "column"
