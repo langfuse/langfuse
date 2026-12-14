@@ -17,9 +17,13 @@ use crate::{
     transport,
 };
 
-use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error};
+use super::protocol::{
+    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
+};
 
-const JSONRPC_UPSTREAM_AUTH_ERROR: i64 = -32001;
+// MCP 2026-07-28 forbids allocating new codes in -32000..-32019 and reserves -32020..-32099
+// for spec-defined errors; non-tool methods use standard JSON-RPC Internal Error (-32603).
+const JSONRPC_INTERNAL_ERROR: i64 = -32603;
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
@@ -185,6 +189,7 @@ pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &
 pub(super) fn upstream_credential_error_response(
     server: &McpServerTarget,
     request_id: &Value,
+    method: &str,
     reason: CredentialErrorReason,
     correlation: &RequestCorrelation,
 ) -> Response {
@@ -256,15 +261,22 @@ pub(super) fn upstream_credential_error_response(
         "authScope": auth_scope,
         "setupUrl": setup_url,
     });
-    json_mcp_response(
-        StatusCode::OK,
-        jsonrpc_error(
+    let body = if method == "tools/call" {
+        jsonrpc_result(
             request_id,
-            JSONRPC_UPSTREAM_AUTH_ERROR,
-            &message,
-            Some(data),
-        ),
-    )
+            &json!({
+                "resultType": "complete",
+                "content": [{ "type": "text", "text": message }],
+                "isError": true,
+                "_meta": {
+                    "langfuse.gateway.auth": data,
+                },
+            }),
+        )
+    } else {
+        jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, &message, Some(data))
+    };
+    json_mcp_response(StatusCode::OK, body)
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

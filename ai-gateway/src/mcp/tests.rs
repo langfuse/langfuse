@@ -1055,7 +1055,7 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     let rejected_res = post_json(
         &client,
         &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 12, "method": "tools/list"}),
+        &json!({"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "ping", "arguments": {}}}),
     )
     .header(header::AUTHORIZATION, "Bearer lg_expired_user")
     .header("mcp-protocol-version", "2026-07-28")
@@ -1071,14 +1071,18 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     );
     let rejected_body = read_json(rejected_res).await;
     assert_eq!(rejected_body["id"], 12);
-    assert_eq!(rejected_body["error"]["code"], -32001);
+    assert_eq!(rejected_body["result"]["resultType"], "complete");
+    assert_eq!(rejected_body["result"]["isError"], true);
     assert_eq!(
-        rejected_body["error"]["data"]["code"],
+        rejected_body["result"]["_meta"]["langfuse.gateway.auth"]["code"],
         "mcp_upstream_credential_invalid"
     );
-    assert_eq!(rejected_body["error"]["data"]["setupUrl"], setup_url);
+    assert_eq!(
+        rejected_body["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
+        setup_url
+    );
     assert!(
-        rejected_body["error"]["message"]
+        rejected_body["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
             .contains(setup_url)
@@ -1156,7 +1160,7 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     assert_eq!(missing_user_res.status(), StatusCode::OK);
     let missing_user_body = read_json(missing_user_res).await;
     assert_eq!(missing_user_body["id"], 21);
-    assert_eq!(missing_user_body["error"]["code"], -32001);
+    assert_eq!(missing_user_body["error"]["code"], -32603);
     assert_eq!(
         missing_user_body["error"]["data"]["code"],
         "mcp_upstream_credential_required"

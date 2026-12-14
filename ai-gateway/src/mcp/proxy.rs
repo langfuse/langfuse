@@ -132,6 +132,7 @@ pub(crate) async fn handle_mcp_post(
         return upstream_credential_error_response(
             resolved.server(),
             request_id,
+            &parsed.method,
             CredentialErrorReason::Missing,
             correlation,
         );
@@ -246,6 +247,7 @@ async fn forward_mcp_request(
         upstream_response.status(),
         resolved.server(),
         &request_id,
+        &method,
         is_notification,
         correlation,
     ) {
@@ -281,6 +283,7 @@ fn handle_upstream_short_circuit(
     status: StatusCode,
     server: &McpServerTarget,
     request_id: &Value,
+    method: &str,
     is_notification: bool,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
@@ -306,6 +309,7 @@ fn handle_upstream_short_circuit(
             upstream_credential_error_response(
                 server,
                 request_id,
+                method,
                 CredentialErrorReason::UpstreamRejected,
                 correlation,
             ),

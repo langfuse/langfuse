@@ -399,7 +399,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             `Bearer ${sharedSecret}`,
           );
 
-          // 2. Per-user mode without a saved credential returns a clear JSON-RPC -32001 setup URL hint without calling upstream.
+          // 2. Per-user mode without a saved credential returns a clear JSON-RPC -32603 hint on tools/list and CallToolResult(isError) on tools/call without calling upstream.
           const callsBeforeMissing = receivedAuthHeaders.length;
           const missingRes = await postMcp(
             userServerName,
@@ -422,7 +422,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             };
           };
           expect(missingBody.id).toBe(102);
-          expect(missingBody.error?.code).toBe(-32001);
+          expect(missingBody.error?.code).toBe(-32603);
           expect(missingBody.error?.data?.code).toBe(
             "mcp_upstream_credential_required",
           );
@@ -466,7 +466,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             (await memberStillMissingRes.json()) as {
               error?: { code?: number; data?: { code?: string } };
             };
-          expect(memberStillMissingBody.error?.code).toBe(-32001);
+          expect(memberStillMissingBody.error?.code).toBe(-32603);
           expect(memberStillMissingBody.error?.data?.code).toBe(
             "mcp_upstream_credential_required",
           );
@@ -492,7 +492,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           );
           expect(receivedAuthHeaders.at(-1)?.customKey).toBe(memberUserSecret);
 
-          // 4. Invalid/revoked upstream credential (HTTP 401) translates to clean -32001 hint without upstream WWW-Authenticate.
+          // 4. Invalid/revoked upstream credential (HTTP 401) on tools/call translates to CallToolResult(isError: true) with setupUrl and no WWW-Authenticate.
           await memberCaller.aiGateway.mcp.setUserCredential({
             orgId: ORGANIZATION_ID,
             id: userServer.id,
@@ -507,25 +507,31 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(rejectedRes.headers.get("www-authenticate")).toBeNull();
           const rejectedBody = (await rejectedRes.json()) as {
             id?: number;
-            error?: {
-              code?: number;
-              message?: string;
-              data?: { code?: string; setupUrl?: string };
+            result?: {
+              resultType?: string;
+              isError?: boolean;
+              content?: Array<{ type?: string; text?: string }>;
+              _meta?: {
+                "langfuse.gateway.auth"?: { code?: string; setupUrl?: string };
+              };
             };
           };
           expect(rejectedBody.id).toBe(106);
-          expect(rejectedBody.error?.code).toBe(-32001);
-          expect(rejectedBody.error?.data?.code).toBe(
+          expect(rejectedBody.result?.resultType).toBe("complete");
+          expect(rejectedBody.result?.isError).toBe(true);
+          const rejectedAuthMeta =
+            rejectedBody.result?._meta?.["langfuse.gateway.auth"];
+          expect(rejectedAuthMeta?.code).toBe(
             "mcp_upstream_credential_invalid",
           );
-          expect(rejectedBody.error?.data?.setupUrl).toContain(
+          expect(rejectedAuthMeta?.setupUrl).toContain(
             `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
           );
-          expect(rejectedBody.error?.message).toContain(
-            rejectedBody.error?.data?.setupUrl ?? "",
+          expect(rejectedBody.result?.content?.[0]?.text).toContain(
+            rejectedAuthMeta?.setupUrl ?? "",
           );
 
-          // 5. Invalid shared key (HTTP 401) points admins to Settings tab.
+          // 5. Invalid shared key (HTTP 401) on tools/call points admins to Settings tab via CallToolResult(isError: true).
           await suite.admin.caller.aiGateway.mcp.update({
             orgId: ORGANIZATION_ID,
             id: sharedServer.id,
@@ -539,18 +545,32 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(rejectedSharedRes.status).toBe(200);
           expect(rejectedSharedRes.headers.get("www-authenticate")).toBeNull();
           const rejectedSharedBody = (await rejectedSharedRes.json()) as {
-            error?: {
-              code?: number;
-              data?: { code?: string; authScope?: string; setupUrl?: string };
+            result?: {
+              resultType?: string;
+              isError?: boolean;
+              content?: Array<{ type?: string; text?: string }>;
+              _meta?: {
+                "langfuse.gateway.auth"?: {
+                  code?: string;
+                  authScope?: string;
+                  setupUrl?: string;
+                };
+              };
             };
           };
-          expect(rejectedSharedBody.error?.code).toBe(-32001);
-          expect(rejectedSharedBody.error?.data?.code).toBe(
+          expect(rejectedSharedBody.result?.resultType).toBe("complete");
+          expect(rejectedSharedBody.result?.isError).toBe(true);
+          const rejectedSharedMeta =
+            rejectedSharedBody.result?._meta?.["langfuse.gateway.auth"];
+          expect(rejectedSharedMeta?.code).toBe(
             "mcp_upstream_credential_invalid",
           );
-          expect(rejectedSharedBody.error?.data?.authScope).toBe("shared");
-          expect(rejectedSharedBody.error?.data?.setupUrl).toContain(
+          expect(rejectedSharedMeta?.authScope).toBe("shared");
+          expect(rejectedSharedMeta?.setupUrl).toContain(
             `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${sharedServer.id}?tab=settings`,
+          );
+          expect(rejectedSharedBody.result?.content?.[0]?.text).toContain(
+            rejectedSharedMeta?.setupUrl ?? "",
           );
         });
       } finally {
