@@ -137,11 +137,12 @@ const documents = {
 } as const;
 
 async function lockReport(tx: Prisma.TransactionClient, ref: ReportRef) {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM reports WHERE id = ${ref.reportId}
+  const [report] = await tx.$queryRaw<{ title: string }[]>`
+    SELECT title FROM reports WHERE id = ${ref.reportId}
     AND project_id = ${ref.projectId} AND owner_id = ${ref.ownerId} FOR UPDATE
   `;
-  if (rows.length === 0) throw new LangfuseNotFoundError();
+  if (!report) throw new LangfuseNotFoundError();
+  return report;
 }
 
 function latestRevisionNumber(tx: Prisma.TransactionClient, ref: ReportRef) {
@@ -268,8 +269,12 @@ async function prepareExistingReportRevision(
   tx: Prisma.TransactionClient,
   ref: ReportRef,
   baseRevision: number | undefined,
+  title: string | undefined,
 ) {
-  await lockReport(tx, ref);
+  const report = await lockReport(tx, ref);
+  if (title !== undefined && title !== report.title) {
+    throw new InvalidRequestError("Report titles cannot be changed.");
+  }
   const latest = await latestRevisionNumber(tx, ref);
   if (baseRevision !== latest.number) {
     throw new LangfuseConflictError(
@@ -308,9 +313,6 @@ export async function saveDraft(
     draft: Draft;
   },
 ) {
-  if (input.reportId && input.title !== undefined) {
-    throw new InvalidRequestError("Report titles cannot be changed.");
-  }
   if (!input.reportId && input.baseRevision !== undefined) {
     throw new InvalidRequestError(
       "A base revision requires an existing report.",
@@ -327,6 +329,7 @@ export async function saveDraft(
             ownerId: input.ownerId,
           },
           input.baseRevision,
+          input.title,
         )
       : await prepareFirstReportRevision(
           tx,

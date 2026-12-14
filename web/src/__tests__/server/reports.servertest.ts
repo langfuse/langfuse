@@ -322,7 +322,7 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
   expect(error.message).toContain("Unknown breakdown field: unknownDimension");
 });
 
-it("rejects immutable title edits and base revisions on new reports", async () => {
+it("accepts unchanged titles but rejects renames and base revisions on new reports", async () => {
   const { caller, projectId, save } = await prepare();
   await expect(
     save({ projectId, title: "Report", baseRevision: 1, draft }),
@@ -346,6 +346,15 @@ it("rejects immutable title edits and base revisions on new reports", async () =
     title: "Report",
     number: revision,
   });
+  await expect(
+    save({
+      projectId,
+      reportId,
+      title: "Report",
+      baseRevision: revision,
+      draft,
+    }),
+  ).resolves.toEqual({ reportId, revision: revision + 1 });
 });
 
 it("advertises inbox display settings and requires report read access for the MCP reader", () => {
