@@ -81,6 +81,7 @@ import {
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
+import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
@@ -1711,6 +1712,35 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: NATIVE_FILTER,
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // A short name fits the truncated metadata values, so the read stays on
+  // events_core.
+  it("planner select=count agentScope=set", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The run condition reads untruncated metadata values, so the read routes
+  // to events_full; its marker prefilter keeps the metadata skip indexes.
+  it.each([
+    ["run", { requireRun: true }],
+    ["name+run", { name: "Researcher", requireRun: true }],
+  ] as const)("planner select=count agentScope=%s", async (_name, scope) => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions(scope),
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();

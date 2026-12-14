@@ -1,7 +1,7 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { useState } from "react";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import { useTopicsCapture } from "@/src/features/topics/useTopicsCapture";
 import {
@@ -63,11 +63,18 @@ export function TopicStripe({
                 {details.total.toLocaleString()} traces analysed
               </p>
               <span>
-                <TextLink
-                  path={details.href}
-                  value="Open in Topics →"
-                  title={details.mapName ? `${details.mapName} map` : undefined}
-                />
+                <Link
+                  className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                  href={details.href}
+                  title={
+                    details.mapName
+                      ? `${details.mapName} map`
+                      : "Open in Topics →"
+                  }
+                  prefetch={false}
+                >
+                  Open in Topics →
+                </Link>
               </span>
             </div>
           }

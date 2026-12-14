@@ -87,6 +87,7 @@ export const applicationToastOperations = [
   "group_members.update",
   "group_project_role.update",
   "group_roles.update",
+  "in_app_agent_admin_request.copy",
   "in_app_agent_conversation.delete",
   "in_app_agent_conversations.load",
   "in_app_agent_feedback.save",

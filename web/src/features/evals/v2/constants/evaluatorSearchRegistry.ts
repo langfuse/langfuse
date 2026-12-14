@@ -1,5 +1,5 @@
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   traceTranscriptFilterDefinition,
   validateEvaluatorFiltersForTarget,
 } from "@langfuse/shared";
@@ -68,7 +68,7 @@ export const TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY = createFieldRegistry({
   aiContextFields: [],
   filterStateErrors: (filters) =>
     validateEvaluatorFiltersForTarget({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: filters,
     }).issues.map(({ message }) => message),
 });

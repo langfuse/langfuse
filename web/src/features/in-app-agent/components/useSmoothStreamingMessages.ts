@@ -1,10 +1,7 @@
 import { useEffect, useEffectEvent, useReducer } from "react";
 
 import type { InAppAgentPendingToolApproval } from "./InAppAiAgentProvider";
-import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
-  type AgUiMessage,
-} from "@langfuse/shared/in-app-agent";
+import type { AgUiMessage } from "@langfuse/shared/in-app-agent";
 import { assertUnreachable } from "@/src/utils/types";
 
 const FRAME_DURATION_MS = 40;
@@ -465,10 +462,6 @@ function getTargetTools(
     }
 
     for (const toolCall of message.toolCalls ?? []) {
-      if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        continue;
-      }
-
       seenToolCallIds.add(toolCall.id);
       tools.push({
         id: toolCall.id,
@@ -671,9 +664,7 @@ function projectToolMessages(
     }
 
     for (const toolCall of message.toolCalls ?? []) {
-      if (toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        knownToolCallIds.add(toolCall.id);
-      }
+      knownToolCallIds.add(toolCall.id);
     }
   }
 
@@ -692,18 +683,12 @@ function projectToolMessages(
       return [message];
     }
 
-    const toolCalls = message.toolCalls.filter(
-      (toolCall) =>
-        toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME ||
-        Boolean(toolDisplayById[toolCall.id]),
+    const toolCalls = message.toolCalls.filter((toolCall) =>
+      Boolean(toolDisplayById[toolCall.id]),
     );
-    const hasPendingTool = message.toolCalls.some((toolCall) => {
-      if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        return false;
-      }
-
-      return !toolDisplayById[toolCall.id]?.terminalVisible;
-    });
+    const hasPendingTool = message.toolCalls.some(
+      (toolCall) => !toolDisplayById[toolCall.id]?.terminalVisible,
+    );
 
     return [
       {

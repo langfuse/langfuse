@@ -9,6 +9,9 @@ import {
   TOPICS_COST_ESTIMATE_MAX_FACETS,
   crossFacetTopicFilterSchema,
   topicIdSchema,
+  topicFacetOutputDefinitionSchema,
+  topicFacetOutputConfigSchema,
+  topicFacetLabels,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -36,6 +39,7 @@ import {
   getLatestFacetSummaries,
   createTopicFacet,
   createTopicFacetVersion,
+  updateTopicFacetOutputConfig,
   getTopicRule,
   saveTopicRule,
   deleteTopicRule,
@@ -67,6 +71,7 @@ import {
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
+  protectedProjectProcedure,
   protectedProjectProcedureWithoutTracing,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
@@ -162,26 +167,45 @@ const tracesInput = projectInput.extend({
     .object({ timestamp: z.date(), traceId: z.string(), facetId: z.string() })
     .optional(),
 });
-const topicsProcedure = protectedProjectProcedureWithoutTracing
-  .input(projectInput)
-  .use(({ ctx, input, next }) => {
+const withTopicsAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  base.input(projectInput).use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
       throw new LangfuseNotFoundError("Topics is not available.");
     return next();
   });
-const topicsWriteProcedure = topicsProcedure.use(({ ctx, input, next }) => {
-  throwIfNoProjectAccess({
-    session: ctx.session,
-    projectId: input.projectId,
-    scope: "topics:CUD",
+const withTopicsWriteAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  withTopicsAccess(base).use(({ ctx, input, next }) => {
+    throwIfNoProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "topics:CUD",
+    });
+    return next();
   });
-  return next();
-});
+const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
+const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
+// Model checks return or throw raw provider error messages, which can echo credentials.
+const topicsUntracedWriteProcedure = withTopicsWriteAccess(
+  protectedProjectProcedureWithoutTracing,
+);
 
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
+
+function assertFacetLabelsEnabled() {
+  if (!topicFacetLabels.enabled)
+    throw new InvalidRequestError("Facet labels are not available yet.");
+}
 
 /** The facets' current versions and the project's stored Topics models; null without a summary model. */
 async function costEstimateInputs(
@@ -303,6 +327,7 @@ type TopicMap = {
   points: {
     traceId: string;
     summary: string;
+    labels?: string[];
     unitStartTime: string;
     topicId: string | null;
     outcome: "assigned" | "outlier" | "unassigned";
@@ -396,6 +421,7 @@ async function publishedTopicMap(input: {
         {
           traceId: row.traceId,
           summary: row.summary,
+          labels: row.labels ?? [],
           unitStartTime: row.unitStartTime,
           topicId: assignment?.topicId ?? null,
           outcome,
@@ -542,12 +568,30 @@ export const topicsRouter = createTRPCRouter({
         name: z.string().trim().min(1).max(100),
         description: z.string().max(500).default(""),
         prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema
+          .nullable()
+          .optional(),
+        outputConfig: topicFacetOutputConfigSchema.optional(),
       }),
     )
     .mutation(async ({ input }) => {
+      if (input.outputDefinition?.labels || input.outputConfig)
+        assertFacetLabelsEnabled();
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
+    }),
+  /** Clustering and display config; built-in facets accept it too. */
+  saveFacetOutputConfig: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        outputConfig: topicFacetOutputConfigSchema,
+      }),
+    )
+    .mutation(({ input }) => {
+      assertFacetLabelsEnabled();
+      return updateTopicFacetOutputConfig(input);
     }),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
@@ -685,12 +729,12 @@ export const topicsRouter = createTRPCRouter({
   tracingReadinessSettings: topicsProcedure.query(({ input }) =>
     getTracingReadinessSettings(input.projectId),
   ),
-  testModelSettings: topicsWriteProcedure
+  testModelSettings: topicsUntracedWriteProcedure
     .input(topicsModelSettingsSchema.extend({ projectId: topicIdSchema }))
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
     ),
-  saveSetup: topicsWriteProcedure
+  saveSetup: topicsUntracedWriteProcedure
     .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
@@ -706,7 +750,7 @@ export const topicsRouter = createTRPCRouter({
         });
       return rule;
     }),
-  setAutomaticProcessing: topicsWriteProcedure
+  setAutomaticProcessing: topicsUntracedWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
       const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(

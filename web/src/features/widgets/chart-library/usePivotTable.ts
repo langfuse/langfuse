@@ -6,6 +6,7 @@ import {
   extractMetricValues,
   sortPivotTableRows,
   getNextSortState,
+  getPivotTableConfigIssue,
   type PivotTableConfig,
   type DatabaseRow,
   DEFAULT_ROW_LIMIT,
@@ -26,8 +27,13 @@ export function usePivotTable({
   sortState?: OrderByState;
   onSortChange?: (sortState: OrderByState | null) => void;
 }) {
+  const configIssue = getPivotTableConfigIssue({
+    dimensions: config?.dimensions ?? [],
+    metrics: config?.metrics ?? ["metric"],
+    rowLimit: config?.rowLimit ?? DEFAULT_ROW_LIMIT,
+  });
   const pivotTableRows = useMemo(() => {
-    if (!data.length) return [];
+    if (configIssue || !data.length) return [];
     const pivotConfig: PivotTableConfig = {
       dimensions: config?.dimensions ?? [],
       metrics: config?.metrics ?? ["metric"],
@@ -69,7 +75,7 @@ export function usePivotTable({
       console.error("Error transforming data to pivot table:", error);
       return [];
     }
-  }, [data, config]);
+  }, [data, config, configIssue]);
   const sortedRows = useMemo(() => {
     if (!sortState?.column) return pivotTableRows;
     try {
@@ -100,6 +106,15 @@ export function usePivotTable({
       onSortChange?.(config?.defaultSort ?? null);
     }
   }, [config?.defaultSort, onSortChange, lastDefaultSort]);
+
+  if (configIssue) {
+    return {
+      visualization: {
+        type: "empty" as const,
+        message: configIssue,
+      },
+    };
+  }
 
   return {
     visualization: {

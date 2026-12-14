@@ -54,6 +54,10 @@ const EVENTS_EXPORT_CLICKHOUSE_CONFIGS = {
   request_timeout: 180_000, // 3 minutes
   clickhouse_settings: {
     join_algorithm: "partial_merge" as const,
+    // No join reordering or side swap: the events stay the streamed side of the
+    // score joins instead of the build side, where all are sorted and held in memory.
+    query_plan_join_swap_table: "false" as const,
+    query_plan_optimize_join_order_limit: 1,
     // Increase HTTP timeouts to prevent Code 209 errors during slow blob storage uploads
     // See: https://github.com/ClickHouse/ClickHouse/issues/64731
     http_send_timeout: 300,

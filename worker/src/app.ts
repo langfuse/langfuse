@@ -121,6 +121,7 @@ import { DeletedMaskCleaner } from "./features/deleted-mask-cleaner";
 import { AuditLogRelay } from "./features/audit-log-relay";
 import { TraceDeleteBatchActionRunner } from "./features/trace-delete-batch-action-runner";
 import { InAppAgentIntegrityRunner } from "./features/in-app-agent-integrity-runner";
+import { HaloAutomationScheduler } from "./features/in-app-agent/automationScheduler";
 import { InAppAgentDlqRetryRunner } from "./features/in-app-agent-dlq-retry-runner";
 import { topicsUpdateQueueProcessor } from "./queues/topicsQueue";
 import { topicsSetupQueueProcessor } from "./queues/topicsSetupQueue";
@@ -913,6 +914,13 @@ export let inAppAgentIntegrityRunner: InAppAgentIntegrityRunner | null = null;
 if (env.LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED !== "false") {
   inAppAgentIntegrityRunner = new InAppAgentIntegrityRunner();
   inAppAgentIntegrityRunner.start();
+}
+
+export let haloAutomationScheduler: HaloAutomationScheduler | null = null;
+
+if (env.LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED === "true") {
+  haloAutomationScheduler = new HaloAutomationScheduler();
+  haloAutomationScheduler.start();
 }
 
 // ClickHouse deleted-mask cleaner for physically applying lightweight delete masks

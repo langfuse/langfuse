@@ -264,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  productUrl: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -275,6 +275,7 @@ type CreateAgUiStreamOptions = {
   sandbox?: InAppAgentSandbox;
   /** Adds a run instruction telling the model its earlier workspace files are gone. */
   sandboxWorkspaceWasReset?: boolean;
+  automation?: { assertActive: () => Promise<void> };
 };
 
 export async function createAgUiStream(params: {
@@ -295,18 +296,10 @@ export async function createAgUiStream(params: {
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
       productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-      // Kept so pre-sync managed prompt versions do not leave an unresolved
-      // {{redirectToolName}} placeholder; managed prompts are synced on deploy.
-      redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -1063,8 +1056,9 @@ function withToolExecutionTiming<TTool>(params: {
   tools: Record<string, TTool>;
   onStart?: (toolCallId: string) => void;
   onEnd?: (toolCallId: string) => void;
+  assertActive?: () => Promise<void>;
 }): Record<string, TTool> {
-  if (!params.onStart && !params.onEnd) {
+  if (!params.onStart && !params.onEnd && !params.assertActive) {
     return params.tools;
   }
 
@@ -1084,6 +1078,7 @@ function withToolExecutionTiming<TTool>(params: {
         {
           ...tool,
           execute: async (inputData: unknown, context: unknown) => {
+            await params.assertActive?.();
             const toolCallId = getToolCallId(context);
             if (!toolCallId) {
               return execute(inputData, context);
@@ -1196,7 +1191,10 @@ async function createMastraAdapter(params: {
     // agent.stream(..., { toolsets }) call. Keep Mastra's per-request MCP
     // discovery, then prefix tool names for constructor-based tools so the
     // model sees the same names that later appear in AG-UI tool-call events.
-    const tools = withToolExecutionTiming({
+    const sandboxTools = params.options.sandbox
+      ? createSandboxTools(params.options.sandbox)
+      : {};
+    const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
@@ -1224,13 +1222,11 @@ async function createMastraAdapter(params: {
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
+              projectId: params.options.productUrl.projectId,
+              isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
-            ...(params.options.sandbox
-              ? createSandboxTools(params.options.sandbox)
-              : {}),
+            ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
         ),
@@ -1250,7 +1246,21 @@ async function createMastraAdapter(params: {
       },
       onStart: params.onToolExecutionStart,
       onEnd: params.onToolExecutionEnd,
+      assertActive: params.options.automation?.assertActive,
     });
+    const tools = params.options.automation
+      ? Object.fromEntries(
+          Object.entries(discoveredTools).filter(
+            ([name, tool]) =>
+              (getInAppAgentRegistryToolName(name) !== undefined ||
+                name === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+                Object.hasOwn(sandboxTools, name)) &&
+              (!("requireApproval" in tool) ||
+                tool.requireApproval === undefined ||
+                tool.requireApproval === false),
+          ),
+        )
+      : discoveredTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
@@ -1560,12 +1570,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
     productUrlToolName: string;
-    redirectToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {

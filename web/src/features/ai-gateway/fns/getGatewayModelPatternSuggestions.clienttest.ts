@@ -348,4 +348,41 @@ describe("getGatewayModelPatternSuggestions", () => {
       }),
     ).toEqual([{ kind: "all-models", pattern: null }]);
   });
+
+  it("suggests route:* and individual route:<slug> virtual models", () => {
+    const withVirtualModels: GatewayEnabledModels = {
+      ...enabledModels,
+      virtualModels: [
+        { slug: "coding-v2", fullSlug: "route:coding-v2" },
+        { slug: "fast-chat", fullSlug: "route:fast-chat" },
+      ],
+    };
+
+    const empty = getGatewayModelPatternSuggestions("", withVirtualModels, []);
+    expect(empty).toContainEqual({
+      kind: "virtual-model",
+      pattern: "route:*",
+    });
+
+    const typedPrefix = getGatewayModelPatternSuggestions(
+      "route:",
+      withVirtualModels,
+      [],
+    );
+    expect(typedPrefix.map((s) => s.pattern)).toEqual([
+      "route:*",
+      "route:coding-v2",
+      "route:fast-chat",
+    ]);
+
+    const excludePrefix = getGatewayModelPatternSuggestions(
+      "-",
+      withVirtualModels,
+      [],
+    );
+    expect(excludePrefix).toContainEqual({
+      kind: "virtual-model",
+      pattern: "-route:*",
+    });
+  });
 });

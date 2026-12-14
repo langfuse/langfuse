@@ -1,7 +1,7 @@
 import { CloudConfigSchema, type Plan } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
-import type { ServerContext } from "../types";
+import type { AuthorizedServerContext } from "../types";
 
 export type McpPublicApiAuth = {
   validKey: true;
@@ -19,7 +19,7 @@ export type McpPublicApiAuth = {
 };
 
 export const getMcpPublicApiAuth = async (
-  context: ServerContext,
+  context: AuthorizedServerContext,
 ): Promise<McpPublicApiAuth> => {
   const org = await prisma.organization.findUnique({
     where: { id: context.orgId },

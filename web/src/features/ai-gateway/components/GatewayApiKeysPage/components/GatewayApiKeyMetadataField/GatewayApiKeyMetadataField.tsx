@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from "@langfuse/icons";
 import { useController, useFieldArray, type Control } from "react-hook-form";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -61,9 +61,8 @@ export function GatewayApiKeyMetadataField<
                   onRemove={handleRemove}
                 />
               ))}
-              <Button
+              <InlineButton
                 text="Add metadata"
-                variant="text"
                 icon={Plus}
                 onClick={handleAdd}
               />

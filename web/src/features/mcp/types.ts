@@ -31,11 +31,8 @@ import type { McpToolName } from "./server/tools";
  * @see /web/src/features/rbac/README.md - RBAC patterns
  */
 export interface ServerContext {
-  /**
-   * Project ID from authenticated API key
-   * MCP requires project-scoped access only (never null)
-   */
-  projectId: string;
+  /** Project ID the API key is bound to; absent for organization keys until a tool call names one */
+  projectId?: string;
 
   /** Organization ID from authenticated API key */
   orgId: string;
@@ -67,12 +64,22 @@ export interface ServerContext {
   /** In-app-agent-specific MCP authorization state. */
   inAppAgent?: InAppAgentContext;
 
-  /** Resolved policy context that authorized the connection; each tool call is checked against it. */
+  /** The API key's policy-core context that every tool call is authorized against */
   auth: AuthorizationContext;
 }
 
+/** AuthorizedServerContext is a ServerContext whose tool call was authorized in projectId. */
+export type AuthorizedServerContext = ServerContext & { projectId: string };
+
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */
 type InAppAgentContext =
+  | {
+      permissions: "automation";
+      automationId: string;
+      owner: { id: string; v4BetaEnabled: boolean } | null;
+      assertToolAccess: (name: string) => Promise<void>;
+      allowedToolNames: ReadonlySet<McpToolName>;
+    }
   | {
       permissions: "read";
     }

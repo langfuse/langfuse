@@ -1,6 +1,6 @@
 /* eslint-disable @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   Dialog,
   DialogBody,
@@ -147,15 +147,17 @@ export const StripeCancellationButton = ({
   if (cancellation?.isCancelled) {
     return (
       <Dialog>
-        <DialogTrigger asChild>
-          {variant === "quiet-link" ? (
-            <DesignSystemButton
-              variant="text"
-              size="sm"
-              text={loading ? "Working…" : "Reactivate Subscription"}
-              disabled={loading}
-            />
-          ) : (
+        {variant === "quiet-link" ? (
+          <span className="inline-flex text-xs">
+            <DialogTrigger asChild>
+              <InlineButton
+                text={loading ? "Working…" : "Reactivate Subscription"}
+                disabled={loading}
+              />
+            </DialogTrigger>
+          </span>
+        ) : (
+          <DialogTrigger asChild>
             <Button
               variant={variant}
               disabled={loading}
@@ -163,8 +165,8 @@ export const StripeCancellationButton = ({
             >
               {loading ? "Working…" : "Reactivate Subscription"}
             </Button>
-          )}
-        </DialogTrigger>
+          </DialogTrigger>
+        )}
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-lg">

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
+import { QueryCompileError } from "../../../server/query-ast/errors";
+import { literal } from "../../../server/query-ast/extensions";
 import type { FilterCondition } from "../../../types";
 import {
   getViewDeclaration,
@@ -753,4 +755,25 @@ describe("toolCalls stored aggregation", () => {
     expect(compiledQuery).toContain("count(toolCalls)");
     expect(compiledQuery).not.toContain("sum(toolCalls)");
   });
+});
+
+describe("queryBuilder extra conditions", () => {
+  // v1 observations is built as SQL text; the v2 traces spec does not set
+  // `takesEventsConditions`. Either would return rows without the conditions.
+  it.each([
+    ["v1", "observations"],
+    ["v2", "traces"],
+  ] as const)(
+    "rejects extra conditions on %s %s, which does not take them",
+    async (version, view) => {
+      await expect(
+        new QueryBuilder(undefined, version).build(
+          { ...baseQuery, view },
+          "test-project",
+          false,
+          [literal(true)],
+        ),
+      ).rejects.toThrow(QueryCompileError);
+    },
+  );
 });

@@ -114,25 +114,11 @@ export const AssistantTextWithLongFeedbackComment = meta.story({
   },
 });
 
-export const AssistantTextWithRedirectAction = meta.story({
-  args: {
-    role: "assistant",
-    content: {
-      type: "text",
-      text: "I found the members settings page for this project.",
-      redirectAction: {
-        type: "redirectAction",
-        label: "Open members",
-        href: "/project/project-1/settings/members",
-      },
-    },
-  },
-});
-
 // Only top-level lines that hold nothing but an in-project link become buttons,
 // including lines after a single line break.
 export const AssistantTextWithCallToActionLinks = meta.story({
   name: "(Test) Call To Action Links",
+  globals: { theme: "dark" },
   parameters: {
     nextjs: { router: { query: { projectId: "project-1" } } },
   },
@@ -166,12 +152,22 @@ export const AssistantTextWithCallToActionLinks = meta.story({
   play: async ({ canvas }) => {
     const links = canvas.getAllByRole("link");
     await expect(links).toHaveLength(9);
+    const ctaLinks = links.filter((link) =>
+      link.hasAttribute("data-in-app-agent-cta"),
+    );
+    await expect(ctaLinks.map((link) => link.textContent)).toEqual([
+      "Open dashboard",
+      "Open tracing",
+    ]);
+    const bodyParagraph = canvas.getByText("The dashboard is ready.");
+    await expect(bodyParagraph).toBeVisible();
+
+    const bodyColor = getComputedStyle(bodyParagraph).color;
+    await expect(getComputedStyle(ctaLinks[0]).color).toBe(bodyColor);
     await expect(
-      links
-        .filter((link) => link.hasAttribute("data-in-app-agent-cta"))
-        .map((link) => link.textContent),
-    ).toEqual(["Open dashboard", "Open tracing"]);
-    await expect(canvas.getByText("The dashboard is ready.")).toBeVisible();
+      getComputedStyle(canvas.getByRole("link", { name: "members settings" }))
+        .color,
+    ).not.toBe(bodyColor);
   },
 });
 
@@ -599,28 +595,6 @@ export const SingleToolCallGroup = meta.story({
           }),
         },
       ],
-    },
-  },
-});
-
-export const RedirectAction = meta.story({
-  args: {
-    role: "assistant",
-    content: {
-      type: "redirectAction",
-      label: "Open members",
-      href: "/project/project-1/settings/members",
-    },
-  },
-});
-
-export const RedirectActionWithParams = meta.story({
-  args: {
-    role: "assistant",
-    content: {
-      type: "redirectAction",
-      label: "Open error traces",
-      href: "/project/project-1/traces?dateRange=1d&search=checkout&searchType=content&filter=level%3BstringOptions%3B%3Bany+of%3BERROR",
     },
   },
 });

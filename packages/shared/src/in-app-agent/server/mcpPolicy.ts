@@ -4,10 +4,7 @@ import { z } from "zod";
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
 import { Role } from "../../db";
-import {
-  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
-} from "../constants";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
 import {
   buildInAppAgentToolApprovalEvent,
   type InAppAgentToolApprovalSource,
@@ -59,7 +56,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
-  batchCreateAnnotationQueueItems: {
+  batchCreateQueueItems: {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
@@ -71,11 +68,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
-  createAnnotationQueueAssignment: {
+  createQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
-  deleteAnnotationQueueAssignment: {
+  deleteQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
@@ -147,7 +144,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
-  listManagedEvaluatorTemplates: {
+  listEvaluatorTemplates: {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
@@ -187,11 +184,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  attachEvaluatorToEvaluationRule: {
+  attachEvaluatorToRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  detachEvaluatorFromEvaluationRule: {
+  detachEvaluatorFromRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
@@ -239,7 +236,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "integrations:CRUD" },
   },
-  configureExternalMediaStorage: {
+  configureMediaStorage: {
     approval: "approval",
     availability: { scope: "integrations:CRUD" },
   },
@@ -535,7 +532,6 @@ export async function createInAppAgentMcpRunOverride(params: {
 
 export const IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES = new Set([
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 ]);
 
 export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([
@@ -610,6 +606,19 @@ export type InAppAgentToolPolicy = {
   readonly available: ReadonlySet<InAppAgentLangfuseMcpToolName>;
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
 };
+
+export function createHaloAutomationToolPolicy(
+  scopes: readonly ProjectScope[],
+): InAppAgentToolPolicy {
+  const allowed = new Set(
+    [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
+      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      const { scope } = policy.availability;
+      return policy.approval === "auto" && scopes.includes(scope);
+    }),
+  );
+  return { available: allowed, autoApproved: allowed };
+}
 
 export function createInAppAgentToolPolicy(params: {
   userAccess?: InAppAgentUserAccess;

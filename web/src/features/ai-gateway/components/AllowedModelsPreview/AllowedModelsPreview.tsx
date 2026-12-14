@@ -3,12 +3,15 @@ import { useId, useMemo, useState } from "react";
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import type { GatewayEnabledModel } from "@/src/features/ai-gateway/types/gatewayEnabledModel";
+import type { GatewayEnabledVirtualModel } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import { cn } from "@/src/utils/tailwind";
 
 export type AllowedModelsPreviewProps = {
   /** All candidate models across connections. */
   models: readonly GatewayEnabledModel[];
-  /** Slugs (`connection:model`) allowed by the current patterns and pricing filter. */
+  /** Configured virtual models (`route:<slug>`). */
+  virtualModels?: readonly GatewayEnabledVirtualModel[];
+  /** Slugs (`connection:model` or `route:<slug>`) allowed by the current patterns and pricing filter. */
   allowedSlugs: ReadonlySet<string>;
   /** Connections whose models couldn't be loaded, so none of theirs are listed. */
   unknownCatalogConnectionNames: string[];
@@ -35,6 +38,7 @@ function getConnectionName(slug: string): string {
  */
 export function AllowedModelsPreview({
   models,
+  virtualModels = [],
   allowedSlugs,
   unknownCatalogConnectionNames,
   subjectLabel = "The key",
@@ -47,6 +51,19 @@ export function AllowedModelsPreview({
   const { orderedItems, allowedCount } = useMemo(() => {
     const allowed: PreviewModelItem[] = [];
     const denied: PreviewModelItem[] = [];
+    for (const virtualModel of virtualModels) {
+      const entry: PreviewModelItem = {
+        slug: virtualModel.fullSlug,
+        model: virtualModel.fullSlug,
+        connectionName: "virtual model",
+        allowed: allowedSlugs.has(virtualModel.fullSlug),
+      };
+      if (entry.allowed) {
+        allowed.push(entry);
+      } else {
+        denied.push(entry);
+      }
+    }
     for (const item of models) {
       const entry: PreviewModelItem = {
         slug: item.slug,
@@ -64,7 +81,7 @@ export function AllowedModelsPreview({
       orderedItems: [...allowed, ...denied],
       allowedCount: allowed.length,
     };
-  }, [models, allowedSlugs]);
+  }, [models, virtualModels, allowedSlugs]);
 
   const normalizedSearch = search.trim().toLowerCase();
   const visibleItems = useMemo(() => {
@@ -77,7 +94,7 @@ export function AllowedModelsPreview({
     );
   }, [normalizedSearch, orderedItems]);
 
-  const totalCount = models.length;
+  const totalCount = models.length + virtualModels.length;
   const summaryLabel = `${allowedCount} of ${totalCount} ${totalCount === 1 ? "model" : "models"} allowed`;
 
   return (

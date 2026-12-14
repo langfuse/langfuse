@@ -12,7 +12,6 @@ import {
   EvalTargetObject,
   normalizeEvaluationRuleTarget,
   observationForEvalSchema,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 
 import {
@@ -1295,7 +1294,7 @@ describe("trace transcript rule matching", () => {
       id,
       ruleId: id,
       projectId,
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       status: "ACTIVE" as const,
       sampling: new Prisma.Decimal(sampling),
       filter: [

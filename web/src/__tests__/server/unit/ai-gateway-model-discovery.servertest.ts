@@ -766,6 +766,7 @@ describe("AI Gateway model discovery", () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {
       gatewayAiConnection: { findMany },
+      gatewayVirtualModel: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as PrismaClient;
     const listedProviders = async (
       apiFormat: "openai.responses" | "anthropic.messages",

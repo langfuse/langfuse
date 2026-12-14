@@ -37,6 +37,8 @@ jobs:
     env:
       # Mirror the consuming test jobs so Turbo task hashes match.
       NODE_ENV: test
+      # Hashed by @langfuse/native#build; keep in sync with pipeline.yml.
+      CARGO_PROFILE_RELEASE_LTO: thin
     strategy:
       # One profile failing must not cancel the other warmer — a partially
       # warmed pool still helps.

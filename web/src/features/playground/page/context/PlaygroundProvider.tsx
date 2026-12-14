@@ -617,41 +617,34 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
       hasModelConfigured: () => {
         return Boolean(modelParams.provider.value && modelParams.model.value);
       },
+      hasContent: () =>
+        messages.some(
+          (message) =>
+            message.type === ChatMessageType.Placeholder ||
+            typeof message.content !== "string" ||
+            message.content.trim().length > 0,
+        ),
     };
 
     registerWindow(effectiveWindowId, playgroundHandle);
 
     const handleGlobalExecute = () => {
-      if (!isStreamingRef.current) {
-        // Check if this window has any content at all (including placeholders)
-        const hasAnyContent = messages.some((message) => {
-          if (message.type === ChatMessageType.Placeholder) {
-            return true; // Placeholders are considered content
-          }
-          if (typeof message.content === "string") {
-            return message.content.trim().length > 0;
-          }
-          return true; // Non-string content (tool calls, etc.) is considered valid
-        });
-
-        if (hasAnyContent) {
-          // Read streaming preference from localStorage (same key as SubmitButton in Messages.tsx)
-          const defaultStreaming =
-            env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT ===
-            "true";
-          let streaming = defaultStreaming;
-          try {
-            const raw = localStorage.getItem(STREAMING_PREF_KEY);
-            if (raw !== null) streaming = JSON.parse(raw);
-          } catch {
-            // malformed localStorage value — fall back to default
-          }
-
-          handleSubmit(streaming).catch((err) =>
-            captureUnknownError("playground.run", err),
-          );
+      if (!isStreamingRef.current && playgroundHandle.hasContent()) {
+        // Read streaming preference from localStorage (same key as SubmitButton in Messages.tsx)
+        const defaultStreaming =
+          env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT ===
+          "true";
+        let streaming = defaultStreaming;
+        try {
+          const raw = localStorage.getItem(STREAMING_PREF_KEY);
+          if (raw !== null) streaming = JSON.parse(raw);
+        } catch {
+          // malformed localStorage value — fall back to default
         }
-        // If no content, skip silently
+
+        handleSubmit(streaming).catch((err) =>
+          captureUnknownError("playground.run", err),
+        );
       }
     };
 

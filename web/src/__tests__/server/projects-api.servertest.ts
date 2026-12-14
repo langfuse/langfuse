@@ -56,6 +56,10 @@ const ProjectResponseSchema = z.object({
 const ProjectCreationResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });
@@ -64,6 +68,10 @@ const ProjectCreationResponseSchema = z.object({
 const ProjectUpdateResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });
@@ -142,6 +150,7 @@ describe("REST API key creation schemas", () => {
       schema: organizationApiKeyCreationSchema,
       legacyRole: "LEGACY_ORGANIZATION_API_KEY",
       roles: [
+        "OWNER",
         "ADMIN",
         "MEMBER",
         "VIEWER",
@@ -154,7 +163,6 @@ describe("REST API key creation schemas", () => {
         "LEGACY_PROJECT_API_KEY",
         "LEGACY_ORGANIZATION_API_KEY",
         "AI_GATEWAY",
-        "OWNER",
         "",
         "INVALID",
         [],
@@ -278,6 +286,109 @@ describe("Projects API", () => {
         },
         metadata: {},
       });
+    });
+
+    it("lists every project an organization key can read when it names none", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        200,
+      );
+
+      const orgProjectIds = (
+        await prisma.project.findMany({
+          where: { orgId: "seed-org-id", deletedAt: null },
+          select: { id: true },
+        })
+      ).map((project) => project.id);
+      expect(response.body.data.map((project) => project.id).sort()).toEqual(
+        orgProjectIds.sort(),
+      );
+    });
+
+    it("returns only the project an organization key names", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        200,
+      );
+
+      expect(response.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
+    it("returns 400 when an organization key's header and Basic auth username disagree", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(400);
+    });
+
+    it("reads the Basic auth username when the project id header is blank", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
+    it("returns 404 when an organization key names a project outside its organization", async () => {
+      const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
+
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        { "langfuse-project-id": otherProjectId },
+      );
+
+      expect(result.status).toBe(404);
+    });
+
+    it("returns 403 when a project key names another project", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader("other-project", projectSecretKey),
+      );
+
+      expect(result.status).toBe(403);
+    });
+
+    it("ignores a project key's header naming another project", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectApiKey, projectSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
     });
 
     it("should return 401 when invalid API keys are provided", async () => {
@@ -1493,7 +1604,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain("publicKey must start with");
+      expect(result.body.message).toBe("Public keys must start with 'pk-lf-'");
     });
 
     it("should return 400 when secretKey does not start with sk-lf-", async () => {
@@ -1513,7 +1624,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain("secretKey must start with");
+      expect(result.body.message).toBe("Secret keys must start with 'sk-lf-'");
     });
 
     it("should return 409 when predefined publicKey already exists", async () => {

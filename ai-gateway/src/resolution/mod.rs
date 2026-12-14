@@ -2,18 +2,23 @@
 mod alibaba_cloud;
 pub(crate) mod bedrock;
 mod contracts;
+mod mcp_contracts;
 pub(crate) mod signing;
 mod vertex;
 
 pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
-    ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
-    ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
+    ApiFormat, GatewayAttribution, IngestionGrant, IngestionMode, MetadataValue, OrganizationId,
+    ProjectId, Provider, ProviderConnection, ProviderCredential, RequestAttribution,
+    ResolvedRequestContext, UserGroup,
 };
 pub(crate) use contracts::{
-    ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, SpendLimit, string_enum,
-    valid_extra_header,
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
+    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
 };
+#[cfg(test)]
+pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
+pub(crate) use mcp_contracts::{McpAuthType, McpCapability, McpResolvedContext, McpServerTarget};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -26,6 +31,7 @@ use std::{
 };
 
 const RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/resolve";
+const MCP_RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/mcp/resolve";
 const MODELS_PATH: &str = "/api/internal/ai-gateway/v1/models";
 const SPEND_LIMIT_ALERTS_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-alerts";
 const SPEND_LIMIT_USAGE_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-usage";
@@ -50,9 +56,11 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 /// Highest `/resolve` response schema version this gateway can decode.
 /// Web uses this header to negotiate newer schemas while continuing to serve
 /// version 1 to older gateway pods during rolling deploys.
-const RESOLVE_PROTOCOL_VERSION: &str = "1";
+const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
+const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
+const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 /// Shown when Web's rate-limit body is missing or unreadable.
 const RATE_LIMIT_FALLBACK_MESSAGE: &str =
     "Langfuse AI Gateway rate limit exceeded for your organization's plan.";
@@ -358,6 +366,42 @@ impl ControlPlaneClient {
             .ok_or(ResolutionError::InvalidResponse)
     }
 
+    /// Resolve an MCP server name and gateway key through trusted Web.
+    ///
+    /// # Errors
+    /// Returns a sanitized [`ResolutionError`].
+    pub(crate) async fn resolve_mcp(
+        &self,
+        gateway_key: &str,
+        server_name: &str,
+        request_bytes: usize,
+        request_id: &str,
+    ) -> Result<McpResolvedContext, ResolutionError> {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let started = Instant::now();
+        let body = serde_json::to_vec(&serde_json::json!({
+            "serverName": server_name,
+            "requestBytes": request_bytes,
+        }))
+        .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(MCP_RESOLVE_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let body = self
+            .execute_retrying_once(request, self.config.resolve_limits)
+            .await?;
+        mcp_contracts::decode_mcp(&body, timestamp.saturating_add(started.elapsed()).as_secs())
+    }
+
     async fn resolve_at(
         &self,
         gateway_key: &str,
@@ -523,7 +567,21 @@ async fn read_response(
         {
             return Err(ResolutionError::ModelNotAllowed);
         }
+        403 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MCP_NOT_ENABLED_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::McpNotEnabled);
+        }
         403 => return Err(ResolutionError::Forbidden),
+        404 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MCP_SERVER_NOT_FOUND_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::McpServerNotFound);
+        }
         404 => return Err(ResolutionError::NoRoute),
         429 if response
             .headers()
@@ -718,6 +776,10 @@ pub enum ResolutionError {
     FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
+    #[error("MCP gateway is not enabled")]
+    McpNotEnabled,
+    #[error("MCP server not found")]
+    McpServerNotFound,
     #[error("organization rate limit exceeded")]
     RateLimited(Box<RateLimit>),
     #[error("key spend limit exceeded")]

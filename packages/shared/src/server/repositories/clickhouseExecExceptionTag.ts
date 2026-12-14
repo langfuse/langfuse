@@ -3,12 +3,15 @@
 // Matches the marker plus the unguessable per-query tag (ClickHouse >= 25.11;
 // off before), since user strings in Parquet stats can contain the marker.
 
-import { Transform } from "stream";
+import { type Readable, Transform } from "stream";
 import { extractErrorAtTheEndOfChunk } from "@clickhouse/client";
 
 // Literal prefix of the error trailer; the per-query tag is appended at runtime.
 /** @internal */
 export const EXCEPTION_TRAILER_MARKER = Buffer.from("\r\n__exception__\r\n");
+
+// Bytes kept from the end of a body: more than a trailer, message included.
+const TRAILER_SEARCH_BYTES = 64 * 1024;
 
 export interface ClickhouseExecExceptionTagTransformOptions {
   // `x-clickhouse-exception-tag` response header; undefined pre-25.11 → detection off.
@@ -44,10 +47,7 @@ export class ClickhouseExecExceptionTagTransform extends Transform {
     this.wrapError = options.wrapError ?? ((error) => error);
     this.scanMarker =
       options.exceptionTag !== undefined
-        ? Buffer.concat([
-            EXCEPTION_TRAILER_MARKER,
-            Buffer.from(options.exceptionTag, "utf-8"),
-          ])
+        ? trailerOpening(options.exceptionTag)
         : EXCEPTION_TRAILER_MARKER;
     this.markerStraddleBytes = this.scanMarker.length - 1;
   }
@@ -98,15 +98,8 @@ export class ClickhouseExecExceptionTagTransform extends Transform {
   _flush(callback: (error?: Error | null, data?: Buffer) => void): void {
     if (this.trailerBuffer !== null) {
       // The marker was seen, so this is a real failure — never finish cleanly.
-      // extractErrorAtTheEndOfChunk can fail to parse a truncated trailer; a
-      // falsy return would collapse callback(error) into callback() and commit a
-      // corrupt Parquet artifact, so fall back to a generic error.
-      const parsed: Error | null | undefined = extractErrorAtTheEndOfChunk(
-        this.trailerBuffer,
-        this.exceptionTag as string,
-      );
       const error =
-        parsed ??
+        parseCompleteTrailer(this.trailerBuffer, this.exceptionTag as string) ??
         new Error(
           "ClickHouse mid-stream failure: exception trailer detected but could not be parsed",
         );
@@ -117,4 +110,60 @@ export class ClickhouseExecExceptionTagTransform extends Transform {
     if (this.pendingTail.length > 0) this.push(this.pendingTail);
     callback();
   }
+}
+
+/**
+ * Keeps the last bytes of an `exec()` body. ClickHouse drops the connection
+ * right after its exception trailer, so the body errors before the Transform
+ * reaches `_flush`; call the returned function from the body's `error` handler
+ * to get the server's error, or undefined when no complete trailer arrived.
+ */
+export function trackExceptionTrailer(
+  body: Readable,
+  exceptionTag: string | undefined,
+): () => Error | undefined {
+  if (exceptionTag === undefined) return () => undefined;
+
+  const recentChunks: Buffer[] = [];
+  let recentBytes = 0;
+  const keep = (chunk: Buffer) => {
+    recentChunks.push(chunk);
+    recentBytes += chunk.length;
+    while (recentBytes - recentChunks[0].length >= TRAILER_SEARCH_BYTES) {
+      recentBytes -= recentChunks.shift()!.length;
+    }
+  };
+  body.on("data", keep);
+
+  return () => {
+    body.off("data", keep);
+    // A slow consumer leaves the last bytes unread in the body's buffer.
+    for (let chunk = body.read(); chunk !== null; chunk = body.read()) {
+      keep(chunk);
+    }
+    const tail = Buffer.concat(recentChunks);
+    const trailerStart = tail.indexOf(trailerOpening(exceptionTag));
+    if (trailerStart === -1) return undefined;
+    return parseCompleteTrailer(tail.subarray(trailerStart), exceptionTag);
+  };
+}
+
+function trailerOpening(exceptionTag: string): Buffer {
+  return Buffer.concat([
+    EXCEPTION_TRAILER_MARKER,
+    Buffer.from(exceptionTag, "utf-8"),
+  ]);
+}
+
+/**
+ * The error in `trailer` (from its opening marker on), or undefined when it was
+ * cut off: the client's parser never returns on some truncated trailers.
+ */
+function parseCompleteTrailer(
+  trailer: Buffer,
+  exceptionTag: string,
+): Error | undefined {
+  const closing = Buffer.from(` ${exceptionTag}\r\n__exception__\r\n`, "utf-8");
+  if (!trailer.subarray(-closing.length).equals(closing)) return undefined;
+  return extractErrorAtTheEndOfChunk(trailer, exceptionTag);
 }

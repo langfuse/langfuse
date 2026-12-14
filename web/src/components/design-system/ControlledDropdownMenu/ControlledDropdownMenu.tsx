@@ -90,6 +90,7 @@ const menuItemVariants = cva(
   {
     variants: {
       noCapture: { true: "ph-no-capture" },
+      selected: { true: "bg-accent/50" },
       height: { default: "h-8", auto: "h-auto" },
       radius: { default: "rounded-sm", tile: "rounded-md" },
       variant: {
@@ -219,6 +220,8 @@ type DropdownMenuItem = {
   (
     | {
         type: "item";
+        /** Highlights the row without adding a selection indicator. */
+        selected?: boolean;
         variant?: "default" | "destructive";
         tooltip?: string;
         // TODO: typed API
@@ -229,6 +232,7 @@ type DropdownMenuItem = {
         searchBehavior?: SearchBehavior;
         secondaryAction?: MenuAction & {
           ariaLabel: string;
+          disabled?: { reason: string };
           icon: IconComponent;
         };
       }
@@ -252,6 +256,18 @@ type DropdownMenuCheckboxItem = {
   type: "checkbox";
 };
 
+/** One choice of several; the menu stays open after a selection. */
+type DropdownMenuRadioItem = {
+  checked: boolean;
+  disabled?: { reason: string };
+  id: string;
+  title: string;
+  icon?: IconComponent;
+  searchBehavior?: SearchBehavior;
+  onSelect: () => void;
+  type: "radio";
+};
+
 type DropdownMenuSubmenu = {
   count?: number;
   disabled?: { reason: string };
@@ -268,6 +284,7 @@ type DropdownMenuSubmenu = {
 export type DropdownMenuItemDefinition =
   | DropdownMenuItem
   | DropdownMenuCheckboxItem
+  | DropdownMenuRadioItem
   | DropdownMenuSubmenu
   | { id: string; type: "loading" }
   | { id: string; type: "separator" };
@@ -613,21 +630,25 @@ function DropdownMenuNode({
       );
     }
 
-    if (item.type === "checkbox") {
+    if (item.type === "checkbox" || item.type === "radio") {
       const ItemIcon = item.icon;
       labelsRef.current[index] = item.title;
-      const handleCheckedChange = (checked: boolean) => {
+      const toggle = () => {
         if (item.disabled) return;
+        if (item.type === "radio") {
+          if (!item.checked) item.onSelect();
+          return;
+        }
         if (item.closeOnCheckedChange) {
           tree?.events.emit("click");
         }
-        item.onCheckedChange(checked);
+        item.onCheckedChange(!item.checked);
       };
 
       return (
         <div
           key={item.id}
-          role="menuitemcheckbox"
+          role={item.type === "radio" ? "menuitemradio" : "menuitemcheckbox"}
           aria-checked={item.checked}
           aria-disabled={item.disabled ? "true" : undefined}
           title={item.disabled?.reason}
@@ -639,14 +660,12 @@ function DropdownMenuNode({
           data-disabled={item.disabled ? "" : undefined}
           className={menuItemVariants()}
           {...getItemProps({
-            onClick: () => {
-              handleCheckedChange(!item.checked);
-            },
+            onClick: toggle,
             onKeyDown: (event) => {
               if (item.disabled) return;
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
-              handleCheckedChange(!item.checked);
+              toggle();
             },
           })}
         >
@@ -662,15 +681,20 @@ function DropdownMenuNode({
               {item.title}
             </span>
             <span className="ml-2 flex shrink-0 items-center">
-              <Checkbox
-                aria-hidden="true"
-                checked={item.checked}
-                disabled={Boolean(item.disabled)}
-                size="sm"
-                tabIndex={-1}
-                onClick={(event) => event.stopPropagation()}
-                onCheckedChange={handleCheckedChange}
-              />
+              {item.type === "radio" && item.checked ? (
+                <Check color="default" aria-hidden="true" />
+              ) : null}
+              {item.type === "checkbox" ? (
+                <Checkbox
+                  aria-hidden="true"
+                  checked={item.checked}
+                  disabled={Boolean(item.disabled)}
+                  size="sm"
+                  tabIndex={-1}
+                  onClick={(event) => event.stopPropagation()}
+                  onCheckedChange={toggle}
+                />
+              ) : null}
             </span>
           </span>
         </div>
@@ -728,7 +752,17 @@ function DropdownMenuNode({
     if (item.type === "item" && item.secondaryAction) {
       const secondaryAction = item.secondaryAction;
       const SecondaryIcon = secondaryAction.icon;
+      const disabledReason =
+        item.disabled?.reason ?? secondaryAction.disabled?.reason;
+      const secondaryDisabled = Boolean(
+        item.disabled || secondaryAction.disabled,
+      );
       const interactionProps = {
+        title: disabledReason,
+        className: clsx(
+          secondaryActionVariants(),
+          secondaryDisabled && "cursor-not-allowed opacity-50",
+        ),
         onMouseEnter: () => {
           if (!item.disabled) setActiveIndex(index);
         },
@@ -741,12 +775,11 @@ function DropdownMenuNode({
             data-secondary-action=""
             href={secondaryAction.href}
             aria-label={secondaryAction.ariaLabel}
-            aria-disabled={item.disabled ? "true" : undefined}
+            aria-disabled={secondaryDisabled || undefined}
             tabIndex={-1}
-            className={secondaryActionVariants()}
             onClick={(event) => {
               event.stopPropagation();
-              if (item.disabled) {
+              if (secondaryDisabled) {
                 event.preventDefault();
                 return;
               }
@@ -765,11 +798,10 @@ function DropdownMenuNode({
         renderedSecondaryAction = (
           <button
             type="button"
-            disabled={Boolean(item.disabled)}
+            disabled={secondaryDisabled}
             data-secondary-action=""
             aria-label={secondaryAction.ariaLabel}
             tabIndex={-1}
-            className={secondaryActionVariants()}
             onClick={(event) => {
               event.stopPropagation();
               tree?.events.emit("click");
@@ -805,6 +837,7 @@ function DropdownMenuNode({
         className={menuItemVariants({
           variant,
           noCapture: item.noCapture,
+          selected: item.type === "item" && item.selected,
           height:
             item.type === "entity" || item.description ? "auto" : "default",
           radius: item.type === "entity" ? "tile" : "default",

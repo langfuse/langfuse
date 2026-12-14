@@ -567,3 +567,57 @@ it.each([
     }
   },
 );
+
+it.each([
+  { surface: "Home and dashboards", keepsToPlanHistory: true, sent: true },
+  { surface: "any other page", keepsToPlanHistory: false, sent: undefined },
+])(
+  "asks for the plan's data history only on $surface",
+  async ({ keepsToPlanHistory, sent }) => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response("event: done\ndata: {}\n\n", {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      });
+    function Source() {
+      useScheduledDashboardExecuteQuery(
+        {
+          projectId: "history",
+          version: "v2",
+          query: {
+            view: "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00Z",
+            toTimestamp: "2026-01-02T00:00:00Z",
+            orderBy: null,
+          },
+        },
+        { queryId: "history", useSSE: true },
+      );
+      return createElement("span");
+    }
+    const Page = api.withTRPC(() => (
+      <DashboardQuerySchedulerProvider
+        store={createDashboardQuerySchedulerStore({ maxConcurrent: 1 })}
+        keepsToPlanHistory={keepsToPlanHistory}
+      >
+        <Source />
+      </DashboardQuerySchedulerProvider>
+    ));
+    const view = render(<Page />);
+    try {
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]!.planHistory).toBe(sent);
+    } finally {
+      view.unmount();
+      fetchMock.mockRestore();
+    }
+  },
+);

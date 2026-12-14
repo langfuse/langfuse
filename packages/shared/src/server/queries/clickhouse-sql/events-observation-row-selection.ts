@@ -11,6 +11,7 @@ import {
   compileEventsPredicate,
   compileEventsSearch,
   type CompiledEventsCondition,
+  type Condition,
 } from "../../repositories/events-predicate";
 import {
   eventsTableUiColumnDefinitions,
@@ -66,6 +67,8 @@ export const eventSearchCondition = (opts: {
 
 export type EventsObservationRowSelectionInput = {
   projectId: string;
+  /** Row conditions over `e`, ANDed after the events filters. */
+  extraEventsConditions?: readonly Condition[];
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -189,7 +192,8 @@ export const rowConditionClause = (
 });
 
 /**
- * {@link EventsRowConditions} for the events filters and the search. Both read
+ * {@link EventsRowConditions} for the events filters, the extra row
+ * conditions (ANDed after the filters) and the search. Both read
  * soft-deleted rows like the rest of the host query; the streams filter
  * `is_deleted` themselves. Throws `QueryCompileError` for a
  * `positionInTrace` leaf the caller did not strip
@@ -197,11 +201,13 @@ export const rowConditionClause = (
  */
 export const compileEventsRowConditions = ({
   projectId,
+  extraEventsConditions = [],
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
+  extraEventsConditions?: readonly Condition[];
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -212,8 +218,8 @@ export const compileEventsRowConditions = ({
     searchType,
   });
   const events =
-    predicate.children.length > 0
-      ? compileEventsPredicate(predicate, projectId)
+    predicate.children.length > 0 || extraEventsConditions.length > 0
+      ? compileEventsPredicate(predicate, projectId, extraEventsConditions)
       : undefined;
   const compiledSearch = search
     ? compileEventsSearch(search, projectId)
@@ -288,16 +294,20 @@ const compileScoreRowConditions = ({
 
 /**
  * The events query that selects the observation rows matching `filter`, the
- * search and `orderBy`: it sorts the filters into groups, compiles the events
- * filters and the search through the events predicate, and adds the
- * observation and trace score CTEs and joins only when a score filter or a
- * score sort needs them. Throws
- * `InvalidRequestError` for a search without a search type, and
+ * extra row conditions, the search and `orderBy`. It:
+ * - sorts the filters into groups;
+ * - compiles the events filters, the extra conditions and the search
+ *   through the events predicate;
+ * - adds the observation and trace score CTEs and joins only when a score
+ *   filter or a score sort needs them.
+ *
+ * Throws `InvalidRequestError` for a search without a search type, and
  * `QueryCompileError` for an unresolved comment filter or a leftover
  * `positionInTrace` filter.
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
+  extraEventsConditions,
   filter,
   searchQuery,
   searchType,
@@ -313,6 +323,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
+    extraEventsConditions,
     filter: filterGroups.events,
     searchQuery,
     searchType,
