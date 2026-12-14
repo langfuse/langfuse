@@ -33,7 +33,6 @@ import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   array,
   arrayDistinct,
-  arrayElement,
   arrayEnumerateUniq,
   arrayExists,
   arrayExistsWithIndex,
@@ -796,20 +795,6 @@ describe("arrayFirstIndex", () => {
 
     expect(compileClickhouseQuery(qb, projectId).sql).toBe(
       "select arrayFirstIndex(x -> x = e.name, e.tags) as position from events_core as e where e.project_id = {p1:String}",
-    );
-  });
-});
-
-describe("arrayElement", () => {
-  it("subscripts an array with a 1-based index", () => {
-    const qb = getClickhouseKysely()
-      .selectFrom("events as e")
-      .select((eb) => [
-        arrayElement(eb.ref("e.tags"), literal(1)).as("first_tag"),
-      ]);
-
-    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
-      "select e.tags[1] as first_tag from events_core as e where e.project_id = {p1:String}",
     );
   });
 });

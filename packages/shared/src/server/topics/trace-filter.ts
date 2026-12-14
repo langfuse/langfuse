@@ -159,8 +159,8 @@ function currentTopicTraceIds({
 }: TopicMembership) {
   const db = getClickhouseKysely();
   const { from, to } = timeRangeParams(timeRange);
-  const unitFrom = typedValue<Date>(from, "DateTime64(3)");
-  const unitTo = typedValue<Date>(to, "DateTime64(3)");
+  const unitFrom = typedValue<Date>(from, "DateTime64(3, 'UTC')");
+  const unitTo = typedValue<Date>(to, "DateTime64(3, 'UTC')");
   const runs = typedValue<string>([...publishedRunIds], "Array(String)");
   const topics = typedValue<string>([...topicIds], "Array(String)");
   // Only traces that ever had one of the topics can currently have it;
