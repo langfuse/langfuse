@@ -47,6 +47,7 @@ import type { InAppAgentMessageFeedbackValue } from "../schema";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentApprovalMode,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
@@ -58,6 +59,7 @@ import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
+import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
@@ -495,6 +497,10 @@ export type InAppAgentWindowProps = {
   onNewConversation: () => void;
   onApproveToolCall: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** Shows the approval mode menu in the composer and the auto mode switch on cards. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApprovalModeChange?: (mode: InAppAgentApprovalMode) => void;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
   onRejectToolCall: (approvalId: string) => Promise<void>;
   onAnswerQuestionnaire: (
     approvalId: string,
@@ -603,6 +609,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onNewConversation,
     onApproveToolCall,
     onAlwaysAllowToolCall,
+    approvalMode,
+    onApprovalModeChange,
+    onApproveWithAutoMode,
     onRejectToolCall,
     onAnswerQuestionnaire,
     onOpenConversationHistory,
@@ -1059,6 +1068,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   isDisabled={isRateLimited}
                   onApproveToolCall={onApproveToolCall}
                   onAlwaysAllowToolCall={onAlwaysAllowToolCall}
+                  approvalMode={approvalMode}
+                  onApproveWithAutoMode={onApproveWithAutoMode}
                   onAnswerQuestionnaire={onAnswerQuestionnaire}
                   onRejectToolCall={onRejectToolCall}
                 />
@@ -1174,35 +1185,43 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   {screenContextNotice}
                 </span>
               </p>
-              {canStopRun ? (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  className="w-8 shrink-0 rounded-full"
-                  aria-label={isCancellingRun ? "Stopping run" : "Stop run"}
-                  variant="outline"
-                  disabled={isCancellingRun}
-                  onClick={() => {
-                    executionStop?.onStop();
-                  }}
-                >
-                  <Square
-                    size="base"
-                    color="muted"
-                    __rawClassName="fill-current"
+              <div className="flex shrink-0 items-center gap-1">
+                {approvalMode && onApprovalModeChange ? (
+                  <InAppAgentApprovalModeMenu
+                    mode={approvalMode}
+                    onModeChange={onApprovalModeChange}
                   />
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  size="icon-sm"
-                  className="w-8 shrink-0 rounded-full"
-                  aria-label="Send message"
-                  disabled={isSubmitDisabled || !input.trim()}
-                >
-                  <SendHorizontal size="base" />
-                </Button>
-              )}
+                ) : null}
+                {canStopRun ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    className="w-8 shrink-0 rounded-full"
+                    aria-label={isCancellingRun ? "Stopping run" : "Stop run"}
+                    variant="outline"
+                    disabled={isCancellingRun}
+                    onClick={() => {
+                      executionStop?.onStop();
+                    }}
+                  >
+                    <Square
+                      size="base"
+                      color="muted"
+                      __rawClassName="fill-current"
+                    />
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    size="icon-sm"
+                    className="w-8 shrink-0 rounded-full"
+                    aria-label="Send message"
+                    disabled={isSubmitDisabled || !input.trim()}
+                  >
+                    <SendHorizontal size="base" />
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -1219,6 +1238,8 @@ type PendingToolCallCardProps = {
   InAppAgentWindowProps,
   | "onApproveToolCall"
   | "onAlwaysAllowToolCall"
+  | "approvalMode"
+  | "onApproveWithAutoMode"
   | "onAnswerQuestionnaire"
   | "onRejectToolCall"
 >;
@@ -1231,6 +1252,8 @@ function PendingToolCallCard({
   onAlwaysAllowToolCall,
   onAnswerQuestionnaire,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: PendingToolCallCardProps) {
   const isQuestionnaire = tool.name === IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME;
   const questions = useMemo(
@@ -1269,6 +1292,8 @@ function PendingToolCallCard({
       onApproveToolCall={onApproveToolCall}
       onAlwaysAllowToolCall={onAlwaysAllowToolCall}
       onRejectToolCall={onRejectToolCall}
+      approvalMode={approvalMode}
+      onApproveWithAutoMode={onApproveWithAutoMode}
     />
   );
 }

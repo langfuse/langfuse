@@ -20,11 +20,17 @@ import {
   InAppAgentRunStatusSchema,
   parseInAppAgentApprovalDecisionEvent,
   parseInAppAgentInterruptEvent,
+  isInAppAgentAutoModeTool,
   validateInAppAgentToolInputs,
   type AgUiContext,
+  type InAppAgentApprovalMode,
   type InAppAgentToolInputs,
 } from "@langfuse/shared/in-app-agent";
-import { getInAppAgentPrefixedToolName } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import {
+  getInAppAgentApprovalMode,
+  getInAppAgentPrefixedToolName,
+  IN_APP_AGENT_AUTO_MODE_GRANT,
+} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { createInAppAgentMessageId, createInAppAgentRunId } from "../ids";
 import {
   ensureOwnedConversation,
@@ -110,7 +116,10 @@ export async function getBackgroundConversationSnapshot(params: {
   const latestRun = runs.at(-1) ?? null;
 
   return {
-    conversation: serializeConversation(conversation),
+    conversation: {
+      ...serializeConversation(conversation),
+      approvalMode: getInAppAgentApprovalMode(conversation.alwaysAllowedTools),
+    },
     messages,
     displayState: serializeInAppAgentDisplayState(displayState),
     eventCursor: events.reduce(
@@ -369,7 +378,7 @@ export async function decideBackgroundApproval(params: {
   runId: string;
   toolCallId: string;
   approved: boolean;
-  approvalScope?: "once" | "conversation";
+  approvalScope?: "once" | "conversation" | "auto";
   toolInputs?: InAppAgentToolInputs;
   userId: string;
   model: string | undefined;
@@ -414,11 +423,9 @@ export async function decideBackgroundApproval(params: {
     throw new InvalidRequestError(toolInputsValidation.error);
   }
 
-  // Resolve the granted tool from the persisted interrupt, never client input.
-  const alwaysAllowToolName =
-    params.approvalScope === "conversation" && params.approved
-      ? getInAppAgentPrefixedToolName(approvalRequest.toolName)
-      : undefined;
+  const alwaysAllowGrant = params.approved
+    ? resolveAlwaysAllowGrant(params.approvalScope, approvalRequest.toolName)
+    : undefined;
 
   const continuationRun = await decideToolApproval({
     prisma: params.prisma,
@@ -428,7 +435,7 @@ export async function decideBackgroundApproval(params: {
     continuationRunId: createInAppAgentRunId(),
     toolCallId: params.toolCallId,
     approved: params.approved,
-    alwaysAllowToolName,
+    alwaysAllowGrant,
     toolInputs: params.toolInputs,
     decidedByUserId: params.userId,
     model: params.model,
@@ -441,6 +448,69 @@ export async function decideBackgroundApproval(params: {
   });
 
   return { runId: continuationRun.id };
+}
+
+/** Resolves the grant from the persisted interrupt, never client input. */
+function resolveAlwaysAllowGrant(
+  approvalScope: "once" | "conversation" | "auto" | undefined,
+  toolName: string,
+) {
+  if (approvalScope === "conversation") {
+    return getInAppAgentPrefixedToolName(toolName);
+  }
+  if (approvalScope === "auto") {
+    if (!isInAppAgentAutoModeTool(toolName)) {
+      throw new InvalidRequestError("Auto mode does not cover this tool");
+    }
+    return IN_APP_AGENT_AUTO_MODE_GRANT;
+  }
+  return undefined;
+}
+
+/**
+ * Turns auto mode on or off by adding or removing its grant; other grants are
+ * kept. Returns whether the stored mode changed.
+ */
+export async function setBackgroundApprovalMode(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  userId: string;
+  approvalMode: InAppAgentApprovalMode;
+}): Promise<{ changed: boolean }> {
+  const conversation = await getOwnedConversationOrThrow({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    conversationId: params.conversationId,
+    userId: params.userId,
+  });
+
+  if (
+    getInAppAgentApprovalMode(conversation.alwaysAllowedTools) ===
+    params.approvalMode
+  ) {
+    return { changed: false };
+  }
+
+  await params.prisma.inAppAgentConversation.update({
+    where: {
+      id_projectId: { id: params.conversationId, projectId: params.projectId },
+      createdByUserId: params.userId,
+      deletedAt: null,
+    },
+    data: {
+      alwaysAllowedTools:
+        params.approvalMode === "auto"
+          ? { push: IN_APP_AGENT_AUTO_MODE_GRANT }
+          : {
+              set: conversation.alwaysAllowedTools.filter(
+                (grant) => grant !== IN_APP_AGENT_AUTO_MODE_GRANT,
+              ),
+            },
+    },
+  });
+
+  return { changed: true };
 }
 
 function getPendingToolApprovals(

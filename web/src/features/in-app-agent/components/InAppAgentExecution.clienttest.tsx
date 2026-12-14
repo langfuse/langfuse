@@ -58,7 +58,7 @@ const providerMocks = vi.hoisted(() => {
       data: undefined as
         | undefined
         | {
-            conversation: { id: string };
+            conversation: { id: string; approvalMode?: "ask" | "auto" };
             messages: AgUiMessage[];
             eventCursor: number;
             latestRun: {
@@ -181,6 +181,9 @@ vi.mock("@/src/utils/api", () => ({
       },
       decideToolApproval: {
         useMutation: () => providerMocks.mutations.decideToolApproval,
+      },
+      setApprovalMode: {
+        useMutation: () => ({ mutate: vi.fn(), isPending: false }),
       },
     },
   },
@@ -352,10 +355,11 @@ describe("in-app agent execution", () => {
     );
   });
 
-  it("always allows a persisted background tool for the conversation", async () => {
+  it("turns on auto mode while approving a persisted background tool", async () => {
     const approvedSnapshot = {
       conversation: {
         id: "conversation-1",
+        approvalMode: "ask",
       },
       messages: [
         {
@@ -435,9 +439,7 @@ describe("in-app agent execution", () => {
     );
     expect(screen.getByText("I need approval.")).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "Always approve for this conversation",
-      }),
+      screen.getByRole("button", { name: "Approve and turn on auto" }),
     );
 
     await waitFor(() => {
@@ -448,7 +450,7 @@ describe("in-app agent execution", () => {
         runId: "run-1",
         toolCallId: "tool-call-1",
         approved: true,
-        approvalScope: "conversation",
+        approvalScope: "auto",
       });
       expect(providerMocks.capture).toHaveBeenCalledOnce();
       expect(providerMocks.capture).toHaveBeenCalledWith(
@@ -456,7 +458,7 @@ describe("in-app agent execution", () => {
         {
           isApproved: true,
           toolName: "langfuse_createTextPrompt",
-          approvalScope: "conversation",
+          approvalScope: "auto",
         },
       );
     });

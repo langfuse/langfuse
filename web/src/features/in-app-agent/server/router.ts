@@ -19,6 +19,7 @@ import {
   getInAppAgentInstrumentationObservationId,
   getInAppAgentInstrumentationTraceId,
   IN_APP_AGENT_PRODUCT_ENVIRONMENT,
+  InAppAgentApprovalModeSchema,
   InAppAgentToolInputsSchema,
 } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
@@ -49,8 +50,10 @@ import {
   deleteBackgroundConversation,
   getBackgroundConversationSnapshot,
   serializeConversationLatestRun,
+  setBackgroundApprovalMode,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
+import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -86,8 +89,9 @@ const DecideToolApprovalInput = ConversationIdInput.extend({
   runId: z.string(),
   toolCallId: z.string(),
   approved: z.boolean(),
-  // "conversation" also approves this call; it never means approve-without-run.
-  approvalScope: z.enum(["once", "conversation"]).default("once"),
+  // "conversation" and "auto" also approve this call; "auto" also turns on
+  // auto mode for the conversation.
+  approvalScope: z.enum(["once", "conversation", "auto"]).default("once"),
   /** Validated against the persisted tool call in the service. */
   toolInputs: InAppAgentToolInputsSchema.optional(),
 })
@@ -304,7 +308,7 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
       });
 
-      return decideBackgroundApproval({
+      const result = await decideBackgroundApproval({
         prisma: ctx.prisma,
         projectId: input.projectId,
         conversationId: input.conversationId,
@@ -316,6 +320,46 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
         model: modelConfig.modelId,
       });
+
+      if (input.approvalScope === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "tool_card",
+        });
+      }
+
+      return result;
+    }),
+
+  setApprovalMode: protectedProjectProcedureWithoutTracing
+    .input(
+      ConversationIdInput.extend({
+        approvalMode: InAppAgentApprovalModeSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      const { changed } = await setBackgroundApprovalMode({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        approvalMode: input.approvalMode,
+      });
+
+      if (changed) {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: input.approvalMode,
+          source: "composer",
+        });
+      }
+
+      return { approvalMode: input.approvalMode };
     }),
 
   deleteConversation: protectedProjectProcedureWithoutTracing
