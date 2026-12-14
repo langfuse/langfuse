@@ -522,6 +522,8 @@ async function buildObservationTreeSpans(
     startTime?: Date | string | null;
     endTime?: Date | string | null;
     metadata?: Record<string, unknown> | null;
+    /** True when metadata came from a query that selected it. */
+    metadataLoaded?: boolean;
   };
 
   let rows: ObsRow[] = [];
@@ -532,7 +534,24 @@ async function buildObservationTreeSpans(
       includeIO: false,
       preferredClickhouseService: "ReadOnly",
     })) as ObsRow[];
-    if (legacy.length > 0) rows = legacy;
+    // includeIO: false does not select metadata. convertObservation still
+    // sets metadata to {}, which must not count as loaded.
+    if (legacy.length > 0) {
+      rows = legacy.flatMap((row) =>
+        row?.id
+          ? [
+              {
+                id: row.id,
+                name: row.name,
+                type: row.type,
+                parentObservationId: row.parentObservationId,
+                startTime: row.startTime,
+                endTime: row.endTime,
+              },
+            ]
+          : [],
+      );
+    }
   } catch (e) {
     logger.debug(
       "otlp-enrichment: getObservationsForTrace failed for hub traces",
@@ -559,10 +578,8 @@ async function buildObservationTreeSpans(
                 parentObservationId: row.parentObservationId,
                 startTime: row.startTime,
                 endTime: row.endTime,
-                metadata: (row.metadata ?? null) as Record<
-                  string,
-                  unknown
-                > | null,
+                metadata: (row.metadata ?? {}) as Record<string, unknown>,
+                metadataLoaded: true,
               },
             ]
           : [],
@@ -617,13 +634,28 @@ async function buildObservationTreeSpans(
   }
 
   // Prefer service.name from observation metadata (same as logs path).
-  // The list query does not select metadata; convertObservation fills {}.
+  // Events-table rows already selected it. The legacy list does not, and
+  // convertObservation fills {}, so that path still reads one observation.
   let serviceName = SERVICE_UNKNOWN;
   let deploymentEnv = payload.environment?.trim() || undefined;
   const metaSource =
     (enrichTargetId && rows.find((r) => r.id === enrichTargetId)) || root;
-  let metaForResource: Record<string, unknown> | null = null;
-  if (metaSource?.id) {
+  const loadedMetadata = (
+    row: ObsRow | undefined,
+  ): Record<string, unknown> | null =>
+    row?.metadataLoaded ? (row.metadata ?? null) : null;
+  let metaForResource = loadedMetadata(metaSource);
+  // Resource attributes live on the trace root. A score-linked child may
+  // not repeat service.name even when the events list already loaded it.
+  if (
+    root &&
+    metaSource?.id !== root.id &&
+    !readResourceAttribute(metaForResource, "service.name")
+  ) {
+    const rootMetadata = loadedMetadata(root);
+    if (rootMetadata) metaForResource = rootMetadata;
+  }
+  if (!metaSource?.metadataLoaded && metaSource?.id) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
       const obs = await getObservationById({
