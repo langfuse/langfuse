@@ -16,7 +16,6 @@ export type GatewayMcpConnectPanelProps = {
   serverName: string;
   endpointUrl: string;
   manageApiKeysHref?: string;
-  showFooterNote?: boolean;
 };
 
 const DEFAULT_CLIENT: GatewayMcpConnectClient = "claude-code";
@@ -29,7 +28,6 @@ export function GatewayMcpConnectPanel({
   serverName,
   endpointUrl,
   manageApiKeysHref,
-  showFooterNote = true,
 }: GatewayMcpConnectPanelProps) {
   const [selectedClient, setSelectedClient] =
     useState<GatewayMcpConnectClient>(DEFAULT_CLIENT);
@@ -105,12 +103,6 @@ export function GatewayMcpConnectPanel({
           ) : null}
         </div>
       </Stepper>
-
-      {showFooterNote ? (
-        <p className="text-muted-foreground pt-4 text-xs">
-          Calls are traced in Langfuse and count against your budget.
-        </p>
-      ) : null}
     </div>
   );
 }
