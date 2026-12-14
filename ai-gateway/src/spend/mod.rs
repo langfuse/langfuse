@@ -469,9 +469,13 @@ impl SpendRecording {
 
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
-    /// A cancelled execution without usage is reported whatever its status: the
-    /// provider may still bill a request the caller hung up on.
+    /// A provider-reported failure is skipped; a cancelled execution without usage
+    /// is reported whatever its HTTP status: the provider may still bill a request
+    /// the caller hung up on.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
+        if facts.inference.provider_status.as_deref() == Some("failed") {
+            return;
+        }
         let cancelled = facts.outcome == RelayOutcome::Cancelled;
         if !cancelled
             && !facts
@@ -491,6 +495,8 @@ impl SpendRecording {
             reason,
             provider = self.provider,
             model_id = self.model.model.as_ref().map(|model| model.id.as_str()),
+            outcome = facts.outcome.as_str(),
+            provider_status = facts.inference.provider_status.as_deref(),
             "spend-limited request added no cost"
         );
     }
