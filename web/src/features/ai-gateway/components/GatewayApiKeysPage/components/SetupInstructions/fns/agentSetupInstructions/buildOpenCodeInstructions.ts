@@ -64,7 +64,7 @@ export function buildOpenCodeInstructions(
       {
         title: "Restart the OpenCode service",
         description:
-          'OpenCode\'s background service keeps the environment variables from when it started. Run this after exporting or changing the key. If models are listed but requests fail with "Invalid gateway credential", restart the service.',
+          "OpenCode's background service keeps the environment variables from when it started. Run this after exporting or changing the key:",
         language: "sh",
         code: "opencode service restart",
       },
