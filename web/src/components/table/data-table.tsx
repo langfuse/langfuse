@@ -76,6 +76,7 @@ import {
   useTableRowIsSelected,
   useTableSelectAll,
 } from "@/src/components/table/table-selection-store";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 
 interface DataTableProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
@@ -132,6 +133,12 @@ interface DataTableProps<TData, TValue> {
   setOrderBy?: (s: OrderByState) => void;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  /** Neutral sentence-case headline shown when `data.isError` is true. */
+  errorMessage?: string;
+  /** Optional supporting context shown below `errorMessage` when `data.isError` is true. */
+  errorDescription?: string;
+  /** Renders a Retry button inside the inline error state when `data.isError` is true. */
+  onRetry?: () => void;
   rowHeight?: RowHeight;
   customRowHeights?: CustomHeights;
   /**
@@ -283,6 +290,9 @@ export function DataTable<TData extends object, TValue>({
   onColumnOrderChange,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
   orderBy,
   setOrderBy,
   rowHeight,
@@ -577,7 +587,7 @@ export function DataTable<TData extends object, TValue>({
           <div className="sticky top-0 left-0 z-30 h-0">
             <TableRefetchBar
               key={refetchBar.epoch}
-              active={refetchBar.active && !data.isLoading}
+              active={refetchBar.active && !data.isLoading && !data.isError}
             />
           </div>
           <Table>
@@ -804,6 +814,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -831,6 +845,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -975,6 +993,10 @@ interface TableBodyComponentProps<TData> {
   data: AsyncTableData<TData[]>;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  errorMessage?: string;
+  errorDescription?: string;
+  onRetry?: () => void;
+  isRetrying?: boolean;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   renderRow?: (props: {
     row: Row<TData>;
@@ -1130,6 +1152,10 @@ function TableBodyComponent<TData>({
   data,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
+  isRetrying = false,
   onRowClick,
   renderRow,
   getRowClassName,
@@ -1593,9 +1619,14 @@ function TableBodyComponent<TData>({
       clipContent: rowResizeEnabled,
     });
 
+  const isLoading = data.isLoading || (!data.isError && !data.data);
+  const isError = !data.isLoading && data.isError;
+  const hasRows = !isLoading && !isError && rowModelRows.length > 0;
+  const isEmpty = !isLoading && !isError && rowModelRows.length === 0;
+
   return (
     <TableBody ref={tableBodyRef}>
-      {(data.isLoading || !data.data) && (
+      {isLoading && (
         <RowHeightRenderingProvider
           compact={committedRendering.compact}
           expandedRead={committedRendering.expandedRead}
@@ -1660,9 +1691,38 @@ function TableBodyComponent<TData>({
           ))}
         </RowHeightRenderingProvider>
       )}
-      {!data.isLoading &&
-        data.data &&
-        rowModelRows.length > 0 &&
+      {isError && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell
+            colSpan={Math.max(visibleColumns.length, 1)}
+            className="p-0"
+          >
+            <div
+              className="sticky left-0 flex max-w-full justify-center px-4 py-8"
+              style={{
+                width: "var(--select-all-banner-viewport, 100%)",
+              }}
+            >
+              <div className="w-full max-w-lg">
+                {onRetry ? (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                    onRetry={onRetry}
+                    isRetrying={isRetrying}
+                  />
+                ) : (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                  />
+                )}
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+      {hasRows &&
         rowModelRows.map((row) => (
           <TableDataRow
             key={row.id}
@@ -1691,7 +1751,7 @@ function TableBodyComponent<TData>({
             selectionStore={selectionStore}
           />
         ))}
-      {!data.isLoading && data.data && rowModelRows.length === 0 && (
+      {isEmpty && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={columns.length} className="h-24">
             <div className="text-muted-foreground pointer-events-none absolute left-[50%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center text-center text-sm">
@@ -1922,6 +1982,12 @@ const MemoizedTableBody = React.memo(TableBodyComponent, (prev, next) => {
     !next.data.isLoading && !next.data.isError ? next.data.data : undefined;
   if (prevDataArr !== nextDataArr) return false;
   if (prev.data.isLoading !== next.data.isLoading) return false;
+  if (prev.data.isError !== next.data.isError) return false;
+  if (prev.data.error !== next.data.error) return false;
+  if (prev.errorMessage !== next.errorMessage) return false;
+  if (prev.errorDescription !== next.errorDescription) return false;
+  if (prev.onRetry !== next.onRetry) return false;
+  if (prev.isRetrying !== next.isRetrying) return false;
   if (prev.rowheighttw !== next.rowheighttw) return false;
   if (prev.rowHeight !== next.rowHeight) return false;
   if (prev.rowHeightPx !== next.rowHeightPx) return false;
