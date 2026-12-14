@@ -1,55 +1,9 @@
-import { cva, type VariantProps } from "class-variance-authority";
+import { clsx } from "clsx";
 import { CircleAlert, RotateCw } from "@langfuse/icons";
 
 import { Button } from "../Button/Button.pure";
 
 const DEFAULT_MESSAGE = "Couldn't load data";
-
-const containerVariants = cva("max-w-full min-w-0 flex-wrap items-center", {
-  variants: {
-    size: {
-      default:
-        "bg-surface-section flex w-full justify-between gap-x-3 gap-y-2 rounded-md px-3 py-2.5 text-sm",
-      sm: "inline-flex gap-x-2 gap-y-1 text-xs",
-    },
-  },
-  defaultVariants: {
-    size: "default",
-  },
-});
-
-const contentVariants = cva("flex max-w-full min-w-0 items-start", {
-  variants: {
-    size: {
-      default: "flex-1 basis-40 gap-2",
-      sm: "gap-1.5",
-    },
-  },
-  defaultVariants: {
-    size: "default",
-  },
-});
-
-const messageVariants = cva("wrap-break-word", {
-  variants: {
-    size: {
-      default: "text-foreground",
-      sm: "text-foreground-secondary",
-    },
-    hasDescription: {
-      true: "font-bold",
-      false: "",
-    },
-  },
-  defaultVariants: {
-    size: "default",
-    hasDescription: false,
-  },
-});
-
-type InlineErrorStateSize = NonNullable<
-  VariantProps<typeof containerVariants>["size"]
->;
 
 type InlineErrorStateRetryProps =
   | {
@@ -68,38 +22,34 @@ type InlineErrorStateProps = {
   message?: string;
   /** Optional one-line supporting context shown below the message. */
   description?: string;
-  /** "sm" fits table cells and dropdowns; "default" fits cards and panels. */
-  size?: InlineErrorStateSize;
 } & InlineErrorStateRetryProps;
 
 /**
- * Compact neutral inline error state for background and secondary query failures
- * (table cells, dropdowns, metrics, sub-panels, dashboard tiles).
+ * Compact neutral inline error state for tight surfaces such as table cells,
+ * dropdowns, and inline metric slots.
  */
 export function InlineErrorState({
   message = DEFAULT_MESSAGE,
   description,
-  size = "default",
   onRetry,
   isRetrying = false,
 }: InlineErrorStateProps) {
   return (
-    <div role="status" className={containerVariants({ size })}>
-      <div className={contentVariants({ size })}>
+    <div
+      role="status"
+      className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+    >
+      <div className="flex max-w-full min-w-0 items-start gap-1.5">
         {/* One line tall so the icon centers on the first line of the message. */}
         <span className="flex h-lh shrink-0 items-center">
-          <CircleAlert
-            size={size === "sm" ? "sm" : "base"}
-            color="default"
-            aria-hidden="true"
-          />
+          <CircleAlert size="sm" color="default" aria-hidden="true" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p
-            className={messageVariants({
-              size,
-              hasDescription: Boolean(description),
-            })}
+            className={clsx(
+              "text-foreground-secondary wrap-break-word",
+              description && "font-bold",
+            )}
           >
             {message}
           </p>

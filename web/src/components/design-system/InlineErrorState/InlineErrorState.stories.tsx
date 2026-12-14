@@ -16,45 +16,19 @@ export const Default = meta.story({
 export const WithDescription = meta.story({
   args: {
     message: "Couldn't load scores",
-    description: "Check your connection and try again.",
+    description: "Scores are temporarily unavailable. Try again in a moment.",
     onRetry: fn(),
   },
 });
 
 export const WithoutRetry = meta.story({
   args: {
-    message: "Couldn't load filter options",
-    description: "You can still type a filter value manually.",
+    message: "Couldn't load metrics",
   },
 });
 
 export const Retrying = meta.story({
   args: {
-    message: "Couldn't load scores",
-    description: "Check your connection and try again.",
-    onRetry: fn(),
-    isRetrying: true,
-  },
-});
-
-export const Small = meta.story({
-  args: {
-    size: "sm",
-    message: "Couldn't load scores",
-    onRetry: fn(),
-  },
-});
-
-export const SmallWithoutRetry = meta.story({
-  args: {
-    size: "sm",
-    message: "Couldn't load metrics",
-  },
-});
-
-export const SmallRetrying = meta.story({
-  args: {
-    size: "sm",
     message: "Couldn't load scores",
     onRetry: fn(),
     isRetrying: true,
@@ -67,17 +41,16 @@ export const LongMessage = meta.story({
   },
   render: () => (
     <div className="flex flex-col gap-4">
-      <div className="w-80">
+      <div className="w-56">
         <InlineErrorState
-          message="Couldn't load evaluation scores for this time range because the query took too long to respond"
-          description="Try narrowing the date filter or retrying in a moment."
+          message="Couldn't load evaluation scores for this row because the query timed out"
           onRetry={() => undefined}
         />
       </div>
-      <div className="w-56">
+      <div className="w-64">
         <InlineErrorState
-          size="sm"
-          message="Couldn't load evaluation scores for this row because the query timed out"
+          message="Couldn't load filter options"
+          description="You can still type a filter value manually."
           onRetry={() => undefined}
         />
       </div>
@@ -90,45 +63,19 @@ export const VariantMatrix = meta.story({
     controls: { disable: true },
   },
   render: () => (
-    <div className="grid w-[560px] gap-6">
-      <div className="flex flex-col gap-3">
-        <p className="text-muted-foreground text-xs font-bold">
-          Default (panels, cards, dashboard tiles)
-        </p>
-        <InlineErrorState onRetry={() => undefined} />
-        <InlineErrorState
-          message="Couldn't load scores"
-          description="Check your connection and try again."
-          onRetry={() => undefined}
-        />
-        <InlineErrorState
-          message="Couldn't load scores"
-          description="Check your connection and try again."
-          onRetry={() => undefined}
-          isRetrying
-        />
-        <InlineErrorState
-          message="Couldn't load filter options"
-          description="You can still type a filter value manually."
-        />
-      </div>
-      <div className="flex flex-col gap-3">
-        <p className="text-muted-foreground text-xs font-bold">
-          Small (table cells, dropdowns)
-        </p>
-        <InlineErrorState
-          size="sm"
-          message="Couldn't load scores"
-          onRetry={() => undefined}
-        />
-        <InlineErrorState
-          size="sm"
-          message="Couldn't load scores"
-          onRetry={() => undefined}
-          isRetrying
-        />
-        <InlineErrorState size="sm" message="Couldn't load metrics" />
-      </div>
+    <div className="flex flex-col items-start gap-3">
+      <InlineErrorState onRetry={() => undefined} />
+      <InlineErrorState
+        message="Couldn't load scores"
+        description="Scores are temporarily unavailable. Try again in a moment."
+        onRetry={() => undefined}
+      />
+      <InlineErrorState
+        message="Couldn't load scores"
+        onRetry={() => undefined}
+        isRetrying
+      />
+      <InlineErrorState message="Couldn't load metrics" />
     </div>
   ),
 });
@@ -152,7 +99,7 @@ export const CallsOnRetryWhenClicked = meta.story({
   name: "(Test) Renders custom copy and triggers retry",
   args: {
     message: "Couldn't load scores",
-    description: "Check your connection and try again.",
+    description: "Scores are temporarily unavailable. Try again in a moment.",
     onRetry: onRetryClick,
   },
   play: async ({ canvasElement }) => {
@@ -164,7 +111,9 @@ export const CallsOnRetryWhenClicked = meta.story({
       within(status).getByText("Couldn't load scores"),
     ).toBeVisible();
     await expect(
-      within(status).getByText("Check your connection and try again."),
+      within(status).getByText(
+        "Scores are temporarily unavailable. Try again in a moment.",
+      ),
     ).toBeVisible();
 
     const retryButton = canvas.getByRole("button", { name: "Retry" });
