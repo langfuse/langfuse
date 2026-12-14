@@ -1,14 +1,7 @@
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { useState } from "react";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Button } from "@/src/components/ui/button";
-import { Settings2, Check } from "@langfuse/icons";
+import { Settings2 } from "@langfuse/icons";
 import {
   type ExperimentDiffMode,
   type ExperimentResultsLayout,
@@ -25,27 +18,22 @@ type ExperimentDisplaySettingsProps = {
   hasBaseline: boolean;
 };
 
-/** A menu row that reads as a radio option. */
-const OptionItem = ({
-  selected,
-  disabled,
-  onSelect,
-  children,
-}: {
-  selected: boolean;
-  disabled?: boolean;
-  onSelect: () => void;
-  children: React.ReactNode;
-}) => (
-  <DropdownMenuItem onClick={onSelect} disabled={disabled}>
-    {selected ? (
-      <Check size="base" color="default" __rawClassName="mr-2" />
-    ) : (
-      <span className="mr-2 h-4 w-4 shrink-0" />
-    )}
-    {children}
-  </DropdownMenuItem>
-);
+const layoutOptions = [
+  ["list", "List view: one column per metric"],
+  ["grid", "Grid view: one column per experiment"],
+  ["matrix", "Score matrix: scores as rows, runs as columns"],
+] as const;
+
+const diffOptions = [
+  ["comparison", "Comparison → Baseline"],
+  ["expected", "Expected → Output"],
+  ["off", "Off — values only"],
+] as const;
+
+const visibilityOptions = [
+  ["baseline-only", "Show only items in baseline"],
+  ["all", "Show all items"],
+] as const;
 
 /**
  * The shape of the comparison, as one menu: which layout, what each cell's
@@ -64,77 +52,76 @@ export function ExperimentDisplaySettings({
   hasComparisons,
   hasBaseline,
 }: ExperimentDisplaySettingsProps) {
-  const isItemVisibilityDisabled = !hasComparisons || !hasBaseline;
+  const [open, setOpen] = useState(false);
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="h-8 px-2.5 text-xs">
+    <ControlledDropdownMenu
+      ariaLabel="Display settings"
+      placement="bottom-end"
+      open={open}
+      onOpenChange={setOpen}
+      items={[
+        {
+          type: "submenu",
+          id: "layout",
+          title: "Layout",
+          items: layoutOptions.map(([id, title]) => ({
+            type: "radio",
+            id,
+            title,
+            checked: id === layout,
+            onSelect: () => {
+              onLayoutChange(id);
+              setOpen(false);
+            },
+          })),
+        },
+        {
+          type: "submenu",
+          id: "diff",
+          title: "Diff",
+          items: diffOptions.map(([id, title]) => ({
+            type: "radio",
+            id,
+            title,
+            checked: id === diffMode,
+            onSelect: () => {
+              onDiffModeChange(id);
+              setOpen(false);
+            },
+          })),
+        },
+        {
+          type: "submenu",
+          id: "item-visibility",
+          title: "Item Visibility",
+          disabled:
+            hasComparisons && hasBaseline
+              ? undefined
+              : { reason: "Requires a baseline and at least one comparison." },
+          items: visibilityOptions.map(([id, title]) => ({
+            type: "radio",
+            id,
+            title,
+            checked: id === itemVisibility,
+            onSelect: () => {
+              onItemVisibilityChange(id);
+              setOpen(false);
+            },
+          })),
+        },
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <Button
+          {...getTriggerProps()}
+          variant="outline"
+          className="h-8 px-2.5 text-xs"
+        >
           <Settings2 size="base" color="default" />
           <span className="ml-2">Display</span>
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel>Layout</DropdownMenuLabel>
-        <OptionItem
-          selected={layout === "list"}
-          onSelect={() => onLayoutChange("list")}
-        >
-          List view: one column per metric
-        </OptionItem>
-        <OptionItem
-          selected={layout === "grid"}
-          onSelect={() => onLayoutChange("grid")}
-        >
-          Grid view: one column per experiment
-        </OptionItem>
-        <OptionItem
-          selected={layout === "matrix"}
-          onSelect={() => onLayoutChange("matrix")}
-        >
-          Score matrix: scores as rows, runs as columns
-        </OptionItem>
-
-        <DropdownMenuSeparator />
-
-        <DropdownMenuLabel>Diff</DropdownMenuLabel>
-        <OptionItem
-          selected={diffMode === "comparison"}
-          onSelect={() => onDiffModeChange("comparison")}
-        >
-          Comparison → Baseline
-        </OptionItem>
-        <OptionItem
-          selected={diffMode === "expected"}
-          onSelect={() => onDiffModeChange("expected")}
-        >
-          Expected → Output
-        </OptionItem>
-        <OptionItem
-          selected={diffMode === "off"}
-          onSelect={() => onDiffModeChange("off")}
-        >
-          Off — values only
-        </OptionItem>
-
-        <DropdownMenuSeparator />
-
-        <DropdownMenuLabel>Item Visibility</DropdownMenuLabel>
-        <OptionItem
-          selected={itemVisibility === "baseline-only"}
-          disabled={isItemVisibilityDisabled}
-          onSelect={() => onItemVisibilityChange("baseline-only")}
-        >
-          Show only items in baseline
-        </OptionItem>
-        <OptionItem
-          selected={itemVisibility === "all"}
-          disabled={isItemVisibilityDisabled}
-          onSelect={() => onItemVisibilityChange("all")}
-        >
-          Show all items
-        </OptionItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </ControlledDropdownMenu>
   );
 }
