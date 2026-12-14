@@ -29,6 +29,8 @@ interface UseEventsTraceDataProps {
   traceId: string;
   timestamp?: Date;
   enabled?: boolean;
+  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  silenceNotFound?: boolean;
 }
 
 interface UseEventsTraceDataResult {
@@ -40,7 +42,7 @@ interface UseEventsTraceDataResult {
       })
     | undefined;
   isLoading: boolean;
-  isRefetching: boolean;
+  isFetching: boolean;
   error: unknown;
   /**
    * The observation cap this trace was loaded under, set ONLY when the trace hit
@@ -67,7 +69,8 @@ interface UseEventsTraceDataResult {
 export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
-  const { projectId, traceId, enabled = true } = props;
+  const { projectId, traceId, enabled = true, silenceNotFound = false } = props;
+  const notFoundMeta = silenceNotFound ? { silentHttpCodes: [404] } : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(
@@ -81,7 +84,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000, // 1 minute
       placeholderData: keepPreviousData,
-      meta: { silentHttpCodes: [404] },
+      meta: notFoundMeta,
     },
   );
 
@@ -150,7 +153,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
-      meta: { silentAllErrors: true },
+      meta: notFoundMeta,
     },
   );
 
@@ -224,7 +227,7 @@ export function useEventsTraceData(
     data: shown.data,
     isLoading:
       eventsQuery.isLoading || (!eventsQuery.isError && scoresQuery.isLoading),
-    isRefetching: eventsQuery.isRefetching,
+    isFetching: eventsQuery.isFetching,
     error: eventsQuery.error,
     truncatedAtObservations: shown.truncatedAtObservations,
     isPlaceholderData,

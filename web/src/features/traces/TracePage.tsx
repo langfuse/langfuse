@@ -40,6 +40,7 @@ export function TracePage({
     projectId: routeProjectId,
     traceId,
     timestamp,
+    silenceNotFound: true,
   });
 
   const projectIdForAccessCheck = trace.data?.projectId ?? routeProjectId;
@@ -57,7 +58,7 @@ export function TracePage({
         variant: hasProjectAccess
           ? ("primary" as const)
           : ("secondary" as const),
-        isLoading: trace.isRefetching,
+        isLoading: trace.isFetching,
         onClick: () => trace.refetch(),
       },
       ...(hasProjectAccess

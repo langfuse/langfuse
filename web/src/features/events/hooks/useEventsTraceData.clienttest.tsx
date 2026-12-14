@@ -65,7 +65,7 @@ const events = (
   },
   isLoading: false,
   isError: false,
-  isRefetching: false,
+  isFetching: false,
   error: null,
   isPlaceholderData,
   refetch: vi.fn(),
@@ -123,14 +123,14 @@ describe("useEventsTraceData across a trace switch", () => {
     expect(result.current.data?.observations[0]?.id).toBe("new-root");
   });
 
-  it("silences 404 on trace lookup, fails scores silently, and exits loading on trace error", () => {
+  it("silences 404 on both queries only when silenceNotFound is enabled and exits loading on trace error", () => {
     const refetchEvents = vi.fn();
     const refetchScores = vi.fn();
     mockByTraceId.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
-      isRefetching: false,
+      isFetching: false,
       error: { data: { code: "NOT_FOUND", httpStatus: 404 } },
       isPlaceholderData: false,
       refetch: refetchEvents,
@@ -144,15 +144,26 @@ describe("useEventsTraceData across a trace switch", () => {
       refetch: refetchScores,
     });
 
-    const { result, rerender } = renderHook(() =>
-      useEventsTraceData({ projectId: "p", traceId: "missing" }),
+    const { result, rerender } = renderHook(
+      ({ silenceNotFound }: { silenceNotFound?: boolean }) =>
+        useEventsTraceData({
+          projectId: "p",
+          traceId: "missing",
+          silenceNotFound,
+        }),
+      { initialProps: { silenceNotFound: false } },
     );
 
-    expect(mockByTraceId.mock.calls[0]?.[1]).toMatchObject({
+    expect(mockByTraceId.mock.calls[0]?.[1]?.meta).toBeUndefined();
+    expect(mockScoresForTrace.mock.calls[0]?.[1]?.meta).toBeUndefined();
+
+    rerender({ silenceNotFound: true });
+
+    expect(mockByTraceId.mock.calls.at(-1)?.[1]).toMatchObject({
       meta: { silentHttpCodes: [404] },
     });
-    expect(mockScoresForTrace.mock.calls[0]?.[1]).toMatchObject({
-      meta: { silentAllErrors: true },
+    expect(mockScoresForTrace.mock.calls.at(-1)?.[1]).toMatchObject({
+      meta: { silentHttpCodes: [404] },
     });
     expect(result.current.isLoading).toBe(false);
     expect(result.current.error).toEqual({
@@ -169,7 +180,7 @@ describe("useEventsTraceData across a trace switch", () => {
       isPlaceholderData: false,
       refetch: refetchScores,
     });
-    rerender();
+    rerender({ silenceNotFound: true });
 
     expect(result.current.data?.id).toBe("missing");
     expect(result.current.error).toBeNull();
