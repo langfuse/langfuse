@@ -1,4 +1,5 @@
 import { Lock, Sparkle } from "@langfuse/icons";
+import { useRef } from "react";
 
 import {
   ActionButton,
@@ -54,30 +55,35 @@ export function LockedActionButton({
     showUsage && state.kind === "usage"
       ? describeLock({ id: lock, state, plan }).lines[0]
       : undefined;
-  const trackAction = usePlanLockTracking({
+  const lockRef = useRef<HTMLSpanElement>(null);
+  const { onActionClick, onAfterRead } = usePlanLockTracking({
     lockId: lock,
     surface: "button",
     state: isLocked ? state : { kind: "open" },
     plan,
+    element: lockRef,
   });
 
   // A role lock shows a lock; a plan lock shows what upgrading adds.
   const lockedIcon =
     state.kind === "role" ? <Lock size="base" /> : <Sparkle size="base" />;
   const button = isLocked ? (
-    <LockPopover
-      message={
-        <LockMessage
-          id={lock}
-          state={state}
-          plan={plan}
-          organizationId={organizationId}
-          onActionClick={trackAction}
-        />
-      }
-    >
-      <ActionButton {...buttonProps} disabled icon={lockedIcon} />
-    </LockPopover>
+    <span ref={lockRef} className="inline-flex">
+      <LockPopover
+        onAfterRead={onAfterRead}
+        message={
+          <LockMessage
+            id={lock}
+            state={state}
+            plan={plan}
+            organizationId={organizationId}
+            onActionClick={onActionClick}
+          />
+        }
+      >
+        <ActionButton {...buttonProps} disabled icon={lockedIcon} />
+      </LockPopover>
+    </span>
   ) : (
     <ActionButton {...buttonProps} icon={icon} disabled={disabled} />
   );

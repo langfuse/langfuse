@@ -58,7 +58,8 @@ export const traceView = {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     userId: {
       sql: "traces.user_id",
@@ -221,7 +222,8 @@ export const eventsTracesView = {
       sql: "events_traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination (union of all observations' tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
       aggregationFunction:
         "arrayDistinct(flatten(groupArray(events_traces.tags)))",
     },
@@ -474,7 +476,8 @@ export const observationsView = {
       alias: "tags",
       type: "string[]",
       relationTable: "traces",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     providedModelName: {
       sql: "observations.provided_model_name",
@@ -732,7 +735,8 @@ const scoreBaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: "traces",
-    description: "User-defined tags associated with the trace.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   userId: {
     sql: "traces.user_id",
@@ -832,7 +836,8 @@ const scoresV2BaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: SCORE_V2_RELATIONS.traces,
-    description: "User-defined tags.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination (union of that trace's observation tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
@@ -1449,7 +1454,8 @@ export const eventsObservationsView = {
       sql: "events_observations.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the observation's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     release: {
       sql: "nullIf(events_observations.release, '')",
