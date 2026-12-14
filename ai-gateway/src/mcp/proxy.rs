@@ -175,6 +175,7 @@ fn missing_credential_response(
         server,
         request_id,
         &parsed.method,
+        parsed.supports_url_elicitation,
         CredentialErrorReason::Missing,
         correlation,
     )
@@ -217,16 +218,25 @@ async fn forward_mcp_request(
         }
     };
 
-    let (telemetry_session, upstream_headers, is_notification, request_id, method) = {
+    let (
+        telemetry_session,
+        upstream_headers,
+        is_notification,
+        supports_url_elicitation,
+        request_id,
+        method,
+    ) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
         let upstream_headers = build_upstream_headers(incoming_headers, &parsed, resolved.server());
         let is_notification = parsed.is_notification();
+        let supports_url_elicitation = parsed.supports_url_elicitation;
         let request_id = parsed.id.unwrap_or(Value::Null);
         (
             telemetry_session,
             upstream_headers,
             is_notification,
+            supports_url_elicitation,
             request_id,
             parsed.method,
         )
@@ -260,6 +270,7 @@ async fn forward_mcp_request(
         &request_id,
         &method,
         is_notification,
+        supports_url_elicitation,
         correlation,
     ) {
         let (status, level, error_message, response) = early_response;
@@ -296,6 +307,7 @@ fn handle_upstream_short_circuit(
     request_id: &Value,
     method: &str,
     is_notification: bool,
+    supports_url_elicitation: bool,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
@@ -320,6 +332,7 @@ fn handle_upstream_short_circuit(
                 server,
                 request_id,
                 method,
+                supports_url_elicitation,
                 CredentialErrorReason::UpstreamRejected,
                 correlation,
             )

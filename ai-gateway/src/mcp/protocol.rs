@@ -17,6 +17,7 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
@@ -77,6 +78,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
+    pub(crate) supports_url_elicitation: bool,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -236,15 +238,27 @@ pub(crate) fn parse_mcp_request(
     )?;
 
     let trace_headers = effective_trace_headers(headers, params_meta);
+    let supports_url_elicitation = client_supports_url_elicitation(params_meta);
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
         method,
         target_name,
+        supports_url_elicitation,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
     })
+}
+
+fn client_supports_url_elicitation(params_meta: Option<&Map<String, Value>>) -> bool {
+    params_meta
+        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
+        .and_then(Value::as_object)
+        .and_then(|caps| caps.get("elicitation"))
+        .and_then(Value::as_object)
+        .and_then(|elicitation| elicitation.get("url"))
+        .is_some_and(Value::is_object)
 }
 
 fn validate_protocol_and_metadata_headers(
@@ -557,26 +571,36 @@ fn single_optional_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
 ) -> Result<Option<&'a str>, ProtocolRejection> {
-    let mut values = headers.get_all(name).iter();
-    let Some(first) = values.next() else {
-        return Ok(None);
-    };
-    if values.next().is_some() {
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_HEADER_METADATA,
-            "Duplicate MCP header is not allowed",
-            None,
-        ));
+    let mut expected: Option<&'a str> = None;
+    for raw in headers.get_all(name) {
+        let value = raw.to_str().map_err(|_| {
+            ProtocolRejection::jsonrpc(
+                StatusCode::BAD_REQUEST,
+                &Value::Null,
+                JSONRPC_INVALID_HEADER_METADATA,
+                "MCP header must be valid ASCII",
+                None,
+            )
+        })?;
+        for part in value.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match expected {
+                None => expected = Some(trimmed),
+                Some(prev) if prev == trimmed => {}
+                Some(_) => {
+                    return Err(ProtocolRejection::jsonrpc(
+                        StatusCode::BAD_REQUEST,
+                        &Value::Null,
+                        JSONRPC_INVALID_HEADER_METADATA,
+                        "Conflicting duplicate MCP header is not allowed",
+                        None,
+                    ));
+                }
+            }
+        }
     }
-    first.to_str().map(|value| Some(value.trim())).map_err(|_| {
-        ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_HEADER_METADATA,
-            "MCP header must be valid ASCII",
-            None,
-        )
-    })
+    Ok(expected)
 }

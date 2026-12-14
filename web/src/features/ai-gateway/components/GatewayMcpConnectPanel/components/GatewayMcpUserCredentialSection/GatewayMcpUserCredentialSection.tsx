@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { KeyRound, Trash2 } from "@langfuse/icons";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { GatewayMcpAuthHeaderValueSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
@@ -44,6 +43,7 @@ export function GatewayMcpUserCredentialSection({
   });
 
   const watchedApiKey = form.watch("apiKey");
+  const fieldError = form.formState.errors.apiKey?.message ?? null;
   const showForm = !hasCredential || isReplacing;
   const isBusy = isSaving || isDeleting;
 
@@ -119,35 +119,26 @@ export function GatewayMcpUserCredentialSection({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-            <div className="min-w-0 flex-1">
-              <FormField control={form.control} name="apiKey" label="">
-                {({
-                  id,
-                  inputDescribedById,
-                  error,
-                  value,
-                  onChange,
-                  onBlur,
-                }) => (
-                  <div className="ph-no-capture">
-                    <PasswordInput
-                      id={id}
-                      aria-label="Your API key"
-                      aria-describedby={inputDescribedById}
-                      aria-invalid={Boolean(error)}
-                      autoComplete="new-password"
-                      placeholder="Enter your API key"
-                      value={value}
-                      onChange={(event) => onChange(event.target.value)}
-                      onBlur={onBlur}
-                      disabled={isBusy}
-                      error={Boolean(error)}
-                    />
-                  </div>
-                )}
-              </FormField>
-            </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Controller
+              control={form.control}
+              name="apiKey"
+              render={({ field, fieldState }) => (
+                <div className="ph-no-capture min-w-0 flex-1">
+                  <PasswordInput
+                    aria-label="Your API key"
+                    aria-invalid={Boolean(fieldState.error)}
+                    autoComplete="new-password"
+                    placeholder="Enter your API key"
+                    value={field.value}
+                    onChange={(event) => field.onChange(event.target.value)}
+                    onBlur={field.onBlur}
+                    disabled={isBusy}
+                    error={Boolean(fieldState.error)}
+                  />
+                </div>
+              )}
+            />
             <div className="flex shrink-0 items-center gap-2">
               <Button
                 type="submit"
@@ -168,6 +159,9 @@ export function GatewayMcpUserCredentialSection({
               ) : null}
             </div>
           </div>
+          {fieldError ? (
+            <p className="text-destructive text-xs">{fieldError}</p>
+          ) : null}
           <p className="text-muted-foreground text-xs">
             Stored encrypted for your user account and never shown again.
           </p>

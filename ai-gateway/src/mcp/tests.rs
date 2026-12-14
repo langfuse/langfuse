@@ -1155,6 +1155,7 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         post_json(&client, &endpoint, &body)
             .header(header::AUTHORIZATION, format!("Bearer {key}"))
             .header("mcp-protocol-version", "2026-07-28")
+            .header("mcp-protocol-version", "2026-07-28")
             .send()
     };
 
@@ -1167,46 +1168,42 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         .unwrap(),
     )
     .await;
+    assert_eq!(discover["error"]["code"], -32603);
     assert_eq!(
-        discover["result"]["supportedVersions"],
-        json!(["2026-07-28"])
-    );
-    assert_eq!(discover["result"]["ttlMs"], 0);
-    assert_eq!(
-        discover["result"]["_meta"]["langfuse.gateway.auth"]["code"],
+        discover["error"]["data"]["code"],
         "mcp_upstream_credential_required"
     );
     assert!(
-        discover["result"]["instructions"]
+        discover["error"]["message"]
             .as_str()
             .unwrap()
             .contains(setup_url)
     );
 
-    let tools = read_json(
-        send(
-            "lg_member_key",
-            json!({"jsonrpc": "2.0", "id": 23, "method": "tools/list"}),
-        )
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(tools["result"]["tools"][0]["name"], "authenticate");
-    assert!(
-        tools["result"]["tools"][0]["description"]
-            .as_str()
-            .unwrap()
-            .contains(setup_url)
-    );
+    let elicit_req = json!({
+        "jsonrpc": "2.0",
+        "id": 23,
+        "method": "tools/call",
+        "params": {
+            "name": "list_issues",
+            "arguments": {},
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": { "elicitation": { "url": {} } }
+            }
+        }
+    });
+    let elicited = read_json(send("lg_member_key", elicit_req).await.unwrap()).await;
+    assert_eq!(elicited["result"]["resultType"], "input_required");
+    let auth_req = &elicited["result"]["inputRequests"]["auth"];
+    assert_eq!(auth_req["method"], "elicitation/create");
+    assert_eq!(auth_req["params"]["mode"], "url");
+    assert_eq!(auth_req["params"]["url"], setup_url);
 
     let prompt = read_json(
-        send(
-            "lg_org_key",
-            json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}),
-        )
-        .await
-        .unwrap(),
+        send("lg_org_key", json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}))
+            .await
+            .unwrap(),
     )
     .await;
     assert_eq!(prompt["error"]["code"], -32603);
@@ -1214,12 +1211,12 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         prompt["error"]["data"]["code"],
         "mcp_user_gateway_key_required"
     );
-    let notif_res = send(
+    let notif = send(
         "lg_member_key",
-        json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/cancelled"}),
     )
     .await
     .unwrap();
-    assert_eq!(notif_res.status(), StatusCode::ACCEPTED);
+    assert_eq!(notif.status(), StatusCode::ACCEPTED);
     assert_eq!(*upstream_calls.lock().unwrap(), 0);
 }

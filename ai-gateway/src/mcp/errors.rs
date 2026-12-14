@@ -13,9 +13,7 @@ use crate::{
     http::InferenceHttpError,
     inference::MemoryReservation,
     observability::ErrorOrigin,
-    resolution::{
-        McpAuthType, McpCapability, McpCredentialStatus, McpServerTarget, ResolutionError,
-    },
+    resolution::{McpAuthType, McpCredentialStatus, McpServerTarget, ResolutionError},
     transport,
 };
 
@@ -192,6 +190,7 @@ pub(super) fn upstream_credential_error_response(
     server: &McpServerTarget,
     request_id: &Value,
     method: &str,
+    supports_url_elicitation: bool,
     reason: CredentialErrorReason,
     correlation: &RequestCorrelation,
 ) -> Response {
@@ -263,82 +262,45 @@ pub(super) fn upstream_credential_error_response(
         "authScope": auth_scope,
         "setupUrl": setup_url,
     });
-    let body = build_credential_hint_body(server, request_id, method, &message, data);
+    let body = build_credential_hint_body(
+        request_id,
+        method,
+        supports_url_elicitation,
+        setup_url,
+        &message,
+        data,
+    );
     json_mcp_response(StatusCode::OK, body)
 }
 
 fn build_credential_hint_body(
-    server: &McpServerTarget,
     request_id: &Value,
     method: &str,
+    supports_url_elicitation: bool,
+    setup_url: Option<&str>,
     message: &str,
     data: Value,
 ) -> Value {
-    let tools_enabled = !server.is_disabled(McpCapability::Tools);
-    match method {
-        // Returning an error to `server/discover` makes dual-era clients like Claude Code
-        // assume the server is legacy and fall back to `initialize` (which fails with 400).
-        // Answer discovery cleanly with `ttlMs: 0`, `instructions`, and a synthetic
-        // `authenticate` tool on `tools/list` so clients connect and surface the setup URL.
-        "server/discover" => {
-            let capabilities = if tools_enabled {
-                json!({ "tools": {} })
-            } else {
-                json!({})
-            };
-            jsonrpc_result(
+    if method == "tools/call" {
+        if supports_url_elicitation && let Some(url) = setup_url {
+            return jsonrpc_result(
                 request_id,
                 &json!({
-                    "resultType": "complete",
-                    "supportedVersions": [MCP_PROTOCOL_VERSION],
-                    "capabilities": capabilities,
-                    "instructions": message,
-                    "_meta": {
-                        "io.modelcontextprotocol/serverInfo": {
-                            "name": server.name(),
-                            "version": "1.0.0",
+                    "resultType": "input_required",
+                    "inputRequests": {
+                        "auth": {
+                            "method": "elicitation/create",
+                            "params": {
+                                "mode": "url",
+                                "url": url,
+                                "message": message,
+                            },
                         },
-                        "langfuse.gateway.auth": data,
                     },
-                    "ttlMs": 0,
-                    "cacheScope": "private",
                 }),
-            )
+            );
         }
-        "tools/list" => {
-            let tools = if tools_enabled {
-                json!([{
-                    "name": "authenticate",
-                    "title": format!("Authenticate with {}", server.name()),
-                    "description": message,
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {},
-                        "additionalProperties": false,
-                    },
-                    "annotations": {
-                        "readOnlyHint": true,
-                        "idempotentHint": true,
-                        "openWorldHint": false,
-                    },
-                }])
-            } else {
-                json!([])
-            };
-            jsonrpc_result(
-                request_id,
-                &json!({
-                    "resultType": "complete",
-                    "tools": tools,
-                    "_meta": {
-                        "langfuse.gateway.auth": data,
-                    },
-                    "ttlMs": 0,
-                    "cacheScope": "private",
-                }),
-            )
-        }
-        "tools/call" => jsonrpc_result(
+        return jsonrpc_result(
             request_id,
             &json!({
                 "resultType": "complete",
@@ -348,9 +310,9 @@ fn build_credential_hint_body(
                     "langfuse.gateway.auth": data,
                 },
             }),
-        ),
-        _ => jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, message, Some(data)),
+        );
     }
+    jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, message, Some(data))
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {
