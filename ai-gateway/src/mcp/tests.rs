@@ -163,7 +163,7 @@ async fn rejects_non_post_methods_with_405_and_allow_post() {
 }
 
 #[tokio::test]
-async fn rejects_legacy_protocol_and_initialize_before_resolution() {
+async fn rejects_unsupported_versions_and_era_mismatches_before_resolution() {
     let web = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
     let gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
@@ -175,14 +175,18 @@ async fn rejects_legacy_protocol_and_initialize_before_resolution() {
         &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
     )
     .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
+    .header("mcp-protocol-version", "1900-01-01")
     .send()
     .await
     .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     let body = read_json(res).await;
     assert_eq!(body["error"]["code"], -32022);
-    assert_eq!(body["error"]["data"]["supported"], json!(["2026-07-28"]));
+    assert_eq!(
+        body["error"]["data"]["supported"],
+        json!(["2026-07-28", "2025-11-25"])
+    );
+    assert_eq!(body["error"]["data"]["requested"], "1900-01-01");
 
     let res = post_json(
         &client,
@@ -195,8 +199,25 @@ async fn rejects_legacy_protocol_and_initialize_before_resolution() {
     .await
     .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let body = read_json(res).await;
-    assert_eq!(body["error"]["code"], -32022);
+    assert_eq!(read_json(res).await["error"]["code"], -32020);
+
+    let res = post_json(
+        &client,
+        &endpoint,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/list",
+            "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+        }),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2025-11-25")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(res).await["error"]["code"], -32020);
 
     let res = post_json(
         &client,
@@ -209,8 +230,7 @@ async fn rejects_legacy_protocol_and_initialize_before_resolution() {
     .await
     .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let body = read_json(res).await;
-    assert_eq!(body["error"]["code"], -32600);
+    assert_eq!(read_json(res).await["error"]["code"], -32600);
 
     let res = post_json(
         &client,
@@ -224,8 +244,7 @@ async fn rejects_legacy_protocol_and_initialize_before_resolution() {
     .await
     .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let body = read_json(res).await;
-    assert_eq!(body["error"]["code"], -32020);
+    assert_eq!(read_json(res).await["error"]["code"], -32020);
 
     assert_eq!(web.calls(), 0);
 }
@@ -1194,15 +1213,11 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     assert_eq!(disc_res.status(), StatusCode::OK);
     assert!(disc_res.headers().get(header::WWW_AUTHENTICATE).is_none());
     let disc = read_json(disc_res).await;
-    assert_eq!(disc["result"]["supportedVersions"], json!(["2026-07-28"]));
-    assert_eq!(disc["result"]["ttlMs"], 0);
-    assert_eq!(disc["result"]["cacheScope"], "private");
-    assert!(
-        disc["result"]["instructions"]
-            .as_str()
-            .unwrap()
-            .contains(setup_url)
-    );
+    let r = &disc["result"];
+    assert_eq!(r["supportedVersions"], json!(["2026-07-28", "2025-11-25"]));
+    assert_eq!(r["ttlMs"], 0);
+    assert_eq!(r["cacheScope"], "private");
+    assert!(r["instructions"].as_str().unwrap().contains(setup_url));
 
     // Upstream 401 on tools/list returns HTTP 200 JSON-RPC -32603 with setupUrl.
     let list_res = send(
@@ -1571,4 +1586,256 @@ async fn records_otlp_telemetry_for_missing_credential_tool_call() {
         span_string_attr(tool_span, "langfuse.observation.status_message"),
         Some("Missing per-user API key for MCP server")
     );
+}
+
+type CapturedLegacyHeaders = Arc<Mutex<Vec<(Option<String>, bool, bool)>>>;
+
+async fn start_dual_era_upstream(seen_headers: CapturedLegacyHeaders) -> FakeServer {
+    FakeServer::start(move |req| {
+        let seen_headers = Arc::clone(&seen_headers);
+        async move {
+            let headers = req.headers();
+            assert!(headers.get(header::AUTHORIZATION).is_none());
+            seen_headers.lock().unwrap().push((
+                headers
+                    .get("mcp-protocol-version")
+                    .and_then(|v| v.to_str().ok())
+                    .map(ToOwned::to_owned),
+                headers.contains_key("mcp-method"),
+                headers.contains_key("mcp-name"),
+            ));
+            let bytes = req.into_body().collect().await.unwrap().to_bytes();
+            let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+            if parsed.get("id").is_none() {
+                return Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let body = match parsed["method"].as_str().unwrap() {
+                "initialize" => json!({
+                    "jsonrpc": "2.0",
+                    "id": parsed["id"],
+                    "result": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {
+                            "tools": {"listChanged": true},
+                            "prompts": {"listChanged": true},
+                            "resources": {"subscribe": true}
+                        },
+                        "serverInfo": {"name": "legacy-upstream", "version": "1.0.0"}
+                    }
+                }),
+                "tools/call" => json!({
+                    "jsonrpc": "2.0",
+                    "id": parsed["id"],
+                    "result": {
+                        "content": [{"type": "text", "text": "Legacy 2025 result"}],
+                        "isError": false
+                    }
+                }),
+                _ => json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"tools": []}}),
+            };
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+async fn start_dual_era_web_server(
+    upstream_url: String,
+    setup_url: &'static str,
+    spans: Arc<Mutex<Vec<Value>>>,
+) -> FakeServer {
+    FakeServer::start(move |req| {
+        let upstream_url = upstream_url.clone();
+        let spans = Arc::clone(&spans);
+        async move {
+            match req.uri().path() {
+                "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                    let is_missing = req
+                        .headers()
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        == Some("Bearer lg_missing");
+                    let payload = if is_missing {
+                        mcp_auth_resolve_payload(
+                            &upstream_url,
+                            "api_key_user",
+                            "missing_user_credential",
+                            None,
+                            Some(setup_url),
+                        )
+                    } else {
+                        mcp_resolve_payload(&upstream_url, &["prompts", "resources"], "full")
+                    };
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap()
+                }
+                "/api/public/otel/v1/traces" => {
+                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                    spans.lock().unwrap().push(upload_json(&bytes));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await
+}
+
+async fn assert_2025_missing_credential_hints(
+    client: &reqwest::Client,
+    endpoint: &str,
+    setup_url: &str,
+) {
+    let missing_init = post_json(
+        client,
+        endpoint,
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_missing")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(missing_init.status(), StatusCode::OK);
+    assert!(
+        missing_init
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let missing_init_body = read_json(missing_init).await;
+    assert_eq!(missing_init_body["result"]["protocolVersion"], "2025-11-25");
+    assert!(
+        missing_init_body["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
+
+    let missing_call = read_json(
+        post_json(
+            client,
+            endpoint,
+            &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_weather", "arguments": {}}}),
+        )
+        .header(header::AUTHORIZATION, "Bearer lg_missing")
+        .header("mcp-protocol-version", "2025-11-25")
+        .send()
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(missing_call["result"]["isError"], true);
+    assert!(missing_call["result"].get("resultType").is_none());
+}
+
+#[tokio::test]
+async fn proxies_2025_11_25_handshake_capabilities_telemetry_and_credential_hints() {
+    let seen_headers: CapturedLegacyHeaders = Arc::new(Mutex::new(Vec::new()));
+    let uploaded_spans: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let upstream = start_dual_era_upstream(Arc::clone(&seen_headers)).await;
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web =
+        start_dual_era_web_server(upstream.url.clone(), setup_url, Arc::clone(&uploaded_spans))
+            .await;
+    let mut gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let send_2025 = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .send()
+    };
+
+    let init_res = post_json(
+        &client,
+        &endpoint,
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}
+        }),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(init_res.status(), StatusCode::OK);
+    assert!(init_res.headers().get("mcp-protocol-version").is_none());
+    let init_body = read_json(init_res).await;
+    assert_eq!(init_body["result"]["protocolVersion"], "2025-11-25");
+    assert!(init_body["result"]["capabilities"].get("tools").is_some());
+    assert!(init_body["result"]["capabilities"].get("prompts").is_none());
+    assert!(
+        init_body["result"]["capabilities"]
+            .get("resources")
+            .is_none()
+    );
+
+    let notif = send_2025(
+        "lg_test_key",
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notif.status(), StatusCode::ACCEPTED);
+
+    let prompts = read_json(
+        send_2025(
+            "lg_test_key",
+            json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(prompts["result"]["prompts"], json!([]));
+
+    let tool_res = send_2025(
+        "lg_test_key",
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_weather", "arguments": {"city": "Berlin"}}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        read_json(tool_res).await["result"]["content"][0]["text"],
+        "Legacy 2025 result"
+    );
+
+    assert_2025_missing_credential_hints(&client, &endpoint, setup_url).await;
+
+    if let Some(telemetry) = gateway.telemetry.take() {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+    assert_eq!(
+        *seen_headers.lock().unwrap(),
+        vec![
+            (None, false, false),
+            (Some("2025-11-25".to_owned()), false, false),
+            (Some("2025-11-25".to_owned()), false, false),
+        ]
+    );
+    assert!(uploaded_spans.lock().unwrap().iter().any(|b| {
+        b.pointer("/resourceSpans/0/scopeSpans/0/spans")
+            .and_then(Value::as_array)
+            .is_some_and(|spans| spans.iter().any(|s| s["name"] == "get_weather"))
+    }));
 }

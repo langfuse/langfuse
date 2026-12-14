@@ -20,7 +20,8 @@ use crate::{
 };
 
 use super::protocol::{
-    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
+    MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, McpProtocolEra,
+    SUPPORTED_MCP_PROTOCOL_VERSIONS, jsonrpc_error, jsonrpc_result,
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
@@ -36,6 +37,8 @@ pub(super) struct UpstreamCredentialContext<'a> {
     pub(super) server: &'a McpServerTarget,
     pub(super) request_id: &'a Value,
     pub(super) method: &'a str,
+    pub(super) era: McpProtocolEra,
+    pub(super) protocol_version: Option<&'static str>,
     pub(super) reason: CredentialErrorReason,
 }
 
@@ -133,29 +136,32 @@ pub(super) fn mcp_http_error(
     json_http_error(status, code, message)
 }
 
-pub(super) fn accepted_response() -> Response {
+pub(super) fn accepted_response(protocol_version: Option<&'static str>) -> Response {
     let mut response = StatusCode::ACCEPTED.into_response();
-    response.headers_mut().insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_protocol_version_header(response.headers_mut(), protocol_version);
     response
 }
 
-pub(super) fn json_mcp_response(status: StatusCode, body: Value) -> Response {
+pub(super) fn json_mcp_response(
+    status: StatusCode,
+    body: Value,
+    protocol_version: Option<&'static str>,
+) -> Response {
     let mut response = (status, Json(body)).into_response();
-    response.headers_mut().insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_protocol_version_header(response.headers_mut(), protocol_version);
     response
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "constructs buffered MCP HTTP response preserving upstream headers and reservation"
+)]
 pub(super) fn buffered_mcp_response(
     status: StatusCode,
     bytes: Vec<u8>,
     content_type: Option<HeaderValue>,
     retry_after: Option<HeaderValue>,
+    protocol_version: Option<&'static str>,
     deadline: tokio::time::Instant,
     stall_timeout: Duration,
     reservation: MemoryReservation,
@@ -175,11 +181,20 @@ pub(super) fn buffered_mcp_response(
     if let Some(retry_after) = retry_after {
         headers.insert(header::RETRY_AFTER, retry_after);
     }
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_protocol_version_header(headers, protocol_version);
     response
+}
+
+pub(super) fn apply_protocol_version_header(
+    headers: &mut axum::http::HeaderMap,
+    protocol_version: Option<&'static str>,
+) {
+    if let Some(version) = protocol_version {
+        headers.insert(
+            HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
+            HeaderValue::from_static(version),
+        );
+    }
 }
 
 pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &str) -> Response {
@@ -191,6 +206,7 @@ pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &
                 "message": message,
             }
         }),
+        None,
     );
     if status == StatusCode::UNAUTHORIZED {
         response.headers_mut().insert(
@@ -309,7 +325,7 @@ pub(super) fn upstream_credential_error_response(
     let body = build_upstream_credential_body(ctx, &full_message, auth_data);
     (
         details.telemetry_reason,
-        json_mcp_response(StatusCode::OK, body),
+        json_mcp_response(StatusCode::OK, body, ctx.protocol_version),
     )
 }
 
@@ -325,18 +341,30 @@ fn build_upstream_credential_body(
         );
     }
 
-    if ctx.method == "tools/call" {
+    if ctx.method == "initialize" {
         return jsonrpc_result(
             ctx.request_id,
-            &json!({
-                "resultType": "complete",
-                "content": [{ "type": "text", "text": full_message }],
-                "isError": true,
-                "_meta": {
-                    "langfuse.gateway.auth": auth_data,
-                },
+            &build_unauthenticated_initialize_result(ctx.server, full_message),
+        );
+    }
+
+    if ctx.method == "tools/call" {
+        let mut result = serde_json::Map::new();
+        if ctx.era == McpProtocolEra::Modern {
+            result.insert("resultType".into(), json!("complete"));
+        }
+        result.insert(
+            "content".into(),
+            json!([{ "type": "text", "text": full_message }]),
+        );
+        result.insert("isError".into(), json!(true));
+        result.insert(
+            "_meta".into(),
+            json!({
+                "langfuse.gateway.auth": auth_data,
             }),
         );
+        return jsonrpc_result(ctx.request_id, &Value::Object(result));
     }
 
     jsonrpc_error(
@@ -347,17 +375,21 @@ fn build_upstream_credential_body(
     )
 }
 
-fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions: &str) -> Value {
+fn enabled_capabilities_map(server: &McpServerTarget) -> serde_json::Map<String, Value> {
     let mut capabilities = serde_json::Map::new();
     for cap in McpCapability::ALL {
         if !server.is_disabled(cap) {
             capabilities.insert(cap.as_str().to_owned(), json!({}));
         }
     }
+    capabilities
+}
+
+fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions: &str) -> Value {
     json!({
         "resultType": "complete",
-        "supportedVersions": [MCP_PROTOCOL_VERSION],
-        "capabilities": Value::Object(capabilities),
+        "supportedVersions": SUPPORTED_MCP_PROTOCOL_VERSIONS,
+        "capabilities": Value::Object(enabled_capabilities_map(server)),
         "_meta": {
             "io.modelcontextprotocol/serverInfo": {
                 "name": server.name(),
@@ -367,6 +399,18 @@ fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions:
         "instructions": instructions,
         "ttlMs": 0,
         "cacheScope": "private",
+    })
+}
+
+fn build_unauthenticated_initialize_result(server: &McpServerTarget, instructions: &str) -> Value {
+    json!({
+        "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
+        "capabilities": Value::Object(enabled_capabilities_map(server)),
+        "serverInfo": {
+            "name": server.name(),
+            "version": "1.0.0",
+        },
+        "instructions": instructions,
     })
 }
 

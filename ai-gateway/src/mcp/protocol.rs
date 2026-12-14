@@ -11,6 +11,9 @@ use crate::{
 };
 
 pub(crate) const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
+pub(crate) const MCP_LEGACY_PROTOCOL_VERSION: &str = "2025-11-25";
+pub(crate) const SUPPORTED_MCP_PROTOCOL_VERSIONS: &[&str] =
+    &[MCP_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSION];
 pub(crate) const MCP_PROTOCOL_VERSION_HEADER: &str = "mcp-protocol-version";
 pub(crate) const MCP_METHOD_HEADER: &str = "mcp-method";
 pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
@@ -25,6 +28,12 @@ const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 const MAX_TRACE_HEADER_BYTES: usize = 8 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpProtocolEra {
+    Modern,
+    Legacy,
+}
 
 #[derive(Debug)]
 pub(crate) struct ProtocolRejection {
@@ -46,13 +55,18 @@ impl ProtocolRejection {
         }
     }
 
-    fn unsupported_version(id: &Value, message: &str) -> Self {
+    fn unsupported_version(id: &Value, message: &str, requested: Option<&str>) -> Self {
+        let mut data = Map::new();
+        data.insert("supported".into(), json!(SUPPORTED_MCP_PROTOCOL_VERSIONS));
+        if let Some(requested) = requested {
+            data.insert("requested".into(), json!(requested));
+        }
         Self::jsonrpc(
             StatusCode::BAD_REQUEST,
             id,
             JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
             message,
-            Some(json!({ "supported": [MCP_PROTOCOL_VERSION] })),
+            Some(Value::Object(data)),
         )
     }
 }
@@ -77,6 +91,8 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
+    pub(crate) era: McpProtocolEra,
+    pub(crate) protocol_version: Option<&'static str>,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -135,11 +151,12 @@ pub(crate) fn validate_http_headers(headers: &HeaderMap) -> Result<(), ProtocolR
     }
 
     if let Some(version_header) = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)?
-        && version_header != MCP_PROTOCOL_VERSION
+        && !SUPPORTED_MCP_PROTOCOL_VERSIONS.contains(&version_header)
     {
         return Err(ProtocolRejection::unsupported_version(
             &Value::Null,
-            "Only MCP protocol version 2026-07-28 is supported",
+            "Unsupported protocol version",
+            Some(version_header),
         ));
     }
 
@@ -227,7 +244,7 @@ pub(crate) fn parse_mcp_request(
     let target_name = extract_target_name(&method, &params_head);
     let params_meta = params_head.meta.as_ref();
 
-    validate_protocol_and_metadata_headers(
+    let (era, protocol_version) = validate_protocol_and_metadata_headers(
         headers,
         params_meta,
         &method,
@@ -241,6 +258,8 @@ pub(crate) fn parse_mcp_request(
         id: envelope.id,
         method,
         target_name,
+        era,
+        protocol_version,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
@@ -253,33 +272,64 @@ fn validate_protocol_and_metadata_headers(
     method: &str,
     target_name: Option<&str>,
     error_id: &Value,
-) -> Result<(), ProtocolRejection> {
-    if method == "initialize" || method == "notifications/initialized" {
-        return Err(ProtocolRejection::unsupported_version(
-            error_id,
-            "Legacy initialize handshake is not supported; use MCP 2026-07-28 with server/discover",
-        ));
-    }
-
+) -> Result<(McpProtocolEra, Option<&'static str>), ProtocolRejection> {
     let header_version = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)?;
     let meta_version = params_meta
         .and_then(|meta| meta.get(META_PROTOCOL_VERSION_KEY))
         .and_then(Value::as_str);
 
     if let Some(version) = meta_version
-        && version != MCP_PROTOCOL_VERSION
+        && !SUPPORTED_MCP_PROTOCOL_VERSIONS.contains(&version)
     {
         return Err(ProtocolRejection::unsupported_version(
             error_id,
-            "Only MCP protocol version 2026-07-28 is supported",
+            "Unsupported protocol version",
+            Some(version),
+        ));
+    }
+
+    if let (Some(header_ver), Some(meta_ver)) = (header_version, meta_version)
+        && header_ver != meta_ver
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_HEADER_METADATA,
+            "MCP-Protocol-Version header does not match _meta protocolVersion",
+            None,
+        ));
+    }
+
+    if method == "initialize" || method == "notifications/initialized" {
+        if header_version == Some(MCP_PROTOCOL_VERSION)
+            || meta_version == Some(MCP_PROTOCOL_VERSION)
+        {
+            return Err(ProtocolRejection::jsonrpc(
+                StatusCode::BAD_REQUEST,
+                error_id,
+                JSONRPC_INVALID_HEADER_METADATA,
+                "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
+                None,
+            ));
+        }
+        return Ok((
+            McpProtocolEra::Legacy,
+            header_version.map(|_| MCP_LEGACY_PROTOCOL_VERSION),
         ));
     }
 
     if header_version.is_none() && meta_version.is_none() {
         return Err(ProtocolRejection::unsupported_version(
             error_id,
-            "Missing MCP-Protocol-Version: 2026-07-28 header",
+            "Missing MCP-Protocol-Version header",
+            None,
         ));
+    }
+
+    let is_modern =
+        header_version == Some(MCP_PROTOCOL_VERSION) || meta_version == Some(MCP_PROTOCOL_VERSION);
+    if !is_modern {
+        return Ok((McpProtocolEra::Legacy, Some(MCP_LEGACY_PROTOCOL_VERSION)));
     }
 
     if let Some(header_method) = single_optional_header(headers, MCP_METHOD_HEADER)?
@@ -306,7 +356,7 @@ fn validate_protocol_and_metadata_headers(
         ));
     }
 
-    Ok(())
+    Ok((McpProtocolEra::Modern, Some(MCP_PROTOCOL_VERSION)))
 }
 
 enum DisabledAction {
@@ -367,18 +417,19 @@ pub(crate) fn check_request_capabilities(
 }
 
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
-    method == "server/discover" && server.has_disabled_capabilities()
+    matches!(method, "server/discover" | "initialize") && server.has_disabled_capabilities()
 }
 
-/// Strips disabled server capabilities from an upstream `server/discover`
-/// response in place. Returns `true` only when the payload was modified so
-/// callers can forward original bytes verbatim whenever no edit occurred.
+/// Strips disabled server capabilities from an upstream `server/discover` or
+/// `initialize` response in place. Returns `true` only when the payload was
+/// modified so callers can forward original bytes verbatim whenever no edit
+/// occurred.
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
     server: &McpServerTarget,
 ) -> bool {
-    if method == "server/discover"
+    if matches!(method, "server/discover" | "initialize")
         && let Some(capabilities) = value
             .get_mut("result")
             .and_then(Value::as_object_mut)

@@ -36,7 +36,7 @@ const MCP_2026_META = {
   },
 };
 
-describe("AI gateway MCP 2026-07-28 end-to-end", () => {
+describe("AI gateway MCP end-to-end", () => {
   const suite = setUpGatewayE2e(undefined, {
     gatewayEnv: {
       // Unset cloud region on the spawned gateway so the host whitelist applies to Langfuse's own /api/public/mcp.
@@ -115,17 +115,24 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(getResponse.status).toBe(405);
           expect(getResponse.headers.get("allow")).toBe("POST");
 
-          // 2. Non-2026-07-28 protocol versions are rejected with -32022.
-          const legacyResponse = await postMcp(
+          // 2. Unsupported protocol versions are rejected with -32022 listing supported versions.
+          const unsupportedResponse = await postMcp(
             { jsonrpc: "2.0", id: 1, method: "tools/list" },
-            { "MCP-Protocol-Version": "2025-11-25" },
+            { "MCP-Protocol-Version": "1900-01-01" },
           );
-          expect(legacyResponse.status).toBe(400);
-          const legacyBody = (await legacyResponse.json()) as {
-            error?: { code?: number; data?: { supported?: string[] } };
+          expect(unsupportedResponse.status).toBe(400);
+          const unsupportedBody = (await unsupportedResponse.json()) as {
+            error?: {
+              code?: number;
+              data?: { supported?: string[]; requested?: string };
+            };
           };
-          expect(legacyBody.error?.code).toBe(-32022);
-          expect(legacyBody.error?.data?.supported).toEqual(["2026-07-28"]);
+          expect(unsupportedBody.error?.code).toBe(-32022);
+          expect(unsupportedBody.error?.data?.supported).toEqual([
+            "2026-07-28",
+            "2025-11-25",
+          ]);
+          expect(unsupportedBody.error?.data?.requested).toBe("1900-01-01");
 
           // 3. server/discover forwards the live Langfuse Docs MCP response with tools enabled.
           const discoverResponse = await postMcp(
@@ -281,6 +288,180 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               error?: { code?: number };
             };
           expect(disabledToolCallBody.error?.code).toBe(-32601);
+        });
+      } finally {
+        await suite.admin.caller.aiGateway.mcp.delete({
+          orgId: ORGANIZATION_ID,
+          id: created.id,
+        });
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
+
+  it(
+    "proxies a 2025-11-25 client handshake (initialize -> initialized -> tools/list -> tools/call), enforces disabled capabilities, and ingests a TOOL observation",
+    async () => {
+      const serverName = `e2e-lf-docs-2025-${randomBytes(3).toString("hex")}`;
+      const created = await suite.admin.caller.aiGateway.mcp.create({
+        orgId: ORGANIZATION_ID,
+        name: serverName,
+        url: LANGFUSE_DOCS_MCP_URL,
+        disabledCapabilities: ["PROMPTS"],
+      });
+
+      try {
+        await withGatewayApiKey("openai.responses", async (key) => {
+          const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
+          const postLegacy = (
+            body: Record<string, unknown>,
+            extraHeaders?: Record<string, string>,
+          ) =>
+            fetch(endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${key.secretKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json, text/event-stream",
+                ...extraHeaders,
+              },
+              body: JSON.stringify(body),
+            });
+
+          // 1. initialize without MCP-Protocol-Version header negotiates 2025-11-25.
+          const initResponse = await postLegacy({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              clientInfo: {
+                name: "langfuse-gateway-e2e-2025",
+                version: "1.0.0",
+              },
+            },
+          });
+          expect(initResponse.status).toBe(200);
+          const initBody = (await parseMcpJsonRpcPayload(initResponse)) as {
+            result?: {
+              protocolVersion?: string;
+              capabilities?: Record<string, unknown>;
+            };
+          };
+          expect(initBody.result?.protocolVersion).toBe("2025-11-25");
+          expect(initBody.result?.capabilities?.tools).toBeDefined();
+          expect(initBody.result?.capabilities?.prompts).toBeUndefined();
+
+          const legacyHeaders = {
+            "MCP-Protocol-Version": "2025-11-25",
+          };
+
+          // 2. notifications/initialized returns 202 Accepted.
+          const initializedResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              method: "notifications/initialized",
+            },
+            legacyHeaders,
+          );
+          expect(initializedResponse.status).toBe(202);
+
+          // 3. Disabled prompts/list returns a synthetic empty list in 2025-11-25 too.
+          const promptsListResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 2,
+              method: "prompts/list",
+              params: {},
+            },
+            legacyHeaders,
+          );
+          expect(promptsListResponse.status).toBe(200);
+          const promptsListBody = (await promptsListResponse.json()) as {
+            result?: { prompts?: unknown[] };
+          };
+          expect(promptsListBody.result?.prompts).toEqual([]);
+
+          // 4. tools/list returns real tools from https://langfuse.com/api/mcp.
+          const toolsListResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 3,
+              method: "tools/list",
+              params: {},
+            },
+            legacyHeaders,
+          );
+          expect(toolsListResponse.status).toBe(200);
+          const toolsListBody = (await parseMcpJsonRpcPayload(
+            toolsListResponse,
+          )) as {
+            result?: { tools?: Array<{ name?: string }> };
+          };
+          expect(
+            toolsListBody.result?.tools?.some(
+              (tool) => tool.name === "getLangfuseOverview",
+            ),
+          ).toBe(true);
+
+          // 5. tools/call executes over 2025-11-25 and ingests a TOOL observation.
+          const traceId = randomBytes(16).toString("hex");
+          const parentSpanId = randomBytes(8).toString("hex");
+          const toolCallResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 4,
+              method: "tools/call",
+              params: {
+                name: "getLangfuseOverview",
+                arguments: {},
+              },
+            },
+            {
+              ...legacyHeaders,
+              traceparent: `00-${traceId}-${parentSpanId}-01`,
+            },
+          );
+          expect(toolCallResponse.status).toBe(200);
+          expect(toolCallResponse.headers.get("langfuse-trace-id")).toBe(
+            traceId,
+          );
+          const observationId = toolCallResponse.headers.get(
+            "langfuse-observation-id",
+          );
+          expect(observationId).toBeTruthy();
+
+          const toolCallBody = (await parseMcpJsonRpcPayload(
+            toolCallResponse,
+          )) as {
+            result?: { content?: Array<{ type?: string; text?: string }> };
+          };
+          expect(toolCallBody.result?.content?.[0]?.text).toContain("Langfuse");
+
+          await waitForExpect(
+            async () => {
+              const observation = await getObservationByIdFromEventsTable({
+                id: observationId!,
+                projectId: suite.projectId,
+                traceId,
+                fetchWithInputOutput: true,
+              });
+              expect(observation).toBeTruthy();
+              expect(observation?.traceId).toBe(traceId);
+              expect(observation?.type).toBe("TOOL");
+              expect(observation?.name).toBe("getLangfuseOverview");
+              expect(
+                observation?.metadata?.["langfuse.gateway.api_key.id"],
+              ).toBe(key.id);
+              expect(
+                observation?.metadata?.["langfuse.gateway.mcp.server.name"],
+              ).toBe(serverName);
+              expect(JSON.stringify(observation?.output)).toContain("Langfuse");
+            },
+            90_000,
+            POLL_INTERVAL_MS,
+          );
         });
       } finally {
         await suite.admin.caller.aiGateway.mcp.delete({
@@ -756,6 +937,29 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
     COMPLETION_TIMEOUT_MS,
   );
 });
+
+async function parseMcpJsonRpcPayload(response: Response) {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("text/event-stream")) {
+    return (await response.json()) as Record<string, unknown>;
+  }
+  const raw = await response.text();
+  for (const event of raw.replace(/\r\n/g, "\n").split("\n\n")) {
+    const dataLines = event
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => {
+        const value = line.slice(5);
+        return value.startsWith(" ") ? value.slice(1) : value;
+      });
+    if (dataLines.length === 0) continue;
+    const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+    if (parsed.result !== undefined || parsed.error !== undefined) {
+      return parsed;
+    }
+  }
+  throw new Error(`No JSON-RPC payload found in SSE response: ${raw}`);
+}
 
 async function readListedPromptNames(response: Response): Promise<string[]> {
   const body = (await response.json()) as {

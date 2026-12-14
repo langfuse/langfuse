@@ -15,7 +15,7 @@ use crate::{
 };
 
 use super::{
-    protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, extract_response_outcome},
+    errors::apply_protocol_version_header, protocol::extract_response_outcome,
     telemetry::McpTelemetrySession,
 };
 
@@ -86,6 +86,7 @@ pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
+    protocol_version: Option<&'static str>,
     max_execution_time: Duration,
     stall_timeout: Duration,
 ) -> Response {
@@ -132,9 +133,6 @@ pub(super) fn relay_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_protocol_version_header(headers, protocol_version);
     response
 }
