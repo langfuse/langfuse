@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { liveOpenRunWhere } from "./open-runs";
 import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -283,7 +284,7 @@ export async function applyTopicFacetUpdates({
     where: {
       projectId,
       ruleId: { in: rules.map(({ id }) => id) },
-      status: { in: ["pending", "running"] },
+      ...liveOpenRunWhere(new Date()),
     },
   });
   if (openRuns > 0)

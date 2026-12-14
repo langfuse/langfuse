@@ -602,7 +602,8 @@ export function evaluateClaimBase(input: {
   fittedRows: number;
   numericVersion: string;
   previousTopics: number;
-  freshTopics: number;
+  /** Null when the fresh fit used other cluster settings, so its topic count isn't comparable. */
+  freshTopics: number | null;
 }):
   | { carry: true; base: ClaimBase }
   | {
@@ -649,6 +650,7 @@ export function evaluateClaimBase(input: {
   if (fittedRows >= CLAIM_REBASE_GROWTH_FACTOR * base.cohort)
     return { carry: false, reason: "cohort_growth", previousBase: base };
   if (
+    freshTopics !== null &&
     previousTopics < CLAIM_REBASE_TOPIC_RATIO * freshTopics &&
     freshTopics - previousTopics >= CLAIM_REBASE_MIN_TOPIC_GAP
   )

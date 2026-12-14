@@ -317,7 +317,7 @@ function resolveClaim(input: {
   compatiblePrevious: boolean;
   fittedRows: number;
   numericVersion: string;
-  freshTopics: number;
+  freshTopics: number | null;
   publishableFreshFit: boolean;
 }): {
   claim: ReturnType<typeof evaluateClaimCarry>;
@@ -624,7 +624,8 @@ async function clusterFacet(
       compatiblePrevious,
       fittedRows: summaries.length,
       numericVersion: numericConfig.numericVersion,
-      freshTopics: prototypes.length,
+      // A small-sample fit uses smaller clusters, so it finds more topics than a standard map ever had.
+      freshTopics: exploratory ? null : prototypes.length,
       publishableFreshFit: prototypes.length > 0 && collapsed !== true,
     });
     const claimPrevious = claim.applied;

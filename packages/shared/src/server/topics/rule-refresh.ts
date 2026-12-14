@@ -18,6 +18,7 @@ import {
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
+import { liveOpenRunWhere, staleOpenRunWhere } from "./open-runs";
 import { isTopicRuleInFacetBackfill } from "./facet-updates";
 
 export type TopicRuleRefreshStatus = {
@@ -30,9 +31,6 @@ export type TopicRuleRefreshStatus = {
 // Holds no data: it exists for the cooldown after a manual refresh started, then expires.
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
-
-// Refits finish in minutes; a run open this long lost its job, and would otherwise block refreshes until the nightly refit.
-const STALE_OPEN_RUN_MS = 2 * 60 * 60_000;
 
 export async function clearTopicRuleRefreshCooldown(
   projectId: string,
@@ -52,8 +50,7 @@ export async function getTopicRuleRefreshStatuses(
       where: {
         projectId,
         ruleId: { in: ruleIds },
-        status: { in: ["pending", "running"] },
-        createdAt: { gte: new Date(Date.now() - STALE_OPEN_RUN_MS) },
+        ...liveOpenRunWhere(new Date()),
       },
       distinct: ["ruleId"],
       select: { ruleId: true },
@@ -118,8 +115,7 @@ export async function startTopicRuleRefresh({
     where: {
       projectId,
       ruleId,
-      status: { in: ["pending", "running"] },
-      createdAt: { lt: new Date(now.getTime() - STALE_OPEN_RUN_MS) },
+      ...staleOpenRunWhere(now),
     },
     data: {
       status: "failed",
