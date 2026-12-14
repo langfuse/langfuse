@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
@@ -24,7 +24,7 @@ const TRACE_TEST_UNAVAILABLE_MESSAGES: Record<
 export function useEvaluatorTestAvailability(projectId: string) {
   const sampleObject = useEvaluatorSetupSample(projectId);
   const isTraceTarget = useEvaluatorSetupStore(
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
   const traceSample = useEvaluatorTraceSample(projectId);
   const selectedObservation = useEvaluatorSetupStore(

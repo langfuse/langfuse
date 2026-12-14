@@ -7,7 +7,10 @@ import {
   throwIfNoOrganizationAccess,
 } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { AuthedSession } from "@/src/server/api/trpc";
-import { requireGatewayEnabledForOrganization } from "./availability";
+import {
+  requireGatewayEnabledForOrganization,
+  requireGatewayMcpEnabledForOrganization,
+} from "./availability";
 import type { GatewayUsageScope } from "./gatewayUsageScope";
 
 export function requireGatewayAdmin(params: {
@@ -20,6 +23,26 @@ export function requireGatewayAdmin(params: {
     organizationId: params.orgId,
     scope: "gateway:manage",
   });
+}
+
+export function requireGatewayMcpAdmin(params: {
+  session: Session;
+  orgId: string;
+}) {
+  requireGatewayMcpEnabledForOrganization(params.orgId);
+  throwIfNoOrganizationAccess({
+    session: params.session,
+    organizationId: params.orgId,
+    scope: "gateway:manage",
+  });
+}
+
+export function requireGatewayMcpRead(params: {
+  session: Session;
+  orgId: string;
+}) {
+  requireGatewayMcpEnabledForOrganization(params.orgId);
+  requireGatewayRead(params);
 }
 
 /** Admits organization members with gateway read access, excluding read-only demo viewers. */

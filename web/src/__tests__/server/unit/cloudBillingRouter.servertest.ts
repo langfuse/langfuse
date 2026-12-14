@@ -194,6 +194,51 @@ describe("cloudBillingRouter provider dispatch", () => {
         billingProvider,
       });
 
+    it("credits a checkout and a plan change to the lock that opened the picker", async () => {
+      resolveTo("stripe");
+      const api = caller();
+      const entry = { source: "lock", lockId: "admin-api" } as const;
+
+      await api.createStripeCheckoutSession({
+        orgId: ORG_ID,
+        stripeProductId: productIdOf("cloud:core"),
+        entry,
+      });
+      await api.changeStripeSubscriptionProduct({
+        orgId: ORG_ID,
+        stripeProductId: productIdOf("cloud:pro"),
+        entry,
+      });
+
+      expect(mocks.captureBillingEvent.mock.calls).toEqual([
+        [
+          who("stripe"),
+          "billing:checkout_started",
+          { targetPlan: "cloud:core", ...entry },
+        ],
+        [
+          who("stripe"),
+          "billing:plan_change_requested",
+          {
+            targetPlan: "cloud:pro",
+            direction: "upgrade",
+            ...entry,
+          },
+        ],
+      ]);
+    });
+
+    it("refuses a lock id it doesn't know", async () => {
+      resolveTo("stripe");
+      await expect(
+        caller().createStripeCheckoutSession({
+          orgId: ORG_ID,
+          stripeProductId: productIdOf("cloud:core"),
+          entry: { source: "lock", lockId: "toString" as never },
+        }),
+      ).rejects.toThrow();
+    });
+
     it.each(["stripe", "clickhouse"] as const)(
       "captures each billing action once on %s",
       async (billingProvider) => {
@@ -220,12 +265,17 @@ describe("cloudBillingRouter provider dispatch", () => {
           [
             who(billingProvider),
             "billing:checkout_started",
-            { targetPlan: "cloud:core" },
+            { targetPlan: "cloud:core", source: null, lockId: null },
           ],
           [
             who(billingProvider),
             "billing:plan_change_requested",
-            { targetPlan: "cloud:pro", direction: "upgrade" },
+            {
+              targetPlan: "cloud:pro",
+              direction: "upgrade",
+              source: null,
+              lockId: null,
+            },
           ],
           [who(billingProvider), "billing:plan_change_reverted", {}],
           [

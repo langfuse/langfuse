@@ -6,7 +6,7 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{any, get, post},
 };
 use http_body_util::BodyExt;
 use serde::Serialize;
@@ -31,9 +31,18 @@ use crate::{
 const MAX_GATEWAY_KEY_BYTES: usize = 8192;
 
 #[derive(Clone)]
-struct InferenceRouteState {
+pub(crate) struct InferenceRouteState {
     inference: Option<Arc<InferenceService>>,
     lifecycle: GatewayLifecycleState,
+}
+
+impl InferenceRouteState {
+    pub(crate) fn ready_inference(&self) -> Option<Arc<InferenceService>> {
+        self.inference
+            .as_ref()
+            .filter(|_| self.lifecycle.is_ready())
+            .cloned()
+    }
 }
 
 /// Build inference routes. An unconfigured or draining service returns 503.
@@ -57,6 +66,7 @@ pub fn router(inference: Option<InferenceService>, lifecycle: GatewayLifecycleSt
             post(handle_count_tokens),
         )
         .route("/anthropic/v1/models", get(handle_anthropic_models))
+        .route("/mcp/{server_name}", any(crate::mcp::handle_mcp))
         .with_state(InferenceRouteState {
             inference: inference.map(Arc::new),
             lifecycle,
@@ -488,7 +498,7 @@ fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
 /// what it actually sent. The router's body deadline bounds the read. The wait is mostly
 /// the caller's upload, so it gets its own span and the measured size lands on the server
 /// span for aggregation.
-async fn read_request_body(
+pub(crate) async fn read_request_body(
     body: Body,
     headers: &HeaderMap,
     max_bytes: usize,
@@ -555,6 +565,13 @@ fn byte_count(len: usize) -> i64 {
 }
 
 fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, InferenceHttpError> {
+    extract_gateway_key(headers, api_format == ApiFormat::AnthropicMessages)
+}
+
+pub(crate) fn extract_gateway_key(
+    headers: &HeaderMap,
+    allow_x_api_key: bool,
+) -> Result<&str, InferenceHttpError> {
     let bearer = single_header(headers, header::AUTHORIZATION.as_str())?
         .map(|value| {
             value
@@ -564,12 +581,10 @@ fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, Infer
                 .ok_or(InferenceHttpError::Credential)
         })
         .transpose()?;
-    let api_key = match api_format {
-        ApiFormat::OpenAiResponses
-        | ApiFormat::OpenAiChatCompletions
-        | ApiFormat::OpenAiDecisions
-        | ApiFormat::OpenAiEmbeddings => None,
-        ApiFormat::AnthropicMessages => single_header(headers, "x-api-key")?,
+    let api_key = if allow_x_api_key {
+        single_header(headers, "x-api-key")?
+    } else {
+        None
     };
     let key = match (api_key, bearer) {
         (Some(api_key), Some(bearer)) if api_key != bearer => {
@@ -606,7 +621,7 @@ fn single_header<'a>(
         .map_err(|_| InferenceHttpError::Credential)
 }
 
-enum InferenceHttpError {
+pub(crate) enum InferenceHttpError {
     Unavailable,
     Credential,
     AmbiguousCredential,
@@ -667,6 +682,8 @@ impl InferenceHttpError {
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
+                    R::McpNotEnabled => "mcp_not_enabled",
+                    R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
                     R::SpendLimitUnavailable => "spend_limit_unavailable",
@@ -692,7 +709,7 @@ impl InferenceHttpError {
         }
     }
 
-    fn classify(&self) -> Classification {
+    pub(crate) fn classify(&self) -> Classification {
         match self {
             Self::Credential => (
                 StatusCode::UNAUTHORIZED,
@@ -752,7 +769,7 @@ impl InferenceHttpError {
         }
     }
 
-    fn origin(&self) -> (ErrorOrigin, &'static str) {
+    pub(crate) fn origin(&self) -> (ErrorOrigin, &'static str) {
         match self {
             Self::Unavailable => (ErrorOrigin::Gateway, "unavailable"),
             Self::Credential => (ErrorOrigin::Client, "invalid_credential"),
@@ -948,6 +965,18 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "No eligible provider connection",
             "invalid_request_error",
             "no_route",
+        ),
+        R::McpNotEnabled => (
+            StatusCode::FORBIDDEN,
+            "MCP gateway is not enabled in this environment",
+            "permission_error",
+            "mcp_not_enabled",
+        ),
+        R::McpServerNotFound => (
+            StatusCode::NOT_FOUND,
+            "MCP server not found",
+            "invalid_request_error",
+            "mcp_server_not_found",
         ),
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (

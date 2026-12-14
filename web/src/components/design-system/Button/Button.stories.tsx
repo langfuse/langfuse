@@ -46,6 +46,34 @@ export const VariantMatrix = meta.story({
   ),
 });
 
+export const WithShortcut = meta.story({
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button text="Ask" shortcut={{ keys: ["Enter"] }} />
+      <Button text="Ask" shortcut={{ keys: ["Mod", "Enter"] }} disabled />
+      <Button text="Ask" size="sm" shortcut={{ keys: ["Enter"] }} />
+      <Button text="Ask" shortcut={{ keys: ["Enter"] }} loading />
+      <Button
+        text="Delete"
+        variant="destructive"
+        shortcut={{ keys: ["Mod", "Backspace"] }}
+      />
+      <Button
+        text="Search"
+        variant="outline"
+        shortcut={{ keys: ["Mod", "K"] }}
+      />
+      <Button
+        text="Search"
+        variant="ghost"
+        size="sm"
+        shortcut={{ keys: ["Mod", "K"] }}
+      />
+    </div>
+  ),
+});
+
 export const ExternalLangfuseLink = meta.story({
   name: "(Test) External Langfuse Link",
   args: {

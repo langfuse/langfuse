@@ -25,7 +25,7 @@ export function PathChoice({ onPick }: PathChoiceProps) {
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       <PathCard
         title="Trace your app"
-        line="See every LLM call your app makes, step by step, with its cost and speed."
+        line="See every step your agent or workflow takes. Tool calls, generations, including cost and latency."
         logos={INTEGRATION_LOGOS}
         count="100+ integrations"
         detail="SDKs and frameworks"

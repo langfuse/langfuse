@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -20,16 +20,16 @@ function questionExamples(
   stateKeys: string[],
 ) {
   const hasMessages = stateKeys.includes("messages");
-  if (targetObject === TopicsTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
     return QUESTION_EXAMPLES[
-      hasMessages ? TopicsTargetObject : EvalTargetObject.EVENT
+      hasMessages ? EvalTargetObject.TRACE_TRANSCRIPT : EvalTargetObject.EVENT
     ];
   }
   const hasInputOrOutput =
     stateKeys.includes("input") || stateKeys.includes("output");
   return QUESTION_EXAMPLES[
     !hasInputOrOutput && hasMessages
-      ? TopicsTargetObject
+      ? EvalTargetObject.TRACE_TRANSCRIPT
       : EvalTargetObject.EVENT
   ];
 }

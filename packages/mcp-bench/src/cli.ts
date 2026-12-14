@@ -21,7 +21,9 @@ Usage: pnpm --filter @repo/mcp-bench run <command> -- [flags]
           every experiment has a seeded project per tier
           --build (web and worker from this checkout), --image-tag 4 (released
           version), --fresh (delete the stack's data first), --tier tiny
-          (repeatable), --no-seed, --no-view, --port 3100, --view-port 8080
+          (repeatable), --no-seed, --no-view, --port 3100, --view-port 8080.
+          Halo uses ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL
+          and MCP_BENCH_HALO_MODEL from the shell running up
   down    Stop the stack and the viewer; --volumes also deletes the data
   seed    seed [<experiment>...]: seed more tiers of the given experiments
           (default: all), one project each, named <dataProject>-<tier>:

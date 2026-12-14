@@ -3,7 +3,7 @@ import { isEnrichmentPart, type PreparedMessage } from "./messages";
 
 type Occurrences = { shown: number; seen: number };
 
-const hasMedia = (message: PreparedMessage) =>
+export const hasMedia = (message: PreparedMessage) =>
   message.parts.some((part) => part.type === "file" && part.reasoning !== true);
 
 /**

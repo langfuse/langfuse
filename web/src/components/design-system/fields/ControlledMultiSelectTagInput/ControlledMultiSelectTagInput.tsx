@@ -8,10 +8,10 @@ import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
 
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
-import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
+import { InputDropdown } from "../../internal/InputDropdown/InputDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
-import { type SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import { type SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 
 export type MultiSelectTagOption<V> = {
   value: V;

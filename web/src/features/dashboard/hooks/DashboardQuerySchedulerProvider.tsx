@@ -126,6 +126,8 @@ export const useDashboardQueryScheduler = ({
 type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
+  /** Every query reads only the plan's data history (Home and dashboards). */
+  keepsToPlanHistory: boolean;
 };
 
 const DashboardQuerySchedulerContext =
@@ -134,15 +136,17 @@ const DashboardQuerySchedulerContext =
 export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
+  keepsToPlanHistory = false,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
+  keepsToPlanHistory?: boolean;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange }),
-    [store, shouldBucketQueriesByTimeRange],
+    () => ({ store, shouldBucketQueriesByTimeRange, keepsToPlanHistory }),
+    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory],
   );
 
   return (
@@ -295,7 +299,7 @@ const normalizeDashboardExecuteQueryInputForCache = (
 };
 
 export const useScheduledDashboardExecuteQuery = (
-  input: DashboardExecuteQueryInput,
+  requestedInput: DashboardExecuteQueryInput,
   {
     enabled = true,
     meta,
@@ -318,6 +322,14 @@ export const useScheduledDashboardExecuteQuery = (
 } => {
   const useSSE = requestedSSE && !fetchQuery;
   const context = useContext(DashboardQuerySchedulerContext);
+  const keepsToPlanHistory = context?.keepsToPlanHistory ?? false;
+  const input = useMemo(
+    () =>
+      keepsToPlanHistory
+        ? { ...requestedInput, planHistory: true }
+        : requestedInput,
+    [keepsToPlanHistory, requestedInput],
+  );
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;

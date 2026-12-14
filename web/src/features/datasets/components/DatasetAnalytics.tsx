@@ -14,9 +14,6 @@ export function DatasetAnalytics(props: {
       className="max-w-fit"
       placeholder="Search..."
       title="Charts"
-      variant="outline"
-      hideClearButton
-      showSelectedValueStrings={false}
       onValueChange={(values, changedValue, selectedKeys) => {
         if (values.length === 0) props.setSelectedMetrics([]);
 
