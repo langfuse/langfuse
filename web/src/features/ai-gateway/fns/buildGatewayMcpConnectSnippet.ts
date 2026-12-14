@@ -88,20 +88,18 @@ export function buildGatewayMcpConnectSnippet({
         note: "Or use .cursor/mcp.json in a project to share it with your team.",
       };
 
-    case "codex": {
-      const tomlKey = serverName.replace(/-/g, "_");
+    case "codex":
       return {
         step: "Add to ~/.codex/config.toml:",
         language: "toml",
         code: [
-          `[mcp_servers.${tomlKey}]`,
+          `[mcp_servers.${serverName}]`,
           `url = "${endpointUrl}"`,
           'bearer_token_env_var = "LANGFUSE_GATEWAY_KEY"',
           `http_headers = { "MCP-Protocol-Version" = "${GATEWAY_MCP_PROTOCOL_VERSION}" }`,
         ].join("\n"),
         note: "Export LANGFUSE_GATEWAY_KEY in your shell before starting Codex.",
       };
-    }
 
     case "vscode":
       return {

@@ -46,4 +46,14 @@ describe("buildGatewayMcpConnectSnippet", () => {
       expect(snippet.code).toMatch(/LANGFUSE_GATEWAY_KEY|langfuse-gateway-key/);
     },
   );
+
+  it("preserves hyphenated server names verbatim in the Codex TOML table key", () => {
+    const snippet = buildGatewayMcpConnectSnippet({
+      client: "codex",
+      serverName: "docs-api",
+      endpointUrl: "https://gateway.cloud.langfuse.com/mcp/docs-api",
+    });
+
+    expect(snippet.code).toContain("[mcp_servers.docs-api]");
+  });
 });
