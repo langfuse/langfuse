@@ -1,6 +1,6 @@
 import type { ChangeEvent, ReactNode } from "react";
 
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
@@ -80,6 +80,58 @@ const keyCopy = {
       </>
     ),
     placeholder: "Enter Vercel AI Gateway API key",
+  },
+  AZURE: {
+    label: "Azure API key",
+    description: (
+      <>
+        Copy a key of the resource from its overview in the{" "}
+        <DocsLink href="https://ai.azure.com">
+          Microsoft Foundry portal
+        </DocsLink>
+        , or from Keys and Endpoint in the Azure portal.
+      </>
+    ),
+    placeholder: "Enter Azure API key",
+  },
+  GOOGLE_AI_STUDIO: {
+    label: "Gemini API key",
+    description: (
+      <>
+        Create one under{" "}
+        <DocsLink href="https://aistudio.google.com/apikey">API keys</DocsLink>{" "}
+        in Google AI Studio.
+      </>
+    ),
+    placeholder: "Enter Gemini API key",
+  },
+  VERTEX: {
+    label: "Service account key (JSON)",
+    description: (
+      <>
+        Create a{" "}
+        <DocsLink href="https://cloud.google.com/iam/docs/keys-create-delete">
+          service account key
+        </DocsLink>{" "}
+        for a service account with the Vertex AI User role, then paste the whole
+        JSON file.
+      </>
+    ),
+    placeholder: "Paste service account key JSON",
+  },
+  ALIBABA_CLOUD: {
+    label: "Alibaba Cloud API key",
+    description: (
+      <>
+        Create one under{" "}
+        <DocsLink href="https://www.alibabacloud.com/help/en/model-studio/get-api-key">
+          API keys
+        </DocsLink>{" "}
+        in Alibaba Cloud Model Studio. The key must belong to the selected
+        region.
+      </>
+    ),
+    placeholder: "Enter Alibaba Cloud API key",
   },
 } satisfies Record<
   GatewayProvider,

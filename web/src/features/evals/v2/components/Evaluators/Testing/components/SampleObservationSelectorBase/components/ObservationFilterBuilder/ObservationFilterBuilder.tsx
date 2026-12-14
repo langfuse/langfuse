@@ -1,50 +1,68 @@
 import type { ColumnDefinition, FilterState } from "@langfuse/shared";
-
-import { InlineFilterBuilder } from "@/src/features/filters/components/filter-builder";
-import { useElementSize } from "@/src/hooks/useElementSize";
-import { cn } from "@/src/utils/tailwind";
+import { type ComponentProps } from "react";
+import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 
 export function ObservationFilterBuilder({
   columns,
   filterState,
   onChange,
   queryOnlyColumnIds,
+  operators,
 }: {
   columns: ColumnDefinition[];
   filterState: FilterState;
   onChange: (filters: FilterState) => void;
   queryOnlyColumnIds: string[];
+  operators?: ComponentProps<typeof ControlledFilterBuilderEditor>["operators"];
 }) {
-  const [containerRef, containerSize] = useElementSize<HTMLDivElement>();
-  const containerWidth = containerSize?.width;
-  const isNarrow = containerWidth !== undefined && containerWidth < 720;
-  const isCompact = containerWidth !== undefined && containerWidth < 480;
+  const unsupported = filterState.filter(
+    (filter) =>
+      !columns.some(
+        ({ id, name, aliases, type }) =>
+          type === filter.type &&
+          (filter.column === id ||
+            filter.column === name ||
+            aliases?.includes(filter.column)),
+      ),
+  );
+  const editorFilters = filterState.filter(
+    (filter) => !unsupported.includes(filter),
+  );
+  const editor = useFilterEditorSession({
+    editorFilters,
+    appliedFilters: filterState,
+  });
 
   return (
-    <div
-      ref={containerRef}
-      className={cn(
-        "[&_table]:w-full [&_table]:table-fixed [&_td]:align-middle [&_td:first-child]:w-16 [&_td:last-child]:w-8 [&_td:last-child>button]:ml-auto [&_td:last-child>button]:flex [&_td:nth-last-child(2)]:pr-0",
-        isNarrow
-          ? "[&_td:nth-child(2)]:w-40 [&_td:nth-child(3)]:w-32"
-          : "[&_td:nth-child(2)]:w-56 [&_td:nth-child(3)]:w-40",
-      )}
-    >
-      <InlineFilterBuilder
-        columns={columns}
-        filterState={filterState}
-        onChange={onChange}
-        columnIdentifier="id"
-        columnsHiddenUnlessSelected={queryOnlyColumnIds}
-        compact={isCompact}
-        subtleAddButton
-        columnsWithCustomSelect={[
+    <ControlledFilterBuilderEditor
+      columns={columns.map((column) => ({
+        ...column,
+        hiddenUnlessSelected:
+          queryOnlyColumnIds.includes(column.id) ||
+          queryOnlyColumnIds.includes(column.name),
+        allowCustomValues: [
           "tags",
           "name",
           "traceName",
           "calledToolNames",
-        ]}
-      />
-    </div>
+        ].includes(column.id),
+      }))}
+      draft={editor.draft}
+      pickerState={editor.pickerState}
+      onPickerStateChange={editor.setPickerState}
+      onDraftChange={(draft, { validFilters }) => {
+        const next = validFilters.map((filter) => ({
+          ...filter,
+          column:
+            columns.find(({ name }) => name === filter.column)?.id ??
+            filter.column,
+        }));
+        next.push(...unsupported);
+        editor.editDraft(draft, next);
+        onChange(next);
+      }}
+      operators={operators}
+    />
   );
 }

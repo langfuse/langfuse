@@ -1,6 +1,13 @@
 import baseConfig from "@repo/oxlint-config";
 import type { OxlintConfig } from "oxlint";
 
+const nextAuthValueImport = {
+  regex: "^next-auth(/|$)",
+  allowTypeImports: true,
+  message:
+    "next-auth is a devDependency of @langfuse/shared, so `pnpm deploy --prod` leaves it out of the worker image. Use `import type`; a value import crashes the worker at startup.",
+};
+
 const config: OxlintConfig = {
   ...baseConfig,
   overrides: [
@@ -28,6 +35,7 @@ const config: OxlintConfig = {
         "src/in-app-agent/index.ts",
         "src/topics/index.ts",
         "src/server/topics/index.ts",
+        "src/server/queries/clickhouse-sql/index.ts",
       ],
       rules: { "@repo/no-internal-barrel-files": "off" },
     },
@@ -40,15 +48,33 @@ const config: OxlintConfig = {
           "error",
           {
             patterns: [
+              nextAuthValueImport,
               {
-                regex: "^next-auth(/|$)",
-                allowTypeImports: true,
+                regex: "(^|/)passHarness(\\.[cm]?[jt]s)?$",
                 message:
-                  "next-auth is a devDependency of @langfuse/shared, so `pnpm deploy --prod` leaves it out of the worker image. Use `import type`; a value import crashes the worker at startup.",
+                  "passHarness is test-only: it skips compiler passes and stamps the tree as tenancy-scoped, so SQL rendered through it can read other projects' rows.",
               },
             ],
           },
         ],
+      },
+    },
+    {
+      files: ["**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": ["error", { patterns: [nextAuthValueImport] }],
+      },
+    },
+    {
+      // Flags new uses of the legacy ClickHouse builders and raw SQL entry points.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-restricted-clickhouse-imports": "error",
       },
     },
   ],

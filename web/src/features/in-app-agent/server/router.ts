@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { haloAutomationRouter } from "./automationRouter";
 
 import {
   ForbiddenError,
@@ -41,9 +42,7 @@ import {
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
-import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
-import { isTopicsProjectEnabled } from "@langfuse/shared/topics/server";
 import {
   cancelBackgroundRun,
   decideBackgroundApproval,
@@ -112,6 +111,7 @@ const IN_APP_AGENT_FEEDBACK_SCORE_NAME = "in_app_agent_feedback";
 const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
+  automations: haloAutomationRouter,
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that
@@ -247,10 +247,7 @@ export const inAppAgentRouter = createTRPCRouter({
         message: input.message,
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
-        topicsAvailable: canViewTopics(ctx.session, {
-          id: input.projectId,
-          topicsEnabled: isTopicsProjectEnabled(input.projectId),
-        }),
+        topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
       });
@@ -469,8 +466,8 @@ export const inAppAgentRouter = createTRPCRouter({
   /**
    * The project this instance traces assistant turns into, where each
    * conversation is a session. Internal surface only: null when the
-   * organization opted out of AI telemetry, tracing is not configured,
-   * or the user cannot read the telemetry project's sessions.
+   * organization opted out of AI telemetry or tracing is not configured.
+   * Access to the session itself is enforced by the telemetry project.
    */
   telemetryProject: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
@@ -492,19 +489,10 @@ export const inAppAgentRouter = createTRPCRouter({
         projectId: input.projectId,
         user: ctx.session.user,
       });
-      const telemetryProjectId = env.LANGFUSE_AI_FEATURES_PROJECT_ID;
-
       return {
-        projectId:
-          projectAvailability.aiTelemetryEnabled &&
-          telemetryProjectId &&
-          hasProjectAccess({
-            session: ctx.session,
-            projectId: telemetryProjectId,
-            scope: "sessions:read",
-          })
-            ? telemetryProjectId
-            : null,
+        projectId: projectAvailability.aiTelemetryEnabled
+          ? (env.LANGFUSE_AI_FEATURES_PROJECT_ID ?? null)
+          : null,
       };
     }),
 });

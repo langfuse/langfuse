@@ -36,7 +36,7 @@ export const convertTraceDomainToClickhouse = (
 };
 
 export const convertClickhouseToDomain = (
-  record: TraceRecordReadType,
+  record: Omit<TraceRecordReadType, "event_ts">,
   renderingProps: RenderingProps = DEFAULT_RENDERING_PROPS,
 ): TraceDomain => {
   return {

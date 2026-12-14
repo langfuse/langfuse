@@ -3,8 +3,12 @@ import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-sta
 import { parse } from "@/src/features/search-bar/lib/langQ";
 import { validateQuery } from "@/src/features/search-bar/lib/validate";
 import type { FilterState } from "@langfuse/shared";
-import { createFieldRegistry, EVENTS_FIELD_REGISTRY } from "./fields";
-import { predicateMirrorIssue } from "./searchBarInvariants";
+import {
+  createFieldRegistry,
+  EVENTS_FIELD_REGISTRY,
+  withKeyedFieldOptions,
+} from "./fields";
+import { predicateMirrorIssue } from "../__tests__/searchBarInvariants";
 import { planCommit } from "./commit";
 import {
   applyCheckboxSelection,
@@ -462,8 +466,91 @@ describe("astToFilterState", () => {
         value: "eu",
       },
     ]);
-    expect(lower("metadata.region:>5").errors.length).toBeGreaterThan(0);
     expect(lower("-metadata.region:eu").errors.length).toBeGreaterThan(0);
+  });
+
+  it("lowers metadata comparisons to numberObject filters where the view compiles them", () => {
+    expect(lower("metadata.attempt:>=2.5").filters).toEqual([
+      {
+        type: "numberObject",
+        column: "metadata",
+        key: "attempt",
+        operator: ">=",
+        value: 2.5,
+      },
+    ]);
+    expect(lower("metadata.attempt:>abc").errors).toEqual([
+      '"metadata.attempt" expects a number, got "abc"',
+    ]);
+    expect(lower("-metadata.attempt:>2").errors).toEqual([
+      "negated comparisons on metadata are not representable — use the opposite comparison (e.g. metadata.attempt:<=n)",
+    ]);
+    const textOnly = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      numericMetadata: false,
+    });
+    expect(
+      astToFilterState(parse("metadata.attempt:>2").ast, undefined, textOnly)
+        .errors,
+    ).toEqual([
+      "metadata filters match text — > comparisons are not supported",
+    ]);
+  });
+
+  // Equality on metadata compares as a number when the value is an unquoted
+  // decimal literal that a double holds exactly; anything else, quoted values
+  // included, compares as exact text.
+  it.each([
+    ["metadata.attempt:=2", 2],
+    ["metadata.attempt:2", 2],
+    ["metadata.attempt:(2)", 2],
+    ["metadata.attempt:=-1.5", -1.5],
+    ["metadata.attempt:=0", 0],
+    ["metadata.attempt:=123456789012345", 123456789012345],
+    ["metadata.attempt:=0.000000000000001", "0.000000000000001"],
+    [`metadata.attempt:=0.${"0".repeat(400)}1`, `0.${"0".repeat(400)}1`],
+    ['metadata.attempt:="2"', "2"],
+    ['metadata.attempt:"2"', "2"],
+    ["metadata.attempt:=007", "007"],
+    ["metadata.attempt:=1e3", "1e3"],
+    ["metadata.attempt:=0x10", "0x10"],
+    ["metadata.attempt:=.5", ".5"],
+    ["metadata.attempt:=2.", "2."],
+    ["metadata.attempt:=+2", "+2"],
+    ["metadata.attempt:=1234567890123456", "1234567890123456"],
+    ["metadata.attempt:=0.123456789012345", 0.123456789012345],
+  ])("lowers %s to equality on %j", (query, value) => {
+    const r = lower(query);
+    expect(r.errors).toEqual([]);
+    expect(r.filters).toEqual([
+      {
+        type: typeof value === "number" ? "numberObject" : "stringObject",
+        column: "metadata",
+        key: "attempt",
+        operator: "=",
+        value,
+      },
+    ]);
+  });
+
+  it("keeps metadata equality as text where the view has no numeric metadata", () => {
+    const textOnly = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      numericMetadata: false,
+    });
+    expect(
+      astToFilterState(parse("metadata.attempt:=2").ast, undefined, textOnly)
+        .filters,
+    ).toEqual([
+      {
+        type: "stringObject",
+        column: "metadata",
+        key: "attempt",
+        operator: "=",
+        value: "2",
+      },
+    ]);
+    expect(lower("-metadata.attempt:=2").errors.length).toBeGreaterThan(0);
   });
 
   it("lowers score paths to numeric or categorical columns", () => {
@@ -988,6 +1075,11 @@ describe("astToFilterState", () => {
     expect(errsFor('metadata."my key":(a OR b)')).toContain(
       'metadata."my key"',
     );
+    expect(errsFor('metadata."my key":2 OR metadata."my key":3')).toContain(
+      'metadata."my key" supports a single value',
+    );
+    // exact OR only folds to any-of for metadata; other fields keep the generic error
+    expect(errsFor("name:=a OR name:=b")).toContain("OR is not supported");
     // negated metadata exact → suggestion quotes the key
     expect(errsFor('-metadata."my key":=foo')).toContain('-metadata."my key"');
     // numeric score any-of → "expects a single numeric value"
@@ -1165,6 +1257,49 @@ describe("filterStateToQueryText", () => {
     expect(skippedFilters).toEqual([positionFilter]);
   });
 
+  // Text equality on a value the bar would read as a number is written quoted,
+  // so applying the bar text again keeps it text (`007` already reads as
+  // text). Numeric equality is written unquoted, a leading `-` included.
+  const metadataEquals = (value: string | number): FilterState[number] =>
+    typeof value === "number"
+      ? {
+          type: "numberObject",
+          column: "metadata",
+          key: "attempt",
+          operator: "=",
+          value,
+        }
+      : {
+          type: "stringObject",
+          column: "metadata",
+          key: "attempt",
+          operator: "=",
+          value,
+        };
+  it.each([
+    ["2", 'metadata.attempt:="2"'],
+    ["007", "metadata.attempt:=007"],
+    [-1.5, "metadata.attempt:=-1.5"],
+  ])("round-trips metadata equality on %j as %s", (value, text) => {
+    const filter = metadataEquals(value);
+    const derived = filterStateToQueryText([filter]);
+    expect(derived.text).toBe(text);
+    expect(astToFilterState(parse(derived.text).ast).filters).toEqual([filter]);
+  });
+
+  it("skips numeric equality on a non-literal number", () => {
+    const huge: FilterState[number] = {
+      type: "numberObject",
+      column: "metadata",
+      key: "attempt",
+      operator: "=",
+      value: 1e21,
+    };
+    const r = filterStateToQueryText([huge]);
+    expect(r.text).toBe("");
+    expect(r.skippedFilters).toEqual([huge]);
+  });
+
   it("skips a single-value array all-of instead of flipping it to any-of", () => {
     // `all of [a]` has no distinct grammar form (it equals any-of, and `(a)`
     // reparses as any-of). Preserve it via skippedFilters rather than silently
@@ -1286,26 +1421,11 @@ describe("filterStateToQueryText", () => {
     ).toBe('scores."Boolean Flag":1');
   });
 
-  it("serializes metadata equality as the bare form, not :=value", () => {
-    // `metadata.region:eu` lowers to a stringObject `=` filter; serializing it
-    // back must produce the bare `metadata.region:eu` the user typed — the
-    // explicit `metadata.region:=eu` would visibly rewrite the pill. Mirrors the
-    // plain `string` exact carve-out.
-    const eq: FilterState[number] = {
-      type: "stringObject",
-      column: "metadata",
-      key: "region",
-      operator: "=",
-      value: "eu",
-    };
-    expect(filterStateToQueryText([eq]).text).toBe("metadata.region:eu");
-  });
-
   it("serializes a textSearch contains as the bare form, not *value*", () => {
     // `input:refund` lowers to a string `contains` filter; serializing it back
     // must stay bare (`input:refund`), the documented contains-default — the
     // `input:*refund*` glob form would visibly rewrite the user's text on every
-    // commit echo. Symmetric inverse of the metadata-equality carve-out.
+    // commit echo.
     const contains: FilterState[number] = {
       type: "string",
       column: "input",
@@ -1529,5 +1649,103 @@ describe("filterStateToQueryText", () => {
     const v = validateQuery(text);
     expect(v.valid, text).toBe(true);
     expect(astToFilterState(v.ast).filters).toEqual(filters);
+  });
+});
+
+describe("topic filters", () => {
+  it("round-trips the sidebar's topic filters through topics.<facet> text", () => {
+    const filters: FilterState = [
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: ["Flight cancellation and refund", "Order Exchange Requests"],
+      },
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Issues",
+        operator: "none of",
+        value: ["Missing requested final results"],
+      },
+    ];
+    // The tracing table adds `topics.` only for projects that can view Topics.
+    const registry = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      keyedOptionNamespaces: { topics: "topics" },
+    });
+    const { text, skipped } = filterStateToQueryText(filters, {}, registry);
+    expect(skipped).toEqual([]);
+    const v = validateQuery(text, undefined, registry);
+    expect(v.valid, text).toBe(true);
+    expect(astToFilterState(v.ast, undefined, registry).filters).toEqual(
+      filters,
+    );
+  });
+
+  it("maps keyed option display names to stable IDs and renders renamed labels on round-trip", () => {
+    const base = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      keyedOptionNamespaces: { topics: "topics" },
+    });
+    const beforeRename = withKeyedFieldOptions(base, "topics", {
+      Intent: [
+        { value: "topic-1", displayValue: "Billing questions" },
+        { value: "topic-2", displayValue: "Support (topic-2)" },
+        { value: "topic-3", displayValue: "Support (topic-3)" },
+      ],
+    });
+    const parsed = validateQuery(
+      'topics.Intent:("Billing questions" OR "Support (topic-2)")',
+      undefined,
+      beforeRename,
+    );
+    expect(parsed.valid).toBe(true);
+    const { filters } = astToFilterState(parsed.ast, undefined, beforeRename);
+    expect(filters).toEqual([
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: ["topic-1", "topic-2"],
+      },
+    ]);
+
+    // After a live map refresh renames topic-1, the same FilterState displays the new name.
+    const afterRename = withKeyedFieldOptions(base, "topics", {
+      Intent: [
+        { value: "topic-1", displayValue: "Invoices & billing" },
+        { value: "topic-2", displayValue: "Support" },
+      ],
+    });
+    expect(filterStateToQueryText(filters, {}, afterRename).text).toBe(
+      'topics.Intent:("Invoices & billing" OR Support)',
+    );
+
+    // A deleted or not-yet-loaded ID passes through losslessly.
+    const withUnknown: FilterState = [
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: ["topic-deleted"],
+      },
+    ];
+    const renderedUnknown = filterStateToQueryText(
+      withUnknown,
+      {},
+      afterRename,
+    ).text;
+    expect(renderedUnknown).toBe("topics.Intent:topic-deleted");
+    expect(
+      astToFilterState(
+        parse(renderedUnknown, afterRename).ast,
+        undefined,
+        afterRename,
+      ).filters,
+    ).toEqual(withUnknown);
   });
 });

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { EventType } from "@ag-ui/core";
 import { Buffer } from "node:buffer";
 import { getInternalTracingHandler, logger } from "@langfuse/shared/src/server";
@@ -159,6 +160,7 @@ export function createInAppAgentInstrumentation({
   }
 }
 
+/** @internal */
 export class InAppAgentInstrumentation {
   private readonly processTracedEvents: () => Promise<void>;
   private flushPromise?: Promise<void>;

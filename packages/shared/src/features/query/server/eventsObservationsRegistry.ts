@@ -1,16 +1,17 @@
 /**
  * The v2 observations view (`eventsObservationsView` in `../dataModel.ts`) as
  * query-AST expressions: every dimension, measure, pair-expanded value list and
- * the scores join condition, keyed by the view's names. Server-only; names,
- * labels and the other view metadata stay in `dataModel.ts`, which the client
- * imports. Each entry renders the same SQL as the view's `sql` string
+ * the scores join condition, keyed by the view's names, and how a dashboard
+ * filter compares each dimension. Server-only; names, labels and the other
+ * view metadata stay in `dataModel.ts`, which the client imports. Each entry
+ * renders the same SQL as the view's `sql` string
  * (`eventsObservationsRegistry.golden.test.ts`), up to the relation alias.
  *
  * Entries read the view's base relation as `e`, so they share the `e`-scoped
  * expressions of `repositories/events-selects.ts`; the legacy strings call it
  * `events_observations`. Entries pick no table: the query that uses them
- * does, and reads `events_truncated` (always `events_core`) to match the
- * view's `baseCte`.
+ * reads `events_truncated`, and routing picks `events_core` or
+ * `events_full` from its filters.
  */
 import {
   ExpressionWrapper,
@@ -22,24 +23,32 @@ import {
 
 import {
   arrayDistinct,
-  arrayElement,
-  arrayLength,
+  arrayFilter,
+  arrayMap,
+  concat,
   countEqual,
+  arrayLength,
   dateDiff,
   formatDateTime,
   ifElse,
-  indexOf,
   isNull,
   literal,
+  literalInt,
   mapKeys,
+  firstMetadataValue,
+  ifNull,
   mapValue,
   mapValues,
   nullIf,
+  nullIfEmpty,
+  startsWith,
   sumMapValuesWhereKeyContains,
   templateAggregate,
   toBool,
   toNullable,
+  toStringValue,
   tupleArrayField,
+  tupleElement,
   typedNull,
   uniq,
   type TemplateAggregate,
@@ -47,31 +56,42 @@ import {
 } from "../../../server/query-ast/extensions";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
+import type {
+  EventsFieldLowering,
+  ScalarFieldLowering,
+} from "../../../server/repositories/events-predicate-fields";
 import {
   eventsIsRootObservation,
   eventsTraceName,
 } from "../../../server/repositories/events-selects";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../ai-gateway/constants";
+import {
+  entryOf,
+  scalarDimensions,
+  type QueryLevel,
+  type Read as EntryRead,
+  type ScalarDimensionEntry,
+} from "./registryEntry";
+import type { FilterColumn } from "./viewQuerySteps";
 
-type ObservationsDb = {
+/** The relations a v2 observations query reads: events as `e`, and `scores`. */
+export type ObservationsDb = {
   e: ClickHouseDatabase["events"];
   scores: ClickHouseDatabase["scores"];
 };
 
 /** Builder of a query that reads the view's base relation as `e`. */
-type ObservationsBuilder = ExpressionBuilder<ObservationsDb, "e">;
+export type ObservationsBuilder = ExpressionBuilder<ObservationsDb, "e">;
 
 /** {@link ObservationsBuilder} with the `scores` relation joined. */
 type ObservationsWithScoresBuilder = ExpressionBuilder<
   ObservationsDb,
   "e" | "scores"
 >;
-
-/** Level of a dashboard query: `two` has an inner aggregating select. */
-type QueryLevel = "single" | "two";
 
 /**
  * What a template measure calls where the legacy SQL has a `@@AGGn@@`
@@ -95,19 +115,52 @@ type AggregationSlot<A extends Record<string, TemplateAggregate>> = <
   value: Expression<T>,
 ) => AliasableExpression<T | TemplateAggregateResult<A[K], T>>;
 
-type DimensionEntry = {
-  expression: (eb: ObservationsBuilder) => AliasableExpression<unknown>;
+/** A dimension's row value over `e`. */
+type Read<T> = EntryRead<T, ObservationsBuilder>;
+
+/** An array dimension's value; a tuple field of an `Array(Tuple(…))` column can be NULL. */
+type StringArray = Array<string | null>;
+
+/**
+ * What a dashboard filter on a dimension compares, as the events predicate
+ * lowering takes it: the expression, or for a `nullIf(col, '')` dimension the
+ * column `col` with `''` and NULL as one value, so an index on `col` still
+ * prunes.
+ */
+type DimensionFilter = ScalarFieldLowering;
+
+/**
+ * A dimension with a non-array value, e.g. `environment`:
+ * `SELECT nullIf(e.environment, '') AS environment`.
+ */
+type ScalarDimension = ScalarDimensionEntry<ObservationsBuilder>;
+
+/**
+ * A dimension with a `String` array value, which a query can explode into one
+ * row per element, e.g. `toolNames`:
+ * `SELECT arrayJoin(mapKeys(e.tool_definitions)) AS toolNames`.
+ */
+type ArrayDimension = {
+  array: true;
+  expression: Read<StringArray>;
+  /** Absent where the view rejects filters (the pair-expanded dimensions). */
+  filter?: DimensionFilter;
   /**
    * For a dimension over map keys (`costType` = `mapKeys(cost_details)`): the
    * matching values (`mapValues(cost_details)`). The query ARRAY JOINs both
    * arrays side by side, one row per key, with its value as `valueAlias`
-   * (`cost_value`) for the measures that name this dimension.
+   * (`cost_value`) for the measures that name this dimension:
+   * `FROM events_core AS e ARRAY JOIN mapKeys(e.cost_details) AS costType, mapValues(e.cost_details) AS cost_value`;
+   * the SELECT reads `costType`, and the `costByType` measure reads `sum(cost_value)`.
    */
   pairExpand?: {
-    values: (eb: ObservationsBuilder) => AliasableExpression<unknown[]>;
+    values: Read<unknown[]>;
     valueAlias: string;
   };
 };
+
+/** A dimension of the view, told apart by `array`. */
+export type DimensionEntry = ScalarDimension | ArrayDimension;
 
 /**
  * The view's three measure shapes:
@@ -124,7 +177,7 @@ type DimensionEntry = {
  * Consumers tell them apart with `"aggs" in entry` and
  * `"relationTable" in entry`.
  */
-type MeasureEntry =
+export type MeasureEntry =
   | {
       /** Aggregates the slots apply in the inner select of a two-level query. */
       aggs: Record<string, TemplateAggregate>;
@@ -171,9 +224,9 @@ function templateMeasure<A extends Record<string, TemplateAggregate>>(entry: {
 /**
  * The slot function of a measure for a query level: `single` returns the row
  * value, and the caller wraps the whole measure in the requested aggregation
- * (`QueryBuilder.translateAggregation` for the string version); `two` applies
- * the slot's aggregate from `aggs` in the inner select. Mirrors the `@@AGGn@@` stripping and
- * substitution in `queryBuilder.ts`.
+ * (`translateAggregation` in `sqlTextQuery.ts` for the string version); `two` applies
+ * the slot's aggregate from `aggs` in the inner select.
+ * @internal
  */
 export function aggregationSlot<A extends Record<string, TemplateAggregate>>(
   aggs: A,
@@ -189,8 +242,6 @@ export function aggregationSlot<A extends Record<string, TemplateAggregate>>(
     return templateAggregate(fn, value);
   };
 }
-
-const nullIfEmpty = (value: Expression<string>) => nullIf(value, literal(""));
 
 /** The span came through the AI Gateway. */
 const viaAiGateway = (eb: ObservationsBuilder) =>
@@ -237,129 +288,194 @@ const sinceCompletionStart = (
     aggregatedDiff(eb, agg, "agg1", "millisecond", interval),
   );
 
-/** Dimensions of the v2 observations view, keyed by name, in view order. */
-export const EVENTS_OBSERVATIONS_DIMENSIONS = {
-  id: { expression: (eb) => eb.ref("e.span_id") },
-  evaluatorId: {
-    expression: (eb) =>
-      eb.fn.coalesce(
-        nullIfEmpty(eb.ref("e.evaluator_id")),
-        eb.ref("e.evaluation_rule_id"),
-      ),
-  },
-  isEvaluatorTest: {
-    expression: (eb) => eb.ref("e.evaluator_execution_is_test"),
-  },
-  traceId: { expression: (eb) => eb.ref("e.trace_id") },
-  environment: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.environment")),
-  },
-  parentObservationId: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.parent_span_id")),
-  },
-  isRootObservation: {
-    expression: (eb) => toBool(eventsIsRootObservation(eb)),
-  },
-  type: { expression: (eb) => eb.ref("e.type") },
-  name: { expression: (eb) => eb.ref("e.name") },
-  level: { expression: (eb) => eb.ref("e.level") },
-  version: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.version")),
-  },
-  userId: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.user_id")),
-  },
-  sessionId: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.session_id")),
-  },
-  aiGatewayKeyId: {
-    // Ingestion only writes the gateway service name on uploads the gateway
-    // authenticated, and then sets ingestion_api_key to the gateway key id.
-    expression: (eb) =>
-      ifElse(
-        viaAiGateway(eb),
-        nullIfEmpty(eb.ref("e.ingestion_api_key")),
-        literal(null),
-      ),
-  },
-  aiGatewayKeyOwnerUserId: {
-    // The span's user_id is not used: a key without an owner lets its caller
-    // set any user ID. The owner ID comes from metadata the gateway writes,
-    // so it outlives the key's deletion. The first entry of the key wins.
-    expression: (eb) =>
-      ifElse(
-        viaAiGateway(eb),
-        nullIfEmpty(
-          arrayElement(
-            eb.ref("e.metadata_values"),
-            indexOf(
-              eb.ref("e.metadata_names"),
-              literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
-            ),
+const {
+  stringDimension,
+  nullIfEmptyDimension,
+  nullableStringDimension,
+  scalarDimension,
+} = scalarDimensions<ObservationsBuilder>();
+
+/** An array dimension, filtered by `arrayOptions`. */
+const arrayDimension = (
+  value: Read<StringArray>,
+  filter: DimensionFilter = { kind: "array", value },
+): ArrayDimension => ({
+  array: true,
+  expression: value,
+  filter,
+});
+
+/**
+ * `arrayMap(skill -> concat(skill.skillName, ifNull(concat('@',
+ * toString(skill.skillVersion)), '')), skills)`: `name@version` per skill, the
+ * format of the tracing table's skill version filters, or the bare name of a
+ * skill without a Langfuse version.
+ */
+const skillVersionLabels = (skills: Expression<unknown[]>) =>
+  arrayMap(
+    (skill) =>
+      concat(
+        tupleElement<string>(skill, "skillName"),
+        ifNull(
+          concat(
+            literal("@"),
+            toStringValue(tupleElement<number | null>(skill, "skillVersion")),
           ),
+          literal(""),
         ),
-        literal(null),
       ),
-  },
-  tags: { expression: (eb) => eb.ref("e.tags") },
-  release: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.release")),
-  },
-  traceName: { expression: (eb) => eventsTraceName(eb) },
-  traceRelease: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.release")),
-  },
-  traceVersion: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.version")),
-  },
-  providedModelName: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.provided_model_name")),
-  },
-  promptName: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.prompt_name")),
-  },
-  promptVersion: {
-    expression: (eb) => eb.ref("e.prompt_version"),
-  },
-  startTimeMonth: {
-    expression: (eb) =>
-      formatDateTime(eb.ref("e.start_time"), literal("%Y-%m")),
-  },
-  skillNamesAvailable: {
-    expression: (eb) =>
-      arrayDistinct(tupleArrayField(eb.ref("e.skills_available"), "skillName")),
-  },
-  skillsNamesLoaded: {
-    expression: (eb) =>
-      arrayDistinct(
-        tupleArrayField(eb.ref("e.skills_resource_loaded"), "skillName"),
+    [skills],
+    { params: ["skill"] },
+  );
+
+/** Dimensions of the v2 observations view, keyed by name, in view order. */
+/** @internal */
+export const EVENTS_OBSERVATIONS_DIMENSIONS = {
+  id: stringDimension((eb) => eb.ref("e.span_id")),
+  evaluatorId: nullableStringDimension((eb) =>
+    eb.fn.coalesce(
+      nullIfEmpty(eb.ref("e.evaluator_id")),
+      eb.ref("e.evaluation_rule_id"),
+    ),
+  ),
+  isEvaluatorTest: scalarDimension((eb) =>
+    eb.ref("e.evaluator_execution_is_test"),
+  ),
+  traceId: stringDimension((eb) => eb.ref("e.trace_id")),
+  environment: nullIfEmptyDimension((eb) => eb.ref("e.environment")),
+  parentObservationId: nullIfEmptyDimension((eb) => eb.ref("e.parent_span_id")),
+  isRootObservation: scalarDimension((eb) =>
+    toBool(eventsIsRootObservation(eb)),
+  ),
+  type: stringDimension((eb) => eb.ref("e.type")),
+  name: stringDimension((eb) => eb.ref("e.name"), { ngramIndexed: true }),
+  level: stringDimension((eb) => eb.ref("e.level")),
+  version: nullIfEmptyDimension((eb) => eb.ref("e.version")),
+  userId: nullIfEmptyDimension((eb) => eb.ref("e.user_id"), {
+    ngramIndexed: true,
+  }),
+  sessionId: nullIfEmptyDimension((eb) => eb.ref("e.session_id"), {
+    ngramIndexed: true,
+  }),
+  // Ingestion only writes the gateway service name on uploads the gateway
+  // authenticated, and then sets ingestion_api_key to the gateway key id.
+  aiGatewayKeyId: nullableStringDimension((eb) =>
+    ifElse(
+      viaAiGateway(eb),
+      nullIfEmpty(eb.ref("e.ingestion_api_key")),
+      literal(null),
+    ),
+  ),
+  // The span's user_id is not used: a key without an owner lets its caller
+  // set any user ID. The owner ID comes from metadata the gateway writes,
+  // so it outlives the key's deletion. The first entry of the key wins.
+  // Routing keeps its `=`, `any of`, `starts with` and `is [not] null`
+  // filters on events_core for short values: every owner-scoped gateway
+  // analytics query carries one.
+  aiGatewayKeyOwnerUserId: nullableStringDimension((eb) =>
+    ifElse(
+      viaAiGateway(eb),
+      nullIfEmpty(
+        firstMetadataValue(
+          eb.ref("e.metadata_names"),
+          eb.ref("e.metadata_values"),
+          literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+        ),
       ),
-  },
-  skillIdsAvailable: {
-    expression: (eb) =>
-      arrayDistinct(
-        tupleArrayField(eb.ref("e.skills_available"), "langfuseSkillId"),
+      literal(null),
+    ),
+  ),
+  // Group membership is stamped as `langfuse.gateway.groups.<groupId> = "<name>"`
+  // on gateway spans. Filtering compares `e.metadata_names` directly with that
+  // prefix so ClickHouse prunes granules via `idx_metadata_names` on events_core.
+  aiGatewayGroupId: arrayDimension(
+    (eb) =>
+      arrayMap(
+        (name) =>
+          eb.fn<string>("substring", [
+            name,
+            literalInt(AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1),
+          ]),
+        [
+          arrayFilter(
+            (name) =>
+              eb.and([
+                viaAiGateway(eb),
+                startsWith(name, literal(AI_GATEWAY_GROUP_METADATA_PREFIX)),
+              ]),
+            [eb.ref("e.metadata_names")],
+            { params: ["name"] },
+          ),
+        ],
+        { params: ["name"] },
       ),
-  },
-  skillIdsLoaded: {
-    expression: (eb) =>
-      arrayDistinct(
-        tupleArrayField(eb.ref("e.skills_resource_loaded"), "langfuseSkillId"),
+    {
+      kind: "array",
+      value: (eb) => eb.ref("e.metadata_names"),
+      valuePrefix: AI_GATEWAY_GROUP_METADATA_PREFIX,
+      guard: viaAiGateway,
+    },
+  ),
+  tags: arrayDimension((eb) => eb.ref("e.tags")),
+  release: nullIfEmptyDimension((eb) => eb.ref("e.release")),
+  traceName: nullableStringDimension((eb) => eventsTraceName(eb)),
+  traceRelease: nullIfEmptyDimension((eb) => eb.ref("e.release")),
+  traceVersion: nullIfEmptyDimension((eb) => eb.ref("e.version")),
+  providedModelName: nullIfEmptyDimension((eb) =>
+    eb.ref("e.provided_model_name"),
+  ),
+  promptName: nullIfEmptyDimension((eb) => eb.ref("e.prompt_name")),
+  promptVersion: scalarDimension((eb) => eb.ref("e.prompt_version")),
+  startTimeMonth: stringDimension((eb) =>
+    formatDateTime(eb.ref("e.start_time"), literal("%Y-%m")),
+  ),
+  skillNamesAvailable: arrayDimension((eb) =>
+    arrayDistinct(tupleArrayField(eb.ref("e.skills_available"), "skillName")),
+  ),
+  skillsNamesLoaded: arrayDimension((eb) =>
+    arrayDistinct(
+      tupleArrayField(eb.ref("e.skills_resource_loaded"), "skillName"),
+    ),
+  ),
+  skillIdsAvailable: arrayDimension((eb) =>
+    arrayDistinct(
+      tupleArrayField(eb.ref("e.skills_available"), "langfuseSkillId"),
+    ),
+  ),
+  skillIdsLoaded: arrayDimension((eb) =>
+    arrayDistinct(
+      tupleArrayField(eb.ref("e.skills_resource_loaded"), "langfuseSkillId"),
+    ),
+  ),
+  loadedFilePaths: arrayDimension((eb) =>
+    arrayDistinct(
+      tupleArrayField(eb.ref("e.skills_resource_loaded"), "filePath"),
+    ),
+  ),
+  skillVersionsAvailable: arrayDimension((eb) =>
+    arrayDistinct(skillVersionLabels(eb.ref("e.skills_available"))),
+  ),
+  // Paired with the skill name: the same path in two skills is two files.
+  skillFilesLoaded: arrayDimension((eb) =>
+    arrayDistinct(
+      arrayMap(
+        (skill) =>
+          concat(
+            tupleElement<string>(skill, "skillName"),
+            literal("/"),
+            tupleElement<string>(skill, "filePath"),
+          ),
+        [eb.ref("e.skills_resource_loaded")],
+        { params: ["skill"] },
       ),
-  },
-  loadedFilePaths: {
-    expression: (eb) =>
-      arrayDistinct(
-        tupleArrayField(eb.ref("e.skills_resource_loaded"), "filePath"),
-      ),
-  },
-  toolNames: {
-    expression: (eb) => mapKeys(eb.ref("e.tool_definitions")),
-  },
-  calledToolNames: {
-    expression: (eb) => arrayDistinct(eb.ref("e.tool_call_names")),
-  },
+    ),
+  ),
+  toolNames: arrayDimension((eb) => mapKeys(eb.ref("e.tool_definitions"))),
+  calledToolNames: arrayDimension((eb) =>
+    arrayDistinct(eb.ref("e.tool_call_names")),
+  ),
   costType: {
+    array: true,
     expression: (eb) => mapKeys(eb.ref("e.cost_details")),
     pairExpand: {
       values: (eb) => mapValues(eb.ref("e.cost_details")),
@@ -367,28 +483,93 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
     },
   },
   usageType: {
+    array: true,
     expression: (eb) => mapKeys(eb.ref("e.usage_details")),
     pairExpand: {
       values: (eb) => mapValues(eb.ref("e.usage_details")),
       valueAlias: "usage_value",
     },
   },
-  experimentName: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.experiment_name")),
-  },
-  experimentDatasetId: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.experiment_dataset_id")),
-  },
-  experimentId: {
-    expression: (eb) => nullIfEmpty(eb.ref("e.experiment_id")),
-  },
+  experimentName: nullIfEmptyDimension((eb) => eb.ref("e.experiment_name")),
+  experimentDatasetId: nullIfEmptyDimension((eb) =>
+    eb.ref("e.experiment_dataset_id"),
+  ),
+  experimentId: nullIfEmptyDimension((eb) => eb.ref("e.experiment_id")),
 } satisfies Record<string, DimensionEntry>;
+
+/** {@link EVENTS_OBSERVATIONS_DIMENSIONS} keyed by any string. */
+const DIMENSIONS_BY_NAME: Readonly<Record<string, DimensionEntry>> =
+  EVENTS_OBSERVATIONS_DIMENSIONS;
+
+/** The dimension `name`; the caller has checked the view declares it. */
+export const eventsObservationsDimension = (name: string): DimensionEntry =>
+  entryOf(
+    DIMENSIONS_BY_NAME,
+    name,
+    "Dimension",
+    "EVENTS_OBSERVATIONS_DIMENSIONS",
+  );
+
+/** An {@link ArrayDimension} with its `pairExpand` values. */
+type PairExpandedDimension = ArrayDimension & {
+  pairExpand: NonNullable<ArrayDimension["pairExpand"]>;
+};
+
+/**
+ * The array dimension `name`, which a query explodes (`explode`) or ARRAY
+ * JOINs with its values (`pairExpand`); the caller has checked the view
+ * declares it so. Throws `QueryCompileError` if the entry disagrees.
+ */
+export function eventsObservationsArrayDimension(
+  name: string,
+  use: "explode",
+): ArrayDimension;
+export function eventsObservationsArrayDimension(
+  name: string,
+  use: "pairExpand",
+): PairExpandedDimension;
+export function eventsObservationsArrayDimension(
+  name: string,
+  use: "explode" | "pairExpand",
+): ArrayDimension {
+  const entry = eventsObservationsDimension(name);
+  if (!entry.array || (use === "pairExpand" && !entry.pairExpand)) {
+    throw new QueryCompileError(
+      `Dimension "${name}" has no ${use === "pairExpand" ? "pairExpand values" : "array value"} in EVENTS_OBSERVATIONS_DIMENSIONS.`,
+    );
+  }
+  return entry;
+}
+
+/**
+ * What a dashboard filter on `column` compares: the view's time dimension
+ * `start_time`, the keyed `metadata`, or a dimension's
+ * {@link DimensionEntry.filter}. Throws `QueryCompileError` for a dimension
+ * without a filter lowering (the view rejects filters on those before SQL is
+ * built).
+ */
+export function eventsObservationsFilterLowering(
+  column: FilterColumn,
+): EventsFieldLowering {
+  if (column.kind === "time") {
+    return { kind: "scalar", value: (eb) => eb.ref("e.start_time") };
+  }
+  if (column.kind === "metadata") return { kind: "metadata" };
+  const { filter } = eventsObservationsDimension(column.name);
+  if (!filter) {
+    throw new QueryCompileError(
+      `Dimension "${column.name}" has no filter lowering in EVENTS_OBSERVATIONS_DIMENSIONS.`,
+    );
+  }
+  return filter;
+}
 
 /**
  * Measures of the v2 observations view, keyed by name, in view order. The
  * view's strings read `usage_details`, `cost_details` and `total_cost`
  * unqualified; the entries qualify them with `e`, since the compiler rejects
  * a bare column in a SELECT that also joins `scores`.
+ * @internal
  */
 export const EVENTS_OBSERVATIONS_MEASURES = {
   count: templateMeasure({
@@ -536,11 +717,26 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
   },
 } satisfies Record<string, MeasureEntry>;
 
-/** Join condition of the view's `scores` relation. */
+/** {@link EVENTS_OBSERVATIONS_MEASURES} keyed by any string. */
+const MEASURES_BY_NAME: Readonly<Record<string, MeasureEntry>> =
+  EVENTS_OBSERVATIONS_MEASURES;
+
+/** The measure `name`; the caller has checked the view declares it. */
+export const eventsObservationsMeasure = (name: string): MeasureEntry =>
+  entryOf(MEASURES_BY_NAME, name, "Measure", "EVENTS_OBSERVATIONS_MEASURES");
+
+/**
+ * Join condition of the view's `scores` relation. `liveScoresOnly` also drops
+ * score tombstones (`scores.is_deleted = 0`), for a join without `FINAL`:
+ * unmerged older live versions of a deleted score still match, and
+ * projects that skip score dedup never rewrite scores.
+ */
 export const eventsObservationsScoresJoin = (
   eb: ObservationsWithScoresBuilder,
+  { liveScoresOnly = false }: { liveScoresOnly?: boolean } = {},
 ) =>
   eb.and([
     eb("e.span_id", "=", eb.ref("scores.observation_id")),
     eb("e.project_id", "=", eb.ref("scores.project_id")),
+    ...(liveScoresOnly ? [eb("scores.is_deleted", "=", literal(0))] : []),
   ]);

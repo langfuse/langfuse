@@ -1,3 +1,8 @@
+// Query-AST compiler entry points: run every compiler pass over a Kysely query
+// or condition and render ClickHouse SQL with its binds.
+
+import { isDeepStrictEqual } from "node:util";
+
 import {
   AliasNode,
   createQueryId,
@@ -20,16 +25,17 @@ import { DedupLoweringPlugin } from "./dedup";
 import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
+import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functionGuard";
 import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
 import { selectRelations } from "./relations";
 import { SchemaReferencePlugin } from "./schemaReferences";
-import { SoftDeleteFilterPlugin } from "./softDelete";
+import { NameShadowingPlugin } from "./shadowing";
 import {
   TenancyInjectionPlugin,
   assertRelationFree,
   requireProjectId,
 } from "./tenancy";
-import { validateTypeCompatibility } from "./typecheck";
 
 export type CompiledClickhouseQuery = {
   sql: string;
@@ -38,33 +44,50 @@ export type CompiledClickhouseQuery = {
 
 /**
  * Anything Kysely will give us a SelectQueryNode for, including plugin-wrapped
- * builders. Kept structural so UNION / `$if` chains stay assignable.
+ * builders. Kept structural so UNION / `$if` chains stay assignable. A delete,
+ * update or insert builder is not assignable: the passes scope selects only.
  */
 export type ClickhouseCompilable = {
   withPlugin(plugin: KyselyPlugin): ClickhouseCompilable;
-  toOperationNode(): RootOperationNode;
+  toOperationNode(): SelectQueryNode;
 };
 
 /**
- * The choke point. Every query that should produce ClickHouse SQL goes
- * through here: the `projectId` parameter is required, so a caller cannot
- * compile without a tenancy scope — omitting it is a compile-time type error.
- * The query reads exactly that one project. CTE names that could mean two
- * relations are rejected (`ctes.ts`). The logical `events` relation is
- * routed to `events_core` or `events_full`, soft-deleted rows are filtered
- * out, tenancy is injected from that project, per-table dedup is applied from
- * the registry, and the dialect compiler refuses to emit SQL unless the tree
- * was identity-stamped by the tenancy and dedup passes (a copied property is
- * not enough). The runtime `requireProjectId` guard remains as
- * defense-in-depth for the one case the type cannot express (an empty
- * `projectId`) and for callers reaching this through an `any` boundary.
+ * The choke point: every query that produces ClickHouse SQL compiles here,
+ * scoped to exactly one project.
+ *
+ * Guarantees:
+ * - `projectId` is required: omitting it is a type error, and an empty one
+ *   (or one passed through an `any` boundary) throws in `requireProjectId`.
+ * - Only selects compile.
+ * - Two select-list items of one select under one alias are the same
+ *   expression (`outputNames.ts`).
+ * - CTE names that could mean two relations are rejected (`ctes.ts`), and so
+ *   are names ClickHouse would read before a relation's (`shadowing.ts`).
+ * - The logical `events` relation is routed to `events_core` or
+ *   `events_full`.
+ * - Tenancy is injected from `projectId`, and per-table dedup is applied from
+ *   the registry.
+ * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
+ *   passes identity-stamped the tree (a copied property is not enough).
+ *
+ * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …):
+ * - Defaults to `p`; a query compiled on its own keeps the default, since
+ *   one AST query numbers all of its placeholders once.
+ * - Pass a prefix of its own only to a compile whose SQL is spliced into SQL
+ *   that is not on the AST and binds its own parameters.
+ * - Merge the params of the spliced parts with {@link mergeClickhouseParams}.
+ * - The rules of {@link compileClickhouseCondition} apply: a plain
+ *   identifier not ending in a digit.
  */
 export function compileClickhouseQuery(
   query: ClickhouseCompilable,
   projectId: string,
+  paramPrefix = "p",
 ): CompiledClickhouseQuery {
+  assertParamPrefix(paramPrefix);
   const stamped = applyCompilerPasses(query, projectId);
-  const compiler = new ClickHouseQueryCompiler();
+  const compiler = new ClickHouseQueryCompiler(paramPrefix);
   const compiled = compiler.compileQuery(stamped, createQueryId());
   return {
     sql: compiled.sql,
@@ -76,28 +99,35 @@ export function compileClickhouseQuery(
  * Every compiler pass, in the order it runs. Both entry points apply this
  * list through {@link applyCompilerPasses}, so a pass added here reaches
  * compiled queries and spliced conditions alike.
+ * @internal
  */
 export function compilerPasses(projectId: string): KyselyPlugin[] {
   return [
     new SchemaReferencePlugin(),
+    new DuplicateOutputNamePlugin(),
     new CteNamePlugin(),
+    new NameShadowingPlugin(),
+    new FunctionAllowlistPlugin(),
     new EventsTableRoutingPlugin(),
-    new SoftDeleteFilterPlugin(),
     new TenancyInjectionPlugin(requireProjectId(projectId)),
     new DedupLoweringPlugin(),
   ];
 }
 
-/** The tree of `query` after {@link compilerPasses} and the type check. */
+/** The tree of `query` after {@link compilerPasses}. */
 function applyCompilerPasses(
   query: ClickhouseCompilable,
   projectId: string,
 ): RootOperationNode {
-  const node = compilerPasses(projectId)
+  // Behind an `any` boundary a delete/update/insert root still gets here.
+  if (!SelectQueryNode.is(query.toOperationNode())) {
+    throw new QueryCompileError(
+      "Only select queries compile: the compiler passes scope the relations a select reads, not the rows a delete, update or insert writes.",
+    );
+  }
+  return compilerPasses(projectId)
     .reduce((plugged, pass) => plugged.withPlugin(pass), query)
     .toOperationNode();
-  validateTypeCompatibility(node);
-  return node;
 }
 
 /** A WHERE condition's SQL text, its binds, and the events table it needs. */
@@ -114,18 +144,18 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  * (`selectFrom("events as e").where("e.name", "=", "x")`), the project, and a
  * placeholder prefix (`f_`).
  *
- * Output: `{ sql: "e.project_id = {f_1:String} and e.is_deleted = 0 and
- * e.name = {f_2:String}", params: { f_1: "proj", f_2: "x" },
+ * Output: `{ sql: "e.project_id = {f_1:String} and e.name =
+ * {f_2:String}", params: { f_1: "proj", f_2: "x" },
  * requiresEventsFull: false }`.
  *
  * Behavior:
- * - runs {@link compilerPasses} and the type check, as
- *   {@link compileClickhouseQuery} does, so the WHERE carries what tenancy
- *   and soft-delete inject;
+ * - runs {@link compilerPasses}, as {@link compileClickhouseQuery} does, so
+ *   the WHERE carries what tenancy injects;
  * - binds take the types of the FROM relation;
  * - `requiresEventsFull` is the routing verdict: the caller reads
- *   `events_full` when it is set. A caller that wants the truncated copy
- *   reads `events_truncated`, which never sets it.
+ *   `events_full` when it is set. Over `events_truncated` it is set by the
+ *   same conditions; a caller that then reads `events_full` cuts its
+ *   selected truncated columns itself.
  *
  * Errors (`QueryCompileError`):
  * - no WHERE;
@@ -162,6 +192,31 @@ export function compileClickhouseCondition(
   };
 }
 
+/**
+ * The params of several compiles (and legacy builders) spliced into one
+ * query, as one map: `({ p1: "proj" }, { sti_1: "proj", projectId: "proj" })`
+ * → `{ p1: "proj", sti_1: "proj", projectId: "proj" }`.
+ * - A name bound to deep-equal values in several maps keeps that value.
+ * - A name bound to two different values throws `QueryCompileError` naming
+ *   it: one of the spliced queries would otherwise read the other's value.
+ */
+export function mergeClickhouseParams(
+  ...maps: ReadonlyArray<Record<string, unknown>>
+): Record<string, unknown> {
+  const merged = new Map<string, unknown>();
+  for (const map of maps) {
+    for (const [name, value] of Object.entries(map)) {
+      if (merged.has(name) && !isDeepStrictEqual(merged.get(name), value)) {
+        throw new QueryCompileError(
+          `Parameter "${name}" is bound to two different values by the queries spliced together; give each compile its own paramPrefix.`,
+        );
+      }
+      merged.set(name, value);
+    }
+  }
+  return Object.fromEntries(merged);
+}
+
 /** Throws on a placeholder prefix that is not {@link PARAM_NAME}. */
 function assertParamPrefix(paramPrefix: string): void {
   if (!PARAM_NAME.test(paramPrefix)) {
@@ -184,15 +239,13 @@ function assertSelectWithWhere(
 
 /**
  * Select fields a spliced condition may carry: the FROM and WHERE it is
- * compiled from, and the `includeDeleted()` marker the soft-delete pass
- * already acted on. A select list is rejected: a WHERE reference to one of
- * its aliases would read a column of the caller's query instead.
+ * compiled from. A select list is rejected: a WHERE reference to one of its
+ * aliases would read a column of the caller's query instead.
  */
 const CONDITION_SELECT_FIELDS: ReadonlySet<string> = new Set([
   "kind",
   "from",
   "where",
-  "includeDeleted",
 ]);
 
 /**
@@ -257,8 +310,15 @@ export function renderClickhouseSelections<O>(
   return Object.fromEntries(rendered) as Record<keyof O & string, string>;
 }
 
+/**
+ * SQL text of a relation-free fragment. Runs none of {@link compilerPasses}:
+ * the fragment has no FROM of its own for them to scope, route or dedup (the
+ * raw-SQL query it is spliced into owns that), and one with a subquery or raw
+ * relation throws here.
+ */
 function renderNode(node: OperationNode): string {
   assertRelationFree(node);
+  assertAllowedCalls(node);
   return new ClickHouseQueryCompiler().compileExpression(node);
 }
 

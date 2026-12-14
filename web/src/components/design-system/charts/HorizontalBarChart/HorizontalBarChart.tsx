@@ -1,21 +1,74 @@
 "use client";
 
+import { clsx } from "clsx";
 import { scaleLinear } from "d3-scale";
+import { truncateWithSuffix } from "@langfuse/shared";
 
-import { ChartContainer } from "@/src/components/design-system/internal/charts/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
+  BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
-import type { BarChartDatum } from "@/src/components/design-system/internal/charts/BarChartCore";
-import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/internal/charts/CartesianLayout";
-import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
+import type { BarChartDatum } from "@/src/components/design-system/charts/internal/BarChartCore";
+import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
+import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
-import { cn } from "@/src/utils/tailwind";
 
 const MIN_ROW_PX = 14;
 const CHARACTER_WIDTH = 7;
 const MAX_GRIDLINE_TO_VALUE_GAP = 24;
+const SCROLL_FADE_SIZE = "calc(var(--spacing) * 8)";
+
+/** Bar outline with only the corners away from the axis rounded. */
+function barPath({
+  left,
+  top,
+  width,
+  height,
+}: {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}) {
+  const r = Math.min(BAR_RADIUS, width / 2, height / 2);
+  const right = left + width;
+  const bottom = top + height;
+  return `M ${left} ${top} H ${right - r} Q ${right} ${top} ${right} ${top + r} V ${bottom - r} Q ${right} ${bottom} ${right - r} ${bottom} H ${left} Z`;
+}
+
+function layoutHorizontalBarLabel({
+  label,
+  barWidth,
+  plotWidth,
+  characterWidth,
+}: {
+  label: string;
+  barWidth: number;
+  plotWidth: number;
+  characterWidth: number;
+}): { placement: "inside" | "outside"; text: string } {
+  const insideLabelRoom = Math.max(0, barWidth - 16);
+  const outsideLabelRoom = Math.max(0, plotWidth - barWidth - 24);
+  const placement =
+    insideLabelRoom < estimateChartLabelWidth(label, characterWidth) &&
+    outsideLabelRoom > insideLabelRoom
+      ? "outside"
+      : "inside";
+  const labelRoom =
+    placement === "outside" ? outsideLabelRoom : insideLabelRoom;
+  const text = truncateWithSuffix(
+    label,
+    Math.floor(labelRoom / characterWidth),
+    {
+      suffix: "…",
+      limitIncludesSuffix: true,
+    },
+  );
+  return { placement, text };
+}
 
 export function HorizontalBarChart({
   data,
@@ -29,6 +82,7 @@ export function HorizontalBarChart({
   const {
     register,
     recompute,
+    top: hasHiddenRowsAbove,
     bottom: hasHiddenRowsBelow,
   } = useScrollGradients<HTMLDivElement>(true);
   const maxMagnitude = Math.max(
@@ -55,7 +109,9 @@ export function HorizontalBarChart({
         const bottom = CARTESIAN_CHART_INSETS.bottomWithoutLabels;
         const valueChars = Math.max(
           2,
-          ...data.map((datum) => valueFormatter(datum.value ?? 0).length),
+          ...data.map(
+            (datum) => Array.from(valueFormatter(datum.value ?? 0)).length,
+          ),
         );
         const plotWidth = Math.max(
           0,
@@ -99,11 +155,14 @@ export function HorizontalBarChart({
               <div
                 ref={register}
                 onScroll={recompute}
-                className={cn(
+                className={clsx(
                   "size-full overflow-x-hidden overflow-y-auto",
-                  // Padding matches the fade, and both clear together at the end.
-                  hasHiddenRowsBelow && "scroll-fade-b scroll-pb-8",
+                  hasHiddenRowsAbove && "scroll-pt-8",
+                  hasHiddenRowsBelow && "scroll-pb-8",
                 )}
+                style={{
+                  maskImage: `linear-gradient(to bottom, transparent, black ${hasHiddenRowsAbove ? SCROLL_FADE_SIZE : "0px"}, black calc(100% - ${hasHiddenRowsBelow ? SCROLL_FADE_SIZE : "0px"}), transparent)`,
+                }}
                 data-testid="top-list-chart"
               >
                 <svg
@@ -151,25 +210,13 @@ export function HorizontalBarChart({
                     const barWidth =
                       maxMagnitude > 0 ? scale(Math.abs(value)) * plotWidth : 0;
                     const y = top + gap + index * (rowHeight + gap);
-                    const insideLabelRoom = Math.max(0, barWidth - 16);
-                    const outsideLabelRoom = Math.max(
-                      0,
-                      plotWidth - barWidth - 24,
-                    );
-                    const labelOutside =
-                      insideLabelRoom < datum.label.length * CHARACTER_WIDTH &&
-                      outsideLabelRoom > insideLabelRoom;
-                    const labelRoom = labelOutside
-                      ? outsideLabelRoom
-                      : insideLabelRoom;
-                    const maxCharacters = Math.floor(
-                      labelRoom / CHARACTER_WIDTH,
-                    );
-                    let visibleLabel = datum.label;
-                    if (maxCharacters < 1) visibleLabel = "";
-                    else if (datum.label.length > maxCharacters) {
-                      visibleLabel = `${datum.label.slice(0, Math.max(0, maxCharacters - 1))}…`;
-                    }
+                    const labelLayout = layoutHorizontalBarLabel({
+                      label: datum.label,
+                      barWidth,
+                      plotWidth,
+                      characterWidth: CHARACTER_WIDTH,
+                    });
+                    const labelOutside = labelLayout.placement === "outside";
                     const labelX = left + barWidth + 8;
                     const inactive =
                       activeIndex !== undefined && activeIndex !== index;
@@ -191,7 +238,7 @@ export function HorizontalBarChart({
                       color: hasDistinctColors
                         ? (datum.color ?? color)
                         : undefined,
-                      hint: "Click or press Enter to copy label",
+                      hint: "Click to copy",
                       copyLabel: datum.label,
                     };
                     const {
@@ -246,13 +293,14 @@ export function HorizontalBarChart({
                           aria-hidden="true"
                           {...referenceProps}
                         />
-                        <rect
+                        <path
                           data-bar-fill=""
-                          x={left}
-                          y={y}
-                          width={barWidth}
-                          height={rowHeight}
-                          rx={Math.min(4, rowHeight / 2)}
+                          d={barPath({
+                            left,
+                            top: y,
+                            width: barWidth,
+                            height: rowHeight,
+                          })}
                           fill={
                             inactive
                               ? `color-mix(in srgb, ${datum.color ?? color} ${INACTIVE_CHART_COLOR_STRENGTH}%, hsl(var(--background)))`
@@ -281,7 +329,7 @@ export function HorizontalBarChart({
                           data-row-label=""
                           x={labelOutside ? labelX : left + 8}
                           y={y + rowHeight / 2}
-                          dominantBaseline="central"
+                          dominantBaseline="middle"
                           fontSize={12}
                           fill={labelTextColor}
                           className={
@@ -290,7 +338,7 @@ export function HorizontalBarChart({
                               : "pointer-events-none fill-white dark:fill-black"
                           }
                         >
-                          {visibleLabel}
+                          {labelLayout.text}
                         </text>
                         <line
                           data-leader-line=""
@@ -306,7 +354,7 @@ export function HorizontalBarChart({
                           x={valueRight}
                           y={y + rowHeight / 2}
                           textAnchor="end"
-                          dominantBaseline="central"
+                          dominantBaseline="middle"
                           fontSize={12}
                           fill={valueTextColor}
                           {...referenceProps}

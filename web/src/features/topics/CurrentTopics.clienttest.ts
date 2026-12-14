@@ -1,17 +1,36 @@
-import { createElement, type ReactNode } from "react";
-import { act, renderHook } from "@testing-library/react";
+import { type ComponentProps, createElement, type ReactNode } from "react";
+import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { __test } from "./CurrentTopics";
 import {
+  decodeFiltersGeneric,
+  encodeFiltersGeneric,
+  MAX_URL_FILTER_QUERY_LENGTH,
+} from "@langfuse/shared";
+import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
+import { __test, CurrentTopics } from "./CurrentTopics";
+import {
+  type Facet,
   type TopicTraceQuery,
+  topicTracesHref,
   type TopicTracesResult,
   useTracesWithSelection,
 } from "./facet-topics";
 
-const { fetchResults, resetTraces } = vi.hoisted(() => ({
+const { fetchResults, resetTraces, capture } = vi.hoisted(() => ({
   fetchResults: vi.fn(),
   resetTraces: vi.fn(),
+  capture: vi.fn(),
+}));
+vi.mock("@/src/features/projects/hooks", () => ({
+  useQueryProject: () => ({
+    project: { id: "project" },
+    organization: { id: "org" },
+  }),
+}));
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
+  usePostHogClientCapture: () => capture,
 }));
 vi.mock("@/src/utils/api", () => ({
   api: {
@@ -39,10 +58,59 @@ beforeEach(() => {
 });
 afterEach(() => {
   client.clear();
+  sessionStorage.clear();
   vi.useRealTimers();
 });
 
+it("persists mobile selection on remount and clears it on facet changes", () => {
+  sessionStorage.setItem("topics-selected-trace:project", '"desktop-trace"');
+  const initialProps = { projectId: "project", facetId: "intent" };
+  const hook = (props: typeof initialProps) =>
+    __test.useMobileTraceSelection(props.projectId, props.facetId);
+  const first = renderHook(hook, { initialProps });
+  expect(first.result.current[0]).toBeNull();
+  act(() => first.result.current[1]("trace-a"));
+  first.rerender({ ...initialProps });
+  expect(first.result.current[0]).toBe("trace-a");
+  first.unmount();
+
+  const reopened = renderHook(hook, { initialProps });
+  expect(reopened.result.current[0]).toBe("trace-a");
+  reopened.rerender({ ...initialProps, facetId: "issues" });
+  expect(reopened.result.current[0]).toBeNull();
+  reopened.rerender(initialProps);
+  expect(reopened.result.current[0]).toBeNull();
+  expect(sessionStorage.getItem("topics-selected-trace:project")).toBe(
+    '"desktop-trace"',
+  );
+});
+
 describe("current Topics query", () => {
+  it("names the map of results kept on screen while another map loads", async () => {
+    fetchResults
+      .mockReset()
+      .mockResolvedValueOnce({ hasStoredSummaries: true, facets: [] })
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    const props = {
+      projectId: "project",
+      running: false,
+      refreshAfter: 0,
+      ruleId: "rule-a",
+    };
+    const view = renderHook(__test.useCurrentTopics, {
+      initialProps: props,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(view.result.current.data?.fetchedForRuleId).toBe("rule-a");
+    // While rule B loads, rule A's results stay and still name rule A.
+    view.rerender({ ...props, ruleId: "rule-b" });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(view.result.current.isPlaceholderData).toBe(true);
+    expect(view.result.current.data?.fetchedForRuleId).toBe("rule-a");
+  });
+
   it("fetches final results while an old poll is in flight, then stops polling", async () => {
     resetTraces.mockReset();
     const facet = {
@@ -74,6 +142,7 @@ describe("current Topics query", () => {
     expect(view.result.current.data).toEqual({
       hasStoredSummaries: false,
       facets: [facet],
+      fetchedForRuleId: null,
     });
 
     let finishOldPoll:
@@ -122,6 +191,7 @@ describe("current Topics query", () => {
     expect(view.result.current.data).toEqual({
       hasStoredSummaries: true,
       facets: completed,
+      fetchedForRuleId: null,
     });
     expect(resetTraces).toHaveBeenCalledOnce();
 
@@ -196,4 +266,142 @@ describe("trace selection", () => {
     expect(listed({}, "picked")).toEqual(["picked", "newest", "older"]);
     expect(listed({ traceId: "searched" }, "picked")).toEqual(["searched"]);
   });
+});
+
+describe("Open in Tracing", () => {
+  it("filters by the topic and optionally root observations over a window the tracing topic filter accepts", () => {
+    const to = new Date("2026-09-23T00:00:00Z");
+    const facet = {
+      name: "Intent",
+      window: { from: new Date(to.getTime() - TOPICS_MAX_TIME_RANGE_MS), to },
+    } as Facet;
+    const topicFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["topic-billing"],
+    };
+
+    const gatedOffUrl = new URL(
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, false)!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(gatedOffUrl.searchParams.get("filter")!),
+    ).toEqual([topicFilter]);
+
+    const url = new URL(
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, true)!,
+      "http://localhost",
+    );
+    expect(decodeFiltersGeneric(url.searchParams.get("filter")!)).toEqual([
+      topicFilter,
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+    // The server adds 1 ms to the inclusive upper bound before checking the maximum.
+    const [from, until] = url.searchParams
+      .get("dateRange")!
+      .split("-")
+      .map(Number);
+    expect(until).toBe(to.getTime());
+    expect(until + 1 - from).toBe(TOPICS_MAX_TIME_RANGE_MS);
+
+    const crossFacetUrl = new URL(
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [
+            topicFilter,
+            {
+              column: "topics",
+              type: "categoryOptions",
+              key: "Sentiment",
+              operator: "any of",
+              value: ["topic-negative"],
+            },
+          ],
+        },
+        true,
+      )!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(crossFacetUrl.searchParams.get("filter")!),
+    ).toEqual([
+      topicFilter,
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Sentiment",
+        operator: "any of",
+        value: ["topic-negative"],
+      },
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+
+    // A topic filter near the URL length cap still opens in Tracing without the root default.
+    const prefixLength = encodeFiltersGeneric([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: [""],
+      },
+    ]).length;
+    const nearLimitFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["x".repeat(MAX_URL_FILTER_QUERY_LENGTH - prefixLength - 1)],
+    };
+    const nearLimitUrl = new URL(
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [nearLimitFilter],
+        },
+        true,
+      )!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(nearLimitUrl.searchParams.get("filter")!),
+    ).toEqual([nearLimitFilter]);
+  });
+});
+
+it("counts a map view only once the selected map's own results arrived", () => {
+  const facets = [{ facetId: "intent", topics: [{ id: "billing" }] }];
+  // No selected facet, so only the map-level capture runs.
+  const props = (isPlaceholderData: boolean) =>
+    ({
+      projectId: "project",
+      scope: { ruleId: "rule" },
+      result: {
+        data: { facets },
+        isLoading: false,
+        error: null,
+        isPlaceholderData,
+      },
+      selectedFacetId: undefined,
+      view: "treemap",
+    }) as unknown as ComponentProps<typeof CurrentTopics>;
+
+  // A map switch still shows the previous map's results.
+  const view = render(createElement(CurrentTopics, props(true)));
+  expect(capture).not.toHaveBeenCalled();
+
+  view.rerender(createElement(CurrentTopics, props(false)));
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(capture).toHaveBeenCalledWith(
+    "topics:map_viewed",
+    expect.objectContaining({ mapKind: "rule", topicCount: 1, facetCount: 1 }),
+  );
 });

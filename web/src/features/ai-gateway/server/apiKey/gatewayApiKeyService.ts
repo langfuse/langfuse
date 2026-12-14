@@ -1,34 +1,31 @@
 import {
   ForbiddenError,
-  InternalServerError,
+  LangfuseConflictError,
   LangfuseNotFoundError,
   type OrderByState,
 } from "@langfuse/shared";
-import { Prisma, type PrismaClient, type Role } from "@langfuse/shared/src/db";
-import {
-  createApiKey,
-  deleteApiKeyFromDb,
-  orgBoundApiKeyScopes,
-} from "@langfuse/shared/src/server/auth/apiKeys";
+import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
+import { getGatewayApiKeysLastUsedAtFromEvents } from "@langfuse/shared/src/server";
+import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   OrganizationId,
   type OrganizationScope,
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import type { Cluster, Redis } from "ioredis";
 
-import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { GATEWAY_API_KEY_LAST_USED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayApiKeyLastUsed";
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
+import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
-import { getGatewayApiKeysLastUsedAt } from "./gatewayApiKeyLastUsedRepository";
 
 type GatewayApiKeyIssuedAs = "user" | "serviceAccount";
 
@@ -36,10 +33,7 @@ export class GatewayApiKeyService {
   private readonly repository: GatewayApiKeyRepository;
   private readonly configRepository: GatewayConfigRepository;
 
-  constructor(
-    private readonly prisma: PrismaClient,
-    private readonly redis?: Redis | Cluster | null,
-  ) {
+  constructor(private readonly prisma: PrismaClient) {
     this.repository = new GatewayApiKeyRepository(prisma);
     this.configRepository = new GatewayConfigRepository(prisma);
   }
@@ -49,6 +43,8 @@ export class GatewayApiKeyService {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
@@ -86,7 +82,7 @@ export class GatewayApiKeyService {
     );
     return {
       isTracked: true,
-      apiKeys: await getGatewayApiKeysLastUsedAt({
+      apiKeys: await getGatewayApiKeysLastUsedAtFromEvents({
         projectId: project.id,
         apiKeyIds,
         since,
@@ -98,21 +94,23 @@ export class GatewayApiKeyService {
     organizationId: string;
     name: string;
     metadata: GatewayMetadata;
+    /** Null allows every model the admin enabled. */
+    allowedModels?: string[] | null;
     expiresAt?: Date | null;
     /** `user` keys are USER-scoped and also need their creator's roles to allow each call; `serviceAccount` keys belong to the organization. */
     issuedAs: GatewayApiKeyIssuedAs;
     session: OrgAuthedContext["session"];
   }) {
+    assertCreatorCanInvokeGateway(params);
     const key = await this.prisma.$transaction(
       async (tx) => {
-        await assertCreatorCanInvokeGateway(tx, params);
         const key = await createApiKey(tx, {
           tenant: OrganizationId(params.organizationId),
           scope:
             params.issuedAs === "serviceAccount"
               ? OrganizationId(params.organizationId)
               : UserId(params.session.user.id),
-          role: SystemRoleId("AI_GATEWAY"),
+          role: SystemRoleId(GATEWAY_ROLE),
           createdBy: UserId(params.session.user.id),
           name: params.name,
           expiresAt: params.expiresAt,
@@ -121,6 +119,7 @@ export class GatewayApiKeyService {
           data: {
             apiKeyId: key.id,
             metadata: params.metadata,
+            allowedModels: params.allowedModels ?? Prisma.DbNull,
           },
         });
         return key;
@@ -140,6 +139,7 @@ export class GatewayApiKeyService {
           note: key.note,
           expiresAt: params.expiresAt ?? null,
           issuedAs: params.issuedAs,
+          allowedModels: params.allowedModels,
         },
       },
       this.prisma,
@@ -148,6 +148,52 @@ export class GatewayApiKeyService {
   }
 
   /** With ownerUserId, another user's key is reported as not found. */
+  /** Metadata and model patterns are read per request, so the key's cached context is dropped. */
+  async update(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+    name: string;
+    metadata: GatewayMetadata;
+    allowedModels: string[] | null;
+    previousAllowedModels: string[] | null;
+    session: OrgAuthedContext["session"];
+  }) {
+    const before = await this.repository.getGatewayApiKey(params);
+    if (!before) {
+      throw new LangfuseNotFoundError("Gateway key not found");
+    }
+    const updated = await this.repository.updateGatewayApiKey(params);
+    const after = await this.repository.getGatewayApiKey(params);
+    if (!after) {
+      throw new LangfuseNotFoundError("Gateway key not found");
+    }
+    if (!updated) {
+      throw new LangfuseConflictError(
+        "The key's models changed since you opened it. Reopen the key and try again.",
+      );
+    }
+    const apiKey = await this.prisma.apiKey.findUnique({
+      where: { id: params.apiKeyId },
+      select: { fastHashedSecretKey: true },
+    });
+    if (apiKey?.fastHashedSecretKey) {
+      await invalidateGatewayResolveCacheForApiKey(apiKey.fastHashedSecretKey);
+    }
+    await auditLog(
+      {
+        session: params.session,
+        resourceType: "apiKey",
+        resourceId: params.apiKeyId,
+        action: "update",
+        before,
+        after,
+      },
+      this.prisma,
+    );
+    return after;
+  }
+
   async revoke(params: {
     organizationId: string;
     ownerUserId?: string;
@@ -158,79 +204,41 @@ export class GatewayApiKeyService {
     if (!association) {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
-    // Read the hash before the row is gone; it is the resolve cache key.
-    const revoked = await this.prisma.apiKey.findFirst({
-      where: {
+    const [deleted] = await deleteApiKeys(
+      withPrisma(params.session, this.prisma),
+      {
         id: params.apiKeyId,
+        isInAppAgentKey: false,
         orgId: params.organizationId,
-        scope: { in: orgBoundApiKeyScopes },
       },
-      select: { fastHashedSecretKey: true, scope: true },
-    });
-    if (!revoked) {
+    );
+    if (!deleted) {
       throw new LangfuseNotFoundError("Gateway API key not found");
     }
-    const deleted = await deleteApiKeyFromDb({
-      prisma: this.prisma,
-      id: params.apiKeyId,
-      entityId: params.organizationId,
-      scope: revoked.scope,
-      redis: this.redis,
-    });
-    if (!deleted) {
-      throw new InternalServerError("Failed to revoke gateway key");
-    }
-    if (revoked.fastHashedSecretKey) {
-      await invalidateGatewayResolveCacheForApiKey(revoked.fastHashedSecretKey);
-    }
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "apiKey",
-        resourceId: params.apiKeyId,
-        action: "delete",
-        before: association,
-      },
-      this.prisma,
-    );
   }
 }
 
-/**
- * Service-account keys survive membership changes, so only gateway managers may
- * issue them. Legacy public API auth ignores key roles and accepts a gateway key
- * as an organization admin key, so outside enforce they also need the right to
- * create organization API keys.
- */
+/** gatewayApiKeyCreatorScopes lists the scopes a creator needs: service-account keys survive membership changes, so only gateway managers may issue them. */
 export function gatewayApiKeyCreatorScopes(
   issuedAs: GatewayApiKeyIssuedAs,
 ): OrganizationScope[] {
   if (issuedAs === "user") return ["gateway:invoke"];
-  return env.API_AUTH_MIGRATION === "enforce"
-    ? ["gateway:manage"]
-    : ["gateway:manage", "organization:CRUD_apiKeys"];
+  return ["gateway:manage"];
 }
 
-/** assertCreatorCanInvokeGateway share-locks the creator's membership so removal and demotion order after the key insert. */
-async function assertCreatorCanInvokeGateway(
-  tx: Prisma.TransactionClient,
-  params: {
-    organizationId: string;
-    issuedAs: GatewayApiKeyIssuedAs;
-    session: OrgAuthedContext["session"];
-  },
-) {
-  const [membership] = await tx.$queryRaw<{ role: Role }[]>`
-    SELECT role FROM organization_memberships
-    WHERE org_id = ${params.organizationId}
-      AND user_id = ${params.session.user.id}
-    FOR SHARE
-  `;
-  const allowed =
-    membership !== undefined &&
-    gatewayApiKeyCreatorScopes(params.issuedAs).every((scope) =>
-      hasOrganizationAccess({ role: membership.role, scope }),
-    );
+/** assertCreatorCanInvokeGateway checks that the session grants every scope the key's issuer needs. */
+function assertCreatorCanInvokeGateway(params: {
+  organizationId: string;
+  issuedAs: GatewayApiKeyIssuedAs;
+  session: OrgAuthedContext["session"];
+}) {
+  const allowed = gatewayApiKeyCreatorScopes(params.issuedAs).every((scope) =>
+    hasOrganizationAccess({
+      session: params.session,
+      organizationId: params.organizationId,
+      scope,
+    }),
+  );
   if (!allowed) {
     throw new ForbiddenError(
       params.issuedAs === "serviceAccount"

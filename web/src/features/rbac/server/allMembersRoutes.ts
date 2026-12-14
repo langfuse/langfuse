@@ -1,3 +1,5 @@
+/* eslint-disable @repo/no-length-as-boolean */
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import {
   throwIfNoOrganizationAccess,
   hasOrganizationAccess,
@@ -18,6 +20,7 @@ import {
   escapeSqlLikePattern,
   formatAuthProviderName,
 } from "@langfuse/shared/src/server";
+import { groupRoleGrants } from "@langfuse/shared/rbac";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
@@ -26,6 +29,8 @@ import {
   getOrganizationFeaturePreviewStatesByUserId,
   getUserFeaturePreviewManagementCapabilities,
 } from "@/src/features/feature-flags/server/organizationFeatureFlags";
+
+const GROUP_MEMBER_PREVIEW_SIZE = 5;
 
 const orgLevelMemberQuery = z.object({
   orgId: z.string(),
@@ -96,6 +101,21 @@ async function getMembers(
             },
           },
         },
+        // or access through a group
+        {
+          groupMemberships: {
+            some: {
+              group: {
+                roleAssignments: {
+                  some: {
+                    OR: [{ projectId: null }, { projectId }],
+                    systemRole: { notIn: rolesWithoutProjectRead },
+                  },
+                },
+              },
+            },
+          },
+        },
       ],
     });
   }
@@ -147,6 +167,46 @@ async function getMembers(
           },
         },
       },
+      groupMemberships: {
+        select: {
+          group: {
+            select: {
+              id: true,
+              displayName: true,
+              source: true,
+              _count: { select: { members: true } },
+              members: {
+                // Only a viewer of every organization member may see who is in a group.
+                take: showAllOrgMembers ? GROUP_MEMBER_PREVIEW_SIZE : 0,
+                orderBy: { createdAt: "asc" },
+                select: {
+                  organizationMembership: {
+                    select: {
+                      user: {
+                        select: {
+                          id: true,
+                          name: true,
+                          email: true,
+                          image: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              roleAssignments: {
+                where: {
+                  OR: [
+                    { projectId: null },
+                    ...(projectId ? [{ projectId }] : []),
+                  ],
+                },
+                select: { projectId: true, systemRole: true },
+              },
+            },
+          },
+        },
+      },
     },
     orderBy: {
       user: {
@@ -178,8 +238,27 @@ async function getMembers(
       : [];
 
   return {
-    memberships: orgMemberships.map((om) => ({
+    memberships: orgMemberships.map(({ groupMemberships, ...om }) => ({
       ...om,
+      groupRoles: groupRoleGrants(
+        groupMemberships.map(({ group }) => group),
+      ).map(({ group, projectId, role }) => ({
+        groupId: group.id,
+        groupName: group.displayName,
+        groupSource: group.source,
+        memberCount: group._count.members,
+        memberPreview: showAllOrgMembers
+          ? group.members.map(({ organizationMembership: { user } }) => ({
+              userId: user.id,
+              name: user.name,
+              email: user.email,
+              image: user.image,
+            }))
+          : [],
+        role,
+        level:
+          projectId === null ? ("organization" as const) : ("project" as const),
+      })),
       user: {
         ...om.user,
         accounts: om.user.accounts.map((account) => ({

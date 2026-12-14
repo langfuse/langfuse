@@ -3,7 +3,7 @@
 import {
   BarChartCore,
   type SingleBarChartCoreProps,
-} from "@/src/components/design-system/internal/charts/BarChartCore";
+} from "@/src/components/design-system/charts/internal/BarChartCore";
 
 type HistogramChartProps = Omit<
   SingleBarChartCoreProps,

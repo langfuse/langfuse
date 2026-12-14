@@ -26,12 +26,16 @@ vi.mock("next/router", () => ({ useRouter: () => ({ query: {} }) }));
 
 const getSetupStatusQuery = vi.hoisted(() => vi.fn());
 const getAnalyticsLabelsQuery = vi.hoisted(() => vi.fn());
+const listConnectionsQuery = vi.hoisted(() => vi.fn());
+const listModelConnectionsQuery = vi.hoisted(() => vi.fn());
 vi.mock("@/src/utils/api", () => ({
   api: {
     aiGateway: {
       getSetupStatus: { useQuery: getSetupStatusQuery },
       listApiKeys: { useQuery: () => ({ data: undefined }) },
       getAnalyticsLabels: { useQuery: getAnalyticsLabelsQuery },
+      listConnections: { useInfiniteQuery: listConnectionsQuery },
+      listModelConnections: { useQuery: listModelConnectionsQuery },
     },
   },
 }));
@@ -49,6 +53,18 @@ vi.mock(
   () => ({ GatewayModelsPage: () => null }),
 );
 vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage",
+  () => ({ GatewayMcpPage: () => null }),
+);
+vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions",
+  () => ({ GatewayMcpHeaderActions: () => null }),
+);
+vi.mock(
+  "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage",
+  () => ({ GatewayBudgetsPage: () => null }),
+);
+vi.mock(
   "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice",
   () => ({ GatewayNotDeployedNotice: () => null }),
 );
@@ -61,7 +77,14 @@ const organization = {
 };
 
 describe("useGatewayPages", () => {
+  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const originalPreviewPrUrl = env.NEXT_PUBLIC_PREVIEW_PR_URL;
+
   beforeEach(() => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+    });
     window.sessionStorage.clear();
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization,
@@ -79,15 +102,27 @@ describe("useGatewayPages", () => {
       isPending: false,
     });
     getAnalyticsLabelsQuery.mockReturnValue({ data: undefined });
+    listConnectionsQuery.mockReturnValue({ data: undefined });
+    listModelConnectionsQuery.mockReturnValue({ data: undefined });
+  });
+
+  afterEach(() => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion,
+      NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl,
+    });
   });
 
   it("shows only Models with read access", () => {
     grantScopes("gateway:read");
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["guardrails", false],
+    ]);
   });
 
-  it("hides Models for read-only access to the demo organization", () => {
+  it("hides gateway pages and skips setup status for read-only access to the demo organization", () => {
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization: { ...organization, id: "demo-org" },
       project: null,
@@ -98,6 +133,10 @@ describe("useGatewayPages", () => {
 
     try {
       expect(visiblePages()).toEqual([]);
+      expect(getSetupStatusQuery).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ enabled: false }),
+      );
     } finally {
       Object.assign(env, { NEXT_PUBLIC_DEMO_ORG_ID: originalDemoOrgId });
     }
@@ -115,12 +154,27 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", false],
       ["api-keys", false],
+      ["models", false],
+      ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
-  it("disables Models and Gateway keys for managers until ingestion is set up", () => {
+  it("keeps the Models page tabs for managers whose only connection failed", () => {
+    grantScopes("gateway:manage", "gateway:read", "gateway:invoke");
+    listConnectionsQuery.mockReturnValue({
+      data: { pages: [{ data: [{ id: "conn-1", status: "ERROR" }] }] },
+    });
+    listModelConnectionsQuery.mockReturnValue({ data: [] });
+
+    const { result } = renderHook(() => useGatewayPages());
+    const models = result.current.find(({ slug }) => slug === "models");
+
+    expect(models?.tabsProps).toBeDefined();
+  });
+
+  it("disables Gateway keys, Models and Budgets for managers until ingestion is set up", () => {
     grantScopes("gateway:manage", "gateway:read", "gateway:invoke");
     getSetupStatusQuery.mockReturnValue({
       data: { isConfigured: false },
@@ -129,8 +183,10 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", true],
       ["api-keys", true],
+      ["models", true],
+      ["budgets", true],
+      ["guardrails", true],
     ]);
   });
 
@@ -168,10 +224,13 @@ describe("useGatewayPages", () => {
       isPending: false,
     });
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["guardrails", false],
+    ]);
   });
 
-  it("shows AI_GATEWAY members their keys, models and own analytics, even before ingestion is set up", () => {
+  it("shows AI_GATEWAY members their keys, budgets, models and own analytics, even before ingestion is set up", () => {
     grantScopesOf(Role.AI_GATEWAY);
     getSetupStatusQuery.mockReturnValue({
       data: { isConfigured: false },
@@ -180,8 +239,10 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", false],
       ["api-keys", false],
+      ["models", false],
+      ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
@@ -229,13 +290,32 @@ describe("useGatewayPages", () => {
     expect(overview?.actions).toBeUndefined();
   });
 
-  it("keeps gateway analytics from MEMBER members, who read organization settings", () => {
+  it("shows MEMBER members their own usage analytics on Overview", () => {
     grantScopesOf(Role.MEMBER);
 
     expect(visiblePages().map(([slug]) => slug)).toEqual([
-      "models",
+      "index",
       "api-keys",
+      "models",
+      "budgets",
+      "guardrails",
     ]);
+  });
+
+  it("exposes MCP Gateway only in enabled environments (e.g. STAGING), hidden in Cloud prod", () => {
+    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING" });
+    grantScopesOf(Role.MEMBER);
+    expect(visiblePages().map(([slug]) => slug)).toEqual([
+      "index",
+      "api-keys",
+      "models",
+      "mcp",
+      "budgets",
+      "guardrails",
+    ]);
+
+    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+    expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
   });
 });
 

@@ -9,13 +9,28 @@ export type GatewayProvider =
   | "BEDROCK"
   | "OPENROUTER"
   | "XAI"
-  | "VERCEL";
+  | "VERCEL"
+  | "AZURE"
+  | "GOOGLE_AI_STUDIO"
+  | "VERTEX"
+  | "ALIBABA_CLOUD";
 
 /**
- * The client-facing API a provider speaks; Bedrock, OpenRouter and Vercel serve
- * both, and xAI serves the OpenAI formats from its own hosted API.
+ * The client-facing API a provider speaks; Bedrock, OpenRouter, Vercel, Azure
+ * and Alibaba Cloud serve both, xAI and Google AI Studio serve OpenAI formats
+ * from their own hosted API, and Vertex AI serves OpenAI Chat Completions.
  */
 export type GatewayApiFamily = Exclude<
   GatewayProvider,
-  "BEDROCK" | "OPENROUTER" | "XAI" | "VERCEL"
+  | "BEDROCK"
+  | "OPENROUTER"
+  | "XAI"
+  | "VERCEL"
+  | "AZURE"
+  | "GOOGLE_AI_STUDIO"
+  | "VERTEX"
+  | "ALIBABA_CLOUD"
 >;
+
+/** Providers whose connections may set a custom base URL and extra headers. */
+export type GatewayCustomEndpointProvider = GatewayApiFamily | "OPENROUTER";

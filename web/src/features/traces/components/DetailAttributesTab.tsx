@@ -1,3 +1,4 @@
+/* eslint-disable boundaries/dependencies -- TODO: component privacy */
 /** Trace metadata, or observation attributes, model parameters and metadata. */
 
 import { JsonViewController } from "@/src/components/ui/JsonViewController";
@@ -156,7 +157,6 @@ export function DetailAttributesTab({
               <IOSection title="Custom Metadata">
                 <LargeJsonFieldFallback
                   title="Custom Metadata"
-                  hideTitle
                   serialized={metadataProbe.serialized}
                   isString={metadataProbe.isString}
                   charCount={metadataProbe.size}

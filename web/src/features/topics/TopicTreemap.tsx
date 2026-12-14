@@ -1,8 +1,13 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
+import { ZoomOut } from "@langfuse/icons";
 import { useElementSize } from "@/src/hooks/useElementSize";
+import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
+import { type PanZoomAnchor } from "@/src/utils/panZoomGestures";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { shareLabel, topicValue } from "./topic-value-display";
 import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
@@ -16,6 +21,7 @@ type TopicTreemapProps = {
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   previewOnSelect?: boolean;
+  inset?: keyof typeof INSETS;
 };
 
 type TileTier = "large" | "medium" | "small" | "tiny";
@@ -23,7 +29,8 @@ type TileTier = "large" | "medium" | "small" | "tiny";
 type TopicTileProps = {
   previewOnSelect: boolean;
   topic: TopicDisplay;
-  share: number;
+  /** All traces in the window; shares are of this. */
+  total: number;
   colors: TopicDisplay["tiles"]["small"];
   isSelected: boolean;
   onSelect: (topicId: string) => void;
@@ -34,13 +41,32 @@ type TopicTileProps = {
 };
 
 type TopicTileButtonProps = TopicTileProps & {
-  shareLabel: string;
+  primaryValue: string;
+  caption: string;
   triggerProps?: Record<string, unknown>;
 };
 
-const TILE_GAP = 8;
+export const TILE_GAP = 8;
 /** Tiles above this area (px²) get the stronger resting tint. */
-const BIG_TILE_AREA = 30_000;
+export const BIG_TILE_AREA = 30_000;
+/** Zoom multiplies the layout height at a fixed width, so every tile stays reachable by scrolling down. */
+const MAX_ZOOM = 8;
+/** The panel width less 1rem a side, whether or not the gutter holds a scrollbar. */
+/** "page" insets the tiles 1rem from the panel; "frame" sits them close inside a group's frame. */
+const INSETS = {
+  page: {
+    scroll: "py-4 pl-4",
+    viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
+    tiles: "w-[min(100%,100cqw_-_2rem)]",
+    sticky: "top-4",
+  },
+  frame: {
+    scroll: "py-1 pl-1",
+    viewport: "top-1 bottom-1 left-1 w-[min(100%_-_0.25rem,100cqw_-_0.5rem)]",
+    tiles: "w-[min(100%,100cqw_-_0.5rem)]",
+    sticky: "top-1",
+  },
+} as const;
 
 const TILE_PADDING: Record<TileTier, string> = {
   large: "p-3",
@@ -81,7 +107,7 @@ const COUNT_SIZE: Record<TileTier, string> = {
   tiny: "",
 };
 
-function tileTier(width: number, height: number): TileTier {
+export function tileTier(width: number, height: number): TileTier {
   if (width >= 240 && height >= 160) return "large";
   if (width >= 112 && height >= 96) return "medium";
   if (width >= 40 && height >= 32) return "small";
@@ -93,7 +119,7 @@ function tileLabelLayout(
   name: string,
   rect: { width: number; height: number },
   tier: TileTier,
-  shareLabel: string | null,
+  caption: string | null,
 ) {
   const contentWidth = rect.width - PADDING_PX[tier];
   const lines = (reserved: number) =>
@@ -102,10 +128,9 @@ function tileLabelLayout(
     );
   const perLine = Math.max(1, Math.floor(contentWidth / NAME_CHAR_PX[tier]));
   const needed = Math.ceil(name.length / perLine);
-  const shareLines = shareLabel
+  const shareLines = caption
     ? Math.ceil(
-        shareLabel.length /
-          Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
+        caption.length / Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
       )
     : 0;
   const footer =
@@ -144,7 +169,8 @@ function TopicTileButton({
   onSelect,
   rect,
   tier,
-  shareLabel,
+  primaryValue,
+  caption,
   triggerProps,
 }: TopicTileButtonProps) {
   function selectTopic() {
@@ -156,7 +182,7 @@ function TopicTileButton({
     topic.name,
     rect,
     tier,
-    showShare ? shareLabel : null,
+    showShare ? caption : null,
   );
   return (
     <button
@@ -195,14 +221,9 @@ function TopicTileButton({
       {showCount && (
         <span className="flex flex-col gap-0.5">
           <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
-            {compactNumberFormatter(
-              topic.count,
-              topic.count >= 100_000 ? 0 : 1,
-            )}
+            {primaryValue}
           </span>
-          {showShare && (
-            <span className="text-xs opacity-80">{shareLabel}</span>
-          )}
+          {showShare && <span className="text-xs opacity-80">{caption}</span>}
         </span>
       )}
     </button>
@@ -210,12 +231,20 @@ function TopicTileButton({
 }
 
 function TopicTile(props: TopicTileProps) {
-  const { topic, share, tier, previewOnSelect, capped } = props;
-  const percentLabel = `${Math.round(share * 100)}% of traces`;
-  const shareLabel = capped ? `${percentLabel} · shown smaller` : percentLabel;
+  const { topic, total, tier, previewOnSelect, capped } = props;
+  const value = topicValue(topic.count, total);
+  const caption = capped
+    ? `${value.secondary} · shown smaller`
+    : value.secondary;
   // Tap-to-preview tiles skip the tooltip; on desktop a capped tile keeps it to explain its size.
   if (previewOnSelect || ((tier === "large" || tier === "medium") && !capped)) {
-    return <TopicTileButton {...props} shareLabel={shareLabel} />;
+    return (
+      <TopicTileButton
+        {...props}
+        primaryValue={value.primary}
+        caption={caption}
+      />
+    );
   }
   return (
     <CustomTooltip
@@ -224,7 +253,8 @@ function TopicTile(props: TopicTileProps) {
         <span className="ph-no-capture flex flex-col gap-0.5">
           <span className="font-bold">{topic.name}</span>
           <span className="text-muted-foreground text-xs">
-            {topic.count.toLocaleString()} traces · {percentLabel}
+            {topic.count.toLocaleString()} traces ·{" "}
+            {shareLabel(topic.count, total)} of traces
           </span>
           {capped && (
             <span className="text-muted-foreground text-xs">
@@ -237,7 +267,8 @@ function TopicTile(props: TopicTileProps) {
       {({ getTriggerProps }) => (
         <TopicTileButton
           {...props}
-          shareLabel={shareLabel}
+          primaryValue={value.primary}
+          caption={caption}
           triggerProps={getTriggerProps()}
         />
       )}
@@ -245,78 +276,208 @@ function TopicTile(props: TopicTileProps) {
   );
 }
 
-export function TopicTreemap({
+export function layoutTiles(
+  topics: TopicDisplay[],
+  width: number,
+  height: number,
+) {
+  return layoutTreemap(layoutWeights(topics), width, height, TILE_GAP).map(
+    (tile) => ({
+      ...tile,
+      item: tile.item.topic,
+      capped: tile.item.count < tile.item.topic.count,
+    }),
+  );
+}
+
+function TopicTreemapRoot({
   total,
   topics,
   selectedTopicId,
   onSelectTopic,
   previewOnSelect = false,
+  inset = "page",
 }: TopicTreemapProps) {
-  const [previewedId, setPreviewedId] = useState<string | null>(null);
-  const [ref, size] = useElementSize<HTMLDivElement>();
-  const tiles = size
-    ? layoutTreemap(
-        layoutWeights(topics),
-        size.width,
-        size.height,
-        TILE_GAP,
-      ).map((tile) => ({
-        ...tile,
-        item: tile.item.topic,
-        capped: tile.item.count < tile.item.topic.count,
-      }))
+  const insets = INSETS[inset];
+  /** The visible span of the tiles when the tile was tapped, in px from the top of the tiles. */
+  const [preview, setPreview] = useState<{
+    id: string;
+    visibleTop: number;
+    visibleBottom: number;
+  } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [viewportRef, viewport] = useElementSize<HTMLDivElement>();
+  const contentRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const layoutHeight = viewport ? viewport.height * zoom : 0;
+  const tiles = viewport
+    ? layoutTiles(topics, viewport.width, layoutHeight)
     : [];
-  const previewedTopic = topics.find((topic) => topic.id === previewedId);
-  const previewedTile = tiles.find((tile) => tile.item.id === previewedId);
-  const previewAnchor = previewedTile
-    ? previewedTile.y + previewedTile.height / 2
-    : 0;
+  /** Where the card sits, derived from the current tile so it follows a re-layout. */
+  function previewPlacement() {
+    const tile = tiles.find((candidate) => candidate.item.id === preview?.id);
+    if (!preview || !tile) return null;
+    const visibleTop = Math.max(0, preview.visibleTop);
+    const visibleBottom = Math.min(layoutHeight, preview.visibleBottom);
+    const top = Math.max(tile.y, visibleTop);
+    const bottom = Math.min(tile.y + tile.height, visibleBottom);
+    const anchor = top < bottom ? (top + bottom) / 2 : tile.y + tile.height / 2;
+    return {
+      topic: tile.item,
+      anchor,
+      above: anchor > (visibleTop + visibleBottom) / 2,
+    };
+  }
+  const placement = previewPlacement();
   function selectTopic(topicId: string) {
-    if (previewOnSelect && previewedId !== topicId) {
-      setPreviewedId(topicId);
+    const scroller = scrollRef.current;
+    const section = contentRef.current;
+    if (previewOnSelect && preview?.id !== topicId && scroller && section) {
+      const visibleTop =
+        scroller.getBoundingClientRect().top -
+        section.getBoundingClientRect().top;
+      setPreview({
+        id: topicId,
+        visibleTop,
+        visibleBottom: visibleTop + scroller.clientHeight,
+      });
       return;
     }
-    setPreviewedId(null);
+    setPreview(null);
     onSelectTopic(topicId);
   }
   function dismissPreview(event: MouseEvent<HTMLElement>) {
-    if (event.target === event.currentTarget) setPreviewedId(null);
+    if (event.target === event.currentTarget) setPreview(null);
   }
+  function zoomAt(levels: number, anchor: PanZoomAnchor) {
+    const scroller = scrollRef.current;
+    const next = Math.min(MAX_ZOOM, Math.max(1, zoom * 2 ** levels));
+    const section = contentRef.current;
+    if (!scroller || !section || !viewport || next === zoom) return;
+    const bounds = scroller.getBoundingClientRect();
+    const origin = section.getBoundingClientRect();
+    const x = bounds.left + anchor.x * bounds.width - origin.left;
+    const y = bounds.top + anchor.y * bounds.height - origin.top;
+    const nextHeight = viewport.height * next;
+    // The layout reflows at the new height, so follow the tile under the point, not its height fraction.
+    const aimed = tiles.find(
+      (tile) =>
+        x >= tile.x &&
+        x <= tile.x + tile.width &&
+        y >= tile.y &&
+        y <= tile.y + tile.height,
+    );
+    const moved =
+      aimed &&
+      layoutTiles(topics, viewport.width, nextHeight).find(
+        (tile) => tile.item.id === aimed.item.id,
+      );
+    const nextY =
+      aimed && moved
+        ? moved.y + ((y - aimed.y) / aimed.height) * moved.height
+        : (y / layoutHeight) * nextHeight;
+    flushSync(() => {
+      setZoom(next);
+      setPreview(null);
+    });
+    scroller.scrollTop += nextY - y;
+  }
+  function resetZoom() {
+    setZoom(1);
+    setPreview(null);
+  }
+  usePanZoomGestures({
+    target: scrollRef,
+    pointerPan: false,
+    touchPinch: true,
+    canPan: () => false,
+    onZoom: zoomAt,
+  });
   return (
-    <section
-      aria-label="Topics"
-      ref={ref}
-      className="relative h-full min-h-0 min-w-0 flex-1"
-      onClick={dismissPreview}
-    >
-      {tiles.map(({ item, capped, x, y, width, height }) => (
-        <TopicTile
-          key={item.id}
-          topic={item}
-          share={total > 0 ? item.count / total : 0}
-          colors={
-            width * height > BIG_TILE_AREA ? item.tiles.big : item.tiles.small
-          }
-          isSelected={item.id === (previewedId ?? selectedTopicId)}
-          onSelect={selectTopic}
-          rect={{ left: x, top: y, width, height }}
-          tier={tileTier(width, height)}
-          previewOnSelect={previewOnSelect}
-          capped={capped}
-        />
-      ))}
-      {previewedTopic && (
+    // The container's width includes the scrollbar gutter, so the tiles can end 1rem from its edge.
+    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        className={cn(
+          // A stable gutter keeps the tile width the same when zoom adds a scrollbar.
+          // It sits in the right padding, so the tiles line up with the controls above.
+          "relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden [scrollbar-gutter:stable]",
+          insets.scroll,
+          zoom > 1 ? "overflow-y-auto" : "overflow-y-hidden",
+        )}
+      >
+        {/* Inset by the padding, so it measures the visible tile area. */}
         <div
-          className="pointer-events-none absolute right-2 left-2"
-          style={
-            size && previewAnchor > size.height / 2
-              ? { bottom: size.height - previewAnchor }
-              : { top: previewAnchor }
-          }
+          ref={viewportRef}
+          aria-hidden
+          className={cn(
+            "pointer-events-none invisible absolute",
+            insets.viewport,
+          )}
+        />
+        {zoom > 1 && (
+          <div
+            className={cn(
+              "sticky z-1 flex h-0 items-start justify-end",
+              insets.sticky,
+              insets.tiles,
+            )}
+          >
+            <div className="p-2">
+              <Button
+                text="Reset zoom"
+                icon={ZoomOut}
+                variant="outline"
+                size="sm"
+                onClick={resetZoom}
+              />
+            </div>
+          </div>
+        )}
+        <section
+          aria-label="Topics"
+          ref={contentRef}
+          className={cn("relative", insets.tiles)}
+          style={{ height: layoutHeight }}
+          onClick={dismissPreview}
         >
-          <TopicPreviewCard topic={previewedTopic} total={total} />
-        </div>
-      )}
-    </section>
+          {tiles.map(({ item, capped, x, y, width, height }) => (
+            <TopicTile
+              key={item.id}
+              topic={item}
+              total={total}
+              colors={
+                width * height > BIG_TILE_AREA
+                  ? item.tiles.big
+                  : item.tiles.small
+              }
+              isSelected={item.id === (preview?.id ?? selectedTopicId)}
+              onSelect={selectTopic}
+              rect={{ left: x, top: y, width, height }}
+              tier={tileTier(width, height)}
+              previewOnSelect={previewOnSelect}
+              capped={capped}
+            />
+          ))}
+          {placement && (
+            <div
+              className="pointer-events-none absolute right-2 left-2"
+              style={
+                placement.above
+                  ? { bottom: layoutHeight - placement.anchor }
+                  : { top: placement.anchor }
+              }
+            >
+              <TopicPreviewCard topic={placement.topic} total={total} />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
+
+/** `Tile` lets grouped layouts draw the same tiles inside their frames. */
+export const TopicTreemap = Object.assign(TopicTreemapRoot, {
+  Tile: TopicTile,
+});

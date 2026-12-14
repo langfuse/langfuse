@@ -1,34 +1,25 @@
-import type { ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../.storybook/preview";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { OrganizationDropdownMenu } from "./OrganizationDropdownMenu";
 
-type Organization = Extract<
-  ComponentProps<typeof OrganizationDropdownMenu>,
-  { state: "loaded" }
->["organizations"][number];
+const createOrganizations = (organizations: { id: string; name: string }[]) =>
+  createSession({
+    organizations: organizations.map((organization) => ({
+      ...organization,
+      role: "OWNER" as const,
+    })),
+  }).user.organizations;
 
-const createOrganization = (id: string, name: string): Organization => ({
-  id,
-  name,
-  role: "OWNER",
-  cloudConfig: undefined,
-  plan: "cloud:hobby",
-  metadata: {},
-  aiFeaturesEnabled: false,
-  aiTelemetryEnabled: false,
-  projects: [],
-});
-
-const organizations = [
-  createOrganization("org-acme", "Acme Inc."),
-  createOrganization("org-globex", "Globex Corporation"),
-  createOrganization("org-initech", "Initech"),
-  createOrganization(
-    "org-long-name",
-    "An organization name that is too long to fit in the menu",
-  ),
-];
+const organizations = createOrganizations([
+  { id: "org-acme", name: "Acme Inc." },
+  { id: "org-globex", name: "Globex Corporation" },
+  { id: "org-initech", name: "Initech" },
+  {
+    id: "org-long-name",
+    name: "An organization name that is too long to fit in the menu",
+  },
+]);
 
 const meta = preview.meta({
   component: OrganizationDropdownMenu,
@@ -58,8 +49,11 @@ export const Default = meta.story({
 export const Many = meta.story({
   args: {
     state: "loaded",
-    organizations: Array.from({ length: 10 }, (_, index) =>
-      createOrganization(`org-${index + 1}`, `Organization ${index + 1}`),
+    organizations: createOrganizations(
+      Array.from({ length: 10 }, (_, index) => ({
+        id: `org-${index + 1}`,
+        name: `Organization ${index + 1}`,
+      })),
     ),
   },
 });
@@ -93,7 +87,9 @@ export const TestSearch = meta.story({
     const search = await menu.findByRole("searchbox", {
       name: "Search organizations...",
     });
+    await expect(search).toHaveFocus();
     await userEvent.type(search, "globex");
+    await userEvent.keyboard("{Enter}");
     await waitFor(() =>
       expect(
         menu.getByRole("link", { name: /Globex Corporation/ }),
@@ -102,5 +98,15 @@ export const TestSearch = meta.story({
     await expect(
       menu.getByRole("menuitem", { name: "New organization" }),
     ).toBeVisible();
+    await userEvent.click(menu.getByRole("button", { name: "Clear search" }));
+    await expect(search).toHaveValue("");
+    await expect(search).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(menu.getAllByRole("menuitem")[0]).toHaveFocus();
+    await userEvent.click(search);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(body.queryByRole("menu", { name: "Organizations" })).toBeNull(),
+    );
   },
 });

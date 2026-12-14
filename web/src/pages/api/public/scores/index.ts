@@ -31,7 +31,6 @@ export default withMiddlewares({
     action: "scores:save",
     bodySchema: PostScoresBodyV1,
     responseSchema: PostScoresResponseV1,
-    allowedAccessLevels: ["project", "scores"],
     rateLimitResource: "ingestion",
     fn: async ({ body, auth, req, res }) => {
       if (auth.scope.isIngestionSuspended) {

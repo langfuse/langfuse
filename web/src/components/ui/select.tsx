@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronUp } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 
 /**
  * The canonical value-picker trigger surface. Exported so a Popover trigger
@@ -17,7 +17,14 @@ import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
  * picker look the same whichever primitive is behind it.
  */
 export const selectTriggerClassName =
-  "border-input bg-background ring-offset-background placeholder:text-muted-foreground data-[placeholder]:text-muted-foreground focus:ring-ring disabled:bg-muted/50 flex h-8 w-full items-center justify-between gap-1 rounded-md border px-3 py-2 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input bg-background placeholder:text-muted-foreground data-[placeholder]:text-muted-foreground disabled:bg-muted/50 flex h-8 w-full items-center justify-between gap-1 rounded-md border px-3 py-2 text-sm focus:border-foreground/40 focus:ring-foreground/10 focus:ring-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50";
+
+/**
+ * `selectTriggerClassName` with the hover fill of an outline button, for a
+ * plain `button` that opens a popover. Not for `Button`: its inset ring stays
+ * on keyboard focus.
+ */
+export const selectTriggerButtonClassName = `${selectTriggerClassName} hover:bg-accent hover:text-accent-foreground whitespace-nowrap transition-colors`;
 
 const Select = SelectPrimitive.Root;
 

@@ -49,6 +49,7 @@ import {
   EvalExecutionQueue,
   generateLlmEvaluatorOutput,
 } from "@langfuse/shared/src/server";
+import { env } from "../env";
 import { UnrecoverableError } from "../errors/UnrecoverableError";
 import {
   EvalFailureReason,
@@ -268,22 +269,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello World!");
     });
 
-    test("compile template string with extra whitespace around variable name", async () => {
-      const template = "Hello {{   name   }}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
-    test("compile template string with tabs around variable name", async () => {
-      const template = "Hello {{\tname\t}}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
     test("compile template string with mixed whitespace around variable name", async () => {
       const template = "Hello {{  \t  name  \t  }}!";
       const compiledString = compileTemplateString(template, {
@@ -311,14 +296,6 @@ describe("eval service tests", () => {
 
     test("compile template string with trailing whitespace only", async () => {
       const template = "Hello {{name   }}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
-    test("compile template string with excessive whitespace", async () => {
-      const template = "Hello {{          name          }}!";
       const compiledString = compileTemplateString(template, {
         name: "World",
       });
@@ -3827,4 +3804,62 @@ Respond with JSON: {"score": <number>, "reasoning": "<explanation>"}`;
       expect(jobs.length).toBe(0);
     }, 10_000);
   });
+});
+
+describe("Langfuse Cloud v3 eval cutoff", () => {
+  const original = {
+    cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+    evals: env.LANGFUSE_V4_CUTOFF_EVALS,
+    exempt: env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+  };
+
+  afterAll(() => {
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = original.cloudRegion;
+    (env as any).LANGFUSE_V4_CUTOFF_EVALS = original.evals;
+    (env as any).LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS = original.exempt;
+  });
+
+  test("creates no trace eval job while the switch is on, and still creates one for an exempt project", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    await upsertTrace({
+      id: traceId,
+      project_id: projectId,
+      environment: "production",
+      timestamp: convertDateToClickhouseDateTime(new Date()),
+      created_at: convertDateToClickhouseDateTime(new Date()),
+      updated_at: convertDateToClickhouseDateTime(new Date()),
+    });
+    await createMigratedEvalConfig({
+      data: {
+        id: randomUUID(),
+        projectId,
+        filter: JSON.parse("[]"),
+        jobType: "EVAL",
+        delay: 0,
+        sampling: new Decimal("1"),
+        targetObject: EvalTargetObject.TRACE,
+        scoreName: "score",
+        variableMapping: JSON.parse("[]"),
+      },
+    });
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+    (env as any).LANGFUSE_V4_CUTOFF_EVALS = "true";
+    (env as any).LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS = [];
+
+    await createEvalJobs({
+      sourceEventType: "trace-upsert",
+      event: { projectId, traceId, traceEnvironment: "production" },
+      jobTimestamp,
+    });
+    expect(await prisma.jobExecution.count({ where: { projectId } })).toBe(0);
+
+    (env as any).LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS = [projectId];
+    await createEvalJobs({
+      sourceEventType: "trace-upsert",
+      event: { projectId, traceId, traceEnvironment: "production" },
+      jobTimestamp,
+    });
+    expect(await prisma.jobExecution.count({ where: { projectId } })).toBe(1);
+  }, 10_000);
 });

@@ -1,6 +1,6 @@
 name: Build nodejs RPM
 
-# Builds Red Hat's nodejs:24 RPMs with backported Node security fixes
+# Builds Red Hat's nodejs:26 RPMs with backported Node security fixes
 # (scripts/docker/nodejs-rpm/) and publishes them as a multi-arch image for
 # web/Dockerfile and worker/Dockerfile.
 #
@@ -32,7 +32,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/langfuse/langfuse-nodejs-rpm
-  TAG: 24.21.0-1.lf1
+  TAG: 26.13.1-1.lf1
 
 jobs:
   build:

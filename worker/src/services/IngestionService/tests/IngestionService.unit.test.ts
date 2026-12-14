@@ -34,7 +34,6 @@ vi.mock("../../ClickhouseWriter/eventByteAccounting", () => ({
 
 import { IngestionService } from "../../IngestionService";
 import {
-  convertDateToClickhouseDateTime,
   createTraceScore,
   type ObservationEvent,
   type ScoreEventType,
@@ -104,10 +103,41 @@ describe("IngestionService unit tests", () => {
     );
   });
 
+  it("normalizes inline input and output after field overflow", async () => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      { addToQueue: vi.fn() } as any,
+      {} as any,
+    );
+    const row = await service.createEventRecord(
+      {
+        projectId: "project",
+        traceId: "trace",
+        spanId: "span",
+        startTimeISO: "2026-07-22T00:00:00Z",
+        endTimeISO: "2026-07-22T00:00:01Z",
+        metadata: {},
+        source: "otel",
+        input: "left\ud83d\nright",
+        output: "😀\\ud83d\\n\udfff\n",
+      },
+      "event.json",
+    );
+
+    const persisted = await service.writeEventRecord(row);
+    expect(mocks.applyObservationFieldOverflow).toHaveBeenCalledWith(
+      expect.objectContaining({ input: "left\ud83d\nright" }),
+    );
+    expect(persisted.input).toBe("left\ufffd\nright");
+    expect(persisted.output).toBe("😀\\ud83d\\n\ufffd\n");
+  });
+
   describe("AI gateway attribution", () => {
     const createGatewayLikeEventRecord = (overrides: {
       ingestionApiKey: string;
       metadata?: Record<string, unknown>;
+      providedCostDetails?: Record<string, number>;
     }) =>
       new IngestionService(
         {} as any,
@@ -125,6 +155,7 @@ describe("IngestionService unit tests", () => {
           environment: "default",
           startTimeISO: "2026-07-22T00:00:00.000Z",
           endTimeISO: "2026-07-22T00:00:01.000Z",
+          providedCostDetails: overrides.providedCostDetails,
           metadata: overrides.metadata ?? {
             "langfuse.gateway.api_key.id": "gateway-key-1",
           },
@@ -173,6 +204,37 @@ describe("IngestionService unit tests", () => {
           metadata: {},
         }),
       ).rejects.toThrow("langfuse.gateway.api_key.id");
+    });
+
+    it("stores gateway-calculated costs as calculated without dropping cost_details", async () => {
+      const gatewayCalculated = await createGatewayLikeEventRecord({
+        ingestionApiKey: "gateway:grant-1",
+        providedCostDetails: { input: 0.1, total: 0.1 },
+        metadata: {
+          "langfuse.gateway.api_key.id": "gateway-key-1",
+          "langfuse.gateway.cost.source": "calculated",
+        },
+      });
+      expect(gatewayCalculated.cost_details).toEqual({
+        input: 0.1,
+        total: 0.1,
+      });
+      expect(gatewayCalculated.provided_cost_details).toEqual({});
+
+      const providerSupplied = await createGatewayLikeEventRecord({
+        ingestionApiKey: "gateway:grant-1",
+        providedCostDetails: { total: 0.25 },
+      });
+      expect(providerSupplied.cost_details).toEqual({ total: 0.25 });
+      expect(providerSupplied.provided_cost_details).toEqual({ total: 0.25 });
+
+      const spoofedNonGateway = await createGatewayLikeEventRecord({
+        ingestionApiKey: "pk-lf-spoofing-sdk",
+        providedCostDetails: { total: 0.25 },
+        metadata: { "langfuse.gateway.cost.source": "calculated" },
+      });
+      expect(spoofedNonGateway.cost_details).toEqual({ total: 0.25 });
+      expect(spoofedNonGateway.provided_cost_details).toEqual({ total: 0.25 });
     });
   });
 
@@ -618,14 +680,6 @@ describe("IngestionService unit tests", () => {
     ).toEqual([secondCreate, firstCreate, update]);
   });
 
-  it("correctly convert Date to Clickhouse DateTime", async () => {
-    const date = new Date("2024-10-12T12:13:14.123Z");
-
-    const clickhouseDateTime = convertDateToClickhouseDateTime(date);
-
-    expect(clickhouseDateTime).toEqual("2024-10-12 12:13:14.123");
-  });
-
   it("keeps observation metadata values stringified after moving tool definitions to input", async () => {
     const addToQueue = vi.fn();
     const ingestionService = new IngestionService(
@@ -689,6 +743,40 @@ describe("IngestionService unit tests", () => {
     expect(observationRecord?.metadata).toEqual({
       attributes: JSON.stringify({ "custom.attribute": "keep-me" }),
     });
+  });
+
+  it.each([
+    [false, { metadata: "false" }],
+    [0, { metadata: "0" }],
+    ["", { metadata: "" }],
+    [null, {}],
+  ])("maps bare trace and observation metadata %j", (metadata, expected) => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    ) as any;
+    const timestamp = "2024-10-12T12:13:14.123Z";
+    const event = {
+      id: "event-id",
+      timestamp,
+      body: { id: "id", traceId: "trace-id", metadata },
+    };
+    const params = { projectId: "project-id", entityId: "id" };
+
+    const [trace] = service.mapTraceEventsToRecords({
+      ...params,
+      traceEventList: [{ ...event, type: "trace-create" }],
+    });
+    const [observation] = service.mapObservationEventsToRecords({
+      ...params,
+      prompt: null,
+      observationEventList: [{ ...event, type: "span-create" }],
+    });
+
+    expect(trace.metadata).toEqual(expected);
+    expect(observation.metadata).toEqual(expected);
   });
 
   it("persists evaluator identifiers after the score JSON round-trip", async () => {

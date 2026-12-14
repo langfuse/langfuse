@@ -1,20 +1,68 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { vi } from "vitest";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma } from "@langfuse/shared/src/db";
-import { Role, type Plan } from "@langfuse/shared";
-import { entitlementAccess } from "@/src/features/entitlements/constants/entitlements";
-import type { Session } from "next-auth";
+import {
+  createOrgMembership,
+  createProjectMembership,
+} from "@langfuse/shared/memberships";
+import { Role, type Plan, entitlementAccess } from "@langfuse/shared";
 import { createApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
+import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
+import { MAX_MEMBER_INVITES_PER_REQUEST } from "@/src/features/rbac/constants/memberInvites";
 
-// Session fixture sub-object types; casts keep the runtime fixtures unchanged
-// while satisfying newer required fields on the session user type.
-type SessionUser = NonNullable<Session["user"]>;
-type SessionProject = SessionUser["organizations"][number]["projects"][number];
 import { v4 as uuidv4 } from "uuid";
+import type * as SharedServer from "@langfuse/shared/src/server";
+import type * as MultiTenantSsoUtils from "@/src/ee/features/multi-tenant-sso/utils";
+import type * as AuditLogModule from "@/src/features/audit-logs/auditLog";
+
+const SSO_ENFORCED_DOMAIN = "sso-enforced.test";
+
+const { sendMembershipInvitationEmail, captureMock } = vi.hoisted(() => ({
+  sendMembershipInvitationEmail: vi.fn(async () => {}),
+  captureMock: vi.fn(),
+}));
+
+// cloud_signup_complete's own client and the shared one both record here
+vi.mock("@/src/features/posthog-analytics/ServerPosthog", () => ({
+  ServerPosthog: class {
+    capture = captureMock;
+    shutdown = async () => {};
+  },
+  getServerPosthog: () => ({ capture: captureMock }),
+}));
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof SharedServer>()),
+  sendMembershipInvitationEmail,
+}));
+
+const { failNextAuditLog } = vi.hoisted(() => ({
+  failNextAuditLog: { current: false },
+}));
+
+vi.mock("@/src/features/audit-logs/auditLog", async (importOriginal) => {
+  const actual = await importOriginal<typeof AuditLogModule>();
+  return {
+    ...actual,
+    auditLog: async (...args: Parameters<typeof actual.auditLog>) => {
+      if (failNextAuditLog.current) {
+        failNextAuditLog.current = false;
+        throw new Error("audit log down");
+      }
+      return actual.auditLog(...args);
+    },
+  };
+});
+
+vi.mock("@/src/ee/features/multi-tenant-sso/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof MultiTenantSsoUtils>()),
+  getSsoAuthProviderIdForDomain: async (domain: string) =>
+    domain === SSO_ENFORCED_DOMAIN ? `${SSO_ENFORCED_DOMAIN}.okta` : null,
+}));
 
 async function createTestOrg(plan: Plan) {
   const orgId = uuidv4();
@@ -45,69 +93,57 @@ async function createTestOrg(plan: Plan) {
   });
 
   // Create owner's org membership
-  await prisma.organizationMembership.create({
-    data: {
-      userId: ownerUser.id,
-      orgId: org.id,
-      role: Role.OWNER,
-    },
+  await createOrgMembership(prisma, {
+    userId: ownerUser.id,
+    orgId: org.id,
+    role: Role.OWNER,
   });
 
   return { org, project, ownerUser, plan };
 }
 
-function createSession(
+function memberSession(
   ownerUser: { id: string; email: string | null; name: string | null },
   org: { id: string; name: string },
   project: { id: string; name: string },
   plan: Plan,
   roles: { orgRole?: Role; projectRole?: Role } = {},
-): Session {
+) {
   const orgRole = roles.orgRole ?? Role.OWNER;
   const projectRole = roles.projectRole ?? Role.OWNER;
 
-  return {
-    expires: "1",
+  return createSession({
     user: {
       id: ownerUser.id,
       email: ownerUser.email,
       name: ownerUser.name,
-      canCreateOrganizations: true,
-      organizations: [
-        {
-          id: org.id,
-          name: org.name,
-          role: orgRole,
-          plan: plan,
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: true,
-          projects: [
-            {
-              id: project.id,
-              role: projectRole,
-              retentionDays: 30,
-              deletedAt: null,
-              name: project.name,
-              metadata: {},
-            } as SessionProject,
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
     },
+    organizations: [
+      {
+        id: org.id,
+        name: org.name,
+        role: orgRole,
+        plan: plan,
+        aiTelemetryEnabled: true,
+        projects: [
+          {
+            id: project.id,
+            role: projectRole,
+            name: project.name,
+          },
+        ],
+      },
+    ],
     environment: {
-      enableExperimentalFeatures: false,
       selfHostedInstancePlan: plan,
     },
-  };
+  });
 }
 
 async function prepare(plan: Plan) {
   const { org, project, ownerUser } = await createTestOrg(plan);
 
-  const session = createSession(ownerUser, org, project, plan);
+  const session = memberSession(ownerUser, org, project, plan);
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
 
@@ -146,10 +182,15 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       await expect(
         caller.members.create({
           orgId: org.id,
-          email: newUser.email!,
+          emails: [newUser.email!],
           orgRole: Role.MEMBER,
         }),
-      ).resolves.not.toThrow();
+      ).resolves.toEqual({
+        invited: [],
+        added: [newUser.email],
+        addedToProject: [],
+        failed: [],
+      });
 
       // Verify the membership was created
       const membership = await prisma.organizationMembership.findFirst({
@@ -159,17 +200,15 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       expect(membership?.role).toBe(Role.MEMBER);
     });
 
-    it("should throw FORBIDDEN when exceeding member limit with existing members", async () => {
+    it("fails the email with seat_limit when exceeding member limit with existing members", async () => {
       const { org, caller } = await prepare("cloud:hobby");
 
       // Add one more member to reach the limit (owner + 1 = 2)
       const user1 = await createTestUser();
-      await prisma.organizationMembership.create({
-        data: {
-          userId: user1.id,
-          orgId: org.id,
-          role: Role.MEMBER,
-        },
+      await createOrgMembership(prisma, {
+        userId: user1.id,
+        orgId: org.id,
+        role: Role.MEMBER,
       });
 
       // Now try to add a third member - this should fail
@@ -178,10 +217,15 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       await expect(
         caller.members.create({
           orgId: org.id,
-          email: user2.email!,
+          emails: [user2.email!],
           orgRole: Role.MEMBER,
         }),
-      ).rejects.toThrow(/exceeds the limit/i);
+      ).resolves.toEqual({
+        invited: [],
+        added: [],
+        addedToProject: [],
+        failed: [{ email: user2.email, reason: "seat_limit" }],
+      });
     });
 
     it("does not admit more members than the limit under concurrent requests", async () => {
@@ -196,11 +240,11 @@ describe("membersRouter.create - organization member limit enforcement", () => {
         Array.from({ length: 5 }, () => createTestUser()),
       );
 
-      const results = await Promise.allSettled(
+      const results = await Promise.all(
         users.map((user) =>
           caller.members.create({
             orgId: org.id,
-            email: user.email!,
+            emails: [user.email!],
             orgRole: Role.MEMBER,
           }),
         ),
@@ -211,12 +255,11 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       });
       expect(memberCount).toBe(hobbyMemberLimit);
 
-      const rejected = results.filter((r) => r.status === "rejected");
-      expect(results.length - rejected.length).toBe(1);
+      expect(results.flatMap((result) => result.added)).toHaveLength(1);
       // every loser lost to the limit check, not to an incidental error
-      for (const result of rejected) {
-        expect(String(result.reason)).toMatch(/exceeds the limit/i);
-      }
+      expect(
+        results.flatMap((result) => result.failed.map(({ reason }) => reason)),
+      ).toEqual(Array(users.length - 1).fill("seat_limit"));
     }, 25_000);
 
     it("does not admit more invitations than the limit under concurrent requests", async () => {
@@ -229,11 +272,11 @@ describe("membersRouter.create - organization member limit enforcement", () => {
         () => `concurrent-${uuidv4().substring(0, 8)}@test.com`,
       );
 
-      const results = await Promise.allSettled(
+      const results = await Promise.all(
         emails.map((email) =>
           caller.members.create({
             orgId: org.id,
-            email,
+            emails: [email],
             orgRole: Role.MEMBER,
           }),
         ),
@@ -245,14 +288,13 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       // owner + 1 invitation = the hobby limit
       expect(inviteCount).toBe(hobbyMemberLimit - 1);
 
-      const rejected = results.filter((r) => r.status === "rejected");
-      expect(results.length - rejected.length).toBe(1);
-      for (const result of rejected) {
-        expect(String(result.reason)).toMatch(/exceeds the limit/i);
-      }
+      expect(results.flatMap((result) => result.invited)).toHaveLength(1);
+      expect(
+        results.flatMap((result) => result.failed.map(({ reason }) => reason)),
+      ).toEqual(Array(emails.length - 1).fill("seat_limit"));
     }, 25_000);
 
-    it("should throw FORBIDDEN when exceeding member limit with pending invitations", async () => {
+    it("fails the email with seat_limit when exceeding member limit with pending invitations", async () => {
       const { org, caller, ownerUser } = await prepare("cloud:hobby");
 
       // Create a pending invitation (owner + 1 invite = 2)
@@ -271,10 +313,15 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       await expect(
         caller.members.create({
           orgId: org.id,
-          email: newEmail,
+          emails: [newEmail],
           orgRole: Role.MEMBER,
         }),
-      ).rejects.toThrow(/exceeds the limit/i);
+      ).resolves.toEqual({
+        invited: [],
+        added: [],
+        addedToProject: [],
+        failed: [{ email: newEmail, reason: "seat_limit" }],
+      });
     });
   });
 
@@ -289,7 +336,7 @@ describe("membersRouter.create - organization member limit enforcement", () => {
         await expect(
           caller.members.create({
             orgId: org.id,
-            email: user.email!,
+            emails: [user.email!],
             orgRole: Role.MEMBER,
           }),
         ).resolves.not.toThrow();
@@ -313,7 +360,7 @@ describe("membersRouter.create - organization member limit enforcement", () => {
       await expect(
         caller.members.create({
           orgId: org.id,
-          email: newEmail,
+          emails: [newEmail],
           orgRole: Role.MEMBER,
         }),
       ).resolves.not.toThrow();
@@ -335,7 +382,7 @@ describe("membersRouter.create - organization member limit enforcement", () => {
         await expect(
           caller.members.create({
             orgId: org.id,
-            email: email,
+            emails: [email],
             orgRole: Role.MEMBER,
           }),
         ).resolves.not.toThrow();
@@ -350,6 +397,428 @@ describe("membersRouter.create - organization member limit enforcement", () => {
   });
 });
 
+describe("membersRouter.create - invitation email", () => {
+  it("flags new invitees on SSO-enforced domains so the link opens sign-in", async () => {
+    const { org, caller } = await prepare("cloud:team");
+    const ssoEmail = `invite-${uuidv4().substring(0, 8)}@${SSO_ENFORCED_DOMAIN}`;
+    const otherEmail = `invite-${uuidv4().substring(0, 8)}@test.com`;
+
+    for (const email of [ssoEmail, otherEmail]) {
+      await caller.members.create({
+        orgId: org.id,
+        emails: [email],
+        orgRole: Role.MEMBER,
+      });
+    }
+
+    expect(sendMembershipInvitationEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: ssoEmail,
+        userExists: false,
+        ssoEnforced: true,
+      }),
+    );
+    expect(sendMembershipInvitationEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: otherEmail,
+        userExists: false,
+        ssoEnforced: false,
+      }),
+    );
+  });
+});
+
+describe("membersRouter.create - several emails", () => {
+  it("returns each email's outcome from one call", async () => {
+    const { org, caller, ownerUser } = await prepare("cloud:team");
+    const existingUser = await createTestUser();
+    const member = await createTestUser();
+    await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
+    });
+    const pendingEmail = `pending-${uuidv4().substring(0, 8)}@test.com`;
+    await prisma.membershipInvitation.create({
+      data: {
+        orgId: org.id,
+        email: pendingEmail,
+        orgRole: Role.MEMBER,
+        invitedByUserId: ownerUser.id,
+      },
+    });
+    const newEmail = `new-${uuidv4().substring(0, 8)}@test.com`;
+
+    const result = await caller.members.create({
+      orgId: org.id,
+      emails: [
+        member.email!,
+        ` ${newEmail.toUpperCase()} `,
+        pendingEmail,
+        existingUser.email!,
+        newEmail,
+      ],
+      orgRole: Role.VIEWER,
+    });
+
+    expect(result).toEqual({
+      invited: [newEmail],
+      added: [existingUser.email],
+      addedToProject: [],
+      failed: [
+        { email: member.email, reason: "already_member" },
+        { email: pendingEmail, reason: "pending_invite" },
+      ],
+    });
+    expect(
+      await prisma.membershipInvitation.findMany({
+        where: { orgId: org.id, email: { in: [newEmail, pendingEmail] } },
+        select: { email: true, orgRole: true },
+        orderBy: { email: "asc" },
+      }),
+    ).toEqual([
+      { email: newEmail, orgRole: Role.VIEWER },
+      { email: pendingEmail, orgRole: Role.MEMBER },
+    ]);
+  });
+
+  it("counts an address as invited when a step after the write fails", async () => {
+    const { org, caller } = await prepare("cloud:team");
+    const existingUser = await createTestUser();
+    const newEmail = `new-${uuidv4().substring(0, 8)}@test.com`;
+    sendMembershipInvitationEmail
+      .mockRejectedValueOnce(new Error("mail down"))
+      .mockRejectedValueOnce(new Error("mail down"));
+
+    const result = await caller.members.create({
+      orgId: org.id,
+      emails: [newEmail, existingUser.email!],
+      orgRole: Role.MEMBER,
+    });
+
+    expect(result).toEqual({
+      invited: [newEmail],
+      added: [existingUser.email],
+      addedToProject: [],
+      failed: [],
+    });
+    expect(
+      await prisma.membershipInvitation.count({
+        where: { orgId: org.id, email: newEmail },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.organizationMembership.count({
+        where: { orgId: org.id, userId: existingUser.id },
+      }),
+    ).toBe(1);
+  });
+
+  it("sends the invitation emails once every address is written", async () => {
+    const { org, caller } = await prepare("cloud:team");
+    const emails = [1, 2].map(
+      (n) => `new-${n}-${uuidv4().substring(0, 8)}@test.com`,
+    );
+    const writtenAtFirstSend: number[] = [];
+    sendMembershipInvitationEmail.mockImplementationOnce(async () => {
+      writtenAtFirstSend.push(
+        await prisma.membershipInvitation.count({
+          where: { orgId: org.id, email: { in: emails } },
+        }),
+      );
+    });
+
+    await caller.members.create({
+      orgId: org.id,
+      emails,
+      orgRole: Role.MEMBER,
+    });
+
+    expect(writtenAtFirstSend).toEqual([2]);
+    for (const email of emails) {
+      expect(sendMembershipInvitationEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: email }),
+      );
+    }
+  });
+
+  it("still sends the invitation email when the audit log fails", async () => {
+    const { org, caller } = await prepare("cloud:team");
+    const newEmail = `new-${uuidv4().substring(0, 8)}@test.com`;
+    failNextAuditLog.current = true;
+
+    const result = await caller.members.create({
+      orgId: org.id,
+      emails: [newEmail],
+      orgRole: Role.MEMBER,
+    });
+
+    expect(result.invited).toEqual([newEmail]);
+    expect(sendMembershipInvitationEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: newEmail }),
+    );
+  });
+
+  it("invites up to the seat limit and fails the rest with seat_limit", async () => {
+    const { org, caller } = await prepare("cloud:hobby");
+    // The owner holds one of the two Hobby seats.
+    const emails = Array.from(
+      { length: 3 },
+      (_, index) => `seat-${index}-${uuidv4().substring(0, 8)}@test.com`,
+    );
+
+    const result = await caller.members.create({
+      orgId: org.id,
+      emails,
+      orgRole: Role.MEMBER,
+    });
+
+    expect(result).toEqual({
+      invited: [emails[0]],
+      added: [],
+      addedToProject: [],
+      failed: [
+        { email: emails[1], reason: "seat_limit" },
+        { email: emails[2], reason: "seat_limit" },
+      ],
+    });
+    expect(
+      await prisma.membershipInvitation.count({ where: { orgId: org.id } }),
+    ).toBe(1);
+  });
+
+  it("rejects more addresses than the cap, or a malformed one, as BAD_REQUEST and writes nothing", async () => {
+    const { org, caller } = await prepare("cloud:team");
+
+    await expect(
+      caller.members.create({
+        orgId: org.id,
+        emails: Array.from(
+          { length: MAX_MEMBER_INVITES_PER_REQUEST + 1 },
+          (_, index) => `cap-${index}-${uuidv4().substring(0, 8)}@test.com`,
+        ),
+        orgRole: Role.MEMBER,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller.members.create({
+        orgId: org.id,
+        emails: [
+          `valid-${uuidv4().substring(0, 8)}@test.com`,
+          "not-an-address",
+        ],
+        orgRole: Role.MEMBER,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      await prisma.membershipInvitation.count({ where: { orgId: org.id } }),
+    ).toBe(0);
+  });
+
+  it("rejects a caller without member access as FORBIDDEN and writes nothing", async () => {
+    const { org, project, ownerUser } = await createTestOrg("cloud:team");
+    const session = memberSession(ownerUser, org, project, "cloud:team", {
+      orgRole: Role.VIEWER,
+      projectRole: Role.VIEWER,
+    });
+    const viewerCaller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session, headers: {} }),
+      prisma,
+    });
+
+    await expect(
+      viewerCaller.members.create({
+        orgId: org.id,
+        emails: Array.from(
+          { length: 3 },
+          () => `denied-${uuidv4().substring(0, 8)}@test.com`,
+        ),
+        orgRole: Role.MEMBER,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      await prisma.membershipInvitation.count({ where: { orgId: org.id } }),
+    ).toBe(0);
+  });
+});
+
+describe("membersRouter.create - server events", () => {
+  const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+
+  beforeEach(() => {
+    captureMock.mockReset();
+    (
+      env as { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION?: string }
+    ).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+  });
+
+  afterEach(() => {
+    (
+      env as { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION?: string }
+    ).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
+  });
+
+  function capturedEvents(event: string) {
+    return captureMock.mock.calls
+      .map(([captured]) => captured)
+      .filter((captured) => captured.event === event);
+  }
+
+  it("records each invitation and membership it creates, and nothing for a failed email", async () => {
+    const { org, project, caller, ownerUser } = await prepare("cloud:team");
+    const existingUser = await createTestUser();
+    const member = await createTestUser();
+    await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
+    });
+
+    await caller.members.create({
+      orgId: org.id,
+      emails: [
+        `new-${uuidv4().substring(0, 8)}@test.com`,
+        existingUser.email!,
+        member.email!,
+      ],
+      orgRole: Role.MEMBER,
+      projectId: project.id,
+      projectRole: Role.VIEWER,
+    });
+
+    const properties = {
+      orgRole: Role.MEMBER,
+      hasProjectRole: true,
+      source: "members",
+    };
+    expect(capturedEvents("members:invite_created")).toEqual([
+      {
+        distinctId: ownerUser.id,
+        event: "members:invite_created",
+        properties: { kind: "invitation", ...properties },
+      },
+      {
+        distinctId: ownerUser.id,
+        event: "members:invite_created",
+        properties: { kind: "direct_membership", ...properties },
+      },
+    ]);
+  });
+
+  it("records an AI Gateway invitation with its source", async () => {
+    const { org, caller, ownerUser } = await prepare("cloud:team");
+    const originalAllowlist = [
+      ...env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,
+    ];
+    env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(org.id);
+
+    try {
+      await caller.aiGateway.inviteTeam({
+        orgId: org.id,
+        emails: [`gateway-${uuidv4().substring(0, 8)}@test.com`],
+        notifyMembers: false,
+      });
+    } finally {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
+        0,
+        env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
+        ...originalAllowlist,
+      );
+    }
+
+    expect(capturedEvents("members:invite_created")).toEqual([
+      {
+        distinctId: ownerUser.id,
+        event: "members:invite_created",
+        properties: {
+          kind: "invitation",
+          orgRole: Role.AI_GATEWAY,
+          hasProjectRole: false,
+          source: "ai_gateway",
+        },
+      },
+    ]);
+  });
+
+  it("records each invitation a new user accepts", async () => {
+    const email = `accept-${uuidv4().substring(0, 8)}@test.com`;
+    const first = await prepare("cloud:team");
+    await first.caller.members.create({
+      orgId: first.org.id,
+      emails: [email],
+      orgRole: Role.MEMBER,
+    });
+    const second = await prepare("cloud:team");
+    await second.caller.members.create({
+      orgId: second.org.id,
+      emails: [email],
+      orgRole: Role.NONE,
+      projectId: second.project.id,
+      projectRole: Role.VIEWER,
+    });
+    const user = await prisma.user.create({
+      data: { id: uuidv4(), email, name: "Invited User" },
+    });
+
+    await createProjectMembershipsOnSignup(user);
+
+    const accepted = capturedEvents("members:invite_accepted");
+    expect(accepted).toHaveLength(2);
+    expect(accepted).toEqual(
+      expect.arrayContaining([
+        {
+          distinctId: user.id,
+          event: "members:invite_accepted",
+          properties: {
+            orgRole: Role.MEMBER,
+            hasProjectRole: false,
+            daysSinceInvite: 0,
+          },
+        },
+        {
+          distinctId: user.id,
+          event: "members:invite_accepted",
+          properties: {
+            orgRole: Role.NONE,
+            hasProjectRole: true,
+            daysSinceInvite: 0,
+          },
+        },
+      ]),
+    );
+  });
+
+  it("records a pending invitation an admin revokes", async () => {
+    const { org, caller, ownerUser } = await prepare("cloud:team");
+    const email = `revoke-${uuidv4().substring(0, 8)}@test.com`;
+    await caller.members.create({
+      orgId: org.id,
+      emails: [email],
+      orgRole: Role.VIEWER,
+    });
+    const invitation = await prisma.membershipInvitation.findFirstOrThrow({
+      where: { orgId: org.id, email },
+    });
+
+    await caller.members.deleteInvite({
+      orgId: org.id,
+      inviteId: invitation.id,
+    });
+
+    expect(capturedEvents("members:invite_revoked")).toEqual([
+      {
+        distinctId: ownerUser.id,
+        event: "members:invite_revoked",
+        properties: {
+          orgRole: Role.VIEWER,
+          hasProjectRole: false,
+          daysSinceInvite: 0,
+        },
+      },
+    ]);
+  });
+});
+
 describe("membersRouter.allInvitesFromProject", () => {
   it("returns a totalCount that matches project-scoped invitation filtering", async () => {
     const { org, project, ownerUser } = await prepare("cloud:core");
@@ -361,20 +830,17 @@ describe("membersRouter.allInvitesFromProject", () => {
       },
     });
     const projectOnlyUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: projectOnlyUser.id,
-        orgId: org.id,
-        role: Role.NONE,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: projectOnlyUser.id,
+      orgId: org.id,
+      role: Role.NONE,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: projectOnlyUser.id,
-        projectId: project.id,
-        role: Role.MEMBER,
-        orgMembershipId: orgMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: projectOnlyUser.id,
+      projectId: project.id,
+      role: Role.MEMBER,
+      orgMembershipId: orgMembership.id,
     });
 
     const orgInviteEmail = `org-invite-${uuidv4().substring(0, 8)}@test.com`;
@@ -408,7 +874,7 @@ describe("membersRouter.allInvitesFromProject", () => {
       ],
     });
 
-    const projectOnlySession = createSession(
+    const projectOnlySession = memberSession(
       projectOnlyUser,
       org,
       project,
@@ -441,17 +907,18 @@ describe("membersRouter.allFromProject / allFromOrg - role filter", () => {
     projectRole?: { projectId: string; role: Role };
   }) {
     const user = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: { userId: user.id, orgId: params.orgId, role: params.orgRole },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: user.id,
+      orgId: params.orgId,
+      role: params.orgRole,
     });
     if (params.projectRole) {
-      await prisma.projectMembership.create({
-        data: {
-          userId: user.id,
-          projectId: params.projectRole.projectId,
-          role: params.projectRole.role,
-          orgMembershipId: orgMembership.id,
-        },
+      await createProjectMembership(prisma, {
+        orgId: params.orgId,
+        userId: user.id,
+        projectId: params.projectRole.projectId,
+        role: params.projectRole.role,
+        orgMembershipId: orgMembership.id,
       });
     }
     return user;
@@ -575,12 +1042,10 @@ describe("membersRouter.updateOrgMembership - audit log state capture", () => {
     const { org, caller } = await prepare("cloud:core");
 
     const targetUser = await createTestUser();
-    const membership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const membership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await caller.members.updateOrgMembership({
@@ -610,6 +1075,81 @@ describe("membersRouter.updateOrgMembership - audit log state capture", () => {
   });
 });
 
+describe("membersRouter - ownership changes", () => {
+  it("requires ownership rights for OWNER and lets admins set any other role", async () => {
+    const { org, project, ownerUser } = await createTestOrg("cloud:team");
+    const admin = await createTestUser();
+    await createOrgMembership(prisma, {
+      userId: admin.id,
+      orgId: org.id,
+      role: Role.ADMIN,
+    });
+    const session = memberSession(admin, org, project, "cloud:team", {
+      orgRole: Role.ADMIN,
+      projectRole: Role.ADMIN,
+    });
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session, headers: {} }),
+      prisma,
+    });
+    const member = await createTestUser();
+    const memberMembership = await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
+    });
+    const ownerMembership =
+      await prisma.organizationMembership.findFirstOrThrow({
+        where: { orgId: org.id, userId: ownerUser.id },
+      });
+
+    await expect(
+      caller.members.updateOrgMembership({
+        orgId: org.id,
+        orgMembershipId: memberMembership.id,
+        role: Role.OWNER,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller.members.updateProjectRole({
+        orgId: org.id,
+        orgMembershipId: ownerMembership.id,
+        userId: ownerUser.id,
+        projectId: project.id,
+        projectRole: Role.VIEWER,
+      }),
+    ).resolves.toMatchObject({ userId: ownerUser.id, role: Role.VIEWER });
+  });
+
+  it("lets an org owner grant project OWNER whatever their own project role", async () => {
+    const { org, project, ownerUser } = await createTestOrg("cloud:team");
+    const session = memberSession(ownerUser, org, project, "cloud:team", {
+      orgRole: Role.OWNER,
+      projectRole: Role.VIEWER,
+    });
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session, headers: {} }),
+      prisma,
+    });
+    const member = await createTestUser();
+    const membership = await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
+    });
+
+    await expect(
+      caller.members.updateProjectRole({
+        orgId: org.id,
+        orgMembershipId: membership.id,
+        userId: member.id,
+        projectId: project.id,
+        projectRole: Role.OWNER,
+      }),
+    ).resolves.toMatchObject({ userId: member.id, role: Role.OWNER });
+  });
+});
+
 describe("membersRouter.updateProjectRole - rbac-project-roles entitlement", () => {
   it.each([
     "cloud:hobby",
@@ -623,12 +1163,10 @@ describe("membersRouter.updateProjectRole - rbac-project-roles entitlement", () 
       const { org, project, caller } = await prepare(plan);
 
       const targetUser = await createTestUser();
-      const orgMembership = await prisma.organizationMembership.create({
-        data: {
-          userId: targetUser.id,
-          orgId: org.id,
-          role: Role.MEMBER,
-        },
+      const orgMembership = await createOrgMembership(prisma, {
+        userId: targetUser.id,
+        orgId: org.id,
+        role: Role.MEMBER,
       });
 
       await expect(
@@ -661,12 +1199,10 @@ describe("membersRouter.updateProjectRole - rbac-project-roles entitlement", () 
     const { org, project, caller } = await prepare(plan);
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await expect(
@@ -684,20 +1220,17 @@ describe("membersRouter.updateProjectRole - rbac-project-roles entitlement", () 
     const { org, project, caller } = await prepare("cloud:hobby");
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: targetUser.id,
-        projectId: project.id,
-        role: Role.VIEWER,
-        orgMembershipId: orgMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: targetUser.id,
+      projectId: project.id,
+      role: Role.VIEWER,
+      orgMembershipId: orgMembership.id,
     });
 
     await expect(
@@ -727,12 +1260,10 @@ describe("membersRouter.updateProjectRole - audit log state capture", () => {
     const { org, project, caller } = await prepare("cloud:team");
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await caller.members.updateProjectRole({
@@ -767,20 +1298,17 @@ describe("membersRouter.updateProjectRole - audit log state capture", () => {
     const { org, project, caller } = await prepare("cloud:team");
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: targetUser.id,
-        projectId: project.id,
-        role: Role.VIEWER,
-        orgMembershipId: orgMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: targetUser.id,
+      projectId: project.id,
+      role: Role.VIEWER,
+      orgMembershipId: orgMembership.id,
     });
 
     await caller.members.updateProjectRole({
@@ -815,12 +1343,10 @@ describe("membersRouter.updateProjectRole - audit log state capture", () => {
     const { org, project, caller } = await prepare("cloud:team");
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     // create
@@ -870,12 +1396,10 @@ describe("membersRouter.updateProjectRole - orgMembership/userId consistency", (
 
     // The org member who actually owns the targeted org membership.
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     // A different, unrelated user whose id the caller tries to smuggle in.
@@ -914,12 +1438,10 @@ describe("membersRouter.updateProjectRole - orgMembership/userId consistency", (
     const { org, project, caller } = await prepare("cloud:team");
 
     const targetUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: targetUser.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: targetUser.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await expect(
@@ -943,92 +1465,74 @@ describe("membersRouter.updateProjectRole - orgMembership/userId consistency", (
 });
 
 describe("membersRouter.create - duplicate project membership", () => {
-  it("returns CONFLICT when re-adding an existing org member to a project they already belong to", async () => {
+  it("fails as already_member when re-adding an existing org member to a project they already belong to", async () => {
     const { org, project, caller } = await prepare("cloud:team");
     const user = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: user.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: user.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: user.id,
-        projectId: project.id,
-        role: Role.VIEWER,
-        orgMembershipId: orgMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: user.id,
+      projectId: project.id,
+      role: Role.VIEWER,
+      orgMembershipId: orgMembership.id,
     });
 
     await expect(
       caller.members.create({
         orgId: org.id,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.NONE,
         projectId: project.id,
         projectRole: Role.VIEWER,
       }),
-    ).rejects.toMatchObject({
-      code: "CONFLICT",
-      message: "User is already a member of this project",
+    ).resolves.toEqual({
+      invited: [],
+      added: [],
+      addedToProject: [],
+      failed: [{ email: user.email, reason: "already_member" }],
     });
   });
+});
 
-  it("returns BAD_REQUEST when adding a new org member who already has a project membership", async () => {
+describe("membersRouter.create - project role for an existing member", () => {
+  it("adds the project role and reports it apart, without an email", async () => {
     const { org, project, caller } = await prepare("cloud:team");
     const user = await createTestUser();
-    // Project memberships require an orgMembershipId FK. Seed the unique
-    // (project_id, user_id) collision via a membership in another org so this
-    // request still takes the "create org membership, then project
-    // membership" branch.
-    const otherOrg = await prisma.organization.create({
-      data: {
-        id: uuidv4(),
-        name: `Other Org ${uuidv4().substring(0, 8)}`,
-      },
+    await createOrgMembership(prisma, {
+      userId: user.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
-    const otherOrgMembership = await prisma.organizationMembership.create({
-      data: {
-        userId: user.id,
-        orgId: otherOrg.id,
-        role: Role.MEMBER,
-      },
-    });
-    await prisma.projectMembership.create({
-      data: {
-        userId: user.id,
-        projectId: project.id,
-        role: Role.VIEWER,
-        orgMembershipId: otherOrgMembership.id,
-      },
-    });
+    sendMembershipInvitationEmail.mockClear();
 
     await expect(
       caller.members.create({
         orgId: org.id,
-        email: user.email!,
-        orgRole: Role.MEMBER,
+        emails: [user.email!],
+        orgRole: Role.NONE,
         projectId: project.id,
         projectRole: Role.VIEWER,
       }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message: "User is already a member of this project",
+    ).resolves.toEqual({
+      invited: [],
+      added: [],
+      addedToProject: [user.email],
+      failed: [],
     });
-
-    // The duplicate is rejected before the org membership is created, so no
-    // partial write (or consumed seat) is left behind in the target org.
-    const orgMembership = await prisma.organizationMembership.findFirst({
-      where: { orgId: org.id, userId: user.id },
+    expect(sendMembershipInvitationEmail).not.toHaveBeenCalled();
+    const row = await prisma.projectMembership.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: user.id } },
     });
-    expect(orgMembership).toBeNull();
+    expect(row?.role).toBe(Role.VIEWER);
   });
 });
 
 describe("membersRouter.create - duplicate org membership", () => {
-  it("returns CONFLICT when a concurrent request already created the org membership", async () => {
+  it("fails as already_member when a concurrent request already created the org membership", async () => {
     const { org, caller } = await prepare("cloud:team");
     const user = await createTestUser();
 
@@ -1037,12 +1541,10 @@ describe("membersRouter.create - duplicate org membership", () => {
     // membership is created another request has already inserted the
     // (orgId, userId) row, so the unique constraint fires. Seed the real row
     // and stub only the pre-check so the request reaches the create.
-    await prisma.organizationMembership.create({
-      data: {
-        userId: user.id,
-        orgId: org.id,
-        role: Role.MEMBER,
-      },
+    await createOrgMembership(prisma, {
+      userId: user.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
     const findFirstSpy = vi
       .spyOn(prisma.organizationMembership, "findFirst")
@@ -1052,12 +1554,14 @@ describe("membersRouter.create - duplicate org membership", () => {
       await expect(
         caller.members.create({
           orgId: org.id,
-          email: user.email!,
+          emails: [user.email!],
           orgRole: Role.MEMBER,
         }),
-      ).rejects.toMatchObject({
-        code: "CONFLICT",
-        message: "User is already a member of this organization",
+      ).resolves.toEqual({
+        invited: [],
+        added: [],
+        addedToProject: [],
+        failed: [{ email: user.email, reason: "already_member" }],
       });
     } finally {
       findFirstSpy.mockRestore();
@@ -1124,11 +1628,13 @@ describe("membersRouter.create - project organization consistency", () => {
       project: callerProject,
       ownerUser: caller,
     } = await createTestOrg("cloud:team");
-    await prisma.organizationMembership.create({
-      data: { userId: caller.id, orgId: targetOrg.id, role: Role.VIEWER },
+    await createOrgMembership(prisma, {
+      userId: caller.id,
+      orgId: targetOrg.id,
+      role: Role.VIEWER,
     });
 
-    const session = createSession(
+    const session = memberSession(
       caller,
       targetOrg,
       targetProject,
@@ -1138,10 +1644,14 @@ describe("membersRouter.create - project organization consistency", () => {
         projectRole: Role.VIEWER,
       },
     );
-    session.user!.organizations.push(
-      ...createSession(caller, callerOrg, callerProject, "cloud:team").user!
-        .organizations,
+    const callerSession = memberSession(
+      caller,
+      callerOrg,
+      callerProject,
+      "cloud:team",
     );
+    session.user.organizations.push(...callerSession.user.organizations);
+    session.policies[0].push(...callerSession.policies[0]);
     const ctx = createInnerTRPCContext({ session, headers: {} });
     const trpc = appRouter.createCaller({ ...ctx, prisma });
 
@@ -1152,7 +1662,7 @@ describe("membersRouter.create - project organization consistency", () => {
       await expect(
         trpc.members.create({
           orgId: targetOrg.id,
-          email,
+          emails: [email],
           orgRole: Role.NONE,
           projectId: callerProject.id,
         }),
@@ -1189,10 +1699,15 @@ describe("membersRouter - gateway key revocation", () => {
   it("deleteMembership revokes the removed member's bound gateway keys", async () => {
     const { org, caller } = await prepare("cloud:core");
     const member = await createTestUser();
-    const membership = await prisma.organizationMembership.create({
-      data: { userId: member.id, orgId: org.id, role: Role.MEMBER },
+    const membership = await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
     const key = await createBoundGatewayKey(org.id, member.id);
+    await prisma.gatewayApiKeyAssociation.create({
+      data: { apiKeyId: key.id, metadata: { team: "search" } },
+    });
 
     await caller.members.deleteMembership({
       orgId: org.id,
@@ -1200,6 +1715,12 @@ describe("membersRouter - gateway key revocation", () => {
     });
 
     expect(await keyExists(key.id)).toBe(false);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
+    });
+    expect(JSON.parse(audit.before!).gatewayAssociation.metadata).toEqual({
+      team: "search",
+    });
   });
 
   it.each([Role.MEMBER, Role.VIEWER, Role.NONE])(
@@ -1207,8 +1728,10 @@ describe("membersRouter - gateway key revocation", () => {
     async (role) => {
       const { org, caller } = await prepare("cloud:core");
       const otherOwner = await createTestUser();
-      const membership = await prisma.organizationMembership.create({
-        data: { userId: otherOwner.id, orgId: org.id, role: Role.OWNER },
+      const membership = await createOrgMembership(prisma, {
+        userId: otherOwner.id,
+        orgId: org.id,
+        role: Role.OWNER,
       });
       const key = await createBoundGatewayKey(org.id, otherOwner.id);
 
@@ -1258,7 +1781,7 @@ describe("membersRouter - AI_GATEWAY role", () => {
 
     await caller.members.create({
       orgId: org.id,
-      email: newUser.email!,
+      emails: [newUser.email!],
       orgRole: Role.AI_GATEWAY,
     });
 
@@ -1275,7 +1798,7 @@ describe("membersRouter - AI_GATEWAY role", () => {
     await expect(
       caller.members.create({
         orgId: org.id,
-        email: newUser.email!,
+        emails: [newUser.email!],
         orgRole: Role.AI_GATEWAY,
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -1289,8 +1812,10 @@ describe("membersRouter - AI_GATEWAY role", () => {
   it("rejects changing a member to AI_GATEWAY while the AI Gateway is off", async () => {
     const { org, caller } = await prepare("cloud:core");
     const member = await createTestUser();
-    const membership = await prisma.organizationMembership.create({
-      data: { userId: member.id, orgId: org.id, role: Role.MEMBER },
+    const membership = await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await expect(
@@ -1313,8 +1838,10 @@ describe("membersRouter - AI_GATEWAY role", () => {
     const { org, caller } = await prepare("cloud:core");
     env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(org.id);
     const member = await createTestUser();
-    const membership = await prisma.organizationMembership.create({
-      data: { userId: member.id, orgId: org.id, role: Role.MEMBER },
+    const membership = await createOrgMembership(prisma, {
+      userId: member.id,
+      orgId: org.id,
+      role: Role.MEMBER,
     });
 
     await caller.members.updateOrgMembership({
@@ -1339,7 +1866,7 @@ describe("membersRouter - AI_GATEWAY role", () => {
     await expect(
       caller.members.create({
         orgId: org.id,
-        email: newUser.email!,
+        emails: [newUser.email!],
         orgRole: Role.NONE,
         projectId: project.id,
         projectRole: Role.AI_GATEWAY as never,
@@ -1350,23 +1877,26 @@ describe("membersRouter - AI_GATEWAY role", () => {
   it("omits AI_GATEWAY members from project-scoped member lists", async () => {
     const { org, project } = await prepare("cloud:core");
     const gatewayUser = await createTestUser();
-    await prisma.organizationMembership.create({
-      data: { userId: gatewayUser.id, orgId: org.id, role: Role.AI_GATEWAY },
+    await createOrgMembership(prisma, {
+      userId: gatewayUser.id,
+      orgId: org.id,
+      role: Role.AI_GATEWAY,
     });
     const projectOnlyUser = await createTestUser();
-    const orgMembership = await prisma.organizationMembership.create({
-      data: { userId: projectOnlyUser.id, orgId: org.id, role: Role.NONE },
+    const orgMembership = await createOrgMembership(prisma, {
+      userId: projectOnlyUser.id,
+      orgId: org.id,
+      role: Role.NONE,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: projectOnlyUser.id,
-        projectId: project.id,
-        role: Role.MEMBER,
-        orgMembershipId: orgMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: projectOnlyUser.id,
+      projectId: project.id,
+      role: Role.MEMBER,
+      orgMembershipId: orgMembership.id,
     });
     const ctx = createInnerTRPCContext({
-      session: createSession(projectOnlyUser, org, project, "cloud:core", {
+      session: memberSession(projectOnlyUser, org, project, "cloud:core", {
         orgRole: Role.NONE,
         projectRole: Role.MEMBER,
       }),
@@ -1387,16 +1917,17 @@ describe("membersRouter - AI_GATEWAY role", () => {
   it("lists AI_GATEWAY members with a project role in that project", async () => {
     const { org, project, caller } = await prepare("cloud:core");
     const gatewayUser = await createTestUser();
-    const gatewayMembership = await prisma.organizationMembership.create({
-      data: { userId: gatewayUser.id, orgId: org.id, role: Role.AI_GATEWAY },
+    const gatewayMembership = await createOrgMembership(prisma, {
+      userId: gatewayUser.id,
+      orgId: org.id,
+      role: Role.AI_GATEWAY,
     });
-    await prisma.projectMembership.create({
-      data: {
-        userId: gatewayUser.id,
-        projectId: project.id,
-        role: Role.VIEWER,
-        orgMembershipId: gatewayMembership.id,
-      },
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      userId: gatewayUser.id,
+      projectId: project.id,
+      role: Role.VIEWER,
+      orgMembershipId: gatewayMembership.id,
     });
 
     const result = await caller.members.allFromProject({

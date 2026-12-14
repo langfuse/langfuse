@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disabled; see README.md.
 #
-# Enables the nodejs:24 module and installs the given packages in one dnf
+# Enables the nodejs:26 module and installs the given packages in one dnf
 # transaction, taking nodejs, nodejs-libs, nodejs-full-i18n and npm from the
 # patched RPMs built by build.sh only while those are newer than what Red Hat's
 # repos offer. Once Red Hat ships a newer nodejs, this installs theirs instead,
@@ -23,17 +23,18 @@ readonly PATCHED_NAMES=" nodejs nodejs-libs nodejs-full-i18n npm "
 dnf_args=(-y --setopt=install_weak_deps=0)
 if [ -n "${NODEJS_INSTALLROOT:-}" ]; then
   dnf_args+=(--installroot "$NODEJS_INSTALLROOT" --releasever 9 \
+    --setopt=module_platform_id=platform:el9 \
     --disableexcludes=all --setopt=tsflags=nodocs)
 fi
 
-dnf "${dnf_args[@]}" module enable nodejs:24
+dnf "${dnf_args[@]}" module enable nodejs:26
 
 vendored_rpm="$(find "$RPM_DIR" -name 'nodejs-[0-9]*.rpm' | head -n 1)"
 [ -n "$vendored_rpm" ] || { echo "No nodejs RPM in ${RPM_DIR}" >&2; exit 1; }
 vendored="$(rpm -qp --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' "$vendored_rpm")"
 available="$(dnf "${dnf_args[@]}" -q repoquery --latest-limit 1 \
   --qf '%{epoch}:%{version}-%{release}' nodejs | tail -n 1)"
-[ -n "$available" ] || { echo "nodejs:24 is not available from the repos" >&2; exit 1; }
+[ -n "$available" ] || { echo "nodejs:26 is not available from the repos" >&2; exit 1; }
 
 packages=("$@")
 if [ "$(rpm --eval "%{lua: print(rpm.vercmp('${vendored}', '${available}'))}")" -gt 0 ]; then

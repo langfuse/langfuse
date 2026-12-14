@@ -8,17 +8,15 @@
 //! Serde builds values directly through `FastValue` and `FastValueVisitor`.
 //! `BytesVisitor` accepts Serde's decoded bytes for `JsString`, preserving surrogates.
 //! On failure, `CompatibilityParser` lets Jiter traverse JSON and borrows Serde
-//! `RawValue` tokens where Jiter cannot decode them. The enclosing batch retry is
-//! coordinated by `events::process_to_events`; malformed JSON still fails.
+//! `RawValue` tokens where Jiter cannot decode them. `input::JsonField` applies this
+//! decoding to each dynamic field independently; malformed JSON still fails.
 //!
 //! ```text
-//! input::JsonField -> deserialize_fast -> FastValue / FastValueVisitor -> Value
-//!
-//! attributes::JsonParseCache -> parse_js_string --+
-//! input::JsonField on envelope retry ------------+-> Value::parse / parse
-//!                                                    |-- FastValue -> Value
-//!                                                    `-- on error:
-//!                                                         CompatibilityParser -> Value
+//! input::JsonField -> parse_field -----------------+
+//! attributes::JsonParseCache -> parse_js_string ---+-> Value::parse / parse
+//!                                                     |-- FastValue -> Value
+//!                                                     `-- on decoding error:
+//!                                                          CompatibilityParser -> Value
 //! ```
 //!
 //! Parsers borrow input while decoding; returned values own their strings and
@@ -33,7 +31,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Index;
 use std::ops::Range;
 
-use hstr::wtf8::{CodePoint, Wtf8Buf};
+use hstr::wtf8::{CodePoint, IllFormedUtf16CodeUnits, Wtf8, Wtf8Buf};
 use indexmap::{Equivalent, IndexMap};
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -94,6 +92,17 @@ impl JsString {
         }
     }
 
+    pub(crate) fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Utf8(value) => value.capacity(),
+            Self::Wtf8(value) => {
+                std::mem::size_of::<Wtf8String>()
+                    + value.wtf8.capacity()
+                    + value.projection.capacity()
+            }
+        }
+    }
+
     pub fn as_utf8(&self) -> Option<&str> {
         match self {
             Self::Utf8(value) => Some(value),
@@ -124,10 +133,30 @@ impl JsString {
         self.as_bytes().is_empty()
     }
 
+    pub(crate) fn utf16_units(&self) -> IllFormedUtf16CodeUnits<'_> {
+        let value: &Wtf8 = match self {
+            Self::Utf8(value) => Wtf8::from_str(value),
+            Self::Wtf8(value) => &value.wtf8,
+        };
+        value.to_ill_formed_utf16()
+    }
+
+    pub(crate) fn from_utf16_unit(unit: u16) -> Self {
+        Self::from_wtf8_buf(Wtf8Buf::from_ill_formed_utf16(&[unit]))
+    }
+
     /// Remove a prefix while retaining the remaining JavaScript string code units.
     pub fn strip_prefix(&self, prefix: &str) -> Option<Self> {
         self.as_bytes()
             .strip_prefix(prefix.as_bytes())
+            .and_then(|suffix| Self::from_wtf8(suffix.to_vec()).ok())
+    }
+
+    /// Strip `prefix` and the `.` that follows it.
+    pub fn strip_dotted_prefix(&self, prefix: &str) -> Option<Self> {
+        self.as_bytes()
+            .strip_prefix(prefix.as_bytes())?
+            .strip_prefix(b".")
             .and_then(|suffix| Self::from_wtf8(suffix.to_vec()).ok())
     }
 
@@ -546,7 +575,7 @@ impl fmt::Display for Value {
 // Serde owns ordinary value decoding; the compatibility path below keeps structural traversal in
 // one Jiter cursor and borrows only the tokens that need its lossless raw representation.
 struct BytesVisitor;
-struct FastValue(Value);
+pub(crate) struct FastValue(pub(crate) Value);
 struct FastValueVisitor;
 
 impl<'de> Deserialize<'de> for FastValue {
@@ -627,6 +656,10 @@ impl<'de> Visitor<'de> for BytesVisitor {
         Ok(bytes)
     }
 }
+/// Nesting levels a parsed document may have. Deeper text is rejected so that walking the
+/// result cannot exhaust the native stack.
+pub(super) const MAX_DEPTH: usize = 255;
+
 pub fn parse(text: &str) -> Result<Value, serde_json::Error> {
     match serde_json::from_str::<FastValue>(text) {
         Ok(value) => Ok(value.0),
@@ -729,7 +762,7 @@ impl<'de> CompatibilityParser<'de> {
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<Value, serde_json::Error> {
-        if depth >= 128 {
+        if depth >= MAX_DEPTH {
             return Err(de::Error::custom("recursion limit exceeded"));
         }
         let peek = self.peek()?;

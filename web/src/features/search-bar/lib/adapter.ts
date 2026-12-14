@@ -45,9 +45,12 @@ import {
   operatorIssue,
   SCORE_COLUMNS,
   type FieldDef,
+  type FieldRef,
   type FieldRegistry,
 } from "./fields";
+import { numericMetadataEquality } from "./number-literal";
 import { quoteIfNeeded } from "./quoting";
+import type { Diagnostic } from "./langQ";
 
 /**
  * Emitted when a top-level OR between conditions can't collapse to a same-field
@@ -59,6 +62,7 @@ export const OR_NOT_SUPPORTED_MESSAGE =
   "OR is not supported yet, filters combine with AND. Use field:(a OR b) for any-of values";
 
 type SingleEventsFilter = FilterState[number];
+type ErrorCodes = Map<string, NonNullable<Diagnostic["code"]>>;
 
 export type AstToFilterStateResult = {
   filters: FilterState;
@@ -69,6 +73,7 @@ export type AstToFilterStateResult = {
    */
   searchType: TracingSearchType[] | null;
   errors: string[];
+  errorCodes?: ReadonlyMap<string, NonNullable<Diagnostic["code"]>>;
   /** `filters` and the search phrase as one predicate; see `predicateOf`. */
   predicate: PredicateResult;
 };
@@ -136,9 +141,14 @@ function isObservedBooleanScore(
 
 /**
  * A top-level OR whose children are all same-field single-value `=` filters
- * collapses to one any-of filter node. Null otherwise.
+ * collapses to one any-of filter node. Null otherwise. On a metadata key the
+ * children may instead all be `exact` (the parser's form for `metadata.k:2`),
+ * so the OR gets the metadata single-value error, not the generic OR one.
  */
-function collapseSameFieldOr(node: ASTNode): FilterNode | null {
+function collapseSameFieldOr(
+  node: ASTNode,
+  registry: FieldRegistry,
+): FilterNode | null {
   if (node.kind !== "or") return null;
   const filters = node.children.filter(
     (c): c is FilterNode => c.kind === "filter" && !c.target,
@@ -146,9 +156,13 @@ function collapseSameFieldOr(node: ASTNode): FilterNode | null {
   if (filters.length !== node.children.length || filters.length < 2)
     return null;
   const first = filters[0]!;
-  if (first.op !== "=" || first.values.length !== 1) return null;
+  const op =
+    first.op === "exact" &&
+    registry.resolveField(first.key)?.type === "metadata"
+      ? "exact"
+      : "=";
   for (const f of filters) {
-    if (f.key !== first.key || f.op !== "=" || f.values.length !== 1)
+    if (f.key !== first.key || f.op !== op || f.values.length !== 1)
       return null;
   }
   return {
@@ -164,6 +178,7 @@ type LowerContext = {
   filters: SingleEventsFilter[];
   searchTerms: string[];
   errors: string[];
+  errorCodes: ErrorCodes;
   scoreTypes?: ScoreTypeContext;
   registry: FieldRegistry;
   scopedSearch?: { query: string; searchType: readonly TracingSearchType[] };
@@ -179,6 +194,7 @@ export function astToFilterState(
     filters: [],
     searchTerms: [],
     errors: [],
+    errorCodes: new Map(),
     scoreTypes,
     registry,
   };
@@ -218,6 +234,7 @@ export function astToFilterState(
     searchQuery,
     searchType,
     errors: ctx.errors,
+    ...(ctx.errorCodes.size > 0 ? { errorCodes: ctx.errorCodes } : {}),
     predicate: predicateOf(ctx.filters, searchQuery, searchType, registry),
   };
 }
@@ -314,7 +331,7 @@ function lowerTopLevel(
       // be the wrong message. Quoted text is an explicit literal and is allowed.
       if (!node.quoted && isDanglingDotPrefix(node.value, ctx.registry)) {
         ctx.errors.push(
-          `Incomplete field "${node.value}" — add a key after the dot (e.g. metadata.region:eu)`,
+          `Incomplete field "${node.value}" — add a key after the dot (e.g. metadata.region:=eu)`,
         );
         return;
       }
@@ -346,7 +363,7 @@ function lowerTopLevel(
       return;
     }
     case "or": {
-      const collapsed = collapseSameFieldOr(node);
+      const collapsed = collapseSameFieldOr(node, ctx.registry);
       if (collapsed !== null) {
         // Route the collapsed node the SAME way as a directly-typed filter so
         // the two paths can't drift.
@@ -437,6 +454,7 @@ function lowerFilterNode(
     ctx.errors,
     ctx.scoreTypes,
     ctx.registry,
+    ctx.errorCodes,
   );
 }
 
@@ -447,6 +465,7 @@ function lowerFilter(
   errors: string[],
   scoreTypes?: ScoreTypeContext,
   registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+  errorCodes?: ErrorCodes,
 ): void {
   const target = resolveAttachedTarget(node, registry);
   if (target && "error" in target) {
@@ -465,7 +484,9 @@ function lowerFilter(
 
   const ref = registry.resolveField(node.key);
   if (ref === null) {
-    errors.push(`Unknown field "${node.key}"`);
+    const message = `Unknown field "${node.key}"`;
+    errors.push(message);
+    errorCodes?.set(message, "unknown-field");
     return;
   }
 
@@ -491,8 +512,25 @@ function lowerFilter(
       lowerHas(node, negated, conditions, errors, registry);
       break;
     case "metadata":
-      lowerMetadata(node, ref.key, negated, conditions, errors, ref.column);
+      lowerMetadata(node, ref, negated, conditions, errors);
       break;
+    case "keyedOptions": {
+      const filterValueByDisplayValue =
+        registry.keyedOptionMaps?.[ref.column]?.[ref.key]
+          ?.filterValueByDisplayValue;
+      conditions.push({
+        type: "categoryOptions",
+        column: ref.column,
+        key: ref.key,
+        operator: negated ? "none of" : "any of",
+        value: filterValueByDisplayValue
+          ? node.values.map(
+              (value) => filterValueByDisplayValue.get(value) ?? value,
+            )
+          : node.values,
+      });
+      break;
+    }
     case "scores":
       if (registry.targeting?.scoreTypesError) {
         errors.push(registry.targeting.scoreTypesError);
@@ -694,7 +732,7 @@ export const INVERTED_COMPARISON = {
 
 type ComparisonOp = keyof typeof INVERTED_COMPARISON;
 
-function isComparison(op: FilterNode["op"]): op is ComparisonOp {
+export function isComparison(op: FilterNode["op"]): op is ComparisonOp {
   return op === ">" || op === "<" || op === ">=" || op === "<=";
 }
 
@@ -807,17 +845,22 @@ function lowerBoolean(
 }
 
 /**
- * Metadata dot-paths lower to stringObject filters (the only metadata filter
- * shape in the contract): single value, string ops, FTS matches.
+ * Metadata dot-paths lower to stringObject filters: single value, string ops,
+ * FTS matches. Comparisons (`metadata.attempt:>2`) lower to numberObject
+ * filters; operatorIssue admits them only on views with `numericMetadata`,
+ * and negationIssue rejects their negation. On those views equality on an
+ * unquoted number literal (`metadata.attempt:=2`, see metadataNumberLiteral)
+ * is a numberObject `=` too; a quoted value or any other text stays a
+ * stringObject `=`.
  */
 function lowerMetadata(
   node: FilterNode,
-  key: string,
+  ref: Extract<FieldRef, { type: "metadata" }>,
   negated: boolean,
   out: SingleEventsFilter[],
   errors: string[],
-  column = "metadata",
 ): void {
+  const { key, column = "metadata" } = ref;
   if (node.values.length > 1) {
     errors.push(
       `metadata.${quoteIfNeeded(key)} supports a single value — any-of metadata groups are not supported`,
@@ -826,6 +869,22 @@ function lowerMetadata(
   }
   const value = node.values[0]!;
 
+  if (isComparison(node.op)) {
+    const numbers = parseNumbers(
+      node,
+      `metadata.${quoteIfNeeded(key)}`,
+      errors,
+    );
+    if (numbers === null) return;
+    out.push({
+      type: "numberObject",
+      column,
+      key,
+      operator: node.op,
+      value: numbers[0]!,
+    });
+    return;
+  }
   if (node.op === "~") {
     out.push({
       type: "stringObject",
@@ -847,13 +906,25 @@ function lowerMetadata(
     });
     return;
   }
-  // '=' default and 'exact': exact match. Negated equality is blocked by
-  // negationIssue for 'exact'; for '=' there is no "does not equal" either —
-  // surface the same suggestion.
+  // Equality: the parser emits 'exact' for every single metadata value
+  // (`:v`, `:=v`, `:(v)`); a '=' node from elsewhere lowers as text equality.
+  // negationIssue blocks negated 'exact'; a negated '=' gets the same
+  // suggestion, as metadata has no "does not equal".
   if (negated) {
     errors.push(
       `negated equality on metadata is not representable — use -metadata.${quoteIfNeeded(key)}:*value* (does not contain)`,
     );
+    return;
+  }
+  const number = numericMetadataEquality(ref, node);
+  if (number !== null) {
+    out.push({
+      type: "numberObject",
+      column,
+      key,
+      operator: "=",
+      value: number,
+    });
     return;
   }
   out.push({

@@ -13,6 +13,8 @@ import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -20,6 +22,8 @@ import {
   protectedGetSessionProcedure,
 } from "@/src/server/api/trpc";
 import {
+  InvalidRequestError,
+  agentScopeSchema,
   isoDateTime,
   type OrderByState,
   type SkillsAvailable,
@@ -46,6 +50,13 @@ import {
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
 import { loadTraceTranscript } from "./loadTraceTranscript";
+import { isTopicFilter } from "@langfuse/shared/topics";
+import {
+  loadTopicTranscript,
+  TopicTraceTooLarge,
+  prepareAssembledTopicTranscript,
+  renderStoredTopicText,
+} from "@langfuse/shared/topics/server";
 import {
   instrumentAsync,
   getCurrentSpan,
@@ -54,6 +65,7 @@ import {
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
 } from "@langfuse/shared/src/server";
 
@@ -61,6 +73,7 @@ import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/typ
 import { mapAgentGraphRecord } from "@/src/features/trace-graph-view/fns/mapAgentGraphRecord";
 
 import type * as opentelemetry from "@opentelemetry/api";
+import { isProjectMember } from "@/src/server/utils/checkProjectMembership";
 
 const GetAllEventsInput = EventsTableOptions.safeExtend({
   ...paginationZod,
@@ -94,6 +107,7 @@ export type GetAllEventsInput = z.infer<typeof GetAllEventsInput>;
 
 const GetEventFilterOptionsInput = zodSchema.object({
   projectId: zodSchema.string(),
+  agentScope: agentScopeSchema.optional(),
   filter: singleFilterList.optional(),
   startTimeFilter: zodSchema.array(timeFilter).optional(),
   isRootObservation: zodSchema.boolean().optional(),
@@ -181,12 +195,14 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventList({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
             orderBy: normalizedOrderBy,
             page: input.page,
             limit: input.limit,
+            toolData: "counts",
           });
           audit.refs(observationRefs(events.observations));
           audit.count(events.observations.length);
@@ -199,13 +215,14 @@ export const eventsRouter = createTRPCRouter({
     protectedGetSessionProcedure.input(GetSessionEventsInput),
     { resourceType: "observation", action: "list" },
     async ({ input, ctx, audit }) => {
-      const filter = ctx.session.projectRole
+      const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
+      if (filter.some(isTopicFilter))
+        throw new InvalidRequestError("Topic filters are not available here.");
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: filter,
         prisma: ctx.prisma,
@@ -224,6 +241,7 @@ export const eventsRouter = createTRPCRouter({
 
       const events = await getEventList({
         projectId: input.projectId,
+        agentScope: input.agentScope,
         filter: [
           ...filterState,
           {
@@ -277,6 +295,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventListCursor({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -316,6 +335,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
           return getEventCount({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -336,6 +356,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: undefined });
           return getEventFilterOptions({
             projectId: input.projectId,
+            agentScope: input.agentScope,
             filter: input.filter,
             startTimeFilter: input.startTimeFilter,
             isRootObservation:
@@ -496,8 +517,9 @@ export const eventsRouter = createTRPCRouter({
   ),
   /**
    * Assemble the message transcript of a trace from its generations and tools,
-   * see `loadTraceTranscript`. Available to internal users and Session Timeline
-   * preview users, only where the events tables are written.
+   * see `loadTraceTranscript`. Available to internal users, Session Timeline
+   * preview users and users with trace transcript evals, only where the events
+   * tables are written.
    */
   transcriptByTraceId: auditedQuery(
     protectedGetEventsTraceProcedure.input(
@@ -517,6 +539,7 @@ export const eventsRouter = createTRPCRouter({
             zodSchema.object({
               context: zodSchema.literal("other"),
               filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
             }),
           ]),
         ),
@@ -533,12 +556,25 @@ export const eventsRouter = createTRPCRouter({
           email: ctx.session?.user?.email,
           isExperimentalFeaturesEnabled:
             env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
+        }) &&
+        !(
+          ctx.session?.user &&
+          ctx.session.environment &&
+          canViewTraceTranscriptsEvals(
+            {
+              ...ctx.session,
+              user: ctx.session.user,
+              environment: ctx.session.environment,
+              expires: ctx.session.expires ?? "",
+            },
+            input.projectId,
+          )
+        )
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Transcripts require internal access or the Session Timeline preview.",
+            "Transcripts require internal access, the Session Timeline preview, or trace evaluations.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -563,18 +599,85 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const transcript = await loadTraceTranscript({
+          const loaded = await loadTraceTranscript({
             ...input,
             timestamp,
+            checkSizeLimit:
+              input.context === "other" && input.checkSizeLimit
+                ? { trace: ctx.trace }
+                : undefined,
           });
           audit.refs(
-            (transcript.transcript?.threads ?? []).flatMap((thread) =>
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
                 refsIf("observation", message.observationId),
               ),
             ),
           );
-          return transcript;
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
+        },
+      );
+    },
+  ),
+  /**
+   * Render a trace as the text the Topics summarizer receives, rebuilt from the
+   * events tables and bounded by the trace timestamp. Requires topics:read and
+   * events-backed writes.
+   */
+  topicsTranscriptByTraceId: auditedQuery(
+    protectedProjectProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        traceId: zodSchema.string(),
+        timestamp: zodSchema.date().optional(),
+      }),
+    ),
+    { resourceType: "trace", action: "read", idKey: "traceId" },
+    async ({ input, ctx, audit }) => {
+      if (!canViewTopics(ctx.session, input.projectId)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Topics transcripts require topics:read access.",
+        });
+      }
+      if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Topics transcripts need the events-backed trace view.",
+        });
+      }
+
+      return instrumentAsync(
+        { name: "get-topics-transcript-by-trace-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("trace_id", input.traceId);
+          audit.refs([ref("trace", input.traceId)]);
+
+          let loaded: Awaited<ReturnType<typeof loadTopicTranscript>>;
+          try {
+            loaded = await loadTopicTranscript({
+              projectId: input.projectId,
+              traceId: input.traceId,
+              timestamp: input.timestamp,
+            });
+          } catch (error) {
+            if (error instanceof TopicTraceTooLarge)
+              return { text: null, hasContent: false, tooLarge: true };
+            throw error;
+          }
+          if (!loaded.transcript)
+            return { text: null, hasContent: false, tooLarge: false };
+          return {
+            text: renderStoredTopicText(
+              loaded.transcript,
+              loaded.executionIssues,
+            ).text,
+            // Topics skips traces without projected content as insufficient input.
+            hasContent: prepareAssembledTopicTranscript(loaded.transcript)
+              .hasContent,
+            tooLarge: false,
+          };
         },
       );
     },

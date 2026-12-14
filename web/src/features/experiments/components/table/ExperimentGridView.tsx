@@ -6,10 +6,8 @@ import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreR
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { ExperimentRunBadge } from "../ExperimentRunBadge";
-import {
-  ExperimentGridCell,
-  ExperimentGridCellEmpty,
-} from "./ExperimentGridCell";
+import { ExperimentGridCell } from "./ExperimentGridCell";
+import { ExperimentGridCellEmpty } from "./ExperimentGridCellEmpty";
 import {
   type ExperimentItemsTableRow,
   getExperimentColorStyles,
@@ -43,8 +41,6 @@ type ExperimentGridViewProps = {
   useExperimentColors?: boolean;
   /** Whether cells carry a delta against the baseline (the diff mode). */
   showDiff: boolean;
-  /** Render I/O cells as single-line text (true) or JSON tree (false). */
-  singleLine: boolean;
   rows: ExperimentItemsTableRow[];
   isLoading: boolean;
   /**
@@ -90,7 +86,6 @@ export const ExperimentGridView = ({
   comparisonExperimentIds,
   useExperimentColors = true,
   showDiff,
-  singleLine,
   rows,
   isLoading,
   ioLoading,
@@ -166,7 +161,7 @@ export const ExperimentGridView = ({
                 {expName}
               </span>
               {useExperimentColors && (
-                <ExperimentRunBadge colorClass={colorStyles?.badgeClass} strong>
+                <ExperimentRunBadge colorClass={colorStyles?.badgeClass}>
                   {isBaseline ? "Baseline" : "Comp"}
                 </ExperimentRunBadge>
               )}
@@ -223,7 +218,6 @@ export const ExperimentGridView = ({
               baselineLatencyMs={baselineData?.latencyMs}
               observationId={expData.observationId}
               traceId={expData.traceId}
-              singleLine={singleLine}
               scores={expData.observationScores ?? {}}
               traceScores={expData.traceScores ?? {}}
               observationScoreOrder={observationScoreOrder}
@@ -239,7 +233,7 @@ export const ExperimentGridView = ({
                 )?.experimentName
               }
               columnVisibility={columnVisibility}
-              markerClassName={colorStyles?.markerClass}
+              markerColor={colorStyles?.markerColor}
               onAnnotate={
                 canAnnotate &&
                 peekView?.openPeek &&
@@ -293,7 +287,6 @@ export const ExperimentGridView = ({
     columnVisibility,
     useExperimentColors,
     showDiff,
-    singleLine,
     peekView,
     canAnnotate,
     capture,
@@ -325,7 +318,6 @@ export const ExperimentGridView = ({
             itemId={row.original.itemId}
             input={row.original.input}
             isLoading={ioLoading}
-            singleLine={singleLine}
           />
         ),
       },
@@ -340,9 +332,9 @@ export const ExperimentGridView = ({
               size: 200,
               getCell: (value) =>
                 ioLoading ? { type: "loading" } : value || undefined,
-              // Display chooses text or JSON. Row height does not.
+              // JSON tree. Row height does not collapse this cell to one line.
               followRowHeight: false,
-              singleLine,
+              singleLine: false,
               variant: "output",
             }),
           ]
@@ -356,7 +348,6 @@ export const ExperimentGridView = ({
       ioLoading,
       selectActionColumn,
       showExpectedOutput,
-      singleLine,
     ],
   );
 

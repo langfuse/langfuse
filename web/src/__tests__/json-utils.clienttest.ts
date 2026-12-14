@@ -923,7 +923,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJson(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "__proto__")).toBe(false);
+      expect(Object.hasOwn(result, "__proto__")).toBe(false);
       expect(Object.prototype).not.toHaveProperty("polluted");
     });
 
@@ -934,7 +934,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJson(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "constructor")).toBe(false);
+      expect(Object.hasOwn(result, "constructor")).toBe(false);
     });
 
     it("should filter out prototype keys in deepParseJson", () => {
@@ -944,7 +944,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJson(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "prototype")).toBe(false);
+      expect(Object.hasOwn(result, "prototype")).toBe(false);
     });
 
     it("should filter out __proto__ keys in deepParseJsonIterative", () => {
@@ -954,7 +954,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJsonIterative(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "__proto__")).toBe(false);
+      expect(Object.hasOwn(result, "__proto__")).toBe(false);
       expect(Object.prototype).not.toHaveProperty("polluted");
     });
 
@@ -965,7 +965,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJsonIterative(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "constructor")).toBe(false);
+      expect(Object.hasOwn(result, "constructor")).toBe(false);
     });
 
     it("should filter out prototype keys in deepParseJsonIterative", () => {
@@ -975,7 +975,7 @@ describe("Performance Comparison", () => {
       const result = deepParseJsonIterative(input) as any;
 
       expect(result.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result, "prototype")).toBe(false);
+      expect(Object.hasOwn(result, "prototype")).toBe(false);
     });
 
     it("should filter dangerous keys in nested objects (recursive)", () => {
@@ -990,10 +990,8 @@ describe("Performance Comparison", () => {
       const result = deepParseJson(input) as any;
 
       expect(result.outer.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result.outer, "__proto__")).toBe(false);
-      expect(Object.hasOwnProperty.call(result.outer, "constructor")).toBe(
-        false,
-      );
+      expect(Object.hasOwn(result.outer, "__proto__")).toBe(false);
+      expect(Object.hasOwn(result.outer, "constructor")).toBe(false);
     });
 
     it("should filter dangerous keys in nested objects (iterative)", () => {
@@ -1008,10 +1006,8 @@ describe("Performance Comparison", () => {
       const result = deepParseJsonIterative(input) as any;
 
       expect(result.outer.normal).toBe("value");
-      expect(Object.hasOwnProperty.call(result.outer, "__proto__")).toBe(false);
-      expect(Object.hasOwnProperty.call(result.outer, "constructor")).toBe(
-        false,
-      );
+      expect(Object.hasOwn(result.outer, "__proto__")).toBe(false);
+      expect(Object.hasOwn(result.outer, "constructor")).toBe(false);
     });
 
     it("should preserve normal keys that are not dangerous", () => {

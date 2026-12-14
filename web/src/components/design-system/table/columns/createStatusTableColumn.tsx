@@ -1,11 +1,10 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   type Status,
   StatusBadge,
+  // eslint-disable-next-line boundaries/dependencies -- Existing status cell badge.
 } from "@/src/components/ui/StatusBadge/StatusBadge";
 import {
   createTableColumn,
@@ -34,7 +33,9 @@ export function createStatusTableColumn<
    */
   emptyValue?: string;
 }) {
-  const loadingCell = <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />;
+  const loadingCell = (
+    <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
+  );
 
   return createTableColumn<TData, TValue>({
     ...options,

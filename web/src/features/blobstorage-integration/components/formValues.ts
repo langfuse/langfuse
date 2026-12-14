@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { type Control } from "react-hook-form";
 import { type z } from "zod";
 import {

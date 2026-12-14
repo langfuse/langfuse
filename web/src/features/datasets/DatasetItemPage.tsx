@@ -114,10 +114,7 @@ function DatasetItemContent({
     );
 
   return (
-    <DatasetItemDetailPage
-      activeTab={DATASET_ITEM_TABS.ITEM}
-      withPadding={false}
-    >
+    <DatasetItemDetailPage activeTab={DATASET_ITEM_TABS.ITEM}>
       <div className="flex h-full">
         {/* Main content area */}
         <div className="relative flex flex-1 flex-col overflow-auto">

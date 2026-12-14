@@ -1,7 +1,2 @@
--- Lightweight updates (patch parts) require the persisted _block_number and _block_offset columns, as already set on events_full and events_core. Metadata-only: existing parts are not rewritten.
-ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
-  MODIFY SETTING enable_block_number_column = 1, enable_block_offset_column = 1{CLICKHOUSE_CLUSTERED_ONLY:
-  SETTINGS alter_sync = 2};
-ALTER TABLE dataset_run_items_rmt {CLICKHOUSE_CLUSTER_CLAUSE}
-  MODIFY SETTING enable_block_number_column = 1, enable_block_offset_column = 1{CLICKHOUSE_CLUSTERED_ONLY:
-  SETTINGS alter_sync = 2};
+-- No-op. scores (0003) and dataset_run_items_rmt (0024) set enable_block_number_column and enable_block_offset_column at creation: ClickHouse refuses to change them on an existing table, because existing rows could then share a (_block_number, _block_offset) pair and lightweight updates and deletes would affect more rows than intended.
+SELECT 1;

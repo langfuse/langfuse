@@ -35,7 +35,9 @@ state remain canonical; both editors update the same state.
   `statusMessage:chat` bare (contains default), `statusMessage:=chat` exact
   (quote a literal `*`, e.g. `statusMessage:"a*b"`). `name:`/`id:` work the same
   way (bare = contains, `:=` = exact) but still suggest observed values.
-- `metadata.region:eu`, `scores.accuracy:>0.8` — `scores.` is level-agnostic
+- metadata operators, in the order the bar suggests them: `metadata.region:=eu` equals, `metadata.region:eu*` starts with, `metadata.region:*eu*` contains, `metadata.region:*eu` ends with. A bare `metadata.region:eu` or a single grouped `metadata.region:(eu)` is the same equality and is written back as `:=eu`. Negated equality is rejected (use `-metadata.region:*eu*`).
+- on registries with `numericMetadata` (Events) metadata also compares as a number: `metadata.attempt:>2` (`<`, `>=`, `<=` too; negation is rejected), and equality on an unquoted plain decimal of at most 15 significant digits (`metadata.attempt:=2` matches stored `"2"` and `"2.0"`). A quoted value (`metadata.attempt:="2"`) and anything else (`007`, `1e3`, `0.0000001`, 16+ digit ids) match as exact text (`metadataNumberLiteral`). Other registries match metadata equality as text, quoted or not.
+- `scores.accuracy:>0.8` — `scores.` is level-agnostic
   (matches a score at observation OR trace level, LFE-10596). The legacy
   `traceScores.` namespace (trace-only) still parses/lowers so saved queries
   and URLs keep working, but it is no longer offered in suggestions.
@@ -127,6 +129,22 @@ text: `!`, lowercase `not`/`or`/`and` (use `-field:value` to exclude;
 search for it as literal text. (Top-level grouping with `(` `)` is tracked as a
 follow-up.)
 
+## Value collections
+
+Complete two-value groups stay fully written inline and open the same checkbox picker as larger lists. Lists with more than two values show the first value and remaining count; OR matching is implicit in the compact presentation, while all-of and exclusion remain explicit. The interaction metadata is independent of compaction. Only the values are an editing atom. Keys, negation, and experiment targets stay editable in the bar. Canonical token text and source spans remain complete, and selecting the entire query copies its complete expression. An unknown or temporarily empty key retains its value collection while typing, with the value picker disabled until the field resolves. Scalar values, incomplete groups, and invalid value syntax remain ordinary editable text.
+
+`SearchComposer` opens a value-anchored popup with the same `CategoricalFilterSelect` used by the sidebar: checkboxes, observed values and counts, search, Only/All gestures, and array matching modes. Every selection applies immediately. The popup edits only its condition, preserving companion conditions and experiment targets, and remains open when the collection shrinks below the collapse threshold. Stored values remain available when absent from current observations, and newly loaded choices join the list without replacing its focused row. Picker edits use the facet commit trigger and leave recent searches intact; explicit submissions still record them. All query editing stays in the bar; key autocomplete replaces the key without consuming its values. Queries may contain up to 65,536 characters; URL-backed search phrases retain a 2,048-character limit and structured filters use the bounded-URL storage fallback.
+
+The parser bounds expression nesting to 128 levels and whole-query token count to 1,024. A grouped value list is one token, so these limits preserve large membership lists. Validation keeps the first 100 diagnostics plus an overflow diagnostic that preserves the severity of omitted errors. This bounds diagnostic merging and display for malformed lists without truncating source or accepting invalid input. Composer projection renders excessively complex input as one editable error region; the raw lexer keeps individual value boundaries for autocomplete inside large groups. The picker preserves array matching mode through singleton values and edits an enclosing NOT together with its condition. Leaves under a compound NOT remain editable text when the picker cannot resolve their owning expression.
+
+Oversized filters use session storage and survive same-tab refreshes; the plain page URL does not carry them. Experiment-item filters use the same fallback, scoped by project. Save a table view to share a large selection across browsers.
+
+Keyboard arrows move normally through the key and focus the value control at its boundary; Enter/Space open the picker. Copying a focused value control copies only its complete value source. In the picker, Down from search enters the values and Up/Down move between visible checkboxes; Space toggles a value. Only/All actions remain reachable with Tab. Rows keep their current order while focused so selection changes cannot unmount the active control. Escape returns to the current value control, or the editor if the compact control no longer exists. `SearchComposer` owns the current picker condition so its trigger state and focus destination track edits.
+
+The collection is a display projection over complete source, not another filter state. Design-system components handle opaque source atoms; field, target, and matching semantics stay in the feature adapter. Hover previews measure their content and stay inside the visual viewport. A collection preview lists the selected values under the field name and an edit control. Clicking a preview checkbox applies that toggle and opens the full picker, keeping the value available to reselect. Hover does not open the picker: the control and the value token do, so moving the pointer across the bar does not steal focus or request values. Unknown-field diagnostics carry a typed code so retaining values during key editing does not depend on diagnostic wording.
+
+The sidebar edits one membership condition or its supported text mode. Compound conditions, presence checks, and unsupported text operators remain visible and clearable there, with a condition count directing edits to the existing bar. Sidebar actions refuse to replace those conditions with a partial checkbox interpretation; a collection popup can still edit its own condition independently. Loaded options are not the universe: checking every loaded value preserves a finite positive selection, while an explicit reset clears it. Unchecking the last positive selection resets the facet rather than materializing exclusions for every loaded value. Managed-environment defaults and explicit enable-all overrides retain their own policy.
+
 ## Data flow (one source of truth, one direction)
 
 The table's URL filter state — `FilterState` (the `filter` param, owned by the
@@ -167,6 +185,7 @@ committedText ──resetTo──▶ store.draft ──(type/pick/remove)──�
   preserved untouched via `skippedFilters` (shapes the grammar can't express —
   `positionInTrace`, single-value `all of`), or a commit-blocking diagnostic.
   Never silently dropped, reordered into a different filter, or rewritten.
+  Preserved filters stay visible: `EventsSearchBarRow` shows a `HiddenFiltersHint` count beside the bar that lists them on hover.
   (Score/metadata keys with grammar chars are no longer skipped — they render
   with a quoted segment, `scores."Rouge Score"`, and round-trip.)
 - **validate ↔ lower parity, across _every_ site.** `draftValid` (store),
@@ -185,7 +204,7 @@ committedText ──resetTo──▶ store.draft ──(type/pick/remove)──�
 - **User-authored filters are never auto-removed.** The bar reads a display
   projection of the sidebar's **explicit** `FilterState`, so the
   managed-environment implicit default (`environment none of [hidden internal
-envs]`, derived into _effective_ state by
+  envs]`, derived into _effective_ state by
   `features/filters/lib/managedEnvironmentPolicy.ts`) never shows as a token.
   That policy strips the implicit `none of [hidden]` default (which the facet
   also re-creates on "clear back to default") and keeps
@@ -245,9 +264,7 @@ envs]`, derived into _effective_ state by
     sticky stack around the composer + toolbar). The time-range + refresh
     controls live in the toolbar row below the composer (next to the filter
     toggle and views), via `DataTableToolbar`'s `timeRange`/`refreshConfig`
-    props — same as non-bar mode, not in the page header. The bar is now GA on
-    the v4 tables, so there is no enablement toggle (the retired Feature Preview
-    tile lived in `features/feature-previews/`; see Enablement above).
+    props — same as non-bar mode, not in the page header.
 
 ## Integration (EventsTable)
 
@@ -328,13 +345,8 @@ traces table). Self-hosted uses Ask AI on this bar only.
   `applyFilters` (it preserves grammar-less `skippedFilters` like a commit, then
   writes `setFilterState`), so on returning to grammar mode `resetTo` re-derives
   the generated filters as editable pills. There is no separate AI→bar sync path.
-- **Refine clears the free-text lane.** When opened with filters present, the
-  bar's full committed text (free text rendered inline) is the refine context
-  sent to the model, which returns the COMPLETE updated `FilterState`. So
-  `applyFilters` also clears `searchQuery` and resets `searchType` to
-  `DEFAULT_SEARCH_TYPE` — anything the model didn't re-emit is dropped, including
-  free text the user asked to remove. Without this, a stale `searchQuery` would
-  survive and `resetTo` would re-derive the dropped text back into the bar.
+- **Refinement is a complete replacement.** Client and server share a budget based on the UTF-8 JSON the model must return, reserving half its 8,192-token refinement allowance for edits and formatting. Ordinary generation retains its 2,048-token allowance. The server checks the budget after resolving display labels to stored IDs, matching the client's registry. Manual query editing retains its separate 65,536-character limit. Refinement accepts only a complete JSON array or wrapper; truncated fragments and dropped conditions return a typed incomplete outcome and leave current filters unchanged. Rejected score names remain available for a specific explanation. Ordinary generation keeps its existing parser.
+- **Full-text refinement is refused.** The response owns `FilterState` but has no `searchQuery`/`searchType` lanes. The preflight points back to the bar rather than letting `applyFilters` clear search state the model cannot preserve. Cancellation and a changed draft still discard stale AI responses.
 
 ## Metadata key suggestions (client-side observed map)
 
@@ -370,10 +382,7 @@ analysis is deferred (until CH26), so `metadata.` completions are fed
   shape, `gen_ai.request.model`); object-valued keys are suggested with type
   `object` and their nested content matches via contains
   (`metadata.scope:*value*`).
-- **Types are display-only.** Metadata filters always lower to `stringObject`
-  (numeric metadata comparisons are rejected by `operatorIssue`); a key
-  observed with more than one type — or only ever `null` — drops its hint
-  instead of showing a wrong one (`mixed` is absorbing).
+- **Types are display-only.** Whether a metadata filter compares text or numbers follows the typed syntax (see the syntax list above), never the observed type; a key observed with more than one type — or only ever `null` — drops its hint instead of showing a wrong one (`mixed` is absorbing).
 - **Bounded on every axis**: 30 sampled rows per fetch, key length ≤ 100
   chars, ≤ 200 keys per project (first-observed wins), ≤ 5 values per key,
   value length ≤ 60 chars, ≤ 1024 values per project, ≤ 20 projects
@@ -410,6 +419,8 @@ lowering, the URL contract, and the facet sidebar are **already shared** with
 the bar. The only thing forked per view is the **front half**: the field
 registry + grammar + value validation. Keep it that way.
 
+A shared filter contract does not imply that every compound predicate fits one facet control. Such conditions stay editable individually in the bar and must remain read-only in a sidebar control that cannot represent them faithfully.
+
 **The multi-view seam is implemented.** Parser, validator, adapter, reverse
 adapter, serializer, completion planner, token projection, store, and AI prompt
 all take an injected `FieldRegistry`. `EVENTS_FIELD_REGISTRY` remains the default
@@ -435,7 +446,7 @@ setters so a commit can change the scope and the phrase together. Views with
 1. **Derive the field registry from the view's FACETS, not its raw columns.** Use
    `fieldRegistryFromColumns(cols, overlay)` — never hand-author a second
    47-entry list; ~70% is mechanical (`type → kind`, `nullable`,
-   `options → observed values`, `unit`). But feed it the columns the _facet
+   `options → observed values`, `unit`). A short static `stringOptions` or `arrayOptions` list with no separate display label is a closed enum: the bar also suggests `field:value` when typed text matches one of those values, before facet options have loaded. But feed it the columns the _facet
    sidebar_ exposes, as `sessionsSearchRegistry.ts` does, not the whole
    `ColumnDefinition[]`. A view's column list also carries internals the sidebar
    deliberately never offers — a duplicate (`usage` = `totalTokens`), a column
@@ -550,9 +561,7 @@ real consumer and validate it against that view's backend filter contract.
   `defaultTextField` view must also pin its phrase/round-trip behaviour
   explicitly, as the sessions block does.
 
-- **`SearchComposer` (~1.3k LOC) has no unit tests** — the contenteditable
-  controller is browser-reviewed only. Extracting the selection/`beforeinput`
-  machinery into a hook (below) is the prerequisite to testing it.
+- **The shared `QueryInput` owns contenteditable behavior** — source/DOM mapping has focused client coverage, while keyboard, clipboard, undo, and composer integration behavior run in browser stories. `SearchComposer` owns query completions, commits, and the value picker.
 - **Client integration coverage** in `web/src/components/table/data-table-controls.clienttest.tsx`
   exercises real sidebar inputs, filter state, and bar commits: delayed string
   and numeric edits preserve newly committed bar filters, and clearing a facet
@@ -564,11 +573,6 @@ real consumer and validate it against that view's backend filter contract.
 
 ## Next slices
 
-- Pill click-to-edit: a dedicated value-switcher dropdown anchored to a
-  _selected pill_. (Editing a value already works by placing the caret in it —
-  see SearchComposer; only the pill-anchored dropdown is unbuilt. The prototype's
-  `planTokenValueCompletions` planner was removed as dead code in review, so this
-  is a clean slice with nothing half-wired.)
 - Saved-view round-trip for free text/search scopes.
 - Strict-mode follow-ups (pending product decisions):
   - **Decision A — free-text semantics**: keep phrase (contiguous substring;
@@ -578,6 +582,6 @@ real consumer and validate it against that view's backend filter contract.
     operators, or leave it. Entangled with `tidyQueryText`/chip-removal (which
     strips redundant parens and would bail on a now-"invalid" paren) and
     removes documented top-level grouping — needs its own pass.
-- Optional: extract `SearchComposer`'s contenteditable selection/`beforeinput`
+- Optional: extract `QueryInput`'s contenteditable selection/`beforeinput`
   machinery into a `useContentEditableController` hook to fully separate the
   imperative integration from the React component.

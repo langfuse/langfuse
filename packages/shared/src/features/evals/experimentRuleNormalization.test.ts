@@ -89,6 +89,26 @@ describe("experiment rule normalization", () => {
     ).toBe(true);
   });
 
+  it("leaves trace transcript rules untouched, even with an experiment root filter", () => {
+    const filter = [
+      { ...datasetFilter, column: "Dataset" },
+      ...ensureExperimentRootFilter([]),
+    ];
+
+    expect(
+      isExperimentEvaluationRule({
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        filter,
+      }),
+    ).toBe(false);
+    expect(
+      normalizeEvaluationRuleTarget({
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        filter,
+      }),
+    ).toEqual({ targetObject: EvalTargetObject.TRACE_TRANSCRIPT, filter });
+  });
+
   it("replaces duplicate or conflicting root filters idempotently", () => {
     const filter = [
       datasetFilter,
