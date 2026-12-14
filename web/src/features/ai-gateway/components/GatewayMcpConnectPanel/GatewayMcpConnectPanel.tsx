@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { SquareArrowOutUpRight } from "@langfuse/icons";
-import Link from "next/link";
 
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
+import {
+  Stepper,
+  type RichDescription,
+} from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   GATEWAY_MCP_CONNECT_CLIENTS,
@@ -39,6 +40,20 @@ export function GatewayMcpConnectPanel({
     endpointUrl,
   });
 
+  const gatewayKeyDescription: RichDescription = manageApiKeysHref
+    ? [
+        { type: "text", text: "Use an existing key as " },
+        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
+        { type: "text", text: ", or " },
+        { type: "link", text: "create a new key", href: manageApiKeysHref },
+        { type: "text", text: "." },
+      ]
+    : [
+        { type: "text", text: "Use a gateway key as " },
+        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
+        { type: "text", text: "." },
+      ];
+
   const handleClientChange = (value: string) => {
     const matched = GATEWAY_MCP_CONNECT_CLIENTS.find(
       (client) => client.id === value,
@@ -51,35 +66,11 @@ export function GatewayMcpConnectPanel({
       <Stepper
         number={1}
         title="Gateway key"
+        description={gatewayKeyDescription}
         isCollapsible={false}
         variant="outline"
         size="sm"
-      >
-        <p className="text-muted-foreground text-sm">
-          {manageApiKeysHref ? (
-            <>
-              Use an existing key as{" "}
-              <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>,
-              or{" "}
-              <Link
-                href={manageApiKeysHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-foreground/20 inline-flex items-center justify-center gap-1 rounded-md whitespace-nowrap underline transition-colors focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5 focus-visible:ring-3 focus-visible:outline-hidden"
-              >
-                create a new key
-                <SquareArrowOutUpRight color="inherit" aria-hidden />
-              </Link>
-              .
-            </>
-          ) : (
-            <>
-              Use a gateway key as{" "}
-              <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>.
-            </>
-          )}
-        </p>
-      </Stepper>
+      />
 
       <Stepper
         number={2}
