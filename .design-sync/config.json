@@ -209,7 +209,8 @@
       "skip": [
         "design-components-fields-searchinput--test-submits-on-enter",
         "design-components-fields-searchinput--test-opens-dropdown",
-        "design-components-fields-searchinput--test-clears-the-value"
+        "design-components-fields-searchinput--test-clears-the-value",
+        "design-components-fields-searchinput--test-escape-clears-first"
       ]
     },
     "SwitchInput": {
@@ -355,7 +356,73 @@
       "cardMode": "column"
     },
     "Timeline": {
-      "cardMode": "column"
+      "cardMode": "column",
+      "skip": [
+        "features-traces-tracetimeline-timeline--fifty-spans-on-a-phone",
+        "features-traces-tracetimeline-timeline--one-hundred-fifty-spans-on-a-phone",
+        "features-traces-tracetimeline-timeline--six-hundred-spans-at-the-one-pixel-floor",
+        "features-traces-tracetimeline-timeline--three-thousand-spans-pannable",
+        "features-traces-tracetimeline-timeline--type-coloured-bars",
+        "features-traces-tracetimeline-timeline--short-trace-stays-readable",
+        "features-traces-tracetimeline-timeline--reporter-shape-in-a-peek",
+        "features-traces-tracetimeline-timeline--names-expanded",
+        "features-traces-tracetimeline-timeline--full-width-desktop",
+        "features-traces-tracetimeline-timeline--full-width-with-names",
+        "features-traces-tracetimeline-timeline--full-width-many-spans",
+        "features-traces-tracetimeline-timeline--touch-tap-to-toggle",
+        "features-traces-tracetimeline-timeline--long-tail-compressed",
+        "features-traces-tracetimeline-timeline--sequential-session",
+        "features-traces-tracetimeline-timeline--short-session",
+        "features-traces-tracetimeline-timeline--idle-gap",
+        "features-traces-tracetimeline-timeline--idle-gap-uncompressed",
+        "features-traces-tracetimeline-timeline--neither-axis-scrolls",
+        "features-traces-tracetimeline-timeline--scroll-pans-pinch-zooms",
+        "features-traces-tracetimeline-timeline--labels-stay-readable-on-bars",
+        "features-traces-tracetimeline-timeline--labels-keep-their-distance",
+        "features-traces-tracetimeline-timeline--tooltip-shows-the-cost",
+        "features-traces-tracetimeline-timeline--zoom-lands-on-content",
+        "features-traces-tracetimeline-timeline--hover-peeks-the-names",
+        "features-traces-tracetimeline-timeline--peek-row-click-selects",
+        "features-traces-tracetimeline-timeline--double-click-focuses-both-axes",
+        "features-traces-tracetimeline-timeline--external-selection-is-revealed",
+        "features-traces-tracetimeline-timeline--shift-drag-zooms-to-a-box",
+        "features-traces-tracetimeline-timeline--a-gesture-takes-over-from-a-flight",
+        "features-traces-tracetimeline-timeline--pinch-zooms-on-touch",
+        "features-traces-tracetimeline-timeline--double-tap-focuses-on-touch",
+        "features-traces-tracetimeline-timeline--rail-taps-are-not-a-double-tap",
+        "features-traces-tracetimeline-timeline--tooltip-follows-the-content",
+        "features-traces-tracetimeline-timeline--a-late-row-is-still-revealed",
+        "features-traces-tracetimeline-timeline--double-click-selects-once",
+        "features-traces-tracetimeline-timeline--type-square-stays-inside-the-rail",
+        "features-traces-tracetimeline-timeline--hover-opens-a-tooltip",
+        "features-traces-tracetimeline-timeline--deep-connectors-still-meet",
+        "features-traces-tracetimeline-timeline--a-hairline-tap-does-not-arm-the-names",
+        "features-traces-tracetimeline-timeline--a-double-tap-selects-once",
+        "features-traces-tracetimeline-timeline--the-tooltip-escapes-the-surface",
+        "features-traces-tracetimeline-timeline--the-tooltip-covers-the-whole-row",
+        "features-traces-tracetimeline-timeline--hover-does-not-recolour-the-bar",
+        "features-traces-tracetimeline-timeline--fit-is-disabled-when-it-would-do-nothing",
+        "features-traces-tracetimeline-timeline--show-labels-keeps-the-whole-clock",
+        "features-traces-tracetimeline-timeline--fit-stays-after-a-time-only-box",
+        "features-traces-tracetimeline-timeline--show-labels-opens-the-gutter-on-a-narrow-pane",
+        "features-traces-tracetimeline-timeline--show-labels-peek-toggles-off-on-a-too-narrow-pane",
+        "features-traces-tracetimeline-timeline--show-labels-recommits-after-a-rail-collapse",
+        "features-traces-tracetimeline-timeline--show-labels-survives-a-vertical-pan",
+        "features-traces-tracetimeline-timeline--collapsed-rows-are-not-drawn",
+        "features-traces-tracetimeline-timeline--the-tooltip-does-not-repeat-the-axis",
+        "features-traces-tracetimeline-timeline--drag-zooms-without-a-modifier",
+        "features-traces-tracetimeline-timeline--a-finger-drag-still-pans",
+        "features-traces-tracetimeline-timeline--the-cursor-matches-the-gesture",
+        "features-traces-tracetimeline-timeline--the-toolbar-does-not-explain-itself",
+        "features-traces-tracetimeline-timeline--a-pinch-abandons-an-unfinished-box",
+        "features-traces-tracetimeline-timeline--the-first-token-has-its-mark",
+        "features-traces-tracetimeline-timeline--the-cluster-takes-the-roomier-side",
+        "features-traces-tracetimeline-timeline--a-row-too-tight-for-metrics-still-says-them",
+        "features-traces-tracetimeline-timeline--packed-packs-sequential-session",
+        "features-traces-tracetimeline-timeline--idle-gap-matches-axis",
+        "features-traces-tracetimeline-timeline--packed-fills-the-panel",
+        "features-traces-tracetimeline-timeline--packed-saves-nothing"
+      ]
     },
     "Card": {
       "skip": [
@@ -372,12 +439,14 @@
       "skip": [
         "design-components-filterbuildereditor--compact-with-filters",
         "design-components-filterbuildereditor--numeric-metadata",
-        "design-components-filterbuildereditor--keyboard-operator-selection"
+        "design-components-filterbuildereditor--keyboard-operator-selection",
+        "design-components-filterbuildereditor--external-filters"
       ]
     },
     "AvatarGroup": {
       "skip": [
-        "design-components-avatargroup--test-hover-lists-everyone"
+        "design-components-avatargroup--test-hover-lists-everyone",
+        "design-components-avatargroup--test-keyboard-reaches-member-list"
       ]
     },
     "ControlledFilterBuilderEditor": {
@@ -397,6 +466,37 @@
     },
     "ErrorBanner": {
       "cardMode": "column"
+    },
+    "InlineSelect": {
+      "skip": [
+        "design-components-inlineselect--test-long-label-never-truncates",
+        "design-components-inlineselect--test-keyboard-selection"
+      ]
+    },
+    "CopyInput": {
+      "skip": [
+        "design-components-fields-copyinput--test-copies-value"
+      ]
+    },
+    "DataCardActionBar": {
+      "skip": [
+        "design-components-datacardactionbar--keyboard-actions"
+      ]
+    },
+    "FilterValueInput": {
+      "skip": [
+        "design-components-fields-filtervalueinput--test-submits-on-enter"
+      ]
+    },
+    "OverflowList": {
+      "skip": [
+        "design-components-overflowlist--overflow-width-depends-on-count"
+      ]
+    },
+    "RadioCardGroup": {
+      "skip": [
+        "design-components-radiocardgroup--vertical-first-pick"
+      ]
     }
   },
   "extraFonts": [
