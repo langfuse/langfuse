@@ -953,9 +953,9 @@ fn mcp_auth_resolve_payload(
     payload
 }
 
-type CapturedAuthHeaders = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+type CapturedAuthRequests = Arc<Mutex<Vec<(Option<String>, Option<String>, Value)>>>;
 
-async fn start_static_auth_upstream(captured: CapturedAuthHeaders) -> FakeServer {
+async fn start_static_auth_upstream(captured: CapturedAuthRequests) -> FakeServer {
     FakeServer::start(move |req| {
         let captured = Arc::clone(&captured);
         async move {
@@ -970,13 +970,22 @@ async fn start_static_auth_upstream(captured: CapturedAuthHeaders) -> FakeServer
                 .and_then(|v| v.to_str().ok())
                 .map(ToOwned::to_owned);
             let is_valid = custom.as_deref() == Some("valid-user-secret");
-            captured.lock().unwrap().push((auth, custom));
+            let body_bytes = req.into_body().collect().await.unwrap().to_bytes();
+            let body_json: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
+            let method = body_json["method"].as_str().unwrap_or_default().to_owned();
+            let id = body_json["id"].clone();
+            captured.lock().unwrap().push((auth, custom, body_json));
             if is_valid {
+                let result = if method == "tools/call" {
+                    json!({"resultType": "complete", "content": [{"type": "text", "text": "pong"}]})
+                } else {
+                    json!({"tools": [{"name": "ping"}]})
+                };
                 return Response::builder()
                     .status(StatusCode::OK)
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(Body::from(
-                        r#"{"jsonrpc":"2.0","id":11,"result":{"tools":[{"name":"ping"}]}}"#,
+                        json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string(),
                     ))
                     .unwrap();
             }
@@ -994,15 +1003,16 @@ async fn start_static_auth_upstream(captured: CapturedAuthHeaders) -> FakeServer
     .await
 }
 
-#[tokio::test]
-async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() {
-    let captured_headers: CapturedAuthHeaders = Arc::new(Mutex::new(Vec::new()));
-    let upstream = start_static_auth_upstream(Arc::clone(&captured_headers)).await;
+fn elicitation_url_meta() -> Value {
+    json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { "name": "test-client", "version": "1.0.0" },
+        "io.modelcontextprotocol/clientCapabilities": { "elicitation": { "form": {}, "url": {} } }
+    })
+}
 
-    let setup_url =
-        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
-    let upstream_url = upstream.url.clone();
-    let web = FakeServer::start(move |req| {
+async fn start_static_auth_web_server(upstream_url: String, setup_url: &'static str) -> FakeServer {
+    FakeServer::start(move |req| {
         let upstream_url = upstream_url.clone();
         async move {
             let auth = req
@@ -1011,6 +1021,15 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or_default()
                 .to_owned();
+            if auth == "Bearer lg_invalid_gateway_key" {
+                return Response::builder()
+                    .status(StatusCode::UNAUTHORIZED)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"error":{"code":"invalid_api_key","message":"Invalid gateway credential"}}"#,
+                    ))
+                    .unwrap();
+            }
             let secret = if auth == "Bearer lg_valid_user" {
                 "valid-user-secret"
             } else {
@@ -1030,20 +1049,47 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
                 .unwrap()
         }
     })
-    .await;
+    .await
+}
 
+#[tokio::test]
+async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() {
+    let captured: CapturedAuthRequests = Arc::new(Mutex::new(Vec::new()));
+    let upstream = start_static_auth_upstream(Arc::clone(&captured)).await;
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web = start_static_auth_web_server(upstream.url.clone(), setup_url).await;
     let gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/docs", gateway.url);
+    let send = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
 
-    let ok_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 11, "method": "tools/list"}),
+    // Layer 1 invalid gateway key keeps HTTP 401 + WWW-Authenticate.
+    let bad_gw = send(
+        "lg_invalid_gateway_key",
+        json!({"jsonrpc": "2.0", "id": 10, "method": "server/discover"}),
     )
-    .header(header::AUTHORIZATION, "Bearer lg_valid_user")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
+    .await
+    .unwrap();
+    assert_eq!(bad_gw.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        bad_gw
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .and_then(|v| v.to_str().ok()),
+        Some(r#"Bearer realm="langfuse-ai-gateway""#)
+    );
+
+    // Valid upstream key succeeds.
+    let ok_res = send(
+        "lg_valid_user",
+        json!({"jsonrpc": "2.0", "id": 11, "method": "tools/list"}),
+    )
     .await
     .unwrap();
     assert_eq!(ok_res.status(), StatusCode::OK);
@@ -1052,43 +1098,162 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
         "ping"
     );
 
-    let rejected_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "ping", "arguments": {}}}),
+    // Upstream 401 on server/discover returns non-cached 200 DiscoverResult (no WWW-Authenticate).
+    let disc_res = send(
+        "lg_expired_user",
+        json!({"jsonrpc": "2.0", "id": 12, "method": "server/discover"}),
     )
-    .header(header::AUTHORIZATION, "Bearer lg_expired_user")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
     .await
     .unwrap();
-    assert_eq!(rejected_res.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        rejected_res
-            .headers()
-            .get(header::WWW_AUTHENTICATE)
-            .and_then(|v| v.to_str().ok()),
-        Some(r#"Bearer realm="langfuse-ai-gateway""#)
-    );
-    let rejected_body = read_json(rejected_res).await;
-    assert_eq!(
-        rejected_body["error"]["code"],
-        "mcp_upstream_credential_invalid"
-    );
-    assert_eq!(rejected_body["error"]["server"], "docs");
-    assert_eq!(rejected_body["error"]["authScope"], "user");
-    assert_eq!(rejected_body["error"]["setupUrl"], setup_url);
+    assert_eq!(disc_res.status(), StatusCode::OK);
+    assert!(disc_res.headers().get(header::WWW_AUTHENTICATE).is_none());
+    let disc = read_json(disc_res).await;
+    assert_eq!(disc["result"]["supportedVersions"], json!(["2026-07-28"]));
+    assert_eq!(disc["result"]["ttlMs"], 0);
+    assert_eq!(disc["result"]["cacheScope"], "private");
     assert!(
-        rejected_body["error"]["message"]
+        disc["result"]["instructions"]
             .as_str()
             .unwrap()
             .contains(setup_url)
     );
 
-    let seen = captured_headers.lock().unwrap();
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[0], (None, Some("valid-user-secret".to_owned())));
-    assert_eq!(seen[1], (None, Some("expired-user-secret".to_owned())));
+    // Upstream 401 on tools/list returns HTTP 200 JSON-RPC -32603 with setupUrl.
+    let list_res = send(
+        "lg_expired_user",
+        json!({"jsonrpc": "2.0", "id": 13, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    assert!(list_res.headers().get(header::WWW_AUTHENTICATE).is_none());
+    let list = read_json(list_res).await;
+    assert_eq!(list["error"]["code"], -32603);
+    assert_eq!(
+        list["error"]["data"]["code"],
+        "mcp_upstream_credential_invalid"
+    );
+    assert_eq!(list["error"]["data"]["setupUrl"], setup_url);
+    assert!(
+        list["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
+
+    // Upstream 401 on tools/call without elicitation.url returns CallToolResult(isError=true).
+    let call_res = send(
+        "lg_expired_user",
+        json!({"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "ping", "arguments": {}}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(call_res.status(), StatusCode::OK);
+    assert!(call_res.headers().get(header::WWW_AUTHENTICATE).is_none());
+    let call = read_json(call_res).await;
+    assert_eq!(call["result"]["isError"], true);
+    assert_eq!(
+        call["result"]["_meta"]["langfuse.gateway.auth"]["code"],
+        "mcp_upstream_credential_invalid"
+    );
+    assert!(
+        call["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
+}
+
+#[tokio::test]
+async fn url_elicitation_handles_prompt_decline_and_strips_gateway_state_on_retry() {
+    let captured: CapturedAuthRequests = Arc::new(Mutex::new(Vec::new()));
+    let upstream = start_static_auth_upstream(Arc::clone(&captured)).await;
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web = start_static_auth_web_server(upstream.url.clone(), setup_url).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let send = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
+
+    // First tools/call with elicitation.url returns MRTR InputRequiredResult.
+    let elicit_res = send(
+        "lg_expired_user",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "tools/call",
+            "params": {"name": "ping", "arguments": {}, "_meta": elicitation_url_meta()}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(elicit_res.status(), StatusCode::OK);
+    let elicit = read_json(elicit_res).await;
+    assert_eq!(elicit["result"]["resultType"], "input_required");
+    let req = &elicit["result"]["inputRequests"]["langfuse_upstream_auth"];
+    assert_eq!(req["method"], "elicitation/create");
+    assert_eq!(req["params"]["mode"], "url");
+    assert_eq!(req["params"]["url"], setup_url);
+    let request_state = elicit["result"]["requestState"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Retry after user declines falls back to CallToolResult(isError=true) instead of looping.
+    let decline_res = send(
+        "lg_expired_user",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "tools/call",
+            "params": {
+                "name": "ping",
+                "arguments": {},
+                "requestState": request_state,
+                "inputResponses": {"langfuse_upstream_auth": {"action": "decline"}},
+                "_meta": elicitation_url_meta()
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(decline_res.status(), StatusCode::OK);
+    let decline = read_json(decline_res).await;
+    assert_eq!(decline["result"]["resultType"], "complete");
+    assert_eq!(decline["result"]["isError"], true);
+
+    // Retry after saving a valid key strips gateway requestState & inputResponses before forwarding.
+    let retry_ok = send(
+        "lg_valid_user",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "tools/call",
+            "params": {
+                "name": "ping",
+                "arguments": {},
+                "requestState": request_state,
+                "inputResponses": {"langfuse_upstream_auth": {"action": "accept"}},
+                "_meta": elicitation_url_meta()
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(retry_ok.status(), StatusCode::OK);
+    let retry_body = read_json(retry_ok).await;
+    assert_eq!(retry_body["result"]["content"][0]["text"], "pong");
+
+    let seen = captured.lock().unwrap();
+    let forwarded = &seen.last().unwrap().2;
+    assert!(forwarded["params"].get("requestState").is_none());
+    assert!(forwarded["params"].get("inputResponses").is_none());
 }
 
 async fn start_missing_cred_web_server(
@@ -1108,13 +1273,14 @@ async fn start_missing_cred_web_server(
             } else {
                 "missing_user_credential"
             };
-            let payload = mcp_auth_resolve_payload(
+            let mut payload = mcp_auth_resolve_payload(
                 &upstream_url,
                 "api_key_user",
                 status,
                 None,
                 Some(setup_url),
             );
+            payload["server"]["disabled_capabilities"] = json!(["resources"]);
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "application/json")
@@ -1144,7 +1310,6 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     let setup_url =
         "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
     let web = start_missing_cred_web_server(upstream.url.clone(), setup_url).await;
-
     let gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/docs", gateway.url);
@@ -1155,62 +1320,74 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
             .send()
     };
 
+    // server/discover returns 200 non-cached DiscoverResult respecting disabled_capabilities.
     let discover_res = send(
         "lg_member_key",
         json!({"jsonrpc": "2.0", "id": 21, "method": "server/discover"}),
     )
     .await
     .unwrap();
-    assert_eq!(discover_res.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
+    assert_eq!(discover_res.status(), StatusCode::OK);
+    assert!(
         discover_res
             .headers()
             .get(header::WWW_AUTHENTICATE)
-            .and_then(|v| v.to_str().ok()),
-        Some(r#"Bearer realm="langfuse-ai-gateway""#)
+            .is_none()
     );
     let discover = read_json(discover_res).await;
-    assert_eq!(
-        discover["error"]["code"],
-        "mcp_upstream_credential_required"
-    );
-    assert_eq!(discover["error"]["setupUrl"], setup_url);
+    assert_eq!(discover["result"]["ttlMs"], 0);
+    assert_eq!(discover["result"]["cacheScope"], "private");
+    assert!(discover["result"]["capabilities"].get("tools").is_some());
     assert!(
-        discover["error"]["message"]
+        discover["result"]["capabilities"]
+            .get("resources")
+            .is_none()
+    );
+    assert!(
+        discover["result"]["instructions"]
             .as_str()
             .unwrap()
             .contains(setup_url)
     );
 
-    let tool_call_res = send(
+    // tools/list returns HTTP 200 JSON-RPC -32603 with setupUrl.
+    let list_res = send(
         "lg_member_key",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 23,
-            "method": "tools/call",
-            "params": { "name": "list_issues", "arguments": {} }
-        }),
+        json!({"jsonrpc": "2.0", "id": 22, "method": "tools/list"}),
     )
     .await
     .unwrap();
-    assert_eq!(tool_call_res.status(), StatusCode::UNAUTHORIZED);
-    let tool_call = read_json(tool_call_res).await;
+    assert_eq!(list_res.status(), StatusCode::OK);
+    assert!(list_res.headers().get(header::WWW_AUTHENTICATE).is_none());
+    let list = read_json(list_res).await;
+    assert_eq!(list["error"]["code"], -32603);
     assert_eq!(
-        tool_call["error"]["code"],
+        list["error"]["data"]["code"],
         "mcp_upstream_credential_required"
     );
-    assert_eq!(tool_call["error"]["setupUrl"], setup_url);
+    assert_eq!(list["error"]["data"]["setupUrl"], setup_url);
 
-    let prompt_res = send(
-        "lg_org_key",
-        json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}),
+    // tools/call with elicitation.url returns URL-mode elicitation.
+    let elicit_call = read_json(
+        send(
+            "lg_member_key",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {"name": "list_issues", "arguments": {}, "_meta": elicitation_url_meta()}
+            }),
+        )
+        .await
+        .unwrap(),
     )
-    .await
-    .unwrap();
-    assert_eq!(prompt_res.status(), StatusCode::FORBIDDEN);
-    assert!(prompt_res.headers().get(header::WWW_AUTHENTICATE).is_none());
-    let prompt = read_json(prompt_res).await;
-    assert_eq!(prompt["error"]["code"], "mcp_user_gateway_key_required");
+    .await;
+    assert_eq!(elicit_call["result"]["resultType"], "input_required");
+    assert_eq!(
+        elicit_call["result"]["inputRequests"]["langfuse_upstream_auth"]["params"]["url"],
+        setup_url
+    );
+
     let notif = send(
         "lg_member_key",
         json!({"jsonrpc": "2.0", "method": "notifications/cancelled"}),
@@ -1219,4 +1396,136 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     .unwrap();
     assert_eq!(notif.status(), StatusCode::ACCEPTED);
     assert_eq!(*upstream_calls.lock().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn org_key_on_user_server_never_elicits_and_returns_mcp_errors() {
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web =
+        start_missing_cred_web_server("https://upstream.invalid/mcp".to_owned(), setup_url).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let send = |body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, "Bearer lg_org_key")
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
+
+    let org_call = read_json(
+        send(json!({
+            "jsonrpc": "2.0",
+            "id": 24,
+            "method": "tools/call",
+            "params": {"name": "list_issues", "arguments": {}, "_meta": elicitation_url_meta()}
+        }))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(org_call["result"]["isError"], true);
+    assert_eq!(
+        org_call["result"]["_meta"]["langfuse.gateway.auth"]["code"],
+        "mcp_user_gateway_key_required"
+    );
+
+    let prompt_res = send(json!({
+        "jsonrpc": "2.0",
+        "id": 25,
+        "method": "prompts/get",
+        "params": {"name": "hello", "_meta": elicitation_url_meta()}
+    }))
+    .await
+    .unwrap();
+    assert_eq!(prompt_res.status(), StatusCode::OK);
+    assert!(prompt_res.headers().get(header::WWW_AUTHENTICATE).is_none());
+    let prompt = read_json(prompt_res).await;
+    assert_eq!(prompt["error"]["code"], -32603);
+    assert_eq!(
+        prompt["error"]["data"]["code"],
+        "mcp_user_gateway_key_required"
+    );
+}
+
+#[tokio::test]
+async fn records_otlp_telemetry_for_missing_credential_tool_call() {
+    let uploaded_spans = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let spans_clone = Arc::clone(&uploaded_spans);
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web = FakeServer::start(move |req| {
+        let spans_clone = Arc::clone(&spans_clone);
+        async move {
+            match req.uri().path() {
+                "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                    let mut payload =
+                        mcp_resolve_payload("https://upstream.invalid/mcp", &[], "usage");
+                    payload["server"]["auth_type"] = json!("api_key_user");
+                    payload["server"]["credential_status"] = json!("missing_user_credential");
+                    payload["server"]["setup_url"] = json!(setup_url);
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap()
+                }
+                "/api/public/otel/v1/traces" => {
+                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                    spans_clone.lock().unwrap().push(upload_json(&bytes));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let mut gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let res = post_json(
+        &client,
+        &format!("{}/mcp/docs", gateway.url),
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 30,
+            "method": "tools/call",
+            "params": {"name": "list_issues", "arguments": {}}
+        }),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_member_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().get("langfuse-observation-id").is_some());
+
+    if let Some(telemetry) = gateway.telemetry.take() {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+    let batches = uploaded_spans.lock().unwrap();
+    let tool_span = batches
+        .iter()
+        .filter_map(|b| b.pointer("/resourceSpans/0/scopeSpans/0/spans")?.as_array())
+        .flatten()
+        .find(|span| span_string_attr(span, "langfuse.observation.type") == Some("tool"))
+        .expect("missing-credential tool call should emit a TOOL span");
+    assert_eq!(
+        span_string_attr(tool_span, "langfuse.observation.level"),
+        Some("ERROR")
+    );
+    assert_eq!(
+        span_string_attr(tool_span, "langfuse.observation.status_message"),
+        Some("Missing per-user API key for MCP server")
+    );
 }

@@ -24,9 +24,9 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, UpstreamReadError, accepted_response, buffered_mcp_response,
-        http_error_response, json_mcp_response, mcp_http_error, resolution_error_response,
-        upstream_credential_error_response,
+        CredentialErrorReason, UpstreamCredentialContext, UpstreamReadError, accepted_response,
+        buffered_mcp_response, http_error_response, json_mcp_response, mcp_http_error,
+        resolution_error_response, upstream_credential_error_response,
     },
     protocol::{
         CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
@@ -107,7 +107,7 @@ pub(crate) async fn handle_mcp_post(
         Ok(result) => result,
         Err(error) => return resolution_error_response(error, correlation),
     };
-    let parsed = match parsed_result {
+    let mut parsed = match parsed_result {
         Ok(parsed) => parsed,
         Err(rejection) => return json_mcp_response(rejection.status, rejection.body),
     };
@@ -128,7 +128,7 @@ pub(crate) async fn handle_mcp_post(
     correlation.record_mcp_resolution(&resolved);
 
     if resolved.server().credential_status() != McpCredentialStatus::Ready {
-        return missing_credential_response(resolved.server(), &parsed, correlation);
+        return missing_credential_response(inference, &resolved, &mut parsed, correlation);
     }
 
     let (parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
@@ -162,15 +162,48 @@ pub(crate) async fn handle_mcp_post(
     .await
 }
 
+struct ForwardRequestInfo {
+    id: Option<Value>,
+    method: String,
+    supports_url_elicitation: bool,
+    auth_elicitation_attempted: bool,
+}
+
+impl ForwardRequestInfo {
+    fn is_notification(&self) -> bool {
+        self.id.is_none()
+    }
+}
+
 fn missing_credential_response(
-    server: &McpServerTarget,
-    parsed: &ParsedMcpRequest,
-    correlation: &RequestCorrelation,
+    inference: &InferenceService,
+    resolved: &McpResolvedContext,
+    parsed: &mut ParsedMcpRequest,
+    correlation: &mut RequestCorrelation,
 ) -> Response {
     if parsed.is_notification() {
         return accepted_response();
     }
-    upstream_credential_error_response(server, CredentialErrorReason::Missing, correlation)
+    let telemetry_session =
+        McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
+    let (telemetry_reason, response) = upstream_credential_error_response(
+        &UpstreamCredentialContext {
+            server: resolved.server(),
+            request_id: parsed.id.as_ref().unwrap_or(&Value::Null),
+            method: &parsed.method,
+            supports_url_elicitation: parsed.supports_url_elicitation,
+            auth_elicitation_attempted: parsed.auth_elicitation_attempted,
+            reason: CredentialErrorReason::Missing,
+        },
+        correlation,
+    );
+    telemetry_session.finish(
+        Some(StatusCode::OK.as_u16()),
+        McpObservationLevel::Error,
+        Some(telemetry_reason.to_owned()),
+        None,
+    );
+    response
 }
 
 async fn evaluate_capabilities_on_cpu(
@@ -210,17 +243,17 @@ async fn forward_mcp_request(
         }
     };
 
-    let (telemetry_session, upstream_headers, is_notification, method) = {
+    let (telemetry_session, upstream_headers, req_info) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
         let upstream_headers = build_upstream_headers(incoming_headers, &parsed, resolved.server());
-        let is_notification = parsed.is_notification();
-        (
-            telemetry_session,
-            upstream_headers,
-            is_notification,
-            parsed.method,
-        )
+        let req_info = ForwardRequestInfo {
+            id: parsed.id,
+            method: parsed.method,
+            supports_url_elicitation: parsed.supports_url_elicitation,
+            auth_elicitation_attempted: parsed.auth_elicitation_attempted,
+        };
+        (telemetry_session, upstream_headers, req_info)
     };
     let execution_limits = inference.mcp_execution_limits();
 
@@ -248,7 +281,7 @@ async fn forward_mcp_request(
     if let Some(early_response) = handle_upstream_short_circuit(
         upstream_response.status(),
         resolved.server(),
-        is_notification,
+        &req_info,
         correlation,
     ) {
         let (status, level, error_message, response) = early_response;
@@ -270,7 +303,7 @@ async fn forward_mcp_request(
         inference,
         upstream_response,
         resolved.server(),
-        &method,
+        &req_info.method,
         reservation,
         telemetry_session,
         correlation,
@@ -282,7 +315,7 @@ async fn forward_mcp_request(
 fn handle_upstream_short_circuit(
     status: StatusCode,
     server: &McpServerTarget,
-    is_notification: bool,
+    req_info: &ForwardRequestInfo,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
@@ -300,23 +333,32 @@ fn handle_upstream_short_circuit(
         ));
     }
     if status == StatusCode::UNAUTHORIZED && server.auth_type() != McpAuthType::None {
-        let response = if is_notification {
-            accepted_response()
+        let (telemetry_reason, response) = if req_info.is_notification() {
+            (
+                "Upstream MCP server rejected configured credentials (HTTP 401)",
+                accepted_response(),
+            )
         } else {
             upstream_credential_error_response(
-                server,
-                CredentialErrorReason::UpstreamRejected,
+                &UpstreamCredentialContext {
+                    server,
+                    request_id: req_info.id.as_ref().unwrap_or(&Value::Null),
+                    method: &req_info.method,
+                    supports_url_elicitation: req_info.supports_url_elicitation,
+                    auth_elicitation_attempted: req_info.auth_elicitation_attempted,
+                    reason: CredentialErrorReason::UpstreamRejected,
+                },
                 correlation,
             )
         };
         return Some((
             StatusCode::UNAUTHORIZED.as_u16(),
             McpObservationLevel::Error,
-            Some("Upstream MCP server rejected configured credentials (HTTP 401)".to_owned()),
+            Some(telemetry_reason.to_owned()),
             response,
         ));
     }
-    if is_notification && status == StatusCode::ACCEPTED {
+    if req_info.is_notification() && status == StatusCode::ACCEPTED {
         return Some((
             StatusCode::ACCEPTED.as_u16(),
             McpObservationLevel::Default,

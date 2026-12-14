@@ -17,6 +17,10 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
+
+pub(crate) const AUTH_ELICITATION_KEY: &str = "langfuse_upstream_auth";
+pub(crate) const AUTH_ELICITATION_STATE: &str = "v1:langfuse_upstream_auth_prompted";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
@@ -71,12 +75,18 @@ struct McpParamsHead {
     uri: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
+    #[serde(rename = "inputResponses")]
+    input_responses: Option<Value>,
+    #[serde(rename = "requestState")]
+    request_state: Option<Value>,
 }
 
 pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
+    pub(crate) supports_url_elicitation: bool,
+    pub(crate) auth_elicitation_attempted: bool,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -236,11 +246,18 @@ pub(crate) fn parse_mcp_request(
     )?;
 
     let trace_headers = effective_trace_headers(headers, params_meta);
+    let supports_url_elicitation = client_supports_url_elicitation(params_meta);
+    let has_gateway_request_state =
+        params_head.request_state.as_ref().and_then(Value::as_str) == Some(AUTH_ELICITATION_STATE);
+    let auth_elicitation_attempted = has_gateway_request_state
+        || has_auth_elicitation_response(params_head.input_responses.as_ref());
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
         method,
         target_name,
+        supports_url_elicitation,
+        auth_elicitation_attempted,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
@@ -363,7 +380,52 @@ pub(crate) fn check_request_capabilities(
         };
     }
 
-    CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
+    let raw_body = request.raw_body.take().unwrap_or_default();
+    let forward_body = if request.auth_elicitation_attempted {
+        strip_gateway_elicitation_continuation(&raw_body).unwrap_or(raw_body)
+    } else {
+        raw_body
+    };
+    CapabilityDecision::Forward(forward_body)
+}
+
+fn strip_gateway_elicitation_continuation(raw_body: &[u8]) -> Option<Bytes> {
+    let mut envelope: Value = serde_json::from_slice(raw_body).ok()?;
+    let params = envelope.get_mut("params")?.as_object_mut()?;
+    let mut modified = false;
+    if params.get("requestState").and_then(Value::as_str) == Some(AUTH_ELICITATION_STATE) {
+        params.remove("requestState");
+        modified = true;
+    }
+    if let Some(responses) = params
+        .get_mut("inputResponses")
+        .and_then(Value::as_object_mut)
+        && responses.remove(AUTH_ELICITATION_KEY).is_some()
+    {
+        modified = true;
+        if responses.is_empty() {
+            params.remove("inputResponses");
+        }
+    }
+    modified
+        .then(|| serde_json::to_vec(&envelope).ok().map(Bytes::from))
+        .flatten()
+}
+
+fn client_supports_url_elicitation(params_meta: Option<&Map<String, Value>>) -> bool {
+    params_meta
+        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
+        .and_then(Value::as_object)
+        .and_then(|caps| caps.get("elicitation"))
+        .and_then(Value::as_object)
+        .and_then(|elicit| elicit.get("url"))
+        .is_some_and(Value::is_object)
+}
+
+fn has_auth_elicitation_response(input_responses: Option<&Value>) -> bool {
+    input_responses
+        .and_then(Value::as_object)
+        .is_some_and(|responses| responses.contains_key(AUTH_ELICITATION_KEY))
 }
 
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {

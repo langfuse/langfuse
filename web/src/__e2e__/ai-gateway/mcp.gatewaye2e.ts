@@ -486,35 +486,63 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(sharedPrompts).toContain(adminPromptName);
           expect(sharedPrompts).not.toContain(memberPromptName);
 
-          // 2. Per-user mode without a saved credential returns HTTP 401 with
-          //    WWW-Authenticate: Bearer and setupUrl — without calling upstream.
+          // 2. Per-user mode without a saved credential answers per MCP 2026-07-28 at HTTP 200
+          //    (no WWW-Authenticate): non-cached DiscoverResult on server/discover, JSON-RPC -32603
+          //    on tools/list, and CallToolResult(isError=true) on tools/call — without calling upstream.
+          const missingDiscoverRes = await postMcp(
+            userServerName,
+            memberGatewayKey.secretKey,
+            1029,
+            "server/discover",
+          );
+          expect(missingDiscoverRes.status).toBe(200);
+          expect(missingDiscoverRes.headers.get("www-authenticate")).toBeNull();
+          const missingDiscoverBody = (await missingDiscoverRes.json()) as {
+            result?: {
+              supportedVersions?: string[];
+              ttlMs?: number;
+              cacheScope?: string;
+              instructions?: string;
+            };
+          };
+          expect(missingDiscoverBody.result?.supportedVersions).toContain(
+            "2026-07-28",
+          );
+          expect(missingDiscoverBody.result?.ttlMs).toBe(0);
+          expect(missingDiscoverBody.result?.cacheScope).toBe("private");
+          expect(missingDiscoverBody.result?.instructions).toContain(
+            `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
+          );
+
           const missingRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
             103,
             "tools/list",
           );
-          expect(missingRes.status).toBe(401);
-          expect(missingRes.headers.get("www-authenticate")).toBe(
-            'Bearer realm="langfuse-ai-gateway"',
-          );
+          expect(missingRes.status).toBe(200);
+          expect(missingRes.headers.get("www-authenticate")).toBeNull();
           const missingBody = (await missingRes.json()) as {
             error?: {
-              code?: string;
+              code?: number;
               message?: string;
-              authScope?: string;
-              setupUrl?: string;
+              data?: {
+                code?: string;
+                authScope?: string;
+                setupUrl?: string;
+              };
             };
           };
-          expect(missingBody.error?.code).toBe(
+          expect(missingBody.error?.code).toBe(-32603);
+          expect(missingBody.error?.data?.code).toBe(
             "mcp_upstream_credential_required",
           );
-          expect(missingBody.error?.authScope).toBe("user");
-          expect(missingBody.error?.setupUrl).toContain(
+          expect(missingBody.error?.data?.authScope).toBe("user");
+          expect(missingBody.error?.data?.setupUrl).toContain(
             `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
           );
           expect(missingBody.error?.message).toContain(
-            missingBody.error?.setupUrl ?? "",
+            missingBody.error?.data?.setupUrl ?? "",
           );
 
           // 3. Each user saves their own project Basic credential; gateway isolates their upstream views.
@@ -542,14 +570,28 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             105,
             "tools/call",
           );
-          expect(memberStillMissingRes.status).toBe(401);
+          expect(memberStillMissingRes.status).toBe(200);
+          expect(
+            memberStillMissingRes.headers.get("www-authenticate"),
+          ).toBeNull();
           const memberStillMissingBody =
             (await memberStillMissingRes.json()) as {
-              error?: { code?: string };
+              result?: {
+                isError?: boolean;
+                content?: Array<{ text?: string }>;
+                _meta?: {
+                  "langfuse.gateway.auth"?: {
+                    code?: string;
+                    setupUrl?: string;
+                  };
+                };
+              };
             };
-          expect(memberStillMissingBody.error?.code).toBe(
-            "mcp_upstream_credential_required",
-          );
+          expect(memberStillMissingBody.result?.isError).toBe(true);
+          expect(
+            memberStillMissingBody.result?._meta?.["langfuse.gateway.auth"]
+              ?.code,
+          ).toBe("mcp_upstream_credential_required");
 
           // Member saves Project B's key and sees only Project B's prompt.
           await memberCaller.aiGateway.mcp.setUserCredential({
@@ -603,8 +645,8 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           );
 
           // 5. Revoking a previously valid upstream credential triggers real /api/public/mcp 401
-          //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 401
-          //    with Bearer challenge + setupUrl.
+          //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 200
+          //    CallToolResult(isError=true) with setupUrl.
           await projectKeyCaller.projectApiKeys.delete({
             projectId: projectB.id,
             id: projectBKey.id,
@@ -615,28 +657,36 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             107,
             "tools/call",
           );
-          expect(rejectedRes.status).toBe(401);
-          expect(rejectedRes.headers.get("www-authenticate")).toBe(
-            'Bearer realm="langfuse-ai-gateway"',
-          );
+          expect(rejectedRes.status).toBe(200);
+          expect(rejectedRes.headers.get("www-authenticate")).toBeNull();
           const rejectedBody = (await rejectedRes.json()) as {
-            error?: {
-              code?: string;
-              message?: string;
-              setupUrl?: string;
+            result?: {
+              isError?: boolean;
+              content?: Array<{ text?: string }>;
+              _meta?: {
+                "langfuse.gateway.auth"?: {
+                  code?: string;
+                  setupUrl?: string;
+                };
+              };
             };
           };
-          expect(rejectedBody.error?.code).toBe(
-            "mcp_upstream_credential_invalid",
-          );
-          expect(rejectedBody.error?.setupUrl).toContain(
+          expect(rejectedBody.result?.isError).toBe(true);
+          expect(
+            rejectedBody.result?._meta?.["langfuse.gateway.auth"]?.code,
+          ).toBe("mcp_upstream_credential_invalid");
+          expect(
+            rejectedBody.result?._meta?.["langfuse.gateway.auth"]?.setupUrl,
+          ).toContain(
             `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
           );
-          expect(rejectedBody.error?.message).toContain(
-            rejectedBody.error?.setupUrl ?? "",
+          expect(rejectedBody.result?.content?.[0]?.text).toContain(
+            rejectedBody.result?._meta?.["langfuse.gateway.auth"]?.setupUrl ??
+              "",
           );
 
-          // 6. Revoking the shared key's upstream project API key returns HTTP 401 pointing admins to Settings tab.
+          // 6. Revoking the shared key's upstream project API key returns HTTP 200 CallToolResult(isError=true)
+          //    pointing admins to Settings tab (no WWW-Authenticate).
           await projectKeyCaller.projectApiKeys.delete({
             projectId: projectA.id,
             id: projectAKey.id,
@@ -647,27 +697,38 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             108,
             "tools/call",
           );
-          expect(rejectedSharedRes.status).toBe(401);
-          expect(rejectedSharedRes.headers.get("www-authenticate")).toBe(
-            'Bearer realm="langfuse-ai-gateway"',
-          );
+          expect(rejectedSharedRes.status).toBe(200);
+          expect(rejectedSharedRes.headers.get("www-authenticate")).toBeNull();
           const rejectedSharedBody = (await rejectedSharedRes.json()) as {
-            error?: {
-              code?: string;
-              message?: string;
-              authScope?: string;
-              setupUrl?: string;
+            result?: {
+              isError?: boolean;
+              content?: Array<{ text?: string }>;
+              _meta?: {
+                "langfuse.gateway.auth"?: {
+                  code?: string;
+                  authScope?: string;
+                  setupUrl?: string;
+                };
+              };
             };
           };
-          expect(rejectedSharedBody.error?.code).toBe(
-            "mcp_upstream_credential_invalid",
-          );
-          expect(rejectedSharedBody.error?.authScope).toBe("shared");
-          expect(rejectedSharedBody.error?.setupUrl).toContain(
+          expect(rejectedSharedBody.result?.isError).toBe(true);
+          expect(
+            rejectedSharedBody.result?._meta?.["langfuse.gateway.auth"]?.code,
+          ).toBe("mcp_upstream_credential_invalid");
+          expect(
+            rejectedSharedBody.result?._meta?.["langfuse.gateway.auth"]
+              ?.authScope,
+          ).toBe("shared");
+          expect(
+            rejectedSharedBody.result?._meta?.["langfuse.gateway.auth"]
+              ?.setupUrl,
+          ).toContain(
             `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${sharedServer.id}?tab=settings`,
           );
-          expect(rejectedSharedBody.error?.message).toContain(
-            rejectedSharedBody.error?.setupUrl ?? "",
+          expect(rejectedSharedBody.result?.content?.[0]?.text).toContain(
+            rejectedSharedBody.result?._meta?.["langfuse.gateway.auth"]
+              ?.setupUrl ?? "",
           );
         });
       } finally {

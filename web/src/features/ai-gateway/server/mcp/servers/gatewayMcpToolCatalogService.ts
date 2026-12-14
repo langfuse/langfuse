@@ -358,9 +358,12 @@ export class GatewayMcpToolCatalogService {
       });
 
       if (!response.ok) {
-        if (response.status === 401 && authHeader) {
+        if (
+          (response.status === 401 || response.status === 403) &&
+          authHeader
+        ) {
           throw new McpToolDiscoveryError(
-            "Upstream MCP server rejected the configured API key (HTTP 401)",
+            `Upstream MCP server rejected the configured API key (HTTP ${response.status})`,
             { isAuthError: true },
           );
         }
