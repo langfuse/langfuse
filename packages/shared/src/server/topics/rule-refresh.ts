@@ -31,6 +31,9 @@ export type TopicRuleRefreshStatus = {
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
 
+// Refits finish in minutes; a run open this long lost its job, and would otherwise block refreshes until the nightly refit.
+const STALE_OPEN_RUN_MS = 2 * 60 * 60_000;
+
 export async function clearTopicRuleRefreshCooldown(
   projectId: string,
   ruleId: string,
@@ -50,6 +53,7 @@ export async function getTopicRuleRefreshStatuses(
         projectId,
         ruleId: { in: ruleIds },
         status: { in: ["pending", "running"] },
+        createdAt: { gte: new Date(Date.now() - STALE_OPEN_RUN_MS) },
       },
       distinct: ["ruleId"],
       select: { ruleId: true },
@@ -110,6 +114,19 @@ export async function startTopicRuleRefresh({
     throw new LangfuseConflictError(
       "This map is being updated to new facet versions.",
     );
+  await prisma.topicClusteringRun.updateMany({
+    where: {
+      projectId,
+      ruleId,
+      status: { in: ["pending", "running"] },
+      createdAt: { lt: new Date(now.getTime() - STALE_OPEN_RUN_MS) },
+    },
+    data: {
+      status: "failed",
+      error: "Interrupted; replaced by a manual refresh.",
+      finishedAt: now,
+    },
+  });
   const openRuns = await prisma.topicClusteringRun.count({
     where: { projectId, ruleId, status: { in: ["pending", "running"] } },
   });
