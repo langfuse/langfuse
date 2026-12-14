@@ -54,6 +54,7 @@ import { type IntervalValue } from "./extensions/dates";
 export { typedValue } from "./extensions/values";
 export { utcDateTime } from "./extensions/values";
 export { literal } from "./extensions/values";
+export { literalInt } from "./extensions/values";
 export { aliasRef } from "./extensions/values";
 export { toBool } from "./extensions/values";
 export { toStringValue } from "./extensions/values";

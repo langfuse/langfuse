@@ -112,6 +112,9 @@ service:
             expiresAt:
               type: optional<nullable<datetime>>
               docs: Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
+            role:
+              type: optional<nullable<string>>
+              docs: Optional permission set for the API key, one of OWNER, ADMIN, MEMBER, VIEWER, APPLICATION, SCORES_INGEST, or AI_GATEWAY_INFERENCE. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default organization API key permissions (LEGACY_ORGANIZATION_API_KEY).
       response: ApiKeyResponse
       errors:
         - commons.Error
@@ -220,6 +223,9 @@ types:
         docs: Deprecated alias for name. Contains the same value as name.
       publicKey: string
       displaySecretKey: string
+      role:
+        type: optional<nullable<string>>
+        docs: Permission set assigned to the API key, such as ADMIN or LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly one permission set.
 
   ApiKeyResponse:
     docs: Response for API key creation
@@ -241,3 +247,6 @@ types:
           status: deprecated
           message: Use name instead.
         docs: Deprecated alias for name. Contains the same value as name.
+      role:
+        type: optional<string>
+        docs: Permission set assigned to the API key. LEGACY_ORGANIZATION_API_KEY if no role was requested.

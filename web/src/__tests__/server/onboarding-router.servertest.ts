@@ -1,5 +1,4 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import type { Session } from "next-auth";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
@@ -14,27 +13,11 @@ const makeSession = ({
   userId,
   email,
   name = "Test User",
-  canCreateOrganizations = true,
-  organizations = [],
 }: {
   userId: string;
   email: string;
   name?: string;
-  canCreateOrganizations?: boolean;
-  organizations?: NonNullable<Session["user"]>["organizations"];
-}) =>
-  ({
-    expires: "1",
-    user: {
-      id: userId,
-      email,
-      name,
-      canCreateOrganizations,
-      organizations,
-      featureFlags: testFeatureFlags(),
-    },
-    environment: {} as Session["environment"],
-  }) as Session;
+}) => createSession({ user: { id: userId, email, name } });
 
 describe("onboarding router", () => {
   const createdUserIds: string[] = [];
