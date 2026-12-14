@@ -22,7 +22,10 @@ import {
   getEnabledTools,
   MCP_TOOLS,
 } from "@/src/features/mcp/server/tools";
-import { type ServerContext } from "@/src/features/mcp/types";
+import {
+  type AuthorizedServerContext,
+  type ServerContext,
+} from "@/src/features/mcp/types";
 import { handleGetReport } from "@/src/features/mcp/server/reports/tools/getReport";
 import { handleGetReportDocument } from "@/src/features/mcp/server/reports/tools/getReportDocument";
 import { handlePatchReportDraft } from "@/src/features/mcp/server/reports/tools/patchReportDraft";
@@ -373,7 +376,7 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
     createdBy: UserId(user.id),
     isInAppAgentKey: true,
   });
-  const context: ServerContext = {
+  const context: AuthorizedServerContext = {
     projectId,
     orgId,
     apiKeyId: key.id,
@@ -565,7 +568,7 @@ it("classifies deeply nested document properties as invalid input", async () => 
   expect(getHTTPStatusCodeFromError(result)).toBe(400);
 });
 
-it("rejects stale approvals and conflicting edits and preserves pinned publications", async () => {
+it("rejects conflicting edits and preserves pinned revisions", async () => {
   const { caller, projectId, save } = await prepare();
   const { reportId } = await save({
     projectId,
@@ -582,14 +585,7 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
   expect(results.find(({ status }) => status === "rejected")).toMatchObject({
     reason: { code: "CONFLICT" },
   });
-  await expect(caller.publish({ ...ref, ...approval })).rejects.toMatchObject({
-    code: "CONFLICT",
-  });
   const approved = await caller.validate(ref);
-  const publication = await caller.publish({ ...ref, ...approved });
-  await expect(caller.publish({ ...ref, ...approved })).resolves.toEqual(
-    publication,
-  );
   expect((await caller.history(ref)).map(({ number }) => number)).toEqual([
     approved.revision,
     approval.revision,
@@ -613,9 +609,6 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
     number: approval.revision,
     document: { title: "Report" },
   });
-  await expect(caller.publish({ ...ref, ...approved })).rejects.toMatchObject({
-    code: "CONFLICT",
-  });
   await expect(
     caller.view({ ...ref, revision: approved.revision }),
   ).resolves.toMatchObject({
@@ -623,9 +616,9 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
   });
 });
 
-it("opens an empty Inbox without exposing hidden documents or allowing publication", async () => {
+it("opens an empty Inbox without exposing hidden documents and fails validation", async () => {
   const { caller, projectId, save } = await prepare();
-  const { reportId, revision } = await save({
+  const { reportId } = await save({
     projectId,
     title: "Inbox",
     draft: { layout: { kind: "inbox", documents: [] }, documents: [document] },
@@ -636,9 +629,6 @@ it("opens an empty Inbox without exposing hidden documents or allowing publicati
     caller.view({ ...ref, documentId: "main" }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(caller.validate(ref)).rejects.toMatchObject({
-    code: "BAD_REQUEST",
-  });
-  await expect(caller.publish({ ...ref, revision })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
 });
@@ -690,7 +680,11 @@ it("requires an MCP tool grant to edit a report", () => {
     rateLimitOverrides: [],
     accessAuditLogEnabled: false,
     auth: {
-      principal: { kind: "user", userId: "user", organizations: [] },
+      principal: {
+        kind: "user",
+        user: { id: "user", name: null, email: null },
+        organizations: [],
+      },
       policies: [],
     },
     inAppAgent: {
