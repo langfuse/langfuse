@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useEventsTraceData } from "@/src/features/events/hooks/useEventsTraceData";
@@ -55,6 +56,7 @@ export function useTraceDetailData({
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
+      meta: { silentHttpCodes: [404] },
     },
   );
 
@@ -71,16 +73,23 @@ export function useTraceDetailData({
       useEventsTraceSource,
   });
 
+  const { refetch: refetchTraces } = tracesQuery;
+  const refetchLegacyTrace = useCallback(() => {
+    refetchTraces();
+  }, [refetchTraces]);
+
   if (isTraceSourceLoading) {
     return {
       data: undefined,
       isLoading: true,
+      isRefetching: false,
       error: null,
       isError: false,
       isNotFound: false,
       isUnauthorized: false,
       truncatedAtObservations: undefined,
       isPlaceholderData: false,
+      refetch: () => {},
     };
   }
 
@@ -95,23 +104,28 @@ export function useTraceDetailData({
     return {
       data: eventsData.data,
       isLoading: eventsData.isLoading,
+      isRefetching: eventsData.isRefetching,
       error: eventsData.error,
       isError: !!eventsData.error,
-      // The events path surfaces "missing" as no-data after loading rather than
-      // a NOT_FOUND error code. Any error (UNAUTHORIZED, a 500, a network blip)
-      // also lands as no-data, so "not found" must mean no-data AND no-error —
-      // else a transient failure is mislabeled as a deleted/missing trace.
+      // The events path can surface a missing trace either as NOT_FOUND from
+      // trace access middleware or as no observations after loading with no
+      // error. Other errors (UNAUTHORIZED, 5xx, network failures) must not be
+      // mislabeled as a missing trace.
       isNotFound:
-        !eventsData.isLoading && !eventsData.data && !eventsData.error,
+        !eventsData.isLoading &&
+        !eventsData.data &&
+        (eventsErrorCode === "NOT_FOUND" || !eventsData.error),
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
       isPlaceholderData: eventsData.isPlaceholderData,
+      refetch: eventsData.refetch,
     };
   }
 
   return {
     data: tracesQuery.data,
     isLoading: tracesQuery.isLoading,
+    isRefetching: tracesQuery.isRefetching,
     error: tracesQuery.error,
     isError: tracesQuery.isError,
     isNotFound: tracesQuery.error?.data?.code === "NOT_FOUND",
@@ -119,5 +133,6 @@ export function useTraceDetailData({
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
     isPlaceholderData: tracesQuery.isPlaceholderData,
+    refetch: refetchLegacyTrace,
   };
 }

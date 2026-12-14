@@ -96,6 +96,21 @@ describe("useTraceDetailData (beta / events path)", () => {
     expect(r.isError).toBe(true);
   });
 
+  it("surfaces a NOT_FOUND error on the events path as isNotFound", () => {
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isRefetching: false,
+      error: { data: { code: "NOT_FOUND" } },
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    const r = render();
+    expect(r.isNotFound).toBe(true);
+    expect(r.isUnauthorized).toBe(false);
+  });
+
   it("treats no-data-after-loading (no error) as a genuine not-found", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
@@ -162,6 +177,7 @@ describe("useTraceDetailData endpoint routing", () => {
 
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
+      meta: { silentHttpCodes: [404] },
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),
@@ -189,6 +205,7 @@ describe("useTraceDetailData endpoint routing", () => {
 
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
+      meta: { silentHttpCodes: [404] },
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),

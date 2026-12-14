@@ -64,15 +64,20 @@ const events = (
     maxObservationsPerTrace,
   },
   isLoading: false,
+  isError: false,
+  isRefetching: false,
   error: null,
   isPlaceholderData,
+  refetch: vi.fn(),
 });
 
 const scores = (isPlaceholderData: boolean) => ({
   data: [],
   isLoading: false,
+  isError: false,
   error: null,
   isPlaceholderData,
+  refetch: vi.fn(),
 });
 
 const batchIOEnabled = () =>
@@ -116,5 +121,57 @@ describe("useEventsTraceData across a trace switch", () => {
     expect(result.current.isPlaceholderData).toBe(false);
     expect(result.current.data?.id).toBe("new");
     expect(result.current.data?.observations[0]?.id).toBe("new-root");
+  });
+
+  it("silences 404 on trace lookup, fails scores silently, and exits loading on trace error", () => {
+    const refetchEvents = vi.fn();
+    const refetchScores = vi.fn();
+    mockByTraceId.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      isRefetching: false,
+      error: { data: { code: "NOT_FOUND", httpStatus: 404 } },
+      isPlaceholderData: false,
+      refetch: refetchEvents,
+    });
+    mockScoresForTrace.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+      isPlaceholderData: false,
+      refetch: refetchScores,
+    });
+
+    const { result, rerender } = renderHook(() =>
+      useEventsTraceData({ projectId: "p", traceId: "missing" }),
+    );
+
+    expect(mockByTraceId.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentHttpCodes: [404] },
+    });
+    expect(mockScoresForTrace.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentAllErrors: true },
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toEqual({
+      data: { code: "NOT_FOUND", httpStatus: 404 },
+    });
+
+    // When the trace loads but scores fail, the trace still renders with no trace-level error.
+    mockByTraceId.mockReturnValue(events("root-1", false));
+    mockScoresForTrace.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: { data: { code: "NOT_FOUND", httpStatus: 404 } },
+      isPlaceholderData: false,
+      refetch: refetchScores,
+    });
+    rerender();
+
+    expect(result.current.data?.id).toBe("missing");
+    expect(result.current.error).toBeNull();
   });
 });

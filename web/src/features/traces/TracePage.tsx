@@ -50,17 +50,35 @@ export function TracePage({
   if (trace.isUnauthorized)
     return <ErrorPage message="You do not have access to this trace." />;
 
-  if (trace.isNotFound)
+  if (trace.isNotFound) {
+    const notFoundButtons = [
+      {
+        label: "Retry",
+        variant: hasProjectAccess
+          ? ("primary" as const)
+          : ("secondary" as const),
+        isLoading: trace.isRefetching,
+        onClick: () => trace.refetch(),
+      },
+      ...(hasProjectAccess
+        ? [
+            {
+              label: "Back to traces",
+              variant: "secondary" as const,
+              href: `/project/${routeProjectId}/traces`,
+            },
+          ]
+        : []),
+    ];
+
     return (
       <ErrorPage
         title="Trace not found"
-        message="The trace is either still being processed or has been deleted."
-        additionalButton={{
-          label: "Retry",
-          onClick: () => window.location.reload(),
-        }}
+        message="This trace doesn't exist or is still being processed."
+        additionalButtons={notFoundButtons}
       />
     );
+  }
 
   const isSharedTrace = trace.data?.public ?? false;
   const showPublicIndicators = isSharedTrace && !hasProjectAccess;
