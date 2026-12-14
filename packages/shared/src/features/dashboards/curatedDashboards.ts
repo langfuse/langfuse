@@ -14,15 +14,6 @@ const publishedAt = "2026-12-14T12:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
-const facetSummaryFilters: Source["filters"] = [
-  {
-    column: "unitType",
-    type: "stringOptions",
-    operator: "any of",
-    value: ["topic_facet_summary"],
-  },
-];
-
 const generationFilters: Source["filters"] = [
   {
     column: "type",
@@ -80,7 +71,11 @@ type Section = {
   key?: string;
   title: string;
   content: string;
-  charts: { key: string; definition: EditableWidgetDefinition }[];
+  charts: {
+    key: string;
+    definition: EditableWidgetDefinition;
+    width?: number;
+  }[];
 };
 const widgetsById = new Map<string, EditableWidgetDefinition>();
 const layouts = new Map<string, DashboardDefinition>();
@@ -129,9 +124,11 @@ function publishSections(
           definition.config.display.chartType === "NUMBER",
       );
       const height = isNumber ? 3 : 6;
-      row.forEach(({ key: widgetKey, definition }, column) =>
-        add(widgetKey, definition, column * 6, 6, height),
-      );
+      let x = 0;
+      for (const { key: widgetKey, definition, width = 6 } of row) {
+        add(widgetKey, definition, x, width, height);
+        x += width;
+      }
       y += height;
     }
   }
@@ -403,6 +400,7 @@ const usageBillableUnitsSection: Section = {
   charts: [
     {
       key: "billable-units-total",
+      width: 4,
       definition: chart(
         "Total billable units",
         "Distinct billable units ingested across traces, observations, scores, and topic facet summaries.",
@@ -411,29 +409,12 @@ const usageBillableUnitsSection: Section = {
       ),
     },
     {
-      key: "billable-units-facet-summaries",
-      definition: chart(
-        "Total facet summaries",
-        "Distinct billable topic facet summaries ingested across all environments.",
-        query("count", "count", [], facetSummaryFilters, "billable-units"),
-        "NUMBER",
-      ),
-    },
-    {
       key: "billable-units-by-type",
+      width: 8,
       definition: chart(
         "Billable units by type",
         "Distinct billable units over time, grouped by unit type.",
         query("count", "count", ["unitType"], [], "billable-units"),
-        "BAR_TIME_SERIES",
-      ),
-    },
-    {
-      key: "billable-units-facet-summaries-over-time",
-      definition: chart(
-        "Facet summaries over time",
-        "Distinct billable topic facet summaries ingested over time.",
-        query("count", "count", [], facetSummaryFilters, "billable-units"),
         "BAR_TIME_SERIES",
       ),
     },

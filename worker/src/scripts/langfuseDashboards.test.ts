@@ -82,7 +82,7 @@ describe("langfuse template dashboards", () => {
     }
   });
 
-  it("includes Usage Management billable-units and facet summary cards on v4 only", () => {
+  it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
     const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
       dashboard.name.includes("Usage"),
     )!;
@@ -103,24 +103,39 @@ describe("langfuse template dashboards", () => {
     );
 
     const v4 = resolveCuratedDashboard(usageDashboard, true);
-    const v4Widgets = v4.definition.widgets.map((placement) => {
+    const v4Entries = v4.definition.widgets.map((placement) => {
       if (placement.type !== "widget") throw new Error("Expected widget");
-      return getCuratedWidget(placement.widgetId);
+      return { placement, widget: getCuratedWidget(placement.widgetId) };
     });
-    expect(v4Widgets.every((widget) => widget !== null)).toBe(true);
-    const billableWidgets = v4Widgets.filter(
-      (widget) => widget?.view === "BILLABLE_UNITS",
+    expect(v4Entries.every(({ widget }) => widget !== null)).toBe(true);
+    const billableEntries = v4Entries.filter(
+      ({ widget }) => widget?.view === "BILLABLE_UNITS",
     );
-    expect(billableWidgets).toHaveLength(4);
-    const facetSummaryWidgets = billableWidgets.filter((widget) =>
-      widget?.filters.some(
-        (filter) =>
-          filter.column === "unitType" &&
-          filter.type === "stringOptions" &&
-          filter.value.includes("topic_facet_summary"),
-      ),
-    );
-    expect(facetSummaryWidgets).toHaveLength(2);
+    expect(billableEntries).toHaveLength(2);
+    expect(
+      billableEntries.map(({ placement, widget }) => ({
+        name: widget?.name,
+        x: placement.x,
+        x_size: placement.x_size,
+        y_size: placement.y_size,
+        dimensions: widget?.dimensions,
+      })),
+    ).toEqual([
+      {
+        name: "Total billable units",
+        x: 0,
+        x_size: 4,
+        y_size: 6,
+        dimensions: [],
+      },
+      {
+        name: "Billable units by type",
+        x: 4,
+        x_size: 8,
+        y_size: 6,
+        dimensions: [{ field: "unitType" }],
+      },
+    ]);
     const v4Ids = new Set(
       v4.definition.widgets.map((placement) =>
         placement.type === "widget" ? placement.widgetId : placement.id,
