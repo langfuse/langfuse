@@ -20,9 +20,12 @@ export function useInAppAgentLayoutMode() {
   // once instead of the docked window first.
   const [isMarkerPending, setIsMarkerPending] = useState(false);
   // The history entry that entering full page pushed, which leaving pops:
-  // "pushing" until the router settles it, then "pushed". Null when entering
-  // reused a marker already in the URL.
-  const fullPageEntryRef = useRef<"pushing" | "pushed" | null>(null);
+  // "pushing" until the router settles it ("leaving" when full page was left
+  // before that), then "pushed". Null when entering reused a marker already
+  // in the URL.
+  const fullPageEntryRef = useRef<"pushing" | "leaving" | "pushed" | null>(
+    null,
+  );
   const hasFullPageMarker =
     router.query[FULL_PAGE_QUERY_PARAM] === FULL_PAGE_QUERY_VALUE;
   const hasFullPageEntry = isFullPageRequested && hasFullPageMarker;
@@ -32,6 +35,12 @@ export function useInAppAgentLayoutMode() {
 
   const leaveFullPage = useCallback(() => {
     setIsFullPageRequested(false);
+
+    // The entry cannot be popped before the router has settled it.
+    if (fullPageEntryRef.current === "pushing") {
+      fullPageEntryRef.current = "leaving";
+      return;
+    }
 
     if (!hasFullPageEntry) {
       return;
@@ -66,6 +75,12 @@ export function useInAppAgentLayoutMode() {
 
       setIsFullPageRequested(true);
 
+      // Asked for again before the entry of the first request was popped.
+      if (fullPageEntryRef.current === "leaving") {
+        fullPageEntryRef.current = "pushing";
+        return;
+      }
+
       // A marker already in the URL (left by a reload) has no entry of its
       // own to pop.
       if (hasFullPageMarker) {
@@ -89,7 +104,10 @@ export function useInAppAgentLayoutMode() {
         )
         .then(
           () => {
-            if (fullPageEntryRef.current === "pushing") {
+            if (fullPageEntryRef.current === "leaving") {
+              fullPageEntryRef.current = null;
+              router.back();
+            } else if (fullPageEntryRef.current === "pushing") {
               fullPageEntryRef.current = "pushed";
             }
             setIsMarkerPending(false);
