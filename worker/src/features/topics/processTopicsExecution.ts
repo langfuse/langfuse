@@ -33,6 +33,7 @@ import {
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
@@ -48,7 +49,6 @@ import {
   primaryTopicLabel,
   reportedTopicSummaryState,
   sameTopicGeometry,
-  topicFacetLabels,
   topicFacetLabelValues,
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
@@ -415,7 +415,7 @@ async function clusterFacet(
   const facetName = definition?.name;
   // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
-    topicFacetLabels.enabled &&
+    facetLabelsEnabled(scope.projectId) &&
     topicFacetLabelValues(facet.outputDefinition).length > 0 &&
     definition?.outputConfig.clustering.mode === "per_label";
   // A map fit in the other clustering mode is not continued: the refit starts from scratch.

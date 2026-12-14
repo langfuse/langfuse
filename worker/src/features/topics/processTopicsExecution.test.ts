@@ -120,11 +120,13 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
+    facetLabelsEnabled,
   } = await importOriginal<typeof import("@langfuse/shared/topics/server")>();
   return {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
+    facetLabelsEnabled,
     topicAnalysisCohort: async () => ({
       traces: { query: "SELECT '' AS id LIMIT 0", params: {} },
       sample: { seed: "seed", limit: 20_000 },

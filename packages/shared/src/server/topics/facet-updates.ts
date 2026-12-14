@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { facetLabelsEnabled } from "./facet-labels";
 import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -164,11 +165,11 @@ export async function listTopicFacetUpdates(
   return rows.flatMap((row) => {
     const version = row.versions[0];
     if (!version) return [];
-    const update = resolveBuiltInTopicFacetUpdate({
-      id: row.id,
-      name: row.name,
-      version: version.version,
-    });
+    const update = resolveBuiltInTopicFacetUpdate(
+      { id: row.id, name: row.name, version: version.version },
+      undefined,
+      facetLabelsEnabled(projectId),
+    );
     return update ? [update] : [];
   });
 }
@@ -198,14 +199,17 @@ export async function createBuiltInTopicFacetVersions(
         orderBy: { version: "desc" },
       });
       if (
-        !resolveBuiltInTopicFacetUpdate({
-          id: facetId,
-          name: facet.name,
-          version: last?.version ?? 0,
-        })
+        !resolveBuiltInTopicFacetUpdate(
+          { id: facetId, name: facet.name, version: last?.version ?? 0 },
+          undefined,
+          facetLabelsEnabled(projectId),
+        )
       )
         throw new InvalidRequestError(`${facet.name} is already up to date.`);
-      const latest = latestReleasedBuiltInTopicFacetVersion(entry);
+      const latest = latestReleasedBuiltInTopicFacetVersion(
+        entry,
+        facetLabelsEnabled(projectId),
+      );
       // Numbered like the catalog, so a version compares across projects.
       const version = latest.version;
       await tx.evaluatorVersion.create({
