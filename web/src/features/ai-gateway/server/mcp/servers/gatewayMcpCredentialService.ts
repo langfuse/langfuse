@@ -2,6 +2,7 @@ import {
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  ServiceUnavailableError,
 } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
@@ -99,7 +100,15 @@ export class GatewayMcpCredentialService {
           "Configured MCP server URL is blocked or unreachable.",
         );
       }
-      throw new InvalidRequestError(
+      if (
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError")
+      ) {
+        throw new ServiceUnavailableError(
+          "Timed out reaching the upstream MCP server to verify this API key. Try again.",
+        );
+      }
+      throw new ServiceUnavailableError(
         "Could not reach the upstream MCP server to verify this API key. Try again.",
       );
     }
@@ -109,6 +118,11 @@ export class GatewayMcpCredentialService {
     if (response.status === 401 || response.status === 403) {
       throw new InvalidRequestError(
         `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
+      );
+    }
+    if (response.status >= 500) {
+      throw new ServiceUnavailableError(
+        `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Try again.`,
       );
     }
     if (!response.ok) {

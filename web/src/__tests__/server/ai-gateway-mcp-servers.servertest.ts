@@ -185,7 +185,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
       });
 
     try {
-      await expect(
+      await expectTrpcError(
         ownerCaller.aiGateway.mcp.create({
           orgId,
           name: "shared-bad-key",
@@ -195,7 +195,27 @@ describe("AI Gateway MCP servers tRPC router", () => {
           authHeaderPrefix: "Bearer",
           authHeaderValue: "sk-wrong-shared-key",
         }),
-      ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+        400,
+        /rejected this API key \(HTTP 401\)/i,
+      );
+
+      // Upstream 5xx during verification maps to 503 Service Unavailable with a user-safe message.
+      fetchSpy.mockResolvedValueOnce(
+        new Response("service unavailable", { status: 503 }),
+      );
+      await expectTrpcError(
+        ownerCaller.aiGateway.mcp.create({
+          orgId,
+          name: "shared-upstream-503",
+          url: "https://1.1.1.1/mcp",
+          authType: "API_KEY_SHARED",
+          authHeaderName: "Authorization",
+          authHeaderPrefix: "Bearer",
+          authHeaderValue: sharedSecret,
+        }),
+        503,
+        /returned HTTP 503/i,
+      );
 
       const sharedServer = await ownerCaller.aiGateway.mcp.create({
         orgId,
@@ -235,13 +255,15 @@ describe("AI Gateway MCP servers tRPC router", () => {
       }
 
       // Changing URL origin on API_KEY_SHARED without supplying a new key is rejected.
-      await expect(
+      await expectTrpcError(
         ownerCaller.aiGateway.mcp.update({
           orgId,
           id: sharedServer.id,
           url: "https://8.8.8.8/mcp",
         }),
-      ).rejects.toThrow(/new API key is required/i);
+        400,
+        /new API key is required/i,
+      );
 
       // Per-user mode: MEMBER can set/delete own credential; VIEWER is forbidden (403).
       const userServer = await ownerCaller.aiGateway.mcp.create({
@@ -264,13 +286,15 @@ describe("AI Gateway MCP servers tRPC router", () => {
       expect(getHTTPStatusCodeFromError(viewerSetErr as TRPCError)).toBe(403);
 
       // Invalid per-user key is rejected on save without storing a credential.
-      await expect(
+      await expectTrpcError(
         memberCaller.aiGateway.mcp.setUserCredential({
           orgId,
           id: userServer.id,
           apiKey: "sk-wrong-member-key",
         }),
-      ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+        400,
+        /rejected this API key \(HTTP 401\)/i,
+      );
 
       await memberCaller.aiGateway.mcp.setUserCredential({
         orgId,
@@ -375,13 +399,15 @@ describe("AI Gateway MCP servers tRPC router", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         );
       });
-      await expect(
+      await expectTrpcError(
         memberCaller.aiGateway.mcp.setUserCredential({
           orgId,
           id: userServer.id,
           apiKey: memberSecret,
         }),
-      ).rejects.toThrow(/changed while verifying your API key/i);
+        409,
+        /changed while verifying your API key/i,
+      );
       const afterConcurrentOriginChange =
         await memberCaller.aiGateway.mcp.getById({
           orgId,
@@ -393,6 +419,17 @@ describe("AI Gateway MCP servers tRPC router", () => {
     }
   });
 });
+
+async function expectTrpcError(
+  promise: Promise<unknown>,
+  expectedStatus: number,
+  expectedMessage: RegExp,
+) {
+  const caught = await promise.catch((error: unknown) => error);
+  expect(caught).toBeInstanceOf(TRPCError);
+  expect(getHTTPStatusCodeFromError(caught as TRPCError)).toBe(expectedStatus);
+  expect((caught as TRPCError).message).toMatch(expectedMessage);
+}
 
 async function createOrganization(name: string) {
   const organization = await prisma.organization.create({

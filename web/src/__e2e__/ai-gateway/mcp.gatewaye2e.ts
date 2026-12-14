@@ -4,6 +4,8 @@ import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { getObservationByIdFromEventsTable } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
+import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import waitForExpect from "wait-for-expect";
 
@@ -567,24 +569,38 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(memberPrompts).toContain(memberPromptName);
           expect(memberPrompts).not.toContain(adminPromptName);
 
-          // 4. Saving an invalid credential is rejected immediately against real /api/public/mcp.
-          await expect(
-            memberCaller.aiGateway.mcp.setUserCredential({
+          // 4. Saving an invalid credential is rejected immediately against real /api/public/mcp with HTTP 400.
+          const badUserSaveErr = await memberCaller.aiGateway.mcp
+            .setUserCredential({
               orgId: ORGANIZATION_ID,
               id: userServer.id,
               apiKey: Buffer.from("pk-lf-invalid:sk-lf-invalid").toString(
                 "base64",
               ),
-            }),
-          ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+            })
+            .catch((error: unknown) => error);
+          expect(badUserSaveErr).toBeInstanceOf(TRPCError);
+          expect(getHTTPStatusCodeFromError(badUserSaveErr as TRPCError)).toBe(
+            400,
+          );
+          expect((badUserSaveErr as TRPCError).message).toMatch(
+            /rejected this API key \(HTTP 401\)/i,
+          );
 
-          await expect(
-            suite.admin.caller.aiGateway.mcp.update({
+          const badSharedSaveErr = await suite.admin.caller.aiGateway.mcp
+            .update({
               orgId: ORGANIZATION_ID,
               id: sharedServer.id,
               authHeaderValue: "sk-lf-invalid-shared-e2e-key",
-            }),
-          ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+            })
+            .catch((error: unknown) => error);
+          expect(badSharedSaveErr).toBeInstanceOf(TRPCError);
+          expect(
+            getHTTPStatusCodeFromError(badSharedSaveErr as TRPCError),
+          ).toBe(400);
+          expect((badSharedSaveErr as TRPCError).message).toMatch(
+            /rejected this API key \(HTTP 401\)/i,
+          );
 
           // 5. Revoking a previously valid upstream credential triggers real /api/public/mcp 401
           //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 401
