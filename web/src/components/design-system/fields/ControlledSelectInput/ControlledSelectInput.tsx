@@ -6,9 +6,9 @@ import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
-import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import type { SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 import type { InputControl } from "../internal/InputControl/InputControl";
-import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
+import { InputDropdown } from "../../internal/InputDropdown/InputDropdown";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { assertUnreachable } from "@/src/utils/types";

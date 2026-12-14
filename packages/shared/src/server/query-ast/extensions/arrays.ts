@@ -4,6 +4,17 @@
 import { type Expression, type SqlBool } from "kysely";
 import { type ChExpression, functionCall } from "./builders";
 
+/**
+ * ClickHouse `array(a, b, …)`: an array of the elements, e.g. of code
+ * constants as `array(literal("a"), literal("b"))`, which renders inline
+ * where a bound JS array would become one `Array(…)` parameter. Literal
+ * elements infer their literal union, so compare against a column through
+ * `array<string>(…)`: `has(array<string>(literal("a")), eb.ref("e.col"))`.
+ */
+export function array<T>(...elements: Expression<T>[]): ChExpression<T[]> {
+  return functionCall("array", elements);
+}
+
 /** ClickHouse `length(array)`. */
 export function arrayLength(
   array: Expression<unknown[]>,

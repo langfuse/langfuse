@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   getCodeEvalVariableMapping,
   LLMAdapter,
-  TopicsTargetObject,
   type FilterState,
 } from "@langfuse/shared";
 import { encrypt } from "@langfuse/shared/encryption";
@@ -518,7 +518,7 @@ describe("evaluator v2 repository", () => {
         data: {
           projectId,
           name: `topics-rule-${randomUUID()}`,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           status: "ACTIVE",
           filter: [],
           sampling: 1,

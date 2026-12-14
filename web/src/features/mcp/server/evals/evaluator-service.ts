@@ -1,6 +1,6 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
+import type { EvalTargetObject } from "@langfuse/shared";
 import { toPublicRuleTarget } from "@/src/features/public-api/server/evaluation/evaluationAdapters";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ServerContext } from "../../types";
@@ -36,7 +36,7 @@ export function toMcpEvaluator<
           target: toPublicRuleTarget({
             id: evaluationRule.id,
             projectId,
-            targetObject: evaluationRule.targetObject as RuleTargetObject,
+            targetObject: evaluationRule.targetObject as EvalTargetObject,
           }),
         },
       }),
