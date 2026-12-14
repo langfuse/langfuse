@@ -460,19 +460,11 @@ export default function ScoresTable({
     ? filterOptionsV4
     : filterOptionsV3;
 
-  const [isRetryingFilterOptions, setIsRetryingFilterOptions] = useState(false);
   const filterOptionsRefetch = filterOptions.refetch;
   const retryFilterOptions = useCallback(
     (column: string) => {
       if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
-      setIsRetryingFilterOptions(true);
-      try {
-        Promise.resolve(filterOptionsRefetch()).finally(() => {
-          setIsRetryingFilterOptions(false);
-        });
-      } catch {
-        setIsRetryingFilterOptions(false);
-      }
+      filterOptionsRefetch();
     },
     [filterOptionsRefetch],
   );
@@ -481,7 +473,9 @@ export default function ScoresTable({
       ? SCORES_FILTER_OPTION_COLUMNS
       : EMPTY_COLUMN_SET;
   const filterOptionRetryingColumns =
-    isRetryingFilterOptions && !filterOptions.data
+    !filterOptions.data &&
+    filterOptions.isFetching &&
+    filterOptions.errorUpdateCount > 0
       ? SCORES_FILTER_OPTION_COLUMNS
       : EMPTY_COLUMN_SET;
 

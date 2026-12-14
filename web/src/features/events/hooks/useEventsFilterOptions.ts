@@ -114,6 +114,7 @@ type LazyFilterOptionResult = {
   data: FilterOptionsData | undefined;
   isFetching: boolean;
   isError: boolean;
+  errorUpdateCount?: number;
   refetch?: () => Promise<unknown>;
 };
 
@@ -314,6 +315,7 @@ export function useEventsFilterOptions({
       };
       const pendingColumns: string[] = [];
       const erroredColumns: string[] = [];
+      const retryingColumns: string[] = [];
       const refetchByColumn = new Map<string, () => Promise<unknown>>();
       results.forEach((r, i) => {
         const column = perColumnPlan[i]?.column;
@@ -329,18 +331,24 @@ export function useEventsFilterOptions({
           return;
         }
         // No data: a terminal error settles this column to empty; an in-flight
-        // fetch is loading. Tracked PER COLUMN so one facet's error (e.g. a
-        // userId approx_top_k timeout) never blocks loading the others.
+        // fetch after a prior error on this query key (`errorUpdateCount > 0`)
+        // is a retry; otherwise it is a normal load. Tracked PER COLUMN so one
+        // facet's error never blocks loading the others.
         if (r.isError) {
           erroredColumns.push(column);
         } else if (r.isFetching) {
-          pendingColumns.push(column);
+          if ((r.errorUpdateCount ?? 0) > 0) {
+            retryingColumns.push(column);
+          } else {
+            pendingColumns.push(column);
+          }
         }
       });
       return {
         data,
         pendingColumns,
         erroredColumns,
+        retryingColumns,
         refetchByColumn,
       };
     },
@@ -459,11 +467,16 @@ export function useEventsFilterOptions({
   // rather than letting consumers skeleton forever.
   const isEagerPending = enabled && eagerQuery.isPending;
   const isEagerFetching = eagerQuery.isFetching;
+  const isEagerError = eagerQuery.isError && !eagerQuery.data;
+  const isEagerRetrying =
+    !eagerQuery.data &&
+    isEagerFetching &&
+    (eagerQuery.errorUpdateCount ?? 0) > 0;
   const bulkColumns = plan.bulk.columns;
   const loadingColumns = useMemo<ReadonlySet<string> | undefined>(() => {
     if (!lazy) return undefined;
     const pending = new Set<string>(lazyResult.pendingColumns);
-    if (isEagerFetching) {
+    if (isEagerFetching && !isEagerRetrying) {
       const data = rawData as Record<string, unknown>;
       // Only the columns actually in the bulk query — the self-excluded ones
       // report through lazyResult.pendingColumns instead.
@@ -472,7 +485,14 @@ export function useEventsFilterOptions({
       }
     }
     return pending;
-  }, [lazy, lazyResult.pendingColumns, isEagerFetching, rawData, bulkColumns]);
+  }, [
+    lazy,
+    lazyResult.pendingColumns,
+    isEagerFetching,
+    isEagerRetrying,
+    rawData,
+    bulkColumns,
+  ]);
 
   // Columns whose fetch terminally errored, per column. Consumers settle these to
   // the empty state (no skeleton, no perpetual loading row — there is no
@@ -485,7 +505,7 @@ export function useEventsFilterOptions({
       ? EAGER_EVENT_FILTER_OPTION_COLUMNS
       : ALL_EVENT_FILTER_OPTION_COLUMNS);
   const lazyErroredColumns = lazyResult.erroredColumns;
-  const isEagerError = eagerQuery.isError && !eagerQuery.data;
+  const lazyRetryingColumns = lazyResult.retryingColumns;
   const erroredColumns = useMemo<ReadonlySet<string>>(() => {
     const errored = new Set<string>(lazyErroredColumns);
     if (isEagerError) {
@@ -494,45 +514,16 @@ export function useEventsFilterOptions({
     return errored;
   }, [lazyErroredColumns, isEagerError, bulkColumnList]);
 
-  // React Query v5 resets a data-less errored query to `status: "pending"` during
-  // `refetch()`, so `isError && isFetching` never holds while retrying. Track
-  // explicit retry intent per column until the refetch promise settles.
-  const [retryingCounts, setRetryingCounts] = useState<
-    ReadonlyMap<string, number>
-  >(() => new Map());
-  const retryingColumns = useMemo<ReadonlySet<string>>(
-    () => new Set(retryingCounts.keys()),
-    [retryingCounts],
-  );
-
-  const startRetry = useCallback(
-    (columnsToMark: readonly string[], refetch: () => Promise<unknown>) => {
-      const clear = () => {
-        setRetryingCounts((prev) => {
-          const next = new Map(prev);
-          for (const col of columnsToMark) {
-            const count = next.get(col) ?? 0;
-            if (count <= 1) next.delete(col);
-            else next.set(col, count - 1);
-          }
-          return next;
-        });
-      };
-      setRetryingCounts((prev) => {
-        const next = new Map(prev);
-        for (const col of columnsToMark) {
-          next.set(col, (next.get(col) ?? 0) + 1);
-        }
-        return next;
-      });
-      try {
-        Promise.resolve(refetch()).finally(clear);
-      } catch {
-        clear();
-      }
-    },
-    [],
-  );
+  // Derived directly from the active query observer's `errorUpdateCount > 0`
+  // so changing filters or time range (a new query key with `errorUpdateCount: 0`)
+  // immediately resets to normal loading even if an old refetch is still in flight.
+  const retryingColumns = useMemo<ReadonlySet<string>>(() => {
+    const retrying = new Set<string>(lazyRetryingColumns);
+    if (isEagerRetrying) {
+      for (const column of bulkColumnList) retrying.add(column);
+    }
+    return retrying;
+  }, [lazyRetryingColumns, isEagerRetrying, bulkColumnList]);
 
   const eagerRefetch = eagerQuery.refetch;
   const lazyRefetchByColumn = lazyResult.refetchByColumn;
@@ -540,14 +531,14 @@ export function useEventsFilterOptions({
     (column: string) => {
       const perColumnRefetch = lazyRefetchByColumn.get(column);
       if (perColumnRefetch) {
-        startRetry([column], perColumnRefetch);
+        perColumnRefetch();
         return;
       }
-      if (bulkColumnList.includes(column) && eagerRefetch) {
-        startRetry(bulkColumnList, eagerRefetch);
+      if (bulkColumnList.includes(column)) {
+        eagerRefetch?.();
       }
     },
-    [lazyRefetchByColumn, bulkColumnList, eagerRefetch, startRetry],
+    [lazyRefetchByColumn, bulkColumnList, eagerRefetch],
   );
 
   // Approximate total observation count ("Total ≈ X"). Read from the eager

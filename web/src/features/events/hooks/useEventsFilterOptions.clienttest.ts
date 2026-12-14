@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   bulkState: {
     isError: false,
     isFetching: false,
+    errorUpdateCount: 0,
     refetch: vi.fn(),
   },
   perColumnInputs: [] as any[],
@@ -24,6 +25,8 @@ const mocks = vi.hoisted(() => ({
     {
       isError?: boolean;
       isFetching?: boolean;
+      errorUpdateCount?: number;
+      noData?: boolean;
       refetch?: ReturnType<typeof vi.fn>;
     }
   >,
@@ -75,6 +78,7 @@ vi.mock("@/src/utils/api", () => ({
             isFetching: mocks.bulkState.isFetching,
             isPlaceholderData: false,
             isError: mocks.bulkState.isError,
+            errorUpdateCount: mocks.bulkState.errorUpdateCount,
             isPending: false,
             refetch: mocks.bulkState.refetch,
           };
@@ -98,11 +102,13 @@ vi.mock("@/src/utils/api", () => ({
         const column = descriptor.input.columns[0];
         const state = mocks.perColumnState[column];
         return {
-          data: state?.isError
-            ? undefined
-            : (mocks.perColumnData[column] ?? {}),
+          data:
+            state?.isError || state?.noData
+              ? undefined
+              : (mocks.perColumnData[column] ?? {}),
           isFetching: state?.isFetching ?? false,
           isError: state?.isError ?? false,
+          errorUpdateCount: state?.errorUpdateCount ?? 0,
           refetch: state?.refetch ?? vi.fn(),
         };
       });
@@ -154,6 +160,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkState = {
       isError: false,
       isFetching: false,
+      errorUpdateCount: 0,
       refetch: vi.fn(),
     };
     mocks.perColumnInputs = [];
@@ -312,31 +319,21 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     });
   });
 
-  it("silences 422 errors while preserving scope meta and tracks in-flight column retries", async () => {
-    let resolveUserIdRetry!: () => void;
-    const userIdRefetch = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveUserIdRetry = resolve;
-        }),
-    );
-    let resolveBulkRetry!: () => void;
-    const bulkRefetch = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveBulkRetry = resolve;
-        }),
-    );
+  it("silences 422 errors while preserving scope meta and derives retry state from errorUpdateCount", () => {
+    const userIdRefetch = vi.fn();
+    const bulkRefetch = vi.fn();
 
     mocks.bulkData = undefined;
     mocks.bulkState = {
       isError: true,
       isFetching: false,
+      errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
     mocks.perColumnState.userId = {
       isError: true,
       isFetching: false,
+      errorUpdateCount: 1,
       refetch: userIdRefetch,
     };
 
@@ -374,39 +371,58 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.retryingColumns.has("userId")).toBe(false);
     expect(result.current.retryingColumns.has("level")).toBe(false);
 
-    // Simulate React Query v5 resetting a data-less errored query to pending on refetch.
+    // Retry same query key: React Query v5 sets status="pending" (isError=false,
+    // isFetching=true) while preserving errorUpdateCount > 0.
+    act(() => result.current.retryColumn("userId"));
+    expect(userIdRefetch).toHaveBeenCalledTimes(1);
+    expect(bulkRefetch).not.toHaveBeenCalled();
+
     mocks.perColumnState.userId = {
       isError: false,
       isFetching: true,
+      errorUpdateCount: 1,
+      noData: true,
       refetch: userIdRefetch,
     };
-    act(() => result.current.retryColumn("userId"));
     rerender({ silence422: true });
-    expect(userIdRefetch).toHaveBeenCalledTimes(1);
-    expect(bulkRefetch).not.toHaveBeenCalled();
     expect(result.current.retryingColumns.has("userId")).toBe(true);
+    expect(result.current.loadingColumns?.has("userId")).toBe(false);
     expect(result.current.retryingColumns.has("level")).toBe(false);
 
-    await act(async () => {
-      resolveUserIdRetry();
-      await Promise.resolve();
-    });
+    // New query key (e.g. filter/time-range change) starts with errorUpdateCount=0:
+    // reports normal loading instead of errored retry.
+    mocks.perColumnState.userId = {
+      isError: false,
+      isFetching: true,
+      errorUpdateCount: 0,
+      noData: true,
+      refetch: userIdRefetch,
+    };
+    rerender({ silence422: true });
     expect(result.current.retryingColumns.has("userId")).toBe(false);
+    expect(result.current.loadingColumns?.has("userId")).toBe(true);
+
+    act(() => result.current.retryColumn("level"));
+    expect(bulkRefetch).toHaveBeenCalledTimes(1);
 
     mocks.bulkState = {
       isError: false,
       isFetching: true,
+      errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
-    act(() => result.current.retryColumn("level"));
     rerender({ silence422: true });
-    expect(bulkRefetch).toHaveBeenCalledTimes(1);
     expect(result.current.retryingColumns.has("level")).toBe(true);
+    expect(result.current.loadingColumns?.has("level")).toBe(false);
 
-    await act(async () => {
-      resolveBulkRetry();
-      await Promise.resolve();
-    });
+    mocks.bulkState = {
+      isError: false,
+      isFetching: true,
+      errorUpdateCount: 0,
+      refetch: bulkRefetch,
+    };
+    rerender({ silence422: true });
     expect(result.current.retryingColumns.has("level")).toBe(false);
+    expect(result.current.loadingColumns?.has("level")).toBe(true);
   });
 });
