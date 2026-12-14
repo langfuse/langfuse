@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useRouter } from "next/router";
-import { reportSearch, withReportSearch } from "../../../../fns/reportSearch";
+import { reportSearch } from "../../../../fns/reportSearch";
+import { withReportSearch } from "../../../../fns/withReportSearch";
 import {
   Table,
   type AsyncTableData,

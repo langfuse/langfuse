@@ -14,7 +14,7 @@ export const ReportDocumentIdSchema = z
 
 export const ReportVersionSchema = z.number().int().min(1).max(2_147_483_647);
 
-export function hasSupportedReportUnicode(value: string) {
+function hasSupportedReportUnicode(value: string) {
   return !/[\0\uD800-\uDFFF]/u.test(value);
 }
 

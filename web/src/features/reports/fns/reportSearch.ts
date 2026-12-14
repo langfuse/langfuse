@@ -3,7 +3,3 @@ export function reportSearch(asPath: string) {
   const searchStart = pathnameAndSearch.indexOf("?");
   return searchStart === -1 ? "" : pathnameAndSearch.slice(searchStart + 1);
 }
-
-export function withReportSearch(pathname: string, search: string) {
-  return search ? `${pathname}?${search}` : pathname;
-}

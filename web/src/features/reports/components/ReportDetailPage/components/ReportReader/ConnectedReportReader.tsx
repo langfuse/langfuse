@@ -4,7 +4,8 @@ import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { useReportReader } from "./hooks/useReportReader";
 import { ReportReader } from "./ReportReader";
-import { reportSearch, withReportSearch } from "../../../../fns/reportSearch";
+import { reportSearch } from "../../../../fns/reportSearch";
+import { withReportSearch } from "../../../../fns/withReportSearch";
 
 export function ConnectedReportReader({
   projectId,

@@ -78,14 +78,6 @@ const read = project.use(({ ctx, input, next }) => {
   });
   return next();
 });
-const write = project.use(({ ctx, input, next }) => {
-  throwIfNoProjectAccess({
-    session: ctx.session,
-    projectId: input.projectId,
-    scope: "reports:CUD",
-  });
-  return next();
-});
 
 const blockInput = viewInput.extend({
   blockId: ReportDocumentIdSchema,

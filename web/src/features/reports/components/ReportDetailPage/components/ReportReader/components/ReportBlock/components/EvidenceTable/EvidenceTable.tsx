@@ -23,28 +23,28 @@ export function EvidenceTable({ state }: { state: TableState }) {
   }
 }
 
+function createEvidenceColumn(label: string, index: number) {
+  return {
+    id: `column-${index}`,
+    header: label,
+    accessorFn: (row: TableData["rows"][number]) => row.cells[index],
+    cell: (context: { row: { original: TableData["rows"][number] } }) => {
+      const value = context.row.original.cells[index];
+      return (
+        <span className="block min-w-0 truncate" title={String(value ?? "")}>
+          {value}
+        </span>
+      );
+    },
+    enableResizing: false,
+    enableSorting: true,
+  };
+}
+
 function EvidenceTableContent({ columns, rows }: TableData) {
   const [orderBy, setOrderBy] = useState<OrderByState>(null);
   const tableColumns = useMemo(
-    () =>
-      columns.map((label, index) => ({
-        id: `column-${index}`,
-        header: label,
-        accessorFn: (row: (typeof rows)[number]) => row.cells[index],
-        cell: ({ row }: { row: { original: (typeof rows)[number] } }) => {
-          const value = row.original.cells[index];
-          return (
-            <span
-              className="block min-w-0 truncate"
-              title={String(value ?? "")}
-            >
-              {value}
-            </span>
-          );
-        },
-        enableResizing: false,
-        enableSorting: true,
-      })),
+    () => columns.map(createEvidenceColumn),
     [columns],
   );
   const sortedRows = useMemo(() => {
