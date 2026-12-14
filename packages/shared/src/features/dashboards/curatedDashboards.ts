@@ -10,7 +10,6 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const LANGFUSE_USAGE_DASHBOARD_ID = "cmawln8k700xqad07000k1q8b";
 const publishedAt = "2026-12-14T12:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
@@ -486,18 +485,15 @@ for (const dashboard of catalog.dashboards) {
     });
   }
   publishSections(dashboard.id, dashboard.id, sections);
-  layouts.set(`${dashboard.id}:v4`, layouts.get(`${dashboard.id}:v3`)!);
-  if (dashboard.id === LANGFUSE_USAGE_DASHBOARD_ID) {
+  if (dashboard.name.includes("Usage")) {
     publishSections(
       dashboard.id,
       dashboard.id,
       [usageBillableUnitsSection, ...sections],
-      `${dashboard.id}:v3:billable`,
+      `${dashboard.id}:v4`,
     );
-    layouts.set(
-      `${dashboard.id}:v4:billable`,
-      layouts.get(`${dashboard.id}:v3:billable`)!,
-    );
+  } else {
+    layouts.set(`${dashboard.id}:v4`, layouts.get(`${dashboard.id}:v3`)!);
   }
 }
 
@@ -513,13 +509,9 @@ export const curatedDashboardWidgets = [...widgetsById.entries()].map(
 /** Only managed dashboards receive the new layout; project copies retain their saved placements. */
 export function selectCuratedDashboard<
   T extends { id: string; owner: string; definition: DashboardDefinition },
->(dashboard: T, isV4 = false, includeBillableUnits = false): T {
+>(dashboard: T, isV4 = false): T {
   if (dashboard.owner !== "LANGFUSE") return dashboard;
-  const version = isV4 ? "v4" : "v3";
-  const definition =
-    (includeBillableUnits
-      ? layouts.get(`${dashboard.id}:${version}:billable`)
-      : undefined) ?? layouts.get(`${dashboard.id}:${version}`);
+  const definition = layouts.get(`${dashboard.id}:${isV4 ? "v4" : "v3"}`);
   return definition
     ? { ...dashboard, definition: structuredClone(definition) }
     : dashboard;
