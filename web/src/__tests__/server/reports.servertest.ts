@@ -1,3 +1,4 @@
+import { InvalidRequestError, LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
@@ -122,7 +123,7 @@ it("validates required enums and numeric bounds across all report documents", as
       },
     ]),
   ).rejects.toMatchObject({
-    code: "BAD_REQUEST",
+    httpCode: 400,
     message: expect.stringMatching(
       /main\.typo.*main\.status.*main\.priority.*hidden\.status.*hidden\.priority/,
     ),
@@ -325,7 +326,7 @@ it("rejects immutable title edits and base revisions on new reports", async () =
   const { caller, projectId, save } = await prepare();
   await expect(
     save({ projectId, title: "Report", baseRevision: 1, draft }),
-  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  ).rejects.toThrow(InvalidRequestError);
 
   const { reportId, revision } = await save({
     projectId,
@@ -340,7 +341,7 @@ it("rejects immutable title edits and base revisions on new reports", async () =
       baseRevision: revision,
       draft,
     }),
-  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  ).rejects.toThrow(InvalidRequestError);
   await expect(caller.view({ projectId, reportId })).resolves.toMatchObject({
     title: "Report",
     number: revision,
@@ -532,7 +533,9 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
       { ...documentRef, blockId: firstBlock.id, startLine: 1 },
       context,
     ),
-  ).rejects.toThrow("Choose a block ID, a line range, or block boundaries.");
+  ).rejects.toThrow(
+    "Choose properties, a block ID, a line range, or block boundaries.",
+  );
   await expect(handlePatchReportDraft(secondPatch, context)).rejects.toThrow(
     "The report has changed.",
   );
@@ -558,14 +561,13 @@ it("classifies deeply nested document properties as invalid input", async () => 
   for (let depth = 0; depth < MAX_REPORT_NESTING * 100; depth += 1) {
     properties = { nested: properties };
   }
-  const result = await save({
-    projectId,
-    title: "Report",
-    draft: { ...draft, documents: [{ ...document, properties }] },
-  }).catch((error: unknown) => error);
-  expect(result).toBeInstanceOf(TRPCError);
-  if (!(result instanceof TRPCError)) throw new Error("Expected a tRPC error");
-  expect(getHTTPStatusCodeFromError(result)).toBe(400);
+  await expect(
+    save({
+      projectId,
+      title: "Report",
+      draft: { ...draft, documents: [{ ...document, properties }] },
+    }),
+  ).rejects.toThrow(InvalidRequestError);
 });
 
 it("rejects conflicting edits and preserves pinned revisions", async () => {
@@ -583,7 +585,7 @@ it("rejects conflicting edits and preserves pinned revisions", async () => {
     1,
   );
   expect(results.find(({ status }) => status === "rejected")).toMatchObject({
-    reason: { code: "CONFLICT" },
+    reason: expect.any(LangfuseConflictError),
   });
   const approved = await caller.validate(ref);
   expect((await caller.history(ref)).map(({ number }) => number)).toEqual([
