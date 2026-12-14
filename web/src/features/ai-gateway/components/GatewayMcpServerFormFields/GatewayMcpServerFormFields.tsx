@@ -1,12 +1,15 @@
 import { useState } from "react";
+import { Check, Copy } from "@langfuse/icons";
 import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import {
@@ -20,6 +23,7 @@ import {
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 
 type SectionKey = "server" | "auth" | "capabilities";
 
@@ -53,6 +57,9 @@ export function GatewayMcpServerFormFields({
     },
   );
 
+  const { copy, isCopied } = useCopyToClipboard();
+  const watchedName = form.watch("name");
+  const hasServerName = watchedName.trim().length > 0;
   const watchedDisabledCapabilities = form.watch("disabledCapabilities");
   const enabledCapabilities = getEnabledGatewayMcpCapabilities(
     watchedDisabledCapabilities,
@@ -67,6 +74,14 @@ export function GatewayMcpServerFormFields({
 
   const toggleSection = (key: SectionKey, nextOpen: boolean) => {
     setOpenSections((current) => ({ ...current, [key]: nextOpen }));
+  };
+
+  const handleCopyEndpoint = async () => {
+    try {
+      await copy(endpointUrl);
+    } catch {
+      // Clipboard writes can be rejected when the browser denies permission.
+    }
   };
 
   return (
@@ -116,12 +131,26 @@ export function GatewayMcpServerFormFields({
                 </FormField>
               )}
             </CustomTooltip>
-            <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
               <span>Gateway endpoint:</span>
               <span className="ph-no-capture inline-flex max-w-full min-w-0">
                 <Badge color="filled" size="sm" text={endpointUrl} />
               </span>
-            </p>
+              {hasServerName ? (
+                <Tooltip label={isCopied ? "Copied" : "Copy endpoint"}>
+                  {({ getTriggerProps }) => (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={isCopied ? Check : Copy}
+                      label={isCopied ? "Copied endpoint" : "Copy endpoint"}
+                      variant="toolbar"
+                      size="sm"
+                      onClick={handleCopyEndpoint}
+                    />
+                  )}
+                </Tooltip>
+              ) : null}
+            </div>
           </div>
 
           <FormField
