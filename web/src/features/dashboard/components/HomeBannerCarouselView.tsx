@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   treemapTileClasses,
@@ -12,7 +12,6 @@ import styles from "./HomeBannerCarouselView.module.css";
 
 type HomeBannerSlide = "coding_agents" | "topics";
 
-const AUTOPLAY_INTERVAL_MS = 6000;
 const AGENTIC_ACCESS_DOCS_HREF =
   "https://langfuse.com/docs/observability/features/agentic-access";
 // The command in the terminal illustration, one entry per line.
@@ -36,9 +35,6 @@ const tileHue = (rank: number) => ({
 const VIOLET = tileHue(0);
 const BLUE = tileHue(1);
 const AMBER = tileHue(2);
-
-const prefersReducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** One slide's card. All of it is the link. */
 function BannerLink({
@@ -156,8 +152,8 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
 }
 
 /**
- * The banner under Home's Ask box: one slide at a time, switched by the pager
- * or on a timer.
+ * The banner under Home's Ask box: one slide at a time, switched by the
+ * pager.
  */
 export function HomeBannerCarouselView({
   topicsHref,
@@ -173,49 +169,13 @@ export function HomeBannerCarouselView({
     ? ["coding_agents", "topics"]
     : ["coding_agents"];
   const [selectedSlide, setSelectedSlide] = useState(initialSlide);
-  const [isPointerOver, setIsPointerOver] = useState(false);
-  const [hasFocusInside, setHasFocusInside] = useState(false);
 
   const activeSlide = slides.includes(selectedSlide)
     ? selectedSlide
     : "coding_agents";
-  const isAutoplaying = slides.length > 1 && !isPointerOver && !hasFocusInside;
-
-  // The timer is the external system: it shows the other slide after a
-  // while, unless the pointer or focus is on the banner or the person asked
-  // for reduced motion.
-  useEffect(() => {
-    if (!isAutoplaying || prefersReducedMotion()) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => {
-      setSelectedSlide(
-        activeSlide === "coding_agents" ? "topics" : "coding_agents",
-      );
-    }, AUTOPLAY_INTERVAL_MS);
-
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [activeSlide, isAutoplaying]);
 
   return (
-    <div
-      className="flex flex-col items-center gap-3"
-      onMouseEnter={() => {
-        setIsPointerOver(true);
-      }}
-      onMouseLeave={() => {
-        setIsPointerOver(false);
-      }}
-      onFocus={() => {
-        setHasFocusInside(true);
-      }}
-      onBlur={() => {
-        setHasFocusInside(false);
-      }}
-    >
+    <div className="flex flex-col items-center gap-3">
       {activeSlide === "topics" && topicsHref ? (
         <TopicsSlide
           href={topicsHref}
