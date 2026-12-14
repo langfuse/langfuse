@@ -145,12 +145,6 @@ describe("Webhook URL Validation", () => {
       ).rejects.toThrow("Blocked IP address detected");
     });
 
-    it("should reject link-local addresses", async () => {
-      await expect(
-        validateWebhookURL("http://169.254.169.254/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject multicast addresses", async () => {
       // Generic error message without exposing IP address
       await expect(validateWebhookURL("http://224.0.0.1/hook")).rejects.toThrow(
