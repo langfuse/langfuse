@@ -4,14 +4,18 @@ import { z } from "zod/v4";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { GatewayResolveBaseAttributionSchema } from "@/src/features/ai-gateway/server/provider/registry";
+import {
+  GatewayResolveBaseAttributionSchema,
+  gatewayResolveIngestionFields,
+} from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   type CachedMcpServer,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
-  createGatewayIngestionGrant,
+  buildGatewayResolveBaseAttribution,
+  buildGatewayResolveIngestionPayload,
   requireGatewayIngestionConfig,
 } from "@/src/features/ai-gateway/server/resolve/resolveService";
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
@@ -22,25 +26,22 @@ const GatewayMcpCapabilityWireSchema = z.enum([
   "resources",
 ]);
 
-export const GatewayMcpResolveResponseSchema = z.object({
-  version: z.literal(1),
-  server: z.object({
-    id: z.string(),
-    name: z.string(),
-    url: z.string(),
-    auth_type: z.literal("none"),
-    disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
-  }),
-  attribution: GatewayResolveBaseAttributionSchema,
-  ingestion_mode: z.enum(["none", "usage", "full"]),
-  ingestion: z
-    .object({
-      access_token: z.string(),
-      token_type: z.literal("Bearer"),
-      expires_at: z.number().int(),
-    })
-    .nullable(),
-});
+export const GatewayMcpResolveResponseSchema = z
+  .object({
+    version: z.literal(1),
+    server: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        url: z.string(),
+        auth_type: z.literal("none"),
+        disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
+      })
+      .strict(),
+    attribution: GatewayResolveBaseAttributionSchema,
+    ...gatewayResolveIngestionFields,
+  })
+  .strict();
 
 export type GatewayMcpResolveResponse = z.infer<
   typeof GatewayMcpResolveResponseSchema
@@ -105,15 +106,6 @@ export class GatewayMcpResolveService {
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
-    const ingestion =
-      deliversToLangfuse && ingestionProjectId
-        ? createGatewayIngestionGrant({
-            mode: ingestionMode,
-            organizationId: context.organizationId,
-            projectId: ingestionProjectId,
-          })
-        : null;
-
     return {
       version: 1,
       server: {
@@ -128,20 +120,16 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
-      attribution: {
-        organization_id: context.organizationId,
-        project_id: ingestionProjectId,
-        key_id: context.apiKeyId,
-        user_id: context.userId,
-        key_name: context.apiKeyName,
-        user_name: context.userName,
-        user_email: context.userEmail,
-        user_groups: context.userGroups,
-        key_metadata: context.keyMetadata,
-      },
-      ingestion_mode:
-        ingestionMode.toLowerCase() as GatewayMcpResolveResponse["ingestion_mode"],
-      ingestion,
+      attribution: buildGatewayResolveBaseAttribution(
+        context,
+        ingestionProjectId,
+      ),
+      ...buildGatewayResolveIngestionPayload({
+        organizationId: context.organizationId,
+        ingestionMode,
+        ingestionProjectId,
+        deliversToLangfuse,
+      }),
     };
   }
 

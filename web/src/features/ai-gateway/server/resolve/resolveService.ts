@@ -197,27 +197,15 @@ export class GatewayResolveService {
       const resolveVersion = params.resolveVersion ?? 1;
       const base = {
         attribution: {
-          organization_id: context.organizationId,
-          project_id: ingestionProjectId,
-          key_id: context.apiKeyId,
-          user_id: context.userId,
-          key_name: context.apiKeyName,
-          user_name: context.userName,
-          user_email: context.userEmail,
-          user_groups: context.userGroups,
-          key_metadata: context.keyMetadata,
+          ...buildGatewayResolveBaseAttribution(context, ingestionProjectId),
           provider_connection_id: resolvedTarget.primaryConnection.id,
         },
-        ingestion_mode:
-          ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-        ingestion:
-          deliversToLangfuse && ingestionProjectId
-            ? this.createIngestionResponse({
-                mode: ingestionMode,
-                organizationId: context.organizationId,
-                projectId: ingestionProjectId,
-              })
-            : null,
+        ...buildGatewayResolveIngestionPayload({
+          organizationId: context.organizationId,
+          ingestionMode,
+          ingestionProjectId,
+          deliversToLangfuse,
+        }),
         spend_limits: spendLimits,
         ...resolvedGuardrails,
         request_limits: {
@@ -503,17 +491,56 @@ export class GatewayResolveService {
       );
     }
   }
-
-  private createIngestionResponse(params: {
-    mode: GatewayIngestionMode;
-    organizationId: string;
-    projectId: string;
-  }) {
-    return createGatewayIngestionGrant(params);
-  }
 }
 
-export function createGatewayIngestionGrant(params: {
+export function buildGatewayResolveBaseAttribution(
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    | "organizationId"
+    | "apiKeyId"
+    | "userId"
+    | "apiKeyName"
+    | "userName"
+    | "userEmail"
+    | "userGroups"
+    | "keyMetadata"
+  >,
+  ingestionProjectId: string | null,
+) {
+  return {
+    organization_id: context.organizationId,
+    project_id: ingestionProjectId,
+    key_id: context.apiKeyId,
+    user_id: context.userId,
+    key_name: context.apiKeyName,
+    user_name: context.userName,
+    user_email: context.userEmail,
+    user_groups: context.userGroups,
+    key_metadata: context.keyMetadata,
+  };
+}
+
+export function buildGatewayResolveIngestionPayload(params: {
+  organizationId: string;
+  ingestionMode: GatewayIngestionMode;
+  ingestionProjectId: string | null;
+  deliversToLangfuse: boolean;
+}) {
+  return {
+    ingestion_mode:
+      params.ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+    ingestion:
+      params.deliversToLangfuse && params.ingestionProjectId
+        ? createGatewayIngestionGrant({
+            mode: params.ingestionMode,
+            organizationId: params.organizationId,
+            projectId: params.ingestionProjectId,
+          })
+        : null,
+  };
+}
+
+function createGatewayIngestionGrant(params: {
   mode: GatewayIngestionMode;
   organizationId: string;
   projectId: string;

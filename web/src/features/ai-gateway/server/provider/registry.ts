@@ -433,10 +433,7 @@ export const GatewayResolveBaseAttributionSchema = z
   })
   .strict();
 
-const gatewayResolveResponseBaseFields = {
-  attribution: GatewayResolveBaseAttributionSchema.extend({
-    provider_connection_id: z.string(),
-  }).strict(),
+export const gatewayResolveIngestionFields = {
   ingestion_mode: z.enum(["none", "usage", "full"]),
   // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
   ingestion: z
@@ -447,6 +444,13 @@ const gatewayResolveResponseBaseFields = {
     })
     .strict()
     .nullable(),
+};
+
+const gatewayResolveResponseBaseFields = {
+  attribution: GatewayResolveBaseAttributionSchema.extend({
+    provider_connection_id: z.string(),
+  }).strict(),
+  ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
