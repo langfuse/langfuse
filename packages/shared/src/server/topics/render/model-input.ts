@@ -102,7 +102,7 @@ export function prepareAssembledTopicTranscript(
 }
 
 // Bump when the Topics text rendering changes what the summarizer sees.
-export const TOPICS_TEXT_VERSION = "topics-text-v6";
+export const TOPICS_TEXT_VERSION = "topics-text-v7";
 
 // No per-block caps; only the summary input limit bounds the text.
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
@@ -182,6 +182,19 @@ export function renderStoredTopicText(
       metadata: {},
     } as unknown as Observation;
   });
+  // The run's final output rides on a root stand-in, which the renderer shows unless the last message repeats it.
+  if (transcript.finalOutput !== undefined)
+    observations.unshift({
+      id: "final-output",
+      type: "SPAN",
+      name: null,
+      level: "DEFAULT",
+      statusMessage: null,
+      parentObservationId: null,
+      input: null,
+      output: transcript.finalOutput,
+      metadata: {},
+    } as unknown as Observation);
   const { text, response } = renderTranscript(
     transcript,
     observations,

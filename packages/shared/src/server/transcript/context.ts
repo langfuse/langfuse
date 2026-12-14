@@ -2,12 +2,38 @@ import type { OrderedObservation } from "./ordering";
 import { assembleTranscript } from "./transcript";
 import type {
   ExecutionIssue,
+  Transcript,
   TranscriptContext,
   TranscriptObservation,
   TranscriptOptions,
 } from "./types";
 
 const STATUS_MESSAGE_MAX_CHARACTERS = 1_000;
+const FINAL_OUTPUT_MAX_CHARACTERS = 10_000;
+
+/** The last root's output when it added no messages; a long one becomes its first characters as text. */
+function finalOutput(
+  observations: OrderedObservation[],
+  transcript: Transcript,
+) {
+  const root = observations.findLast(
+    (observation) => !observation.parentObservationId,
+  );
+  if (
+    root?.output == null ||
+    transcript.threads.some((thread) =>
+      thread.currentTurn.observations.some(({ id }) => id === root.id),
+    )
+  )
+    return undefined;
+  const json = JSON.stringify(root.output);
+  return json.length <= FINAL_OUTPUT_MAX_CHARACTERS
+    ? root.output
+    : (typeof root.output === "string" ? root.output : json).slice(
+        0,
+        FINAL_OUTPUT_MAX_CHARACTERS,
+      );
+}
 
 /** Check if an observation's level and status message make it an execution issue. */
 export function isExecutionIssue<
@@ -59,8 +85,12 @@ export function assembleTranscriptContext(
 ): TranscriptContext | null {
   const transcript = assembleTranscript(orderedObservations, options);
   if (!transcript) return null;
+  const output = finalOutput(orderedObservations, transcript);
   return {
-    transcript,
+    transcript:
+      output === undefined
+        ? transcript
+        : { ...transcript, finalOutput: output },
     executionIssues: collectExecutionIssues(orderedObservations),
   };
 }
