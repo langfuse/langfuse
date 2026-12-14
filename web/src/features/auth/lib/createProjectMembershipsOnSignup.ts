@@ -16,7 +16,6 @@ import {
   LangfuseNotFoundError,
   projectRoleAccessRights,
 } from "@langfuse/shared";
-import { shouldAutoEnableV4 } from "@/src/features/events/lib/v4Rollout";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { provisionStarterOrganizationForNewUser } from "@/src/features/onboarding/server/onboardingService";
@@ -210,57 +209,23 @@ export async function createProjectMembershipsOnSignup(
       }
     }
 
-    if (isCloudDeployment && (options?.userWasJustCreated || isNewUser)) {
+    if (
+      (isCloudDeployment ||
+        env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only") &&
+      (options?.userWasJustCreated || isNewUser)
+    ) {
       const userRolloutState = await prisma.user.findUnique({
         where: { id: user.id },
         select: {
-          createdAt: true,
           v4BetaEnabled: true,
-          organizationMemberships: {
-            select: {
-              organization: {
-                select: {
-                  id: true,
-                  createdAt: true,
-                },
-              },
-            },
-          },
         },
       });
 
-      if (userRolloutState) {
-        const shouldAutoEnableV4ForUser = shouldAutoEnableV4({
-          userCreatedAt: userRolloutState.createdAt,
-          organizations: userRolloutState.organizationMemberships.map(
-            (membership) => ({
-              id: membership.organization.id,
-              createdAt: membership.organization.createdAt,
-            }),
-          ),
-          excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-            ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-            : [],
+      if (userRolloutState && !userRolloutState.v4BetaEnabled) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { v4BetaEnabled: true },
         });
-        const shouldInitializeForNewUser =
-          options?.userWasJustCreated &&
-          !userRolloutState.v4BetaEnabled &&
-          shouldAutoEnableV4ForUser;
-        const shouldInitializeForFirstOrganization =
-          !options?.userWasJustCreated &&
-          isNewUser &&
-          !userRolloutState.v4BetaEnabled &&
-          shouldAutoEnableV4ForUser;
-
-        if (
-          shouldInitializeForNewUser ||
-          shouldInitializeForFirstOrganization
-        ) {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { v4BetaEnabled: true },
-          });
-        }
       }
     }
 

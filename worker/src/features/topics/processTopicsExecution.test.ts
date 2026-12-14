@@ -20,6 +20,7 @@ import {
   topicExecutionInputSchema,
   topicFacetLabels,
 } from "@langfuse/shared/topics";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
@@ -128,12 +129,13 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       sample: { seed: "seed", limit: 20_000 },
     }),
     getTopicTextResponseMetadata: () => undefined,
+    checkUnsetTopicModelParams: async (models: unknown) => models,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
       return state.ruleDeleted ? null : { filter: [] };
     },
-    getTopicsModels: async () => {
+    getTopicsModels: async (projectId: string) => {
       const slot = (name: string, model: string) => ({
         slot: name,
         provider: "openai",
@@ -142,7 +144,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         connection: { secretKey: "encrypted" },
       });
       return {
-        projectId: "project",
+        projectId,
         enabled: true,
         summary: slot("summary", "gpt-4.1-nano"),
         embedding: {
@@ -202,13 +204,14 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         .at(-1) ?? null,
     // Maps written before rules belong to the rule.
     getTopicRuleMap: async (
-      _project: string,
+      projectId: string,
       ruleId: string,
       facetId: string,
     ) =>
       [...state.runs.values()]
         .filter(
           (run) =>
+            run.projectId === projectId &&
             run.status === "completed" &&
             run.facetId === facetId &&
             !run.batchActionId &&
@@ -414,6 +417,7 @@ function seedSummaries(
   count: number,
   traceIds = Array.from({ length: count }, (_, i) => `trace${i}`),
   facets = [facet],
+  projectId = "project",
 ) {
   for (const selected of facets)
     for (const traceId of traceIds) {
@@ -425,7 +429,7 @@ function seedSummaries(
         embedding[3] = Math.sin(i) * 0.03;
       }
       const summary: TopicSummary = {
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         traceId,
@@ -479,12 +483,13 @@ function execution(
   id: string,
   count: number,
   facets = [facet],
+  projectId = "project",
 ): TopicExecution {
   facets.forEach((selected) =>
     state.facets.set(`${selected.facetId}/${selected.version}`, selected),
   );
   const input = topicExecutionInputSchema.parse({
-    projectId: "project",
+    projectId,
     requestId: id,
     operation: "update",
     facets: facets.map(({ facetId, version }) => ({ facetId, version })),
@@ -500,7 +505,7 @@ function execution(
   });
   return {
     id,
-    projectId: "project",
+    projectId,
     input,
     status: "queued",
     phase: "queued",
@@ -512,7 +517,7 @@ function execution(
       outcome: "pending",
       runId: pendingRun({
         id: `run-${id}-${selected.facetId}-${selected.version}`,
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         config: {},
@@ -532,22 +537,26 @@ function execution(
   };
 }
 
-async function updateSelection(id: string) {
-  state.executions.set(id, execution(id, 0));
-  await processTopicUpdateExecution({ projectId: "project", executionId: id });
+async function updateSelection(id: string, projectId = "project") {
+  state.executions.set(id, execution(id, 0, [facet], projectId));
+  await processTopicUpdateExecution({ projectId, executionId: id });
 }
 
 // Only a rule refit continues a map: hand the published maps to the rule, then refit each facet.
-async function refitContinuing(id: string, facets = [facet]) {
+async function refitContinuing(
+  id: string,
+  facets = [facet],
+  projectId = "project",
+) {
   for (const run of state.runs.values())
-    if (run.status === "completed")
+    if (run.projectId === projectId && run.status === "completed")
       Object.assign(run, { ruleId: "rule", batchActionId: null });
   for (const selected of facets) {
     const runId = facets.length > 1 ? `${id}-${selected.facetId}` : id;
     state.runs.set(runId, {
       ...pendingRun({
         id: runId,
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         config: {
@@ -561,7 +570,7 @@ async function refitContinuing(id: string, facets = [facet]) {
       }),
       ruleId: "rule",
     });
-    await processTopicRuleRefit({ projectId: "project", runId });
+    await processTopicRuleRefit({ projectId, runId });
   }
 }
 
@@ -1577,6 +1586,51 @@ describe("Topics execution", () => {
       expect(state.name).toHaveBeenCalledTimes(3);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the global claim flag off, carries topics for an experimental project and fits fresh for others", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [
+      "project-allowlisted",
+    ];
+    try {
+      for (const projectId of ["project-allowlisted", "project-other"]) {
+        seedSummaries(100, undefined, [facet], projectId);
+        await updateSelection(`first-${projectId}`, projectId);
+      }
+      const allowlistedFirst = structuredClone(
+        state.runs.get("run-first-project-allowlisted-facet-1")!,
+      );
+      expect(allowlistedFirst.topics).toHaveLength(2);
+
+      // The refit splits group 0 in two: the allowlisted project carries its 2 topics, while the other fits 3 fresh.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 2) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing(
+        "refit-allowlisted",
+        [facet],
+        "project-allowlisted",
+      );
+      await refitContinuing("refit-other", [facet], "project-other");
+
+      const allowlistedRefit = state.runs.get("refit-allowlisted")!;
+      expect(allowlistedRefit.status).toBe("completed");
+      expect(allowlistedRefit.topics).toEqual(allowlistedFirst.topics);
+      expect(allowlistedRefit.config.claimState).toBeDefined();
+
+      const otherRefit = state.runs.get("refit-other")!;
+      expect(otherRefit.status).toBe("completed");
+      expect(otherRefit.topics).toHaveLength(3);
+      expect(otherRefit.config.claimState).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
     }
   });
 

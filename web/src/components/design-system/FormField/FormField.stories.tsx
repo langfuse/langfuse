@@ -11,9 +11,11 @@ import { Form } from "../Form/Form";
 function FormFieldExample({
   description,
   error,
+  sublabel,
 }: {
   description?: ComponentProps<typeof FormField>["description"];
   error?: string;
+  sublabel?: string;
 }) {
   const form = useForm<{ name: string }>({
     defaultValues: { name: "" },
@@ -31,6 +33,7 @@ function FormFieldExample({
       name="name"
       label="Name"
       description={description}
+      sublabel={sublabel}
     >
       {(field) => (
         <Input
@@ -114,6 +117,22 @@ export const Standalone = meta.story({
       "aria-describedby",
       description?.id,
     );
+  },
+});
+
+export const WithSublabel = meta.story({
+  name: "(Test) Sublabel",
+  args: {
+    sublabel: "Shown between the label and the control.",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByLabelText("Name");
+    const sublabel = canvas.getByText(
+      "Shown between the label and the control.",
+    );
+
+    await expect(input.getAttribute("aria-describedby")).toContain(sublabel.id);
   },
 });
 

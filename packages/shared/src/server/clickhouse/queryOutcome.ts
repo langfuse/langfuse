@@ -30,7 +30,11 @@ export const CLICKHOUSE_QUERY_ELAPSED_MS_METRIC =
   "langfuse.clickhouse.query.elapsed_ms";
 
 /**
- * Neither is a ClickHouse failure:
+ * `invalid_query`: ClickHouse rejected the SQL itself (unknown identifier,
+ * syntax error, type mismatch, …). It fails the same way on every call, so it
+ * points at a code change rather than at load.
+ *
+ * Neither of these is a ClickHouse failure:
  *
  * - `client_closed`: the caller aborted its signal for a reason other than a
  *   deadline, e.g. a browser closing a dashboard stream.
@@ -48,6 +52,7 @@ export type ClickHouseQueryOutcome =
   | "memory_limit"
   | "overcommit"
   | "result_limit"
+  | "invalid_query"
   | "error";
 
 /**
@@ -404,17 +409,12 @@ const OTHER_ERROR_CODE_LABEL = "other";
  * - `other` for anything else.
  */
 export function clickHouseQueryErrorCode(error: unknown): string {
-  const root =
-    error instanceof Error && error.cause instanceof Error
-      ? error.cause
-      : error;
-  if (!(root instanceof Error)) return OTHER_ERROR_CODE_LABEL;
+  const root = rootError(error);
+  if (!root) return OTHER_ERROR_CODE_LABEL;
 
-  const parsed = root instanceof ClickHouseError ? root : parseError(root);
-  if (parsed instanceof ClickHouseError) {
-    return (
-      LABELLED_CLICKHOUSE_ERROR_CODES[parsed.code] ?? OTHER_ERROR_CODE_LABEL
-    );
+  const code = clickHouseErrorNumber(root);
+  if (code !== undefined) {
+    return LABELLED_CLICKHOUSE_ERROR_CODES[code] ?? OTHER_ERROR_CODE_LABEL;
   }
 
   const message = (root.message ?? "").toLowerCase();
@@ -425,6 +425,56 @@ export function clickHouseQueryErrorCode(error: unknown): string {
     return "client_timeout";
   }
   return OTHER_ERROR_CODE_LABEL;
+}
+
+/**
+ * ClickHouse error codes that mean the SQL itself is wrong, whatever the load.
+ */
+const INVALID_QUERY_CLICKHOUSE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "10", // NOT_FOUND_COLUMN_IN_BLOCK
+  "16", // NO_SUCH_COLUMN_IN_TABLE
+  "42", // NUMBER_OF_ARGUMENTS_DOESNT_MATCH
+  "43", // ILLEGAL_TYPE_OF_ARGUMENT
+  "44", // ILLEGAL_COLUMN
+  "46", // UNKNOWN_FUNCTION
+  "47", // UNKNOWN_IDENTIFIER
+  "53", // TYPE_MISMATCH
+  "60", // UNKNOWN_TABLE
+  "62", // SYNTAX_ERROR
+  "179", // MULTIPLE_EXPRESSIONS_FOR_ALIAS
+  "184", // ILLEGAL_AGGREGATION
+  "215", // NOT_AN_AGGREGATE
+  "352", // AMBIGUOUS_COLUMN_NAME
+  "386", // NO_COMMON_TYPE
+]);
+
+/**
+ * Outcome of a failed query that is neither a caller abort nor a resource
+ * limit: `invalid_query` when ClickHouse rejected the SQL, else `error`.
+ */
+export function clickHouseQueryFailureOutcome(
+  error: unknown,
+): "invalid_query" | "error" {
+  const root = rootError(error);
+  const code = root ? clickHouseErrorNumber(root) : undefined;
+  return code !== undefined && INVALID_QUERY_CLICKHOUSE_ERROR_CODES.has(code)
+    ? "invalid_query"
+    : "error";
+}
+
+/** Query paths wrap the ClickHouse error once, e.g. to append the query_id. */
+function rootError(error: unknown): Error | undefined {
+  const root =
+    error instanceof Error && error.cause instanceof Error
+      ? error.cause
+      : error;
+  return root instanceof Error ? root : undefined;
+}
+
+/** From a thrown `ClickHouseError` or an exception row's `Code: N.` prefix. */
+function clickHouseErrorNumber(error: Error): string | undefined {
+  const parsed = error instanceof ClickHouseError ? error : parseError(error);
+  return parsed instanceof ClickHouseError ? String(parsed.code) : undefined;
 }
 
 /**
