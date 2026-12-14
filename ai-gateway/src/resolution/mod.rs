@@ -1,14 +1,24 @@
 //! Resolve credentials through trusted Web before any provider execution.
+mod alibaba_cloud;
 pub(crate) mod bedrock;
 mod contracts;
+mod mcp_contracts;
 pub(crate) mod signing;
 mod vertex;
 
-pub(crate) use contracts::SpendLimit;
+pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
-    ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
-    ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
+    ApiFormat, GatewayAttribution, IngestionGrant, IngestionMode, MetadataValue, OrganizationId,
+    ProjectId, Provider, ProviderConnection, ProviderCredential, RequestAttribution,
+    ResolvedRequestContext, UserGroup,
 };
+pub(crate) use contracts::{
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
+    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
+};
+#[cfg(test)]
+pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
+pub(crate) use mcp_contracts::{McpAuthType, McpCapability, McpResolvedContext, McpServerTarget};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -21,8 +31,10 @@ use std::{
 };
 
 const RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/resolve";
+const MCP_RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/mcp/resolve";
 const MODELS_PATH: &str = "/api/internal/ai-gateway/v1/models";
 const SPEND_LIMIT_ALERTS_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-alerts";
+const SPEND_LIMIT_USAGE_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-usage";
 
 /// A limit threshold a request reached, identified as resolve returned it.
 #[derive(Debug, serde::Serialize)]
@@ -40,8 +52,15 @@ pub(crate) struct ReachedSpendLimit<'a> {
 /// Unauthenticated, and without query params it skips the database checks.
 pub(crate) const HEALTH_PATH: &str = "/api/public/health";
 const REQUEST_ID_HEADER: &str = "langfuse-gateway-request-id";
+const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
+/// Highest `/resolve` response schema version this gateway can decode.
+/// Web uses this header to negotiate newer schemas while continuing to serve
+/// version 1 to older gateway pods during rolling deploys.
+const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
+const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
+const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 /// Shown when Web's rate-limit body is missing or unreadable.
 const RATE_LIMIT_FALLBACK_MESSAGE: &str =
     "Langfuse AI Gateway rate limit exceeded for your organization's plan.";
@@ -66,6 +85,7 @@ pub struct ControlPlaneConfig {
     service_key: SecretString,
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
+    spend_usage_limits: ControlPlaneLimits,
 }
 
 impl ControlPlaneConfig {
@@ -129,6 +149,12 @@ impl ControlPlaneConfig {
             models_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(30),
                 max_response_bytes: 10 * 1024 * 1024,
+            },
+            // Per attempt. Sums every gateway event since a total limit started
+            // counting, which takes longer than resolving; it runs about once per idle limit.
+            spend_usage_limits: ControlPlaneLimits {
+                timeout: Duration::from_secs(10),
+                max_response_bytes: 1024,
             },
         })
     }
@@ -281,6 +307,101 @@ impl ControlPlaneClient {
             .map(drop)
     }
 
+    /// The USD Langfuse recorded against one of the gateway key's total limits since its
+    /// counting start, to restore the limit's counter after it expired. Retried once. `api_format`
+    /// is the request's, so Web reads the key's limits as resolve returned them.
+    ///
+    /// # Errors
+    /// Returns the same sanitized errors as [`Self::resolve`].
+    pub(crate) async fn spend_limit_usage(
+        &self,
+        gateway_key: &str,
+        api_format: ApiFormat,
+        limit_id: &str,
+        counting_started_at: i64,
+        request_id: &str,
+    ) -> Result<f64, ResolutionError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Usage {
+            spent_usd: f64,
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let body = serde_json::to_vec(&serde_json::json!({
+            "apiFormat": api_format,
+            "limitId": limit_id,
+            "countingStartedAt": counting_started_at,
+        }))
+        .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(SPEND_LIMIT_USAGE_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let retry = request.try_clone();
+        let limits = self.config.spend_usage_limits;
+        // Only reads, so a timed-out or failed attempt is retried once, unlike resolve.
+        let body = match (self.execute(request, limits, &mut |_| Ok(())).await, retry) {
+            (
+                Err(
+                    ResolutionError::Timeout
+                    | ResolutionError::Transport
+                    | ResolutionError::Unavailable,
+                ),
+                Some(retry),
+            ) => self.execute(retry, limits, &mut |_| Ok(())).await,
+            (result, _) => result,
+        }?;
+        serde_json::from_slice::<Usage>(&body)
+            .ok()
+            .map(|usage| usage.spent_usd)
+            .filter(|usd| usd.is_finite() && *usd >= 0.0)
+            .ok_or(ResolutionError::InvalidResponse)
+    }
+
+    /// Resolve an MCP server name and gateway key through trusted Web.
+    ///
+    /// # Errors
+    /// Returns a sanitized [`ResolutionError`].
+    pub(crate) async fn resolve_mcp(
+        &self,
+        gateway_key: &str,
+        server_name: &str,
+        request_bytes: usize,
+        request_id: &str,
+    ) -> Result<McpResolvedContext, ResolutionError> {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let started = Instant::now();
+        let body = serde_json::to_vec(&serde_json::json!({
+            "serverName": server_name,
+            "requestBytes": request_bytes,
+        }))
+        .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(MCP_RESOLVE_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let body = self
+            .execute_retrying_once(request, self.config.resolve_limits)
+            .await?;
+        mcp_contracts::decode_mcp(&body, timestamp.saturating_add(started.elapsed()).as_secs())
+    }
+
     async fn resolve_at(
         &self,
         gateway_key: &str,
@@ -306,6 +427,7 @@ impl ControlPlaneClient {
                 request_id,
             )?
             .header(CONTENT_TYPE, "application/json")
+            .header(RESOLVE_VERSION_HEADER, RESOLVE_PROTOCOL_VERSION)
             .body(body);
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)
@@ -445,7 +567,21 @@ async fn read_response(
         {
             return Err(ResolutionError::ModelNotAllowed);
         }
+        403 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MCP_NOT_ENABLED_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::McpNotEnabled);
+        }
         403 => return Err(ResolutionError::Forbidden),
+        404 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MCP_SERVER_NOT_FOUND_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::McpServerNotFound);
+        }
         404 => return Err(ResolutionError::NoRoute),
         429 if response
             .headers()
@@ -634,8 +770,16 @@ pub enum ResolutionError {
     Forbidden,
     #[error("model is not allowed")]
     ModelNotAllowed,
+    #[error("reasoning level is not allowed")]
+    ReasoningLevelNotAllowed,
+    #[error("fast mode is not allowed")]
+    FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
+    #[error("MCP gateway is not enabled")]
+    McpNotEnabled,
+    #[error("MCP server not found")]
+    McpServerNotFound,
     #[error("organization rate limit exceeded")]
     RateLimited(Box<RateLimit>),
     #[error("key spend limit exceeded")]

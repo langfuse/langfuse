@@ -8,23 +8,28 @@ type TracePresentationContextValue = {
   presentation: TracePresentation | null;
   isEmbedded: boolean;
   preferredObservationId: string | null;
+  matchingObservationIds: ReadonlySet<string> | null;
 };
 
 const TracePresentationContext = createContext<TracePresentationContextValue>({
   presentation: null,
   isEmbedded: false,
   preferredObservationId: null,
+  matchingObservationIds: null,
 });
 
 /** Set by embedders. Both presentations hide the metrics row; "observation" also locks selection. */
 export function TracePresentationProvider({
   presentation,
   preferredObservationId = null,
+  matchingObservationIds = null,
   children,
 }: {
   presentation: TracePresentation | null;
   /** Selected while the URL has no observation; the URL wins once set. */
   preferredObservationId?: string | null;
+  /** Tinted in the tree; once set, the other rows dim. Null while loading. */
+  matchingObservationIds?: ReadonlySet<string> | null;
   children: ReactNode;
 }) {
   const value = useMemo(
@@ -32,8 +37,9 @@ export function TracePresentationProvider({
       presentation,
       isEmbedded: presentation != null,
       preferredObservationId,
+      matchingObservationIds,
     }),
-    [presentation, preferredObservationId],
+    [presentation, preferredObservationId, matchingObservationIds],
   );
   return (
     <TracePresentationContext.Provider value={value}>

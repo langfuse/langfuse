@@ -127,9 +127,7 @@ export const BudgetsLoading = meta.story({
   play: async ({ canvas }) => {
     const cells = budgetCells(canvas);
     await expect(cells[0]).toHaveTextContent("No budget");
-    await expect(
-      cells[1]!.querySelector("[data-slot='skeleton']"),
-    ).not.toBeNull();
+    await expect(cells[1]!.querySelector(".bg-skeleton")).not.toBeNull();
   },
 });
 
@@ -143,7 +141,7 @@ export const LastUsedLoading = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Production application")).toBeVisible();
     await expect(
-      lastUsedCell(canvas).querySelector("[data-slot='skeleton']"),
+      lastUsedCell(canvas).querySelector(".bg-skeleton"),
     ).not.toBeNull();
   },
 });

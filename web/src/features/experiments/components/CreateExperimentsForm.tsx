@@ -40,7 +40,6 @@ import { MultiStepExperimentForm } from "@/src/features/experiments/components/M
 import { RemoteExperimentUpsertForm } from "@/src/features/experiments/components/RemoteExperimentUpsertForm";
 import { RemoteExperimentTriggerModal } from "@/src/features/experiments/components/RemoteExperimentTriggerModal";
 import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 
 export const CreateExperimentsForm = ({
@@ -151,7 +150,7 @@ export const CreateExperimentsForm = ({
     !!datasetId &&
     !showSDKRunInfoPage
   ) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
 
   if (

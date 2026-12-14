@@ -50,19 +50,18 @@ export const FillsAvailableHeight = meta.story({
   name: "(Test) Fills Available Height",
   play: async ({ canvasElement }) => {
     const bars =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
     const svg = canvasElement.querySelector(
       "svg[aria-label='Horizontal bar chart']",
     );
     const first = bars[0];
     const last = bars[bars.length - 1];
     if (!first || !last || !svg) throw new Error("Chart bars not found");
-    const topGap = Number(first.getAttribute("y")) - 26;
+    const firstBox = first.getBBox();
+    const lastBox = last.getBBox();
+    const topGap = firstBox.y - 26;
     const bottomGap =
-      Number(svg.getAttribute("height")) -
-      12 -
-      Number(last.getAttribute("y")) -
-      Number(last.getAttribute("height"));
+      Number(svg.getAttribute("height")) - 12 - lastBox.y - lastBox.height;
     await expect(topGap).toBeGreaterThan(1);
     await expect(bottomGap).toBeCloseTo(topGap, 0);
   },
@@ -72,7 +71,7 @@ export const CenteredRowText = meta.story({
   name: "(Test) Centered Row Text",
   play: async ({ canvasElement }) => {
     const bars =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
     for (const bar of bars) {
       const row = bar.parentElement;
       const texts = row?.querySelectorAll<SVGTextElement>("text");
@@ -94,8 +93,8 @@ export const LayoutAndCopy = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const bars =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
-    const widths = Array.from(bars, (bar) => Number(bar.getAttribute("width")));
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
+    const widths = Array.from(bars, (bar) => bar.getBBox().width);
     await expect(widths[0]).toBeCloseTo((widths[1] ?? 0) / 2);
     await expect(widths[2]).toBeCloseTo((widths[1] ?? 0) / 4);
 
@@ -113,9 +112,7 @@ export const LayoutAndCopy = meta.story({
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
 
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
@@ -220,11 +217,11 @@ export const ZeroNegativeAndMissing = meta.story({
   },
   play: async ({ canvasElement }) => {
     const fills =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
-    await expect(Number(fills[1]?.getAttribute("width"))).toBeCloseTo(
-      Number(fills[0]?.getAttribute("width")) / 2,
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
+    await expect(fills[1]?.getBBox().width).toBeCloseTo(
+      (fills[0]?.getBBox().width ?? 0) / 2,
     );
-    await expect(fills[2]).toHaveAttribute("width", "0");
+    await expect(fills[2]?.getBBox().width).toBe(0);
     const zero = within(canvasElement).getByRole("graphics-symbol", {
       name: "Zero: 0",
     });
@@ -236,6 +233,21 @@ export const ZeroNegativeAndMissing = meta.story({
       "tooltip",
     );
     await expect(tooltip).toHaveTextContent("Missing");
+  },
+});
+
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[90px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
   },
 });
 
@@ -292,7 +304,7 @@ export const LabelOnRoomierSide = meta.story({
   ],
   play: async ({ canvasElement }) => {
     const bars =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
     const labels =
       canvasElement.querySelectorAll<SVGTextElement>("[data-row-label]");
     const large = bars[1];
@@ -337,7 +349,7 @@ export const TinyBarsBesideOutlier = meta.story({
     });
     const row = small.parentElement;
     if (!row) throw new Error("Bar row not found");
-    const bar = row.querySelector<SVGRectElement>("[data-bar-fill]");
+    const bar = row.querySelector<SVGPathElement>("[data-bar-fill]");
     const label = within(row).getByText("User 1");
     const value = within(row).getByText("$0.310000");
     const leader = row.querySelector<SVGLineElement>("[data-leader-line]");
@@ -381,7 +393,7 @@ export const LeaderEndpoints = meta.story({
   ],
   play: async ({ canvasElement }) => {
     const bars =
-      canvasElement.querySelectorAll<SVGRectElement>("[data-bar-fill]");
+      canvasElement.querySelectorAll<SVGPathElement>("[data-bar-fill]");
     let visibleLeaders = 0;
     for (const bar of bars) {
       const row = bar.parentElement;

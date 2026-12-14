@@ -877,5 +877,44 @@ describe("PostHog Integration legacy export source cutoff gate", () => {
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
+
+    it("audit log rows of update and delete contain neither the submitted key nor its ciphertext", async () => {
+      // Unlicensed self-hosted instances persist no audit log rows.
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "us";
+      const { caller, project } = await prepare();
+      await caller.posthogIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+      });
+      const { encryptedPosthogApiKey } =
+        await prisma.posthogIntegration.findUniqueOrThrow({
+          where: { projectId: project.id },
+        });
+      await caller.posthogIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+        posthogProjectApiKey: "",
+        enabled: false,
+      });
+      await caller.posthogIntegration.delete({ projectId: project.id });
+
+      const rows = await prisma.auditLog.findMany({
+        where: { projectId: project.id, resourceType: "posthogIntegration" },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((row) => row.action)).toEqual([
+        "update",
+        "update",
+        "delete",
+      ]);
+      expect(
+        rows.map((row) => JSON.parse(row.after ?? "null")?.request ?? null),
+      ).toEqual([{ apiKeyProvided: true }, { apiKeyProvided: false }, null]);
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.posthogProjectApiKey);
+        expect(serialized).not.toContain(encryptedPosthogApiKey);
+      }
+    });
   });
 });

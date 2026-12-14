@@ -7,9 +7,9 @@ describe("prepareEvaluatorEmptyState", () => {
 
     expect(emptyState.docsHref).toBe(EVALUATOR_EMPTY_STATE_DOCS_HREF);
     expect(emptyState.startingPoints.map(({ key }) => key)).toEqual([
-      "topic-decision-model",
-      "correctness",
-      "frustration-decision-model",
+      "conversation-signals",
+      "user-disagreement",
+      "quality-criterion",
     ]);
   });
 });

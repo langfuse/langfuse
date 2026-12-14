@@ -1,12 +1,11 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { PlusIcon } from "@langfuse/icons";
 
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import Page from "@/src/components/layouts/Page";
 import { DataTableControlsProvider } from "@/src/components/table/data-table-controls";
 import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
 import { AutomationButton } from "@/src/features/automations/components/AutomationButton";
-import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import { monitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
 import { MonitorsOnboarding } from "@/src/features/monitors/components/MonitorsOnboarding";
@@ -76,9 +75,6 @@ const MainPage = ({ projectId }: { projectId: string }) => {
     scope: "alerts:CUD",
   });
 
-  /** monitorEntitlementLimit is the limit of the number of monitors that can be created for this org  */
-  const monitorEntitlementLimit = useEntitlementLimit("monitor-count");
-
   /** monitorCountQuery returns the total number of monitors created for this org */
   const monitorCountQuery = api.monitors.count.useQuery(
     { projectId: projectId },
@@ -100,24 +96,19 @@ const MainPage = ({ projectId }: { projectId: string }) => {
                   layout. */}
               <FilterToggleButton className="md:hidden" />
               <AutomationButton projectId={projectId} />
-              <ActionButton
+              <LockedActionButton
+                lock="alerts"
+                showUsage
                 icon={
                   <PlusIcon size="base" color="default" aria-hidden="true" />
                 }
                 hasAccess={hasCUDAccess}
-                usageLimit={
-                  typeof monitorEntitlementLimit === "number"
-                    ? {
-                        current: monitorCountQuery.data?.count,
-                        max: monitorEntitlementLimit,
-                      }
-                    : undefined
-                }
+                used={monitorCountQuery.data?.count}
                 href={`/project/${projectId}/alerts/new`}
                 variant="default"
               >
                 New Alert
-              </ActionButton>
+              </LockedActionButton>
             </>
           ),
         }}

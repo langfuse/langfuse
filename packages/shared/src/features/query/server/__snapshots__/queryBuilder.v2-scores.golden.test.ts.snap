@@ -1943,6 +1943,36 @@ ORDER BY count_count DESC",
 ]
 `;
 
+exports[`golden: executeQuery v2 scores > filters > build filter=numberObject metadata > 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "latency_ms",
+      "param3": 200,
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-08 00:00:00.000",
+      "param6": [
+        "NUMERIC",
+        "BOOLEAN",
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM scores
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND mapContains(scores.metadata, {param2:String})
+    AND (toFloat64OrNull(scores.metadata[{param2:String}]) > {param3:Float64})
+    AND (scores.timestamp >= {param4:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param5:DateTime64(3, 'UTC')})
+    AND (scores.data_type IN ({param6:Array(String)}))
+ORDER BY count_count DESC",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 scores > filters > build filter=string name contains 1`] = `
 [
   {

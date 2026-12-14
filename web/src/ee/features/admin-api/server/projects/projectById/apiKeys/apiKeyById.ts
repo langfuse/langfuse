@@ -1,9 +1,10 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { prisma } from "@langfuse/shared/src/db";
-import { logger, redis } from "@langfuse/shared/src/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
+
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
 export const validateQueryParams = (
   query: unknown,
@@ -25,41 +26,17 @@ export async function handleDeleteApiKey(
   res: NextApiResponse,
   projectId: string,
   apiKeyId: string,
-  orgId: string,
-  authenticatingApiKeyId: string,
+  ctx: AuthorizationContext,
 ) {
-  const apiKey = await prisma.apiKey.findFirst({
-    where: {
-      id: apiKeyId,
-      projectId,
-      scope: "PROJECT",
-      isInAppAgentKey: false,
-    },
-  });
-
-  if (!apiKey) {
-    return res.status(404).json({ message: "API key not found" });
-  }
-
-  const deleted = await new ApiAuthService(prisma, redis).deleteApiKey(
-    apiKeyId,
+  const [deleted] = await deleteApiKeys(withPrisma(ctx), {
+    id: apiKeyId,
+    isInAppAgentKey: false,
     projectId,
-    "PROJECT",
-  );
+  });
 
   if (!deleted) {
-    return res.status(500).json({ message: "Failed to delete API key" });
+    return res.status(404).json({ message: "API key not found" });
   }
-
-  await auditLog({
-    resourceType: "apiKey",
-    resourceId: apiKeyId,
-    action: "delete",
-    orgId: orgId,
-    projectId: projectId,
-    orgRole: "ADMIN",
-    apiKeyId: authenticatingApiKeyId,
-  });
 
   logger.info(
     `Deleted API key ${apiKeyId} for project ${projectId} via public API`,

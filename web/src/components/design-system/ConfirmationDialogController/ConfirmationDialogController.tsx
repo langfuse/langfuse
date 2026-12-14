@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -6,8 +5,8 @@ import * as React from "react";
 import { Banner } from "../Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/ui/input";
-import { Label } from "@/src/components/ui/label";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 
 type ConfirmationDialogValueCallback<TValue, TResult> = [TValue] extends [
   undefined,
@@ -26,6 +25,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled = false,
   error,
   loading: externalLoading = false,
+  noCapture = false,
   onAfterDismiss,
   onConfirm,
   text,
@@ -41,6 +41,8 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  /** Blocks the dialog from session replay, for titles or text with customer data. */
+  noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
   text: ConfirmationDialogContent<TValue>;
@@ -53,7 +55,6 @@ function ConfirmationDialogController<TValue = undefined>({
 
   const [selectedValue, setSelectedValue] = React.useState<TValue>();
 
-  const confirmationInputId = React.useId();
   const resolvedConfirmationText = React.useMemo(() => {
     if (typeof confirmationText !== "function") return confirmationText;
     if (selectedValue === undefined) return undefined;
@@ -81,6 +82,7 @@ function ConfirmationDialogController<TValue = undefined>({
       }}
       renderDialog={({ closeDialog }) => (
         <Dialog
+          noCapture={noCapture}
           title={resolvedTitle}
           actions={[
             {
@@ -114,27 +116,24 @@ function ConfirmationDialogController<TValue = undefined>({
             <p className="text-muted-foreground text-sm">{resolvedText}</p>
             {error ? (
               <Banner variant="error" title="Error">
-                <p className="whitespace-pre-wrap">{error}</p>
+                <p className="ph-no-capture whitespace-pre-wrap">{error}</p>
               </Banner>
             ) : null}
             {requiresConfirmationInput ? (
-              <div className="grid gap-2">
-                <Label
-                  htmlFor={confirmationInputId}
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  <span>To confirm, enter the required value:</span>
-                  <code className="bg-muted text-foreground rounded px-1.5 py-0.5 font-mono text-sm leading-none">
-                    {resolvedConfirmationText}
-                  </code>
-                </Label>
-                <Input
-                  id={confirmationInputId}
-                  value={confirmationInput}
-                  onChange={(event) => setConfirmationInput(event.target.value)}
-                  disabled={loading}
-                />
-              </div>
+              <FormField
+                label={`To confirm, enter the required value: ${resolvedConfirmationText}`}
+              >
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    value={confirmationInput}
+                    onChange={(event) =>
+                      setConfirmationInput(event.target.value)
+                    }
+                    disabled={loading}
+                  />
+                )}
+              </FormField>
             ) : null}
           </Dialog.Body>
         </Dialog>

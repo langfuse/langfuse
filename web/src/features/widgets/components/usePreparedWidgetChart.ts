@@ -91,6 +91,8 @@ export function usePreparedWidgetChart({
       ...common,
       data: active && chartType === "LINE_TIME_SERIES" ? data : EMPTY_DATA,
       showDataPointDots: chartConfig?.show_data_point_dots ?? false,
+      // Dashboard cards size the y-axis gutter to their tick labels.
+      compactYAxis: chart.compactYAxis ?? true,
     }),
     AREA_TIME_SERIES: useAreaChartTimeSeries({
       ...common,

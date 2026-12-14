@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { X } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CategoricalFilterSelect } from "@/src/features/filters/components/CategoricalFilterSelect";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
 import { type ScoreTypeContext } from "../../lib/adapter";
@@ -40,12 +40,9 @@ export function FilterValuesPopover({
   const ref = registry.resolveField(state.template.key);
   const { optionKey, requestable } = optionSource(ref, state.template.key);
   const optionValues = observed?.[optionKey] ?? [];
+  const displayValueByFilterValue = resolveDisplayValueMap(ref, registry);
   const displayValues = optionValues.map((option) => ({
-    value:
-      ref?.type === "field"
-        ? (ref.field.displayValueByFilterValue?.get(option.value) ??
-          option.value)
-        : option.value,
+    value: displayValueByFilterValue?.get(option.value) ?? option.value,
     count: option.count,
   }));
   const available = displayValues.map((option) => option.value);
@@ -100,12 +97,12 @@ export function FilterValuesPopover({
         </span>
         <div className="flex items-center gap-2">
           {state.expression !== null ? (
-            <Button
-              text="Clear"
-              variant="text"
-              size="sm"
-              onClick={() => apply({ kind: "clear" })}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Clear"
+                onClick={() => apply({ kind: "clear" })}
+              />
+            </span>
           ) : null}
           <IconButton
             icon={X}
@@ -122,6 +119,7 @@ export function FilterValuesPopover({
       ) : null}
       <div className="max-h-[min(420px,55vh)] overflow-y-auto py-1">
         <CategoricalFilterSelect
+          compact
           filterKey={state.template.key}
           loading={pending && model.options.length === 0}
           options={model.options}
@@ -169,4 +167,15 @@ function optionSource(
       requestable: false,
     };
   return { optionKey: key, requestable: false };
+}
+
+function resolveDisplayValueMap(
+  ref: ReturnType<FieldRegistry["resolveField"]>,
+  registry: FieldRegistry,
+): ReadonlyMap<string, string> | undefined {
+  if (ref?.type === "field") return ref.field.displayValueByFilterValue;
+  if (ref?.type === "keyedOptions")
+    return registry.keyedOptionMaps?.[ref.column]?.[ref.key]
+      ?.displayValueByFilterValue;
+  return undefined;
 }

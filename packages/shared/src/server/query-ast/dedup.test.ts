@@ -1,9 +1,10 @@
 // Pins the SQL the dedup pass emits per table, alone and with every pass.
 
-import type { Kysely } from "kysely";
+import { createQueryId, type Kysely } from "kysely";
 import { describe, expect, it } from "vitest";
 
 import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
+import { ClickHouseQueryCompiler } from "./compiler";
 import { DedupLoweringPlugin } from "./dedup";
 import { getClickhouseKysely } from "./dialect";
 import { limitBy, useFinal } from "./extensions";
@@ -221,6 +222,27 @@ describe("per-table dedup lowering", () => {
           ]),
       );
       expect(sql).toMatch(/order by t\.event_ts desc limit 1 by t\.id$/);
+    } finally {
+      delete DEDUP_SPECS.traces;
+    }
+  });
+
+  it("does not stamp a tree the tenancy pass did not stamp", () => {
+    DEDUP_SPECS.traces = {
+      strategy: "limitBy",
+      key: ["id"],
+      version: "event_ts",
+    };
+    try {
+      const lowered = applyPassOnly(
+        getClickhouseKysely().selectFrom("traces as t").select("t.id"),
+        new DedupLoweringPlugin(),
+      );
+      expect(() =>
+        new ClickHouseQueryCompiler().compileQuery(lowered, createQueryId()),
+      ).toThrow(/tenancy injection pass was not applied/);
+      // The pass did rewrite the tree it left unstamped.
+      expect(renderPassOutput(lowered).sql).toContain("limit 1 by t.id");
     } finally {
       delete DEDUP_SPECS.traces;
     }

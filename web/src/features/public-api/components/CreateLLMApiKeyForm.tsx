@@ -39,8 +39,8 @@ import {
   OPENAI_DATA_RESIDENCY_HINT,
   openAiBaseUrlPresets,
 } from "@/src/constants/openAiBaseUrlPresets";
-import { Input as DesignSystemInput } from "@/src/components/design-system/Input/Input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { Input as DesignSystemInput } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import {
   Select,
   SelectContent,

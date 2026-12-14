@@ -218,7 +218,11 @@ describe("organization feature preview defaults", () => {
     await expect(
       caller.organizations.getFeatureFlagOrgDefaults({ orgId: org.id }),
     ).resolves.toMatchObject({
-      defaults: ["sessionViewV2", "sessionViewV2Timeline"],
+      defaults: [
+        "sessionViewV2",
+        "sessionViewV2Timeline",
+        "unifiedTraceSessionView",
+      ],
     });
   });
 
@@ -239,7 +243,7 @@ describe("organization feature preview defaults", () => {
 
     await caller.members.create({
       orgId: org.id,
-      email: member.email!,
+      emails: [member.email!],
       orgRole: Role.MEMBER,
     });
 

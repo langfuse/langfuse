@@ -1,9 +1,53 @@
+import { Sha256 } from "@aws-crypto/sha256-js";
+import { SignatureV4 } from "@smithy/signature-v4";
 import { createHmac, hkdfSync } from "crypto";
 import { prisma } from "../../../db";
+import { getArnPartition } from "../../../domain/storage-role-auth";
 import { decrypt } from "../../../encryption";
 import { env } from "../../../env";
-import { BEDROCK_ROLE_PERMISSION_POLICY } from "../../../interfaces/customLLMProviderConfigSchemas";
-import { getStorageRoleCredentialsProvider } from "../storageRoleAuth/storageRoleCredentials";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import {
+  BEDROCK_ROLE_PERMISSION_POLICY,
+  GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY,
+  GATEWAY_BEDROCK_MODEL_LIST_SESSION_POLICY,
+} from "../../../interfaces/customLLMProviderConfigSchemas";
+import {
+  assertStorageRolePartition,
+  getStorageRoleCredentialsProvider,
+} from "../storageRoleAuth/storageRoleCredentials";
+
+function getRegionPartition(region: string) {
+  if (region.startsWith("us-gov-")) return "aws-us-gov";
+  if (region.startsWith("cn-")) return "aws-cn";
+  return "aws";
+}
+
+export function assertBedrockRolePartition(roleArn: string, region: string) {
+  assertStorageRolePartition(roleArn);
+  const rolePartition = getArnPartition(roleArn);
+  const regionPartition = getRegionPartition(region);
+  if (rolePartition !== regionPartition) {
+    throw new InvalidRequestError(
+      `The role partition (${rolePartition}) does not match the selected AWS region (${region})`,
+    );
+  }
+}
+
+// Gateway requests can run up to 10 minutes before an output guardrail runs,
+// so sessions handed out at /resolve must keep at least 15 minutes remaining.
+const GATEWAY_BEDROCK_ROLE_MIN_REMAINING_MS = 15 * 60 * 1000;
+const GATEWAY_BEDROCK_ROLE_REFRESH_MARGIN_MS = 20 * 60 * 1000;
+
+export type GatewayBedrockRoleScope = "invoke" | "discover" | "guardrail";
+
+const GATEWAY_BEDROCK_SESSION_POLICIES: Record<
+  GatewayBedrockRoleScope,
+  string
+> = {
+  invoke: JSON.stringify(BEDROCK_ROLE_PERMISSION_POLICY),
+  discover: JSON.stringify(GATEWAY_BEDROCK_MODEL_LIST_SESSION_POLICY),
+  guardrail: JSON.stringify(GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY),
+};
 
 /** The project or organization that owns a Bedrock LLM connection. */
 export type BedrockConnectionOwner =
@@ -85,4 +129,78 @@ export function createBedrockRoleCredentialProvider(params: {
       sessionPolicy: JSON.stringify(BEDROCK_ROLE_PERMISSION_POLICY),
     })();
   };
+}
+
+/**
+ * Credentials provider for AI Gateway Bedrock connections and Bedrock guardrails.
+ * Uses a longer minimum remaining lifetime than LLM connections so temporary
+ * credentials handed out during `/resolve` outlive 10-minute generations plus
+ * output guardrail checks, and isolates sessions by scope so discovery,
+ * invocation, and guardrail inline policies never collide.
+ */
+export function createGatewayBedrockRoleCredentialProvider(params: {
+  organizationId: string;
+  roleArn: string;
+  /** Encrypted, from the connection or guardrail row (or freshly derived). */
+  externalId: string;
+  scope: GatewayBedrockRoleScope;
+}) {
+  return async () => {
+    const externalId = decrypt(params.externalId);
+    return getStorageRoleCredentialsProvider({
+      cacheKey: `bedrock:gateway:${params.scope}:org:${params.organizationId}:${params.roleArn}:${externalId}`,
+      version: params.organizationId,
+      roleArn: params.roleArn,
+      externalId,
+      orgId: params.organizationId,
+      sessionPolicy: GATEWAY_BEDROCK_SESSION_POLICIES[params.scope],
+      minRemainingMs: GATEWAY_BEDROCK_ROLE_MIN_REMAINING_MS,
+      refreshMarginMs: GATEWAY_BEDROCK_ROLE_REFRESH_MARGIN_MS,
+    })();
+  };
+}
+
+/** Signs a Bedrock HTTP request with AWS SigV4 using temporary STS credentials. */
+export async function signGatewayBedrockRequest(params: {
+  method: "GET" | "POST";
+  url: URL;
+  region: string;
+  headers?: Record<string, string>;
+  body?: string;
+  credentials: {
+    accessKeyId: string;
+    secretAccessKey: string;
+    sessionToken?: string;
+  };
+}): Promise<Record<string, string>> {
+  const query: Record<string, string | string[]> = {};
+  for (const [key, value] of params.url.searchParams.entries()) {
+    const existing = query[key];
+    if (existing === undefined) {
+      query[key] = value;
+    } else if (Array.isArray(existing)) {
+      existing.push(value);
+    } else {
+      query[key] = [existing, value];
+    }
+  }
+  const signed = await new SignatureV4({
+    credentials: params.credentials,
+    region: params.region,
+    service: "bedrock",
+    sha256: Sha256,
+  }).sign({
+    method: params.method,
+    protocol: params.url.protocol,
+    hostname: params.url.hostname,
+    ...(params.url.port ? { port: Number(params.url.port) } : {}),
+    path: params.url.pathname,
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+    headers: {
+      host: params.url.host,
+      ...params.headers,
+    },
+    ...(params.body !== undefined ? { body: params.body } : {}),
+  });
+  return signed.headers;
 }

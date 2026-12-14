@@ -1,6 +1,6 @@
 use super::*;
 use crate::capture::{
-    ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
+    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
     MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome, RequestInput,
     sse::SseDecoder,
 };
@@ -793,6 +793,102 @@ async fn provider_future_finalizes_on_timeout_and_cancellation_before_headers() 
     }
 }
 
+#[tokio::test]
+async fn non_streamed_response_is_recorded_after_the_caller_hangs_up() {
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (signal, gate) = (started.clone(), release.clone());
+    let upstream = FakeServer::start(move |_| {
+        let (signal, gate) = (signal.clone(), gate.clone());
+        async move {
+            signal.notify_one();
+            gate.notified().await;
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"id":"resp-1","status":"completed","model":"actual","output":[],"usage":{"input_tokens":10,"output_tokens":21,"total_tokens":31}}).to_string(),
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+    let (sent, mut received) = tokio::sync::mpsc::channel(1);
+    let collector = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        async move {
+            let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes))
+                .await
+                .unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let telemetry = telemetry::Telemetry::new(
+        &crate::resolution::ControlPlaneConfig::new(&collector.url, "test-service-key").unwrap(),
+        telemetry::DEFAULT_RETAINED_BYTES,
+        Duration::from_millis(10),
+    )
+    .unwrap();
+    let context = resolved_request_context_with_mode("provider-secret", "usage").await;
+    let provider =
+        ProviderTransport::for_test(format!("{}/v1", upstream.url), ProviderLimits::default())
+            .with_telemetry(telemetry.clone());
+    let headers = HeaderMap::new();
+    let body = Bytes::from_static(br#"{"model":"requested","input":"hello"}"#);
+    let mut correlation = crate::correlation::RequestCorrelation::from_headers(&headers);
+    let call = provider.forward_route(
+        crate::providers::ForwardRequest {
+            permit: provider.admit(None),
+            context,
+            headers: &headers,
+            request: crate::providers::RequestBody {
+                model_range: crate::providers::model_range(&body).unwrap(),
+                stream_options: crate::providers::StreamOptions::from_body(&body),
+                bytes: body,
+                streaming: false,
+                reservation: None,
+                parse_growth: None,
+            },
+            route: crate::providers::Route::OpenAiResponses,
+            guardrails: None,
+        },
+        &mut correlation,
+    );
+    tokio::select! {
+        _ = call => panic!("provider must still be waiting"),
+        () = started.notified() => {},
+    }
+    release.notify_one();
+
+    let upload = tokio::time::timeout(Duration::from_secs(2), received.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        uploaded_attribute(&upload, "langfuse.observation.usage_details")["input_tokens"],
+        10
+    );
+    let attributes = upload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
+        .as_array()
+        .unwrap();
+    let attribute = |key: &str| {
+        attributes
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .unwrap()["value"]["stringValue"]
+            .clone()
+    };
+    assert_eq!(attribute("langfuse.observation.level"), "WARNING");
+    assert_eq!(
+        attribute("langfuse.observation.status_message"),
+        "Client disconnected before the provider responded"
+    );
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(1))
+        .await;
+}
+
 fn uploaded_attribute(upload: &Value, key: &str) -> Value {
     let attributes = upload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
         .as_array()
@@ -1128,18 +1224,14 @@ async fn downstream_cancellation_does_not_erase_completed_capture() {
         if upstream_eof {
             execution.end_body();
         }
-        let writer = LogWriter::default();
-        let subscriber = tracing_subscriber::fmt()
-            .json()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_writer(writer.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, || execution.finish(RelayOutcome::Cancelled));
-        let facts = records(&writer);
-        assert_eq!(facts.len(), 1);
-        assert_eq!(facts[0]["outcome"], "cancelled");
-        assert_eq!(facts[0]["output_complete"], true);
-        assert_eq!(facts[0]["capture_complete"], true);
+        // Client disconnect records these facts. Finalizing an open SSE body
+        // happens here, and cancellation does not clear that completion.
+        let facts = execution
+            .take_facts(RelayOutcome::Cancelled)
+            .expect("capture is present");
+        assert_eq!(facts.outcome, RelayOutcome::Cancelled);
+        assert!(facts.inference.output_complete);
+        assert!(facts.inference.capture_complete);
     }
 }
 
@@ -1265,4 +1357,77 @@ fn model_items_between_the_newest_calls_neither_hide_outputs_nor_get_scanned() {
         ),
         ["result a", "result b"]
     );
+}
+
+/// A cut-off stream of `request`, after Vercel's zero usage on `response.created`.
+async fn cut_off_stream(request: &[u8]) -> InferenceFacts {
+    let context = resolved_request_context_with_mode("provider-secret", "usage").await;
+    let (input, ()) = RequestInput::parse_on_cpu(
+        &crate::cpu::CpuWork::new(),
+        crate::cpu::CpuClass::Standard,
+        Bytes::copy_from_slice(request),
+        Some(ApiFormat::OpenAiResponses),
+        (),
+    )
+    .await
+    .unwrap();
+    let mut observer = ExecutionCapture::for_request(
+        ApiFormat::OpenAiResponses,
+        &context,
+        &HeaderMap::new(),
+        input,
+    );
+    record_response(&mut observer, "text/event-stream");
+    let created = json!({"type": "response.created", "response": {
+        "id": "gen_1", "status": "in_progress", "output": [],
+        "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+    }});
+    observer.push_bytes(event("response.created", created).as_bytes());
+    observer.push_bytes(
+        event(
+            "response.output_text.delta",
+            json!({"delta": "Twelve bytes"}),
+        )
+        .as_bytes(),
+    );
+    observer.take_facts(RelayOutcome::Cancelled).unwrap()
+}
+
+#[tokio::test]
+async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
+    // A replayed generated image and encrypted reasoning are not billed as text.
+    let request = json!({"model": "m", "stream": true, "input": [
+        {"type": "image_generation_call", "result": "iVBORw0KGgo".repeat(1000)},
+        {"type": "reasoning", "encrypted_content": "gAAAAB".repeat(1000)},
+        {"role": "user", "content": "Hi"},
+    ]});
+    let facts = cut_off_stream(request.to_string().as_bytes()).await;
+    assert!(facts.usage_estimated);
+    assert_eq!(
+        facts.inference.usage_details,
+        Some(json!({"input_tokens": 20, "output_tokens": 3, "total_tokens": 23}))
+    );
+}
+
+#[tokio::test]
+async fn cut_off_stream_with_stored_context_counts_no_input() {
+    let facts = cut_off_stream(
+        br#"{"model":"m","stream":true,"previous_response_id":"resp_1","input":"Hi"}"#,
+    )
+    .await;
+    assert_eq!(
+        facts.inference.usage_details,
+        Some(json!({"input_tokens": 0, "output_tokens": 3, "total_tokens": 3}))
+    );
+}
+
+#[tokio::test]
+async fn cut_off_stream_above_the_input_capture_limit_still_estimates_its_input() {
+    let prompt = "x".repeat(2 * MAX_INPUT_CAPTURE_BYTES);
+    let request = json!({"model": "m", "stream": true, "input": prompt});
+    let facts = cut_off_stream(request.to_string().as_bytes()).await;
+    let input_tokens = facts.inference.usage_details.unwrap()["input_tokens"]
+        .as_u64()
+        .unwrap();
+    assert!(input_tokens > u64::try_from(prompt.len() / 4).unwrap());
 }

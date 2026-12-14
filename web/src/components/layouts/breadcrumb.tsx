@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
+/* eslint-disable @repo/component-file-structure */
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -26,10 +26,8 @@ import { ProjectDropdownMenu } from "@/src/components/ProjectDropdownMenu/Projec
 
 const BreadcrumbComponent = ({
   items,
-  className,
 }: {
   items?: { name: string; href?: string }[];
-  className?: string;
 }) => {
   const session = useSession();
   const { organization, project } = useQueryProjectOrOrganization();
@@ -47,7 +45,7 @@ const BreadcrumbComponent = ({
   });
 
   return (
-    <Breadcrumb className={className}>
+    <Breadcrumb>
       <BreadcrumbList>
         {organization && (
           <OrganizationDropdownMenu
@@ -67,7 +65,7 @@ const BreadcrumbComponent = ({
                 )}
                 {...getTriggerProps()}
               >
-                <span className="ph-no-capture font-medium">
+                <span className="ph-no-capture font-bold">
                   {organization?.name ?? "Organization"}
                 </span>
                 {isCloudPlan(organization.plan) &&
@@ -117,7 +115,7 @@ const BreadcrumbComponent = ({
                   className="text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 leading-none"
                   {...getTriggerProps()}
                 >
-                  <span className="ph-no-capture font-medium">
+                  <span className="ph-no-capture font-bold">
                     {project.name}
                   </span>
                   <DropdownIndicator

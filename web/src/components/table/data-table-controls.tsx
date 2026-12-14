@@ -1,5 +1,5 @@
-/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-margin-on-root-elements */
 import {
   type default as React,
   useContext,
@@ -8,15 +8,8 @@ import {
   useRef,
   useCallback,
 } from "react";
-import { ScrollArea } from "@/src/components/ui/scroll-area";
+import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
 import {
   facetNameRank,
   getFacetSummary,
@@ -42,8 +35,6 @@ import {
   Plus,
   UnfoldVertical,
   X,
-  X as IconX,
-  Search,
   WandSparkles,
   InfoIcon,
 } from "@langfuse/icons";
@@ -58,13 +49,14 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
+import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import type {
@@ -603,11 +595,11 @@ export function DataTableControls({
           keyOptions={filter.keyOptions}
           keyLevels={filter.keyLevels}
           availableValues={filter.availableValues}
+          displayByKeyValue={filter.displayByKeyValue}
           value={filter.value}
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -631,7 +623,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -655,7 +646,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -874,9 +864,10 @@ export function DataTableControls({
         {/* Mirror the expanded header's metrics (h-10 row, border-b, 24px
             button) so the toggle icon doesn't shift when collapsing. */}
         <div className="flex h-10 w-full shrink-0 items-center justify-center border-b">
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <Tooltip label="Show filters" placement="right">
+            {({ getTriggerProps }) => (
               <Button
+                {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
                 onClick={() => {
@@ -888,17 +879,38 @@ export function DataTableControls({
               >
                 <PanelLeftOpen size="base" color="default" />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Show filters</TooltipContent>
+            )}
           </Tooltip>
         </div>
         {activeFilterCount > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {/* The badge doubles as an expand affordance: the rail hides
-                  everything else about the filters, so the count is where
-                  people click to see them. */}
+          <CustomTooltip
+            placement="right"
+            content={
+              <div className="ph-no-capture max-w-64 text-xs">
+                <p className="font-bold">
+                  {activeFilterCount} active{" "}
+                  {activeFilterCount === 1 ? "filter" : "filters"}
+                </p>
+                {queryFilter.filters
+                  .filter((filter) => filter.isActive)
+                  .slice(0, 6)
+                  .map((filter) => {
+                    const line = `${filter.label}: ${
+                      getFacetSummary(filter) ?? "filtered"
+                    }`;
+                    return (
+                      <p key={filter.column} className="truncate" title={line}>
+                        {line}
+                      </p>
+                    );
+                  })}
+                {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
+              </div>
+            }
+          >
+            {({ getTriggerProps }) => (
               <button
+                {...getTriggerProps()}
                 type="button"
                 onClick={() => {
                   setOpen(true);
@@ -915,28 +927,8 @@ export function DataTableControls({
                   text={String(activeFilterCount)}
                 />
               </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="max-w-64 text-xs">
-              <p className="font-bold">
-                {activeFilterCount} active{" "}
-                {activeFilterCount === 1 ? "filter" : "filters"}
-              </p>
-              {queryFilter.filters
-                .filter((filter) => filter.isActive)
-                .slice(0, 6)
-                .map((filter) => {
-                  const line = `${filter.label}: ${
-                    getFacetSummary(filter) ?? "filtered"
-                  }`;
-                  return (
-                    <p key={filter.column} className="truncate" title={line}>
-                      {line}
-                    </p>
-                  );
-                })}
-              {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
-            </TooltipContent>
-          </Tooltip>
+            )}
+          </CustomTooltip>
         )}
       </div>
       <div
@@ -974,9 +966,10 @@ export function DataTableControls({
               </Button>
             )}
             {layout !== "inline" && !isMobile && (
-              <Tooltip>
-                <TooltipTrigger asChild>
+              <Tooltip label="Hide filters">
+                {({ getTriggerProps }) => (
                   <Button
+                    {...getTriggerProps()}
                     variant="ghost"
                     size="icon"
                     onClick={() => {
@@ -988,8 +981,7 @@ export function DataTableControls({
                   >
                     <PanelLeftClose size="base" color="default" />
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>Hide filters</TooltipContent>
+                )}
               </Tooltip>
             )}
             {layout !== "inline" && (
@@ -1010,15 +1002,19 @@ export function DataTableControls({
           <div className="flex items-center gap-1">
             {filterWithAI && isLangfuseCloud && (
               <Popover open={aiPopoverOpen} onOpenChange={setAiPopoverOpen}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                <Tooltip label="Filter with AI">
+                  {({ getTriggerProps }) => (
                     <PopoverTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
+                      <Button
+                        {...getTriggerProps()}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                      >
                         <WandSparkles size="base" color="default" />
                       </Button>
                     </PopoverTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent>Filter with AI</TooltipContent>
+                  )}
                 </Tooltip>
                 <PopoverContent align="center" className="w-[400px]">
                   <DataTableAIFilters
@@ -1032,9 +1028,16 @@ export function DataTableControls({
                 facets ON SCREEN, so a search narrowing the list cannot leave
                 the button offering to collapse something nobody can see.
                 Facets hidden by a query keep whatever expansion they had. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label={
+                expandedVisibleCount === 0
+                  ? "Expand all filters"
+                  : "Collapse all filters"
+              }
+            >
+              {({ getTriggerProps }) => (
                 <Button
+                  {...getTriggerProps()}
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6"
@@ -1072,12 +1075,7 @@ export function DataTableControls({
                     <FoldVertical size="base" color="default" />
                   )}
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {expandedVisibleCount === 0
-                  ? "Expand all filters"
-                  : "Collapse all filters"}
-              </TooltipContent>
+              )}
             </Tooltip>
             <DropdownMenu
               placement="bottom-end"
@@ -1130,11 +1128,11 @@ export function DataTableControls({
                   : undefined
               }
             >
-              {({ getTriggerProps }) => (
-                <Tooltip>
-                  <TooltipTrigger asChild>
+              {({ getTriggerProps: getMenuTriggerProps }) => (
+                <Tooltip label="Filter options">
+                  {({ getTriggerProps }) => (
                     <Button
-                      {...getTriggerProps()}
+                      {...getTriggerProps(getMenuTriggerProps())}
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6"
@@ -1142,8 +1140,7 @@ export function DataTableControls({
                     >
                       <MoreVertical size="base" color="default" />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Filter options</TooltipContent>
+                  )}
                 </Tooltip>
               )}
             </DropdownMenu>
@@ -1164,51 +1161,19 @@ export function DataTableControls({
           // against the field. pb-2.5 + the header's own 6px = 16px below
           // the field, at rest and scrolled alike.
           <div className="bg-surface shrink-0 px-3 pt-0.5 pb-2.5">
-            <div className="relative">
-              <Search
-                size="base"
-                color="muted"
-                __rawClassName="absolute top-1/2 left-2 -translate-y-1/2"
-              />
-              <Input
-                placeholder="Search filters"
-                aria-label="Search filters"
-                value={facetSearch}
-                onChange={(event) => {
-                  setFacetSearch(event.target.value);
-                  noteFacetSearch("facet_list", event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  // Escape clears the query; only once it is empty does it
-                  // reach the collapse-on-Escape chrome around it. Inside the
-                  // mobile Filters sheet the sheet still closes on the same
-                  // keystroke — Radix dismisses from a document capture-phase
-                  // listener, which no handler inside the tree can get ahead
-                  // of — so the clear button always works where this cannot.
-                  if (event.key === "Escape" && facetSearch !== "") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setFacetSearch("");
-                    noteFacetSearch("facet_list", "");
-                  }
-                }}
-                className="h-8 pr-6 pl-7 font-mono text-xs"
-              />
-              {facetSearch !== "" && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setFacetSearch("");
-                    noteFacetSearch("facet_list", "");
-                  }}
-                  aria-label="Clear filter search"
-                  className="absolute top-1/2 right-0.5 h-5 w-5 -translate-y-1/2"
-                >
-                  <IconX size="base" color="default" />
-                </Button>
-              )}
-            </div>
+            <SearchInput
+              placeholder="Search filters"
+              aria-label="Search filters"
+              value={facetSearch}
+              onChange={(query) => {
+                setFacetSearch(query);
+                noteFacetSearch("facet_list", query);
+              }}
+              onSubmit={(query) => {
+                setFacetSearch(query);
+                noteFacetSearch("facet_list", query);
+              }}
+            />
           </div>
         )}
         {layout === "inline" ? (
@@ -1228,11 +1193,7 @@ export function DataTableControls({
           </div>
         ) : (
           <ScrollArea
-            // contain:paint — during handle drags the browser (notably
-            // Firefox) can leave stale fragments of the sticky headers
-            // painted outside the shrinking panel; paint containment pins
-            // every layer inside the scroll root.
-            className="min-h-0 flex-1 [contain:paint]"
+            layout="facetPanel"
             ref={scrollRootRef}
             onFocusCapture={(event) => {
               lastFocusedRef.current = event.target as HTMLElement;
@@ -1312,9 +1273,9 @@ interface KeyValueFacetProps extends BaseFacetProps {
   keyOptions?: string[];
   keyLevels?: KeyScoreLevels;
   availableValues: Record<string, string[]>;
+  displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface NumericKeyValueFacetProps extends BaseFacetProps {
@@ -1322,7 +1283,6 @@ interface NumericKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: NumericKeyValueFilterEntry[];
   onChange: (filters: NumericKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface BooleanKeyValueFacetProps extends BaseFacetProps {
@@ -1330,7 +1290,6 @@ interface BooleanKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: BooleanKeyValueFilterEntry[];
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface StringKeyValueFacetProps extends BaseFacetProps {
@@ -1340,19 +1299,18 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
   numericValues?: boolean;
   value: StringKeyValueFilterEntry[];
   onChange: (filters: StringKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 // Non-animated accordion components for filters
 const FilterAccordionItemPrimitive = AccordionPrimitive.Item;
 
 const FilterAccordionContent = ({
-  className,
   children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) => (
-  <AccordionPrimitive.Content className="overflow-hidden text-sm" {...props}>
-    <div className={cn("pt-1 pb-2", className)}>{children}</div>
+}: {
+  children: React.ReactNode;
+}) => (
+  <AccordionPrimitive.Content className="overflow-hidden text-sm">
+    <div className="pt-1 pb-2">{children}</div>
   </AccordionPrimitive.Content>
 );
 
@@ -1411,17 +1369,17 @@ function FilterAccordionItem({
             onReset={onReset}
           >
             {isDisabled && disabledReason ? (
-              <Tooltip delayDuration={80}>
-                <TooltipTrigger asChild>
-                  <span className="flex min-w-0 items-center gap-1">
+              <Tooltip label={disabledReason} delay={80}>
+                {({ getTriggerProps }) => (
+                  <span
+                    {...getTriggerProps()}
+                    className="flex min-w-0 items-center gap-1"
+                  >
                     <span className="min-w-0 truncate" title={label}>
                       {label}
                     </span>
                   </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-80 text-xs">
-                  {disabledReason}
-                </TooltipContent>
+                )}
               </Tooltip>
             ) : (
               <div className="flex min-w-0 items-center gap-1">
@@ -1438,13 +1396,12 @@ function FilterAccordionItem({
                 {!help && tooltip && (
                   // The tooltip triggers on the ⓘ icon only — hovering the label
                   // itself must not pop explanatory text.
-                  <Tooltip delayDuration={80}>
-                    <TooltipTrigger asChild>
-                      <InfoIcon size="sm" color="muted" />
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-80 text-xs">
-                      {tooltip}
-                    </TooltipContent>
+                  <Tooltip label={tooltip} delay={80}>
+                    {({ getTriggerProps }) => (
+                      <span {...getTriggerProps()} className="inline-flex">
+                        <InfoIcon size="sm" color="muted" />
+                      </span>
+                    )}
                   </Tooltip>
                 )}
               </div>
@@ -1452,7 +1409,7 @@ function FilterAccordionItem({
           </FacetHeader>
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
-      <FilterAccordionContent className="pb-2">
+      <FilterAccordionContent>
         <fieldset
           disabled={isDisabled}
           className={cn(
@@ -1896,13 +1853,13 @@ function KeyValueFacet({
   keyOptions,
   keyLevels,
   availableValues,
+  displayByKeyValue,
   value,
   onChange,
   isActive,
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: KeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1926,9 +1883,10 @@ function KeyValueFacet({
           keyOptions={keyOptions}
           keyLevels={keyLevels}
           availableValues={availableValues}
+          displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1951,7 +1909,6 @@ function NumericKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: NumericKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1976,7 +1933,7 @@ function NumericKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1999,7 +1956,6 @@ function BooleanKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: BooleanKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2024,7 +1980,7 @@ function BooleanKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -2049,7 +2005,6 @@ function StringKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: StringKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2076,7 +2031,6 @@ function StringKeyValueFacet({
           numericValues={numericValues}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
         />
       )}
     </FilterAccordionItem>
@@ -2134,49 +2088,32 @@ function TextFilterSection({
     <div className="space-y-2">
       {/* Operator picker */}
       <div className="px-3">
-        <Select
+        <SelectInput
           value={selectedOperator}
-          onValueChange={(operator) =>
-            setSelectedOperator(operator as "contains" | "does not contain")
-          }
-        >
-          <SelectTrigger className="h-7 w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="contains" className="text-xs">
-              contains
-            </SelectItem>
-            <SelectItem value="does not contain" className="text-xs">
-              does not contain
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          onValueChange={setSelectedOperator}
+          placeholder="Operator"
+          aria-label="Operator"
+          options={[
+            { value: "contains", label: "contains" },
+            { value: "does not contain", label: "does not contain" },
+          ]}
+        />
       </div>
 
       {/* Input + Add button */}
       <div className="flex items-center gap-2 px-3">
-        <Input
+        <FilterValueInput
           value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              handleAdd();
-            }
-          }}
+          onChange={setInputValue}
+          onSubmit={handleAdd}
           placeholder="Enter value..."
-          className="h-7 flex-1 text-xs"
         />
-        <Button
-          size="sm"
+        <DsButton
           variant="ghost"
+          text="Add"
           onClick={handleAdd}
           disabled={inputValue.length === 0}
-          className="h-7 shrink-0 px-2 text-xs"
-        >
-          Add
-        </Button>
+        />
       </div>
 
       {/* Active filters list */}

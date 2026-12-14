@@ -215,6 +215,14 @@ vi.mock("@/src/utils/api", () => ({
   },
 }));
 
+// These hooks read the session and tRPC; stub them so tests need no provider.
+vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
+  useUiCustomization: () => null,
+}));
+vi.mock("@/src/features/entitlements/hooks", () => ({
+  useHasEntitlement: () => false,
+}));
+
 vi.mock("@/src/features/projects/hooks", () => ({
   useProject: () => ({ organization: { id: "org-1" } }),
   useQueryProjectOrOrganization: () => ({
@@ -1517,7 +1525,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
     expect(
@@ -1559,7 +1567,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
 
@@ -1568,12 +1576,12 @@ describe("V4MigrationHeaderContent", () => {
     );
 
     expect(
-      screen.queryByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+      screen.queryByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create API keys" }));
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-2/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-2\b/),
       ).toBeInTheDocument(),
     );
     expect(mocks.createProjectApiKey).toHaveBeenLastCalledWith({

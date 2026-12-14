@@ -3,8 +3,8 @@ import useLocalStorage from "@/src/components/useLocalStorage";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 const TOPICS_RESULTS_VIEWS = [
-  { value: "treemap", label: "Treemap" },
   { value: "scatter", label: "Scatter" },
+  { value: "treemap", label: "Treemap" },
 ] as const;
 
 export type TopicsResultsView = (typeof TOPICS_RESULTS_VIEWS)[number]["value"];
@@ -47,19 +47,19 @@ export function useMobileTopicsVisualization() {
   const { view, selectView } =
     usePersistedResultsView<MobileTopicsVisualization>(
       "topicsMobileVisualization",
-      ["treemap", "map"],
+      ["map", "treemap"],
       "mobile",
     );
   return { view, onViewChange: selectView };
 }
 
-/** Falls back to the treemap when the stored view is no longer available. */
+/** Defaults to, and falls back to, the first view when the stored one is no longer available. */
 function usePersistedResultsView<
   T extends TopicsResultsView | MobileTopicsVisualization,
 >(storageKey: string, views: readonly T[], surface?: "mobile") {
   const capture = useTopicsCapture();
-  const [stored, setStored] = useLocalStorage<T>(storageKey, "treemap" as T);
-  const view = views.includes(stored) ? stored : ("treemap" as T);
+  const [stored, setStored] = useLocalStorage<T>(storageKey, views[0]);
+  const view = views.includes(stored) ? stored : views[0];
   function selectView(nextView: T) {
     if (nextView === view) return;
     capture("topics:results_view_select", {

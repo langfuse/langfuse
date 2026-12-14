@@ -866,8 +866,8 @@ describe("InAppAgentInstrumentation", () => {
           },
         },
       },
-      langfuse_redirect: {
-        description: "Redirect the user to a Langfuse page.",
+      langfuse_getHealth: {
+        description: "Check the Langfuse API health.",
         inputSchema: {
           parse: vi.fn(),
         },
@@ -909,8 +909,8 @@ describe("InAppAgentInstrumentation", () => {
             {
               type: "function",
               function: {
-                name: "langfuse_redirect",
-                description: "Redirect the user to a Langfuse page.",
+                name: "langfuse_getHealth",
+                description: "Check the Langfuse API health.",
               },
             },
           ],

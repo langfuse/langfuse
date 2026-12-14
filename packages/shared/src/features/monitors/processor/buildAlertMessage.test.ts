@@ -30,6 +30,7 @@ const baseMonitor: Monitor = {
   warningThreshold: 50,
   noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
   renotify: { mode: "OFF" },
+  notifyOnRecovery: true,
   name: "Latency monitor",
   tags: [],
   triggerIds: [],

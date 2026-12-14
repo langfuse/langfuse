@@ -782,5 +782,48 @@ describe("Mixpanel Integration legacy export source cutoff gate", () => {
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
+
+    it("audit log rows of update and delete contain neither the submitted token nor its ciphertext", async () => {
+      // Unlicensed self-hosted instances persist no audit log rows.
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "us";
+      const { caller, project } = await prepare();
+      await caller.mixpanelIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+      });
+      const { encryptedMixpanelProjectToken } =
+        await prisma.mixpanelIntegration.findUniqueOrThrow({
+          where: { projectId: project.id },
+        });
+      await caller.mixpanelIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+        mixpanelProjectToken: "",
+        enabled: false,
+      });
+      await caller.mixpanelIntegration.delete({ projectId: project.id });
+
+      const rows = await prisma.auditLog.findMany({
+        where: { projectId: project.id, resourceType: "mixpanelIntegration" },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((row) => row.action)).toEqual([
+        "update",
+        "update",
+        "delete",
+      ]);
+      expect(
+        rows.map((row) => JSON.parse(row.after ?? "null")?.request ?? null),
+      ).toEqual([
+        { projectTokenProvided: true },
+        { projectTokenProvided: false },
+        null,
+      ]);
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.mixpanelProjectToken);
+        expect(serialized).not.toContain(encryptedMixpanelProjectToken);
+      }
+    });
   });
 });

@@ -279,7 +279,7 @@ describe("chbBillingService", () => {
         name: "Org",
         email: "user@example.com",
         planCode: "LANGFUSE_PRO",
-        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing`,
+        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing?checkout=return`,
         idempotencyKey: `chb.checkout.create:orgId=${ORG_ID}:planCode=LANGFUSE_PRO:op=op-checkout`,
       });
       // Claimed with the guarded statement, never a blind read-then-write.
@@ -438,6 +438,19 @@ describe("chbBillingService", () => {
           service().createCheckoutSession(ORG_ID, productIdFor("LANGFUSE_PRO")),
         ),
       ).toBe("INTERNAL_SERVER_ERROR");
+      expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
+    });
+
+    it("answers a conflict for an org whose plan is already attached", async () => {
+      // The billing page still offers checkout while its session predates the
+      // webhook that attached the plan: a stale view, not a server fault.
+      withOrg(chbConfig());
+
+      expect(
+        await trpcCode(
+          service().createCheckoutSession(ORG_ID, productIdFor("LANGFUSE_PRO")),
+        ),
+      ).toBe("CONFLICT");
       expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
     });
 

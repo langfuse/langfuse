@@ -4,7 +4,9 @@ import {
   Eye,
   History,
   Plus,
+  RefreshCw,
   Settings,
+  Trash2,
   type IconComponent,
 } from "@langfuse/icons";
 
@@ -15,7 +17,7 @@ export type AutomaticProcessingState =
   | { status: "paused"; shortLabel: string };
 
 type TopicAction = {
-  id: "new-map" | "new-snapshot" | "configure" | "history";
+  id: "new-map" | "new-snapshot" | "configure" | "history" | "refresh-map";
   label: string;
   icon: IconComponent;
   onSelect: () => void;
@@ -23,10 +25,16 @@ type TopicAction = {
   badge?: string;
 };
 
-const NO_WRITE_ACCESS = "You need permission to edit Topics.";
+export const NO_WRITE_ACCESS = "You need permission to edit Topics.";
 
-function createDisabledReason(state: AutomaticProcessingState) {
+function createDisabledReason(
+  state: AutomaticProcessingState,
+  kind: "live maps" | "snapshots",
+) {
   if (state.status === "unconfigured") return "Set up Topics first.";
+  if (state.status === "paused") return "Topics is paused.";
+  if (state.status === "off")
+    return `Turn on Topics in Settings to create ${kind}.`;
   return undefined;
 }
 
@@ -49,7 +57,7 @@ export function refreshMapDisabledReason({
   if (!canWrite) return NO_WRITE_ACCESS;
   if (state.status === "paused") return "Topics is paused.";
   if (state.status !== "on")
-    return "Turn on automatic processing to refresh this map.";
+    return "Turn on Topics in Settings to refresh this map.";
   if (rule.enabled === false)
     return "Turn on live updates to refresh this map.";
   if (setupActive) return "This map's first topics are still being built.";
@@ -78,6 +86,8 @@ export function prepareTopicsActions({
   onNewSnapshot,
   mapDisabledReason,
   onEditRun,
+  onRefreshSelected,
+  onDeleteSelected,
   refreshMap,
   mapPickerShown,
   showUnassigned,
@@ -96,6 +106,10 @@ export function prepareTopicsActions({
   mapDisabledReason?: string;
   /** Opens the selected map's settings; absent for snapshots. */
   onEditRun?: () => void;
+  /** Refreshes the currently selected live map from the page header menu. */
+  onRefreshSelected?: { onSelect: () => void; disabledReason?: string };
+  /** Deletes the currently selected live map or snapshot from the page header menu. */
+  onDeleteSelected?: { label: string; onSelect: () => void };
   /** Refreshes a live map, e.g. the one the map picker previews. */
   refreshMap?: (rule: TopicRuleMap) => {
     onSelect: () => void;
@@ -126,6 +140,17 @@ export function prepareTopicsActions({
         : "Topics settings are still loading.",
       onSelect: onConfigure,
     },
+    ...(onRefreshSelected
+      ? [
+          {
+            id: "refresh-map" as const,
+            label: "Refresh map",
+            icon: RefreshCw,
+            disabledReason: onRefreshSelected.disabledReason,
+            onSelect: onRefreshSelected.onSelect,
+          },
+        ]
+      : []),
   ];
   const display = {
     id: "show-unassigned",
@@ -139,7 +164,7 @@ export function prepareTopicsActions({
         onSelect: onNewMap,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : (createDisabledReason(state) ?? mapDisabledReason),
+          : (createDisabledReason(state, "live maps") ?? mapDisabledReason),
       }
     : null;
   const newSnapshot = onNewSnapshot
@@ -147,7 +172,7 @@ export function prepareTopicsActions({
         onSelect: onNewSnapshot,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : createDisabledReason(state),
+          : createDisabledReason(state, "snapshots"),
       }
     : null;
   if (!mapPickerShown) {
@@ -171,8 +196,18 @@ export function prepareTopicsActions({
   const editRun = onEditRun
     ? { onSelect: onEditRun, disabledReason: editDisabledReason }
     : null;
+  const deleteSelected = onDeleteSelected
+    ? {
+        id: "delete-selected" as const,
+        label: onDeleteSelected.label,
+        icon: Trash2,
+        onSelect: onDeleteSelected.onSelect,
+        disabledReason: editDisabledReason,
+      }
+    : null;
   return {
     editRun,
+    deleteSelected,
     newMap,
     newSnapshot,
     refreshMap: refreshMap ?? null,

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { SiPagerduty, SiSlack } from "@langfuse/icons/si";
 import { Webhook, Plus, Pencil, Trash2 } from "@langfuse/icons";
 

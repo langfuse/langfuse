@@ -1,14 +1,16 @@
 import { env } from "@/src/env.mjs";
 import {
-  FTS_EVENTS_TABLES,
   FTS_MATCH_OPERATOR,
+  hasFtsSearchToken,
+  queryClickhouse,
+} from "@langfuse/shared/src/server";
+import {
+  FTS_EVENTS_TABLES,
   FTS_TEXT_FIELDS,
   FTS_TEXT_OPERATORS,
   StringFilter,
   StringObjectFilter,
-  hasFtsSearchToken,
-  queryClickhouse,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 const maybeEventsTable =
   env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"

@@ -4,7 +4,10 @@ import {
   buildEvaluatorUrl,
   DECISION_MODEL_CONNECTIONS_HINT,
 } from "@langfuse/shared/src/server";
-import { createMcpEvaluatorService } from "../evaluator-service";
+import {
+  createMcpEvaluatorService,
+  toMcpEvaluator,
+} from "../evaluator-service";
 import {
   EVALUATOR_DEFINITION_FIELDS_DESCRIPTION,
   McpUpdateEvaluatorInput,
@@ -48,9 +51,13 @@ export const [updateEvaluatorTool, handleUpdateEvaluator] = defineTool({
             projectId: context.projectId,
           },
           context.userId ?? null,
+          {
+            ruleVisibility: { includeTraceTranscriptRules: true },
+            includeTraceTranscriptAssignments: true,
+          },
         );
         return {
-          ...evaluator,
+          ...toMcpEvaluator(evaluator, context.projectId),
           url: buildEvaluatorUrl({
             projectId: context.projectId,
             evaluatorId: evaluator.id,

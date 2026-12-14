@@ -13,12 +13,10 @@ import {
   type EvalTemplateType,
   type FilterState,
   type ObservationVariableMapping,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import Page from "@/src/components/layouts/Page";
-import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
 import { Button } from "@/src/components/ui/button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -35,7 +33,7 @@ import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/comp
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
-import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import {
@@ -45,12 +43,13 @@ import {
 } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
+import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { detailPageListKeys } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
@@ -60,6 +59,7 @@ import {
   type EvaluatorSetupStore,
   type EvaluatorTargetObject,
 } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import type { EvaluatorSetupDraft } from "@/src/features/evals/v2/types/templateGallery";
 import { EvaluatorRuleRelationships } from "@/src/features/evals/v2/components/Rules/EvaluatorRuleRelationships/EvaluatorRuleRelationships";
 import { DefaultModelChangeConfirmationDialog } from "@/src/features/evals/v2/components/Evaluators/ProjectDefaultModel/DefaultModelChangeConfirmationDialog";
@@ -71,6 +71,7 @@ import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/ev
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useProject } from "@/src/features/projects/hooks";
 import { EvaluatorBlockedBanner } from "@/src/features/evals/v2/components/Evaluators/EvaluatorBlockedBanner/EvaluatorBlockedBanner";
+import { EvaluatorSetupFeedbackBanner } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupFeedbackBanner/EvaluatorSetupFeedbackBanner";
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { prepareEvaluatorMetadataForSave } from "@/src/features/evals/v2/fns/prepareEvaluatorMetadataForSave";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -215,7 +216,7 @@ export function EvaluatorSetupPage(
   );
   const router = useRouter();
   const utils = api.useUtils();
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [filterExperience] = useLocalStorage<EvaluatorFilterExperience>(
     EVALUATOR_FILTER_EXPERIENCE_STORAGE_KEY,
     "query",
@@ -257,7 +258,9 @@ export function EvaluatorSetupPage(
       initialSampleFilter: initialEvaluator?.sampleFilter,
       initialType: props.mode === "create" ? props.initialType : undefined,
       initialTargetObject:
-        props.mode === "edit" ? props.initialTargetObject : undefined,
+        props.mode === "edit"
+          ? props.initialTargetObject
+          : initialDraft?.targetObject,
       defaultModel: projectDefaultModel.defaultModel,
       mode: props.mode,
     }),
@@ -267,6 +270,7 @@ export function EvaluatorSetupPage(
       ? createEvalOnboardingAnalytics({
           capture,
           getEvaluatorType: () => evaluatorSetupStore.getState().type,
+          getTargetObject: () => evaluatorSetupStore.getState().targetObject,
         })
       : null,
   );
@@ -313,6 +317,7 @@ export function EvaluatorSetupPage(
     })),
   );
   const codeValidation = useCodeEvalSourceValidation({
+    projectId,
     enabled: codeDraft.type === "CODE",
     sourceCode: codeDraft.sourceCode,
     sourceCodeLanguage: codeDraft.sourceCodeLanguage,
@@ -339,7 +344,6 @@ export function EvaluatorSetupPage(
   const [lastTestRunCostUsd, setLastTestRunCostUsd] = useState<number | null>(
     null,
   );
-  const [rawResultOpen, setRawResultOpen] = useState(false);
   const hasRequestedName = useRef(false);
   const saveInFlightRef = useRef(false);
   const hasCreatedRef = useRef(false);
@@ -353,7 +357,9 @@ export function EvaluatorSetupPage(
     sampleFilter: FilterState;
     hasCompletedTestCall: boolean;
     testRunCostUsd: number | null;
-    targetObject: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+    targetObject:
+      | typeof EvalTargetObject.EVENT
+      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
     rulesNeedingOverride: RuleNeedingOverride[];
   } | null>(null);
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
@@ -364,20 +370,7 @@ export function EvaluatorSetupPage(
     [timeRange],
   );
   const [, setObservationParam] = useQueryParam("observation", StringParam);
-  const sampleTracePeekNavigation = usePeekNavigation({
-    queryParams: ["observation", "display", "timestamp", "traceId"],
-    tableName: "evaluators-v2",
-    isV4: true,
-    extractParamsValuesFromRow: (observation: SampleObservation) => ({
-      observation: observation.id,
-      traceId: observation.traceId ?? "",
-      timestamp: observation.startTime.toISOString(),
-    }),
-    expandConfig: {
-      basePath: `/project/${projectId}/traces`,
-      reader: "trace",
-    },
-  });
+  const sampleTracePeekNavigation = useSampleTracePeekNavigation(projectId);
   const sampleTracePeekConfig = {
     itemType: "TRACE" as const,
     detailNavigationKey: detailPageListKeys.traces,
@@ -415,8 +408,12 @@ export function EvaluatorSetupPage(
     createdByUser: version.createdByUser,
   }));
 
-  const create = api.evalsV2.create.useMutation();
-  const update = api.evalsV2.update.useMutation();
+  const create = api.evalsV2.create.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
+  const update = api.evalsV2.update.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
   const reactivate = api.evalsV2.reactivate.useMutation({
     onSuccess: async () => {
       showSuccessToast({
@@ -656,7 +653,11 @@ export function EvaluatorSetupPage(
       });
       if (!definition) return;
       const { name, description } = metadata;
-      const isTraceTranscript = state.targetObject === TopicsTargetObject;
+      const isTraceTranscript =
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+      const sampleFilter = isTraceTranscript
+        ? state.traceSampleFilter
+        : state.sampleFilter;
       const defaultVariableMapping = prepareModernRuleVariableMapping(
         definition.type === "CODE" ? undefined : definition.variableMapping,
         state.type,
@@ -670,13 +671,11 @@ export function EvaluatorSetupPage(
           name,
           type: state.type,
           defaultVariableMapping,
-          sampleFilter: isTraceTranscript
-            ? state.traceSampleFilter
-            : state.sampleFilter,
+          sampleFilter,
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
           targetObject: isTraceTranscript
-            ? TopicsTargetObject
+            ? EvalTargetObject.TRACE_TRANSCRIPT
             : EvalTargetObject.EVENT,
           rulesNeedingOverride: overrideRules,
         });
@@ -692,8 +691,9 @@ export function EvaluatorSetupPage(
         });
         capture("evaluators:update", {
           evaluatorType: state.type,
+          targetObject: state.targetObject,
           filterExperience,
-          ...getFilterAnalyticsProperties(state.sampleFilter),
+          ...getFilterAnalyticsProperties(sampleFilter),
           ...(definition.type === "LLM_AS_JUDGE"
             ? getJudgePromptAnalyticsProperties(definition.promptMessages)
             : {}),
@@ -740,7 +740,8 @@ export function EvaluatorSetupPage(
         const overrideRules = await findRulesNeedingOverride();
         // Evaluators opened on Trace messages already have trace rules.
         const switchedToTraceMessages =
-          isTraceTranscript && props.initialTargetObject !== TopicsTargetObject;
+          isTraceTranscript &&
+          props.initialTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
         const needsSavedDialog =
           overrideRules.length > 0 || switchedToTraceMessages;
         if (shouldOfferRuleAttachment(evaluator) && needsSavedDialog) {
@@ -788,8 +789,9 @@ export function EvaluatorSetupPage(
                 }
               : undefined,
         }),
+        targetObject: state.targetObject,
         filterExperience,
-        ...getFilterAnalyticsProperties(state.sampleFilter),
+        ...getFilterAnalyticsProperties(sampleFilter),
       });
       initialSnapshot.current = getCurrentSnapshot(state);
       await utils.evalsV2.filterOptions.invalidate({ projectId });
@@ -807,7 +809,7 @@ export function EvaluatorSetupPage(
       ) {
         openVersionConflictDialog(() => save(openVersionConflictDialog));
       } else {
-        trpcErrorToast(error, "evaluator.save");
+        reportNonTrpcError(error, "evals");
       }
     } finally {
       saveInFlightRef.current = false;
@@ -834,9 +836,11 @@ export function EvaluatorSetupPage(
     });
     const selectedObservation = state.selectedObservation;
     if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest = state.targetObject === TopicsTargetObject;
+    const isTraceTest =
+      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
     capture("evaluators:test", {
       evaluatorType: state.type,
+      targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
     testEvaluator.mutate({
@@ -858,7 +862,6 @@ export function EvaluatorSetupPage(
       {({ openDialog }) => (
         <EvaluatorSetupEditor
           projectId={projectId}
-          store={evaluatorSetupStore}
           isEditing={Boolean(initialEvaluator)}
           defaultModel={projectDefaultModel.defaultModel}
           providerGroups={projectDefaultModel.providerGroups}
@@ -923,7 +926,7 @@ export function EvaluatorSetupPage(
     setTestResult(null);
     setHasCompletedTestCall(false);
     setLastTestRunCostUsd(null);
-    setRawResultOpen(false);
+    evaluatorSetupStore.getState().actions.setRawResultOpen(false);
   };
 
   const openSampleTrace = (observation: SampleObservation) => {
@@ -937,8 +940,14 @@ export function EvaluatorSetupPage(
   };
 
   const changeSampleTarget = (targetObject: EvaluatorTargetObject) => {
-    if (evaluatorSetupStore.getState().targetObject === targetObject) return;
-    evaluatorSetupStore.getState().actions.setTargetObject(targetObject);
+    const state = evaluatorSetupStore.getState();
+    if (state.targetObject === targetObject) return;
+    state.actions.setTargetObject(targetObject);
+    capture("evaluators:test_target_changed", {
+      targetObject,
+      evaluatorType: state.type,
+      isEditing: Boolean(initialEvaluator),
+    });
     setObservationParam(undefined, "replaceIn");
     resetTestState();
   };
@@ -946,10 +955,8 @@ export function EvaluatorSetupPage(
   const evaluatorTestPanel = (
     <EvaluatorTestPanelContainer
       projectId={projectId}
-      store={evaluatorSetupStore}
       sampleSelector={
         <SampleObservationSelectorContainer
-          store={evaluatorSetupStore}
           projectId={projectId}
           timeRange={absoluteTimeRange}
           onOpenTrace={openSampleTrace}
@@ -957,255 +964,254 @@ export function EvaluatorSetupPage(
       }
       traceSampleSelector={
         <TraceSampleSelectorContainer
-          store={evaluatorSetupStore}
           projectId={projectId}
           timeRange={absoluteTimeRange}
           onOpenTrace={openSampleTrace}
         />
       }
       heading={
-        <SampleScopeSwitcher
-          store={evaluatorSetupStore}
-          onTargetObjectChange={changeSampleTarget}
-        />
+        <SampleScopeSwitcher onTargetObjectChange={changeSampleTarget} />
       }
       testResult={testResult}
       testPending={testEvaluator.isPending}
-      rawResultOpen={rawResultOpen}
-      onRawResultOpenChange={setRawResultOpen}
       onRunTest={runTest}
-      onOpenExecutionTrace={(traceId) =>
-        sampleTracePeekNavigation.openPeek(traceId)
-      }
     />
   );
 
   return (
-    <DialogController<() => Promise<void>>
-      onBeforeClose={() => !update.isPending}
-      renderDialog={({ state: retrySave, closeDialog }) => (
-        <EvaluatorVersionConflictDialog
-          isOverriding={update.isPending}
-          onDiscard={async () => {
-            closeDialog();
-            await discardConflictingChanges();
-          }}
-          onOverride={async () => {
-            closeDialog();
-            await retrySave();
-          }}
-        />
-      )}
-    >
-      {({ openDialog: openVersionConflictDialog }) => (
-        <Page
-          headerProps={{
-            title: initialEvaluator ? "Configure evaluator" : "New evaluator",
-            breadcrumb: [
-              { name: "Evaluators", href: `/project/${projectId}/evals` },
-            ],
-            actionButtonsRight: initialEvaluator ? (
-              <div className="flex gap-2">
-                <EvaluatorRuleRelationships
-                  projectId={projectId}
-                  evaluatorId={initialEvaluator.id}
-                  evaluatorName={initialEvaluator.name}
-                  evaluatorType={initialEvaluator.type}
-                  evaluatorDefaultVariableMapping={
-                    initialEvaluator.definition.variableMapping
-                  }
-                />
-                <EvaluatorAlertButton
-                  scope="evaluator"
-                  projectId={projectId}
-                  evaluatorId={initialEvaluator.id}
-                  evaluatorType={initialEvaluator.type}
-                  scoreDataType={scoreDataType}
-                  {...evaluatorAlerts}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  title="View version history"
-                  onClick={() => {
-                    capture("evaluators:version_history_interaction", {
-                      action: "open",
-                    });
-                    setHistoryOpen(true);
-                  }}
-                >
-                  <History size="base" color="default" __rawClassName="mr-2" />
-                  Version history
-                </Button>
-                <ConfirmationDialogController
-                  title="Delete evaluator?"
-                  text="This deletes the evaluator and its complete version history. This action cannot be undone."
-                  confirmLabel="Delete evaluator"
-                  variant="destructive"
-                  loading={deleteEvaluator.isPending}
-                  onConfirm={async () => {
-                    await deleteEvaluator.mutateAsync({
-                      projectId,
-                      evaluatorId: initialEvaluator.id,
-                    });
-                  }}
-                >
-                  {({ openDialog }) => (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      title="Delete evaluator"
-                      onClick={openDialog}
-                    >
-                      <Trash2 size="base" color="destructive" />
-                    </Button>
-                  )}
-                </ConfirmationDialogController>
-              </div>
-            ) : undefined,
-          }}
-        >
-          <EvalOnboardingAnalyticsProvider value={onboardingAnalytics}>
-            <div className="flex min-h-0 flex-1 flex-col">
-              <TableHeaderControls
-                timeRange={timeRange}
-                setTimeRange={setTimeRange}
-              />
-              {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
-                <div className="mx-3 mt-3">
-                  <EvaluatorBlockedBanner
+    <EvaluatorSetupStoreProvider store={evaluatorSetupStore}>
+      <DialogController<() => Promise<void>>
+        onBeforeClose={() => !update.isPending}
+        renderDialog={({ state: retrySave, closeDialog }) => (
+          <EvaluatorVersionConflictDialog
+            isOverriding={update.isPending}
+            onDiscard={async () => {
+              closeDialog();
+              await discardConflictingChanges();
+            }}
+            onOverride={async () => {
+              closeDialog();
+              await retrySave();
+            }}
+          />
+        )}
+      >
+        {({ openDialog: openVersionConflictDialog }) => (
+          <Page
+            headerProps={{
+              title: initialEvaluator ? "Configure evaluator" : "New evaluator",
+              breadcrumb: [
+                { name: "Evaluators", href: `/project/${projectId}/evals` },
+              ],
+              actionButtonsRight: initialEvaluator ? (
+                <div className="flex gap-2">
+                  <EvaluatorRuleRelationships
                     projectId={projectId}
-                    blockedAt={initialEvaluator.blockedAt}
-                    blockReason={initialEvaluator.blockReason}
-                    blockMessage={initialEvaluator.blockMessage}
-                    canReactivate={canReactivate}
-                    reactivationPending={reactivate.isPending}
-                    onReactivate={() => {
-                      capture("evaluators:reactivate", {
-                        blockReason:
-                          initialEvaluator.blockReason ??
-                          "EVAL_MODEL_CONFIG_INVALID",
+                    evaluatorId={initialEvaluator.id}
+                    evaluatorName={initialEvaluator.name}
+                    evaluatorType={initialEvaluator.type}
+                    evaluatorDefaultVariableMapping={
+                      initialEvaluator.definition.variableMapping
+                    }
+                  />
+                  <EvaluatorAlertButton
+                    scope="evaluator"
+                    projectId={projectId}
+                    evaluatorId={initialEvaluator.id}
+                    evaluatorType={initialEvaluator.type}
+                    scoreDataType={scoreDataType}
+                    {...evaluatorAlerts}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    title="View version history"
+                    onClick={() => {
+                      capture("evaluators:version_history_interaction", {
+                        action: "open",
                       });
-                      reactivate.mutate({
+                      setHistoryOpen(true);
+                    }}
+                  >
+                    <History
+                      size="base"
+                      color="default"
+                      __rawClassName="mr-2"
+                    />
+                    Version history
+                  </Button>
+                  <ConfirmationDialogController
+                    title="Delete evaluator?"
+                    text="This deletes the evaluator and its complete version history. This action cannot be undone."
+                    confirmLabel="Delete evaluator"
+                    variant="destructive"
+                    loading={deleteEvaluator.isPending}
+                    onConfirm={async () => {
+                      await deleteEvaluator.mutateAsync({
                         projectId,
                         evaluatorId: initialEvaluator.id,
                       });
                     }}
-                  />
+                  >
+                    {({ openDialog }) => (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        title="Delete evaluator"
+                        onClick={openDialog}
+                      >
+                        <Trash2 size="base" color="destructive" />
+                      </Button>
+                    )}
+                  </ConfirmationDialogController>
                 </div>
-              ) : null}
-              {isMobile ? (
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <div>{evaluatorEditor}</div>
-                  <div className="border-t [&>aside]:h-auto">
-                    {evaluatorTestPanel}
-                  </div>
-                </div>
-              ) : (
-                <ResizableSplitLayout
-                  className="h-auto min-h-0 flex-1"
-                  primaryContent={evaluatorEditor}
-                  secondaryContent={evaluatorTestPanel}
-                  open={testPanelOpen}
-                  defaultPrimarySize={50}
-                  defaultSecondarySize={50}
-                  minPrimarySize={30}
-                  minSecondarySize="360px"
-                  collapsedSecondarySize="48px"
-                  onOpenChange={
-                    evaluatorSetupStore.getState().actions.setTestPanelOpen
-                  }
-                  persistId="evaluator-test-panel"
+              ) : undefined,
+            }}
+          >
+            <EvalOnboardingAnalyticsProvider value={onboardingAnalytics}>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <TableHeaderControls
+                  timeRange={timeRange}
+                  setTimeRange={setTimeRange}
                 />
-              )}
-              <ConfirmationDialogController
-                title="Discard unsaved changes?"
-                text="Your evaluator changes will be lost."
-                confirmLabel="Discard changes"
-                variant="destructive"
-                onConfirm={close}
-              >
-                {({ openDialog }) => (
-                  <EvaluatorSetupFooter
-                    store={evaluatorSetupStore}
-                    initialSnapshot={initialSnapshot.current}
-                    isEditing={Boolean(initialEvaluator)}
-                    isSaving={
-                      saveInFlight ||
-                      create.isPending ||
-                      update.isPending ||
-                      suggestName.isPending ||
-                      suggestDescription.isPending
+                {traceEvalsAvailable ? <EvaluatorSetupFeedbackBanner /> : null}
+                {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
+                  <div className="mx-3 mt-3">
+                    <EvaluatorBlockedBanner
+                      projectId={projectId}
+                      blockedAt={initialEvaluator.blockedAt}
+                      blockReason={initialEvaluator.blockReason}
+                      blockMessage={initialEvaluator.blockMessage}
+                      canReactivate={canReactivate}
+                      reactivationPending={reactivate.isPending}
+                      onReactivate={() => {
+                        capture("evaluators:reactivate", {
+                          blockReason:
+                            initialEvaluator.blockReason ??
+                            "EVAL_MODEL_CONFIG_INVALID",
+                        });
+                        reactivate.mutate({
+                          projectId,
+                          evaluatorId: initialEvaluator.id,
+                        });
+                      }}
+                    />
+                  </div>
+                ) : null}
+                {isMobile ? (
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div>{evaluatorEditor}</div>
+                    <div className="border-t [&>aside]:h-auto">
+                      {evaluatorTestPanel}
+                    </div>
+                  </div>
+                ) : (
+                  <ResizableSplitLayout
+                    className="h-auto min-h-0 flex-1"
+                    primaryContent={evaluatorEditor}
+                    secondaryContent={evaluatorTestPanel}
+                    open={testPanelOpen}
+                    defaultPrimarySize={50}
+                    defaultSecondarySize={50}
+                    minPrimarySize={30}
+                    minSecondarySize="360px"
+                    collapsedSecondarySize="48px"
+                    onOpenChange={
+                      evaluatorSetupStore.getState().actions.setTestPanelOpen
                     }
-                    nameAIAssistanceAvailable={nameAIAssistanceAvailable}
-                    codeValidation={
-                      codeDraft.type === "CODE"
-                        ? {
-                            isValid: codeValidation.isValid,
-                            isPending: codeValidation.isPending,
-                          }
-                        : null
-                    }
-                    fallbackDecisionModel={fallbackDecisionModel}
-                    onClose={() => requestClose(openDialog)}
-                    onSave={() => save(openVersionConflictDialog)}
+                    persistId="evaluator-test-panel"
                   />
                 )}
-              </ConfirmationDialogController>
-            </div>
-          </EvalOnboardingAnalyticsProvider>
-          {initialEvaluator ? (
-            <EvaluatorVersionHistorySheet
-              open={historyOpen}
-              onOpenChange={setHistoryOpen}
-              evaluatorName={initialEvaluator.name}
-              versions={versions}
-              currentVersionId={versions[0]?.id ?? ""}
-              defaultModel={projectDefaultModel.defaultModel}
-              onVersionExpansionChange={(versionId) => {
-                capture("evaluators:version_history_interaction", {
-                  action:
-                    versionId === null ? "collapse_version" : "expand_version",
-                });
-              }}
-              onRestoreVersion={(version) => {
-                restoreEvaluatorVersion({
-                  store: evaluatorSetupStore,
-                  version,
-                  resetTestState,
-                });
-                capture("evaluators:version_history_interaction", {
-                  action: "restore_version",
-                });
-              }}
-              isLoading={versionHistory.isPending}
-              hasMore={versionHistory.hasNextPage}
-              isLoadingMore={versionHistory.isFetchingNextPage}
-              onLoadMore={() => versionHistory.fetchNextPage()}
-            />
-          ) : null}
-          <TablePeekViewTraceDetail
-            {...sampleTracePeekConfig}
-            projectId={projectId}
-          />
-          {savedEvaluator ? (
-            <EvaluatorSavedDialogContainer
+                <ConfirmationDialogController
+                  title="Discard unsaved changes?"
+                  text="Your evaluator changes will be lost."
+                  confirmLabel="Discard changes"
+                  variant="destructive"
+                  onConfirm={close}
+                >
+                  {({ openDialog }) => (
+                    <EvaluatorSetupFooter
+                      initialSnapshot={initialSnapshot.current}
+                      isEditing={Boolean(initialEvaluator)}
+                      isSaving={
+                        saveInFlight ||
+                        create.isPending ||
+                        update.isPending ||
+                        suggestName.isPending ||
+                        suggestDescription.isPending
+                      }
+                      nameAIAssistanceAvailable={nameAIAssistanceAvailable}
+                      codeValidation={
+                        codeDraft.type === "CODE"
+                          ? {
+                              isValid: codeValidation.isValid,
+                              isPending: codeValidation.isPending,
+                            }
+                          : null
+                      }
+                      fallbackDecisionModel={fallbackDecisionModel}
+                      onClose={() => requestClose(openDialog)}
+                      onSave={() => save(openVersionConflictDialog)}
+                    />
+                  )}
+                </ConfirmationDialogController>
+              </div>
+            </EvalOnboardingAnalyticsProvider>
+            {initialEvaluator ? (
+              <EvaluatorVersionHistorySheet
+                open={historyOpen}
+                onOpenChange={setHistoryOpen}
+                evaluatorName={initialEvaluator.name}
+                versions={versions}
+                currentVersionId={versions[0]?.id ?? ""}
+                defaultModel={projectDefaultModel.defaultModel}
+                onVersionExpansionChange={(versionId) => {
+                  capture("evaluators:version_history_interaction", {
+                    action:
+                      versionId === null
+                        ? "collapse_version"
+                        : "expand_version",
+                  });
+                }}
+                onRestoreVersion={(version) => {
+                  restoreEvaluatorVersion({
+                    store: evaluatorSetupStore,
+                    version,
+                    resetTestState,
+                  });
+                  capture("evaluators:version_history_interaction", {
+                    action: "restore_version",
+                  });
+                }}
+                isLoading={versionHistory.isPending}
+                hasMore={versionHistory.hasNextPage}
+                isLoadingMore={versionHistory.isFetchingNextPage}
+                onLoadMore={() => versionHistory.fetchNextPage()}
+              />
+            ) : null}
+            <TablePeekViewTraceDetail
+              {...sampleTracePeekConfig}
               projectId={projectId}
-              evaluator={savedEvaluator}
-              rulesNeedingOverride={savedEvaluator.rulesNeedingOverride}
-              onboardingAnalytics={onboardingAnalytics}
-              onDismiss={async () => {
-                await router.push(
-                  `/project/${projectId}/evals/${savedEvaluator.id}`,
-                );
-              }}
-              onFinish={async () => {
-                await router.push(`/project/${projectId}/evals`);
-              }}
             />
-          ) : null}
-        </Page>
-      )}
-    </DialogController>
+            {savedEvaluator ? (
+              <EvaluatorSavedDialogContainer
+                projectId={projectId}
+                evaluator={savedEvaluator}
+                rulesNeedingOverride={savedEvaluator.rulesNeedingOverride}
+                onboardingAnalytics={onboardingAnalytics}
+                onDismiss={async () => {
+                  await router.push(
+                    `/project/${projectId}/evals/${savedEvaluator.id}`,
+                  );
+                }}
+                onFinish={async () => {
+                  await router.push(`/project/${projectId}/evals`);
+                }}
+              />
+            ) : null}
+          </Page>
+        )}
+      </DialogController>
+    </EvaluatorSetupStoreProvider>
   );
 }

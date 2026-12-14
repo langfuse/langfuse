@@ -1,11 +1,21 @@
+import {
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
+} from "@langfuse/shared";
 import type {
   GatewayGuardrailAction,
   GatewayGuardrailScope,
   GatewayGuardrailType,
 } from "@langfuse/shared/src/db";
+import {
+  createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { z } from "zod/v4";
 
 import {
+  GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+  GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
@@ -16,6 +26,8 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -26,6 +38,48 @@ const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 function escapeRegexLiteral(literal: string) {
   return literal.replace(REGEX_META_CHARS, "\\$&");
+}
+
+function getSimpleCaseClass(
+  char: string,
+): { chars: string; folded: string } | null {
+  // Greek sigma has two lowercase forms (σ medial, ς final); fold all three together.
+  if (char === "Σ" || char === "σ" || char === "ς") {
+    return { chars: "Σσς", folded: "σ" };
+  }
+  const lower = char.toLowerCase();
+  const upper = char.toUpperCase();
+  // Require a round-tripping 1-to-1 pair containing `char` so compiled classes
+  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
+  if (
+    lower !== upper &&
+    (char === lower || char === upper) &&
+    [...lower].length === 1 &&
+    [...upper].length === 1 &&
+    lower.toUpperCase() === upper &&
+    upper.toLowerCase() === lower
+  ) {
+    return { chars: `${upper}${lower}`, folded: lower };
+  }
+  return null;
+}
+
+function escapeContainsWordCaseInsensitive(literal: string) {
+  let out = "";
+  for (const char of literal) {
+    const group = getSimpleCaseClass(char);
+    out += group ? `[${group.chars}]` : escapeRegexLiteral(char);
+  }
+  return out;
+}
+
+export function foldContainsWord(value: string) {
+  let out = "";
+  for (const char of value) {
+    const group = getSimpleCaseClass(char);
+    out += group ? group.folded : char;
+  }
+  return out;
 }
 
 function escapeAsciiCaseInsensitive(literal: string) {
@@ -65,7 +119,9 @@ export type GatewayGuardrailTemplateKind =
   | "contains"
   | "custom_regex"
   | "bedrock"
-  | "openai_moderation";
+  | "openai_moderation"
+  | "lakera"
+  | "decision_model";
 
 /**
  * Built-in rules a regex guardrail can use. Resolve sends the patterns, so the
@@ -353,10 +409,15 @@ export const GatewayGuardrailPresetSchema = z.enum(
 );
 
 /** Printable ASCII without whitespace (0x21-0x7E). */
-export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
+const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 
-/** Printable ASCII including spaces (0x20-0x7E). */
-export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
+const INVALID_CONTAINS_WORD_CHAR_REGEX = /[\p{Cc}\p{Cs}]/u;
+const CONTAINS_WORD_INVALID_CHAR_MESSAGE =
+  "Entries cannot contain control characters or invalid Unicode characters";
+
+function isValidContainsWord(value: string) {
+  return !INVALID_CONTAINS_WORD_CHAR_REGEX.test(value);
+}
 
 const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
 
@@ -367,7 +428,7 @@ const BEDROCK_GUARDRAIL_ID_REGEX =
 const BEDROCK_GUARDRAIL_VERSION_REGEX = /^(?:[1-9][0-9]{0,7}|DRAFT)$/;
 const BEDROCK_AWS_REGION_REGEX = /^[a-z]{2}(-[a-z]+)+-[0-9]+$/;
 
-export const GatewayBedrockGuardrailConfigSchema = z.object({
+const GatewayBedrockGuardrailConfigSchema = z.object({
   guardrailId: z
     .string()
     .trim()
@@ -393,11 +454,13 @@ export const GatewayBedrockGuardrailConfigSchema = z.object({
     .trim()
     .min(1, "Select an AWS region")
     .regex(BEDROCK_AWS_REGION_REGEX, "Select a valid AWS region"),
+  // Present when authenticating with an AWS IAM role instead of an API key.
+  roleArn: z
+    .string()
+    .trim()
+    .regex(STORAGE_ROLE_ARN_REGEX, STORAGE_ROLE_ARN_INVALID_MESSAGE)
+    .optional(),
 });
-
-export type GatewayBedrockGuardrailConfig = z.infer<
-  typeof GatewayBedrockGuardrailConfigSchema
->;
 
 /** API key of an external guardrail provider, sent as a bearer token. */
 export const GatewayExternalGuardrailApiKeySchema = z
@@ -413,20 +476,10 @@ export const GatewayExternalGuardrailApiKeySchema = z
     "API key must be printable ASCII with no whitespace",
   );
 
-export const GatewayBedrockGuardrailCreateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayExternalGuardrailApiKeySchema,
-  });
-
-export const GatewayBedrockGuardrailUpdateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
-  });
-
 /** OpenAI data-residency regions; the gateway maps each to its API host. */
-export const GATEWAY_OPENAI_MODERATION_REGIONS = ["us", "eu"] as const;
+const GATEWAY_OPENAI_MODERATION_REGIONS = ["us", "eu"] as const;
 
-export const GatewayOpenAiModerationGuardrailConfigSchema = z.object({
+const GatewayOpenAiModerationGuardrailConfigSchema = z.object({
   region: z.enum(GATEWAY_OPENAI_MODERATION_REGIONS),
 });
 
@@ -434,15 +487,157 @@ export type GatewayOpenAiModerationGuardrailConfig = z.infer<
   typeof GatewayOpenAiModerationGuardrailConfigSchema
 >;
 
-export const GatewayOpenAiModerationGuardrailCreateInputSchema =
-  GatewayOpenAiModerationGuardrailConfigSchema.extend({
-    apiKey: GatewayExternalGuardrailApiKeySchema,
-  });
+/** Lakera Guard SaaS regions; the gateway maps each to its `{region}.api.lakera.ai` host. */
+const GATEWAY_LAKERA_GUARDRAIL_REGIONS = [
+  "eu",
+  "us",
+  "ap-southeast-1",
+] as const;
 
-export const GatewayOpenAiModerationGuardrailUpdateInputSchema =
-  GatewayOpenAiModerationGuardrailConfigSchema.extend({
-    apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
-  });
+const LAKERA_PROJECT_ID_MAX_LENGTH = 256;
+
+const GatewayLakeraGuardrailConfigSchema = z.object({
+  region: z.enum(GATEWAY_LAKERA_GUARDRAIL_REGIONS),
+  // Without a project, Lakera screens with its default policy.
+  projectId: z
+    .string()
+    .trim()
+    .max(
+      LAKERA_PROJECT_ID_MAX_LENGTH,
+      `Project ID must be at most ${LAKERA_PROJECT_ID_MAX_LENGTH} characters`,
+    )
+    .refine(
+      (value) =>
+        value.length === 0 || PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(value),
+      "Project ID must be printable ASCII with no whitespace",
+    )
+    .transform((value) => value || undefined)
+    .optional(),
+});
+
+export type GatewayLakeraGuardrailConfig = z.infer<
+  typeof GatewayLakeraGuardrailConfigSchema
+>;
+
+export const GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD = 0.7;
+export const GATEWAY_DECISION_MODEL_MAX_QUESTIONS = 20;
+const DECISION_MODEL_MAX_QUESTION_LENGTH = 4_000;
+const DECISION_MODEL_MAX_CRITERIA_LENGTH = 2_000;
+const DECISION_MODEL_ID_MAX_LENGTH = 500;
+const DECISION_MODEL_QUESTION_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+
+const optionalDecisionModelCriteriaTextSchema = z
+  .string()
+  .trim()
+  .max(
+    DECISION_MODEL_MAX_CRITERIA_LENGTH,
+    `Criteria must be at most ${DECISION_MODEL_MAX_CRITERIA_LENGTH} characters`,
+  )
+  .transform((value) => value || undefined)
+  .optional();
+
+const GatewayDecisionModelQuestionSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .regex(
+      DECISION_MODEL_QUESTION_ID_REGEX,
+      "Question ID must contain only letters, digits, underscores, or hyphens",
+    ),
+  question: z
+    .string()
+    .trim()
+    .min(1, "Enter a yes/no question")
+    .max(
+      DECISION_MODEL_MAX_QUESTION_LENGTH,
+      `Question must be at most ${DECISION_MODEL_MAX_QUESTION_LENGTH} characters`,
+    ),
+  criteria: z
+    .object({
+      true: optionalDecisionModelCriteriaTextSchema,
+      false: optionalDecisionModelCriteriaTextSchema,
+    })
+    .transform((value) => (value.true || value.false ? value : undefined))
+    .optional(),
+  threshold: z
+    .number({ error: "Enter a threshold between 0 and 1" })
+    .min(0, "Threshold must be between 0 and 1")
+    .max(1, "Threshold must be between 0 and 1"),
+});
+
+const decisionModelByteEncoder = new TextEncoder();
+
+/** UTF-8 byte size of a decision-model guardrail's formatted questions JSON as sent in `/resolve`. */
+export function measureDecisionModelQuestionsBytes(
+  questions: ReadonlyArray<{
+    id: string;
+    question: string;
+    criteria?: { true?: string; false?: string };
+    threshold: number;
+  }>,
+): number {
+  const wireQuestions = questions.map((question) => ({
+    name: question.id,
+    instructions: formatDecisionModelPredicateInstructions(
+      question.question,
+      question.criteria,
+    ),
+    threshold: question.threshold,
+  }));
+  return decisionModelByteEncoder.encode(JSON.stringify(wireQuestions))
+    .byteLength;
+}
+
+const GatewayDecisionModelGuardrailConfigSchema = z.object({
+  connectionId: z.string().trim().min(1, "Select a connection"),
+  model: z
+    .string()
+    .trim()
+    .min(1, "Select or enter a model")
+    .max(
+      DECISION_MODEL_ID_MAX_LENGTH,
+      `Model must be at most ${DECISION_MODEL_ID_MAX_LENGTH} characters`,
+    ),
+  questions: z
+    .array(GatewayDecisionModelQuestionSchema)
+    .min(1, "Add at least one question")
+    .max(
+      GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
+      `At most ${GATEWAY_DECISION_MODEL_MAX_QUESTIONS} questions are allowed`,
+    )
+    .refine(
+      (questions) =>
+        new Set(questions.map((question) => question.id)).size ===
+        questions.length,
+      "Question IDs must be unique",
+    )
+    .refine(
+      (questions) =>
+        measureDecisionModelQuestionsBytes(questions) <=
+        GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+      GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+    ),
+});
+
+export type GatewayDecisionModelGuardrailConfig = z.infer<
+  typeof GatewayDecisionModelGuardrailConfigSchema
+>;
+
+export type DecisionModelGuardrailTestQuestionResult = {
+  id: string;
+  question: string;
+  probability: number;
+  threshold: number;
+  matched: boolean;
+};
+
+export type GatewayDecisionModelConnection = {
+  id: string;
+  name: string;
+  provider: GatewayProvider;
+  allowedModels: string[] | null;
+  models: string[];
+};
 
 const GatewayGuardrailSecretPrefixSchema = z
   .string()
@@ -469,14 +664,16 @@ export const GatewayGuardrailSecretPrefixesSchema = z
 const GatewayGuardrailContainsWordSchema = z
   .string()
   .trim()
-  .min(1, "Word entries cannot be empty")
-  .max(
-    GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
-    `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
-  )
-  .refine(
-    (value) => PRINTABLE_ASCII_TEXT_REGEX.test(value),
-    "Only ASCII characters are supported in word lists",
+  .transform((value) => value.normalize("NFC"))
+  .pipe(
+    z
+      .string()
+      .min(1, "Word entries cannot be empty")
+      .max(
+        GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+        `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
+      )
+      .refine(isValidContainsWord, CONTAINS_WORD_INVALID_CHAR_MESSAGE),
   );
 
 export const GatewayGuardrailContainsListSchema = z
@@ -494,6 +691,33 @@ export const GatewayGuardrailCustomRegexSchema = z
     `Regular expression must be at most ${GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH} characters`,
   );
 
+export type GatewayExternalGuardrailType = Exclude<
+  GatewayGuardrailType,
+  "REGEX"
+>;
+
+/** Stored `config` of each external guardrail type, also its write input. */
+export const GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS = {
+  BEDROCK: GatewayBedrockGuardrailConfigSchema,
+  OPENAI_MODERATION: GatewayOpenAiModerationGuardrailConfigSchema,
+  LAKERA: GatewayLakeraGuardrailConfigSchema,
+  DECISION_MODEL: GatewayDecisionModelGuardrailConfigSchema,
+} as const satisfies Record<GatewayExternalGuardrailType, z.ZodType>;
+
+export type GatewayExternalGuardrailConfig = z.output<
+  (typeof GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS)[GatewayExternalGuardrailType]
+>;
+
+export const GATEWAY_EXTERNAL_GUARDRAIL_TYPES = Object.keys(
+  GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
+) as GatewayExternalGuardrailType[];
+
+export function isExternalGuardrailType(
+  type: GatewayGuardrailType,
+): type is GatewayExternalGuardrailType {
+  return type !== "REGEX";
+}
+
 type GuardrailTypeCapability = {
   readonly actions: readonly [
     GatewayGuardrailAction,
@@ -501,6 +725,8 @@ type GuardrailTypeCapability = {
   ];
   readonly defaultAction: GatewayGuardrailAction;
   readonly supportsRedactionLabel: boolean;
+  /** True when the guardrail uses an existing gateway connection instead of its own API key. */
+  readonly usesGatewayConnection: boolean;
 };
 
 /**
@@ -513,17 +739,32 @@ export const GATEWAY_GUARDRAIL_TYPE_CAPABILITIES = {
     actions: ["BLOCK", "REDACT", "LOG"],
     defaultAction: "BLOCK",
     supportsRedactionLabel: true,
+    usesGatewayConnection: false,
   },
   BEDROCK: {
     actions: ["ENFORCE", "LOG"],
     defaultAction: "ENFORCE",
     supportsRedactionLabel: false,
+    usesGatewayConnection: false,
   },
   // Moderation returns verdicts without spans, so it cannot redact.
   OPENAI_MODERATION: {
     actions: ["BLOCK", "LOG"],
     defaultAction: "BLOCK",
     supportsRedactionLabel: false,
+    usesGatewayConnection: false,
+  },
+  LAKERA: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+    usesGatewayConnection: false,
+  },
+  DECISION_MODEL: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+    usesGatewayConnection: true,
   },
 } as const satisfies Record<GatewayGuardrailType, GuardrailTypeCapability>;
 
@@ -600,25 +841,12 @@ export const GatewayGuardrailRedactionLabelSchema = z
     "Replacement label cannot contain control characters or line breaks",
   );
 
-const GatewayGuardrailAssignmentInputSchema = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("ORGANIZATION") }),
-  z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
-  z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
-]);
+export type GatewayGuardrailAssignmentInput = GatewayTargetAssignmentInput;
 
-export type GatewayGuardrailAssignmentInput = z.infer<
-  typeof GatewayGuardrailAssignmentInputSchema
->;
-
-export const GatewayGuardrailAssignmentsInputSchema = z
-  .array(GatewayGuardrailAssignmentInputSchema)
-  .min(1, "Select who this guardrail applies to")
-  .refine(
-    (assignments) =>
-      assignments.length === 1 ||
-      assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific users or API keys",
-  );
+export const GatewayGuardrailAssignmentsInputSchema =
+  createGatewayTargetAssignmentsInputSchema({
+    emptyMessage: "Select who this guardrail applies to",
+  });
 
 /**
  * The stored `config` of a regex guardrail. Preset ids stay strings, so an id
@@ -654,19 +882,19 @@ function compileSecretPrefixPattern(prefix: string): string {
 }
 
 /**
- * Compiles a "contains" word list into one escaped, ASCII case-insensitive,
- * whole-word alternation bounded by explicit non-word characters.
+ * Compiles a "contains" word list into one escaped alternation with simple
+ * Unicode case folding and ASCII word boundaries.
  */
 function compileContainsPattern(words: readonly string[]): string | null {
   const deduped = deduplicateContainsWords(words);
   if (deduped.length === 0) return null;
   // Longest first so phrases win over shorter prefixes in leftmost-first engines.
   const sorted = [...deduped].sort((a, b) => b.length - a.length);
-  const alternatives = sorted.map(escapeAsciiCaseInsensitive);
+  const alternatives = sorted.map(escapeContainsWordCaseInsensitive);
   return `(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:${alternatives.join("|")}))(?:$|[^A-Za-z0-9_])`;
 }
 
-/** Parses newline-separated words/phrases and deduplicates case-insensitively. */
+/** Parses newline-separated words/phrases and deduplicates using compiled case folding. */
 export function parseContainsWordsText(text: string): string[] {
   return deduplicateContainsWords(text.split(/\r?\n/));
 }
@@ -698,8 +926,8 @@ export function validateContainsWordsText(text: string): string | null {
     if (word.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH) {
       return `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`;
     }
-    if (!PRINTABLE_ASCII_TEXT_REGEX.test(word)) {
-      return "Only ASCII characters are supported in word lists";
+    if (!isValidContainsWord(word)) {
+      return CONTAINS_WORD_INVALID_CHAR_MESSAGE;
     }
   }
   return null;
@@ -709,17 +937,17 @@ export function deduplicateContainsWords(words: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of words) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
+    const normalized = raw.trim().normalize("NFC");
+    if (!normalized) continue;
+    const key = foldContainsWord(normalized);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(trimmed);
+    result.push(normalized);
   }
   return result;
 }
 
-/** Expands a stored guardrail config into the ASCII regex patterns sent to `ai-gateway`. */
+/** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
 export function compileGuardrailConfigPatterns(config: {
   presets?: readonly string[];
   secretPrefixes?: readonly string[];
@@ -740,7 +968,7 @@ export function compileGuardrailConfigPatterns(config: {
     }
   }
   const validContains = (config.containsWords ?? []).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word.trim()),
+    isValidContainsWord(word.trim()),
   );
   const containsPattern = compileContainsPattern(validContains);
   if (containsPattern) patterns.push(containsPattern);

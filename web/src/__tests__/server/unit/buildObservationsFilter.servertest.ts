@@ -14,11 +14,20 @@ const {
 
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
-  realFns.deriveFilters = (actual as Record<string, unknown>).deriveFilters;
   return {
     ...(actual as object),
     generateObservationsForPublicApi: mockGenerateObservations,
     getObservationsCountForPublicApi: mockGetObservationsCount,
+  };
+});
+
+vi.mock("@langfuse/shared/src/server/queries/clickhouse-sql", async () => {
+  const actual = await vi.importActual(
+    "@langfuse/shared/src/server/queries/clickhouse-sql",
+  );
+  realFns.deriveFilters = (actual as Record<string, unknown>).deriveFilters;
+  return {
+    ...(actual as object),
     deriveFilters: mockDeriveFilters,
   };
 });
@@ -27,7 +36,10 @@ import {
   generateObservationsForPublicApi,
   getObservationsCountForPublicApi,
 } from "@/src/features/public-api/server/observations";
-import { FilterList, StringFilter } from "@langfuse/shared/src/server";
+import {
+  FilterList,
+  StringFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 const BASE = {
   projectId: "project-1",

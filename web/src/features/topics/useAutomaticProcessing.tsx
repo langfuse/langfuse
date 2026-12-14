@@ -12,18 +12,16 @@ type StoredSettings = RouterOutputs["topics"]["modelSettings"];
 export function useAutomaticProcessing({
   projectId,
   rule,
-  hasRules,
   stored,
 }: {
   projectId: string;
   /** The rule whose sampling the dialog edits; null with several rules. */
   rule: TopicRule | null;
-  hasRules: boolean;
   stored: StoredSettings | undefined;
 }) {
   const mutation = useSetAutomaticProcessing(projectId);
   return {
-    state: automaticProcessingState(stored, hasRules),
+    state: automaticProcessingState(stored),
     clearPause: () => mutation.mutate({ projectId, enabled: false }),
     // Sampling belongs to a rule; with several rules it is set per rule.
     save: ({
@@ -56,12 +54,11 @@ function useSetAutomaticProcessing(projectId: string) {
   });
 }
 
+/** The project-wide switch; a project whose maps were all deleted keeps its setup. */
 function automaticProcessingState(
   stored: StoredSettings | undefined,
-  hasRules: boolean,
 ): AutomaticProcessingState {
-  if (!stored || stored.enabled === null || !hasRules)
-    return { status: "unconfigured" };
+  if (!stored || stored.enabled === null) return { status: "unconfigured" };
   if (stored.blockMessage)
     return {
       status: "paused",

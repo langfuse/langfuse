@@ -333,9 +333,9 @@
         "playground-organizationdropdownmenu--test-search"
       ]
     },
-    "AsyncSelectInput": {
+      "ControlledSelectInput": {
       "skip": [
-        "design-components-asyncselectinput--external-results"
+          "design-components-controlledselectinput--external-results"
       ]
     },
     "TabBar": {
@@ -356,7 +356,8 @@
     }
   },
   "extraFonts": [
-    "plex-mono.css"
+    "plex-mono.css",
+    "plex-sans.css"
   ],
   "titleMap": {
     "ChartTooltip": null,

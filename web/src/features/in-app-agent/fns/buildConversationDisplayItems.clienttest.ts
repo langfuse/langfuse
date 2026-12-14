@@ -76,6 +76,102 @@ function outline(items: ConversationDisplayItem[]) {
 }
 
 describe("buildConversationDisplayItems", () => {
+  it("explains a failed action when a settled turn has no answer text", () => {
+    const failedAction = toolGroupMessage("failed-save", [
+      {
+        type: "tool",
+        name: "langfuse_saveDashboardWidget",
+        status: "failed",
+        args: "{}",
+        error:
+          "Internal implementation details must stay in the activity drawer",
+      },
+    ]);
+    const transcript = [userMessage, failedAction];
+    const settled = buildConversationDisplayItems(transcript, false);
+
+    expect(settled.at(-1)).toMatchObject({
+      type: "assistant",
+      isFinalAnswer: true,
+      message: {
+        content: {
+          type: "text",
+          text: "An action could not be completed. Open the activity details for more information.",
+        },
+      },
+    });
+    expect(settled.find((item) => item.type === "activity")).toMatchObject({
+      messages: [failedAction],
+    });
+    expect(buildConversationDisplayItems(transcript, true).at(-1)?.type).toBe(
+      "activity",
+    );
+    expect(
+      buildConversationDisplayItems([...transcript, answerMessage], false).at(
+        -1,
+      ),
+    ).toMatchObject({
+      message: {
+        content: answerMessage.content,
+      },
+    });
+  });
+
+  it("only explains failures whose latest call did not recover", () => {
+    const failedSave: InAppAgentToolCallContent = {
+      type: "tool",
+      name: "langfuse_saveDashboardWidget",
+      status: "failed",
+      args: "{}",
+      error: "Invalid widget configuration",
+    };
+    const succeededSave: InAppAgentToolCallContent = {
+      ...failedSave,
+      status: "succeeded",
+      error: undefined,
+      result: "Widget saved",
+    };
+    const failedGroup = toolGroupMessage("failed-save", [failedSave]);
+    const retryGroup = toolGroupMessage("retried-save", [succeededSave]);
+
+    for (const activity of [
+      [failedGroup, retryGroup],
+      [toolGroupMessage("save-attempts", [failedSave, succeededSave])],
+    ]) {
+      const items = buildConversationDisplayItems(
+        [userMessage, ...activity],
+        false,
+      );
+      expect(items.at(-1)?.type).toBe("activity");
+      expect(items.find((item) => item.type === "activity")).toMatchObject({
+        messages: activity,
+      });
+    }
+
+    const otherFailure = toolGroupMessage("failed-search", [
+      { ...failedSave, name: "langfuse_searchDocs" },
+    ]);
+    expect(
+      buildConversationDisplayItems(
+        [userMessage, failedGroup, otherFailure, retryGroup],
+        false,
+      ).at(-1),
+    ).toMatchObject({
+      message: {
+        id: "failed-search-failure-notice",
+        content: { type: "text" },
+      },
+    });
+    expect(
+      buildConversationDisplayItems(
+        [userMessage, retryGroup, failedGroup],
+        false,
+      ).at(-1),
+    ).toMatchObject({
+      message: { id: "failed-save-failure-notice", content: { type: "text" } },
+    });
+  });
+
   it.each([
     ["pending", { id: "approval-1", status: "pending" }],
     ["submitting", { id: "approval-1", status: "submitting" }],

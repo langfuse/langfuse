@@ -11,16 +11,16 @@ import {
 } from "react-hook-form";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { CopyInput } from "@/src/components/design-system/CopyInput/CopyInput";
+import { CopyInput } from "@/src/components/design-system/fields/CopyInput/CopyInput";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import {
   FormField,
   type FormFieldProps,
 } from "@/src/components/design-system/FormField/FormField";
 import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 
 /** Wraps Form.Field with SelectInput and its form bindings. */

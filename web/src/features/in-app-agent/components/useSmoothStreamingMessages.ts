@@ -1,10 +1,7 @@
 import { useEffect, useEffectEvent, useReducer } from "react";
 
 import type { InAppAgentPendingToolApproval } from "./InAppAiAgentProvider";
-import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
-  type AgUiMessage,
-} from "@langfuse/shared/in-app-agent";
+import type { AgUiMessage } from "@langfuse/shared/in-app-agent";
 import { assertUnreachable } from "@/src/utils/types";
 
 const FRAME_DURATION_MS = 40;
@@ -361,9 +358,11 @@ function advanceStreamingFrame(state: SmoothStreamingState) {
   const graphemeBudget =
     state.animation.graphemeBudget + rate * (FRAME_DURATION_MS / 1_000);
   const graphemesThisFrame = Math.floor(graphemeBudget);
-  const nextText =
+  const nextText = revealWholeLinks(
+    pendingText.targetText,
     pendingText.displayedText +
-    remainingGraphemes.slice(0, graphemesThisFrame).join("");
+      remainingGraphemes.slice(0, graphemesThisFrame).join(""),
+  );
 
   if (nextText === pendingText.targetText) {
     const displayedMessages = state.targetMessages.slice(
@@ -399,6 +398,19 @@ function advanceStreamingFrame(state: SmoothStreamingState) {
       graphemeBudget: graphemeBudget - graphemesThisFrame,
     },
   };
+}
+
+const MARKDOWN_LINK = /\[[^\]\n]*\]\([^)\n]*\)/g;
+
+// A link's URL never renders, so pacing it only delays the link; reveal it whole.
+function revealWholeLinks(targetText: string, text: string) {
+  for (const match of targetText.matchAll(MARKDOWN_LINK)) {
+    const linkEnd = match.index + match[0].length;
+    if (match.index < text.length && text.length < linkEnd) {
+      return targetText.slice(0, linkEnd);
+    }
+  }
+  return text;
 }
 
 function finishTextStreaming(state: SmoothStreamingState) {
@@ -450,10 +462,6 @@ function getTargetTools(
     }
 
     for (const toolCall of message.toolCalls ?? []) {
-      if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        continue;
-      }
-
       seenToolCallIds.add(toolCall.id);
       tools.push({
         id: toolCall.id,
@@ -656,9 +664,7 @@ function projectToolMessages(
     }
 
     for (const toolCall of message.toolCalls ?? []) {
-      if (toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        knownToolCallIds.add(toolCall.id);
-      }
+      knownToolCallIds.add(toolCall.id);
     }
   }
 
@@ -677,18 +683,12 @@ function projectToolMessages(
       return [message];
     }
 
-    const toolCalls = message.toolCalls.filter(
-      (toolCall) =>
-        toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME ||
-        Boolean(toolDisplayById[toolCall.id]),
+    const toolCalls = message.toolCalls.filter((toolCall) =>
+      Boolean(toolDisplayById[toolCall.id]),
     );
-    const hasPendingTool = message.toolCalls.some((toolCall) => {
-      if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-        return false;
-      }
-
-      return !toolDisplayById[toolCall.id]?.terminalVisible;
-    });
+    const hasPendingTool = message.toolCalls.some(
+      (toolCall) => !toolDisplayById[toolCall.id]?.terminalVisible,
+    );
 
     return [
       {

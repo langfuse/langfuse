@@ -1,10 +1,14 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
-import { DEFAULT_TOPIC_FACETS, type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  DEFAULT_TOPIC_FACETS,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { NewMapDialogView } from "./NewMapDialogView";
 import { costEstimateFixture } from "@/.storybook/fixtures/topicCostEstimateFixture";
@@ -24,6 +28,7 @@ const facets: TopicFacet[] = DEFAULT_TOPIC_FACETS.map((facet) => ({
   description: facet.description,
   isBuiltIn: true,
   versions: [],
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 }));
 
 const generations: FilterState = [
@@ -135,16 +140,7 @@ function NewMapStory({
 const meta = preview.meta({
   component: NewMapStory,
   parameters: { layout: "fullscreen" },
-  decorators: [
-    (Story) => (
-      <DialogController<null>
-        initialState={() => null}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Default = meta.story({ name: "New live map" });

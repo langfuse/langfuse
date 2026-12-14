@@ -42,7 +42,9 @@ export function hasEmptyCheckboxSelection(
  *  nested key→values records for keyed facets). */
 type SidebarFilterOptions = Record<
   string,
-  (string | SingleValueOption)[] | Record<string, string[]> | undefined
+  | (string | SingleValueOption)[]
+  | Record<string, (string | SingleValueOption)[]>
+  | undefined
 >;
 
 export type SidebarFilterActionContext = {
@@ -120,7 +122,11 @@ export const isStringKeyValueTextEntry = (
   entry: StringKeyValueFilterEntry,
 ): entry is StringKeyValueTextEntry => entry.valueType !== "number";
 
-/** `value` as a finite number, or null when it is blank or does not parse. */
+/**
+ * A numeric key/value row's value as its number, or null while it is not one.
+ * Every operator, `=` included, takes any finite number: the user picked a
+ * numeric operator, so `007` is 7.
+ */
 export const parseNumericEntryValue = (value: string): number | null => {
   // Number("") and Number(" ") are 0, so blank text is checked first.
   if (value.trim() === "") return null;

@@ -77,9 +77,9 @@ export function RegionSelect({
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid}
             className={cn(
-              "border-input bg-background focus-visible:ring-ring flex h-8 w-full items-center gap-2 rounded-md border px-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+              "border-input bg-background focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex h-8 w-full items-center gap-2 rounded-md border px-3 text-left text-sm focus-visible:ring-3 focus-visible:outline-hidden",
               error &&
-                "border-destructive focus-visible:ring-destructive/40 focus-visible:ring-offset-0",
+                "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
             )}
           >
             <Globe aria-hidden size="base" />
@@ -117,7 +117,7 @@ function RegionOptionsList({
   onSelect,
 }: RegionOptionsListProps) {
   return (
-    <Command>
+    <Command filter={filterRegionOption}>
       <CommandInput placeholder="Search regions" />
       <CommandList id={listId}>
         <CommandEmpty>No matching region</CommandEmpty>
@@ -154,4 +154,19 @@ function RegionOptionsList({
       </CommandList>
     </Command>
   );
+}
+
+function filterRegionOption(
+  value: string,
+  search: string,
+  keywords?: string[],
+) {
+  const terms = normalizeSearchText(search).trim().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return 1;
+  const haystack = normalizeSearchText(`${value} ${keywords?.join(" ") ?? ""}`);
+  return terms.every((term) => haystack.includes(term)) ? 1 : 0;
+}
+
+function normalizeSearchText(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }

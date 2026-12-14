@@ -16,7 +16,6 @@ import {
   SidePanelHeader,
   SidePanelTitle,
 } from "@/src/components/ui/side-panel";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { getDatasetBreadcrumb } from "@/src/features/datasets/utils/getDatasetBreadcrumb";
 import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
 import { singleRunToExperimentsUrl } from "@/src/features/experiments/utils/experimentUrlTranslation";
@@ -134,7 +133,7 @@ function DatasetRunLegacy() {
           </SidePanelHeader>
           <SidePanelContent>
             {run.isPending ? (
-              <Skeleton className="h-full w-full" />
+              <div className="bg-skeleton h-full w-full rounded-md" />
             ) : (
               <>
                 {run.data?.datasetVersion && preparedDate && (
@@ -199,7 +198,7 @@ export default function DatasetRunPage() {
   }, [isExperimentsBetaActive, isInitializing, projectId, router, runId]);
 
   if (!router.isReady || isInitializing || isExperimentsBetaActive) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   return <DatasetRunLegacy />;

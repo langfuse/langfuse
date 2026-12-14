@@ -1,6 +1,11 @@
 import { type FilterCondition, type FilterState } from "@langfuse/shared";
-import type { CompareOp } from "@/src/features/search-bar/lib/ast";
+import {
+  mappedViewFilters,
+  type MappedViewFilter,
+} from "@langfuse/shared/query";
+import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 import { isComparison } from "@/src/features/search-bar/lib/adapter";
+import { numericMetadataEquality } from "@/src/features/search-bar/lib/number-literal";
 import {
   type FieldRegistry,
   resolveField,
@@ -173,13 +178,15 @@ export function chartFacetExclusionReason(
  * the few columns whose observations-view dimension name differs. The inverse
  * of {@link chartConditionExclusionReason} on the forwarding side.
  */
-export function toChartFilters(filterState: FilterState): FilterState {
-  return filterState
-    .filter((f) => chartConditionExclusionReason(f) === null)
-    .map((f) => {
-      const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
-      return renamed ? { ...f, column: renamed } : f;
-    });
+export function toChartFilters(filterState: FilterState): MappedViewFilter[] {
+  return mappedViewFilters(
+    filterState
+      .filter((f) => chartConditionExclusionReason(f) === null)
+      .map((f) => {
+        const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
+        return renamed ? { ...f, column: renamed } : f;
+      }),
+  );
 }
 
 /**
@@ -187,20 +194,25 @@ export function toChartFilters(filterState: FilterState): FilterState {
  * it is forwarded. Resolves a grammar field name (`level`, `user`, `latency`,
  * `scores.accuracy`, `metadata.region`) to its filter column via the bar's own
  * `resolveField`, so a token deactivates identically to its sidebar facet.
- * `op` is the token's operator: a numeric metadata comparison lowers to a
- * filter shape the chart drops.
+ * `filter` is the token's operator and values: a numeric metadata comparison
+ * or equality lowers to a filter shape the chart drops.
  */
 export function chartSearchFieldReason(
   fieldName: string,
   registry?: FieldRegistry,
-  op?: CompareOp,
+  filter?: Pick<FilterNode, "op" | "quoted" | "values">,
 ): string | null {
   const ref = resolveField(fieldName, registry);
   if (!ref) return null;
   if (ref.type === "metadata") {
-    // Comparisons lower to `numberObject`, which the chart query rejects;
-    // everything else lowers to the keyed `stringObject` shape it accepts.
-    if (ref.numeric === true && op !== undefined && isComparison(op))
+    // Comparisons and unquoted numeric equalities lower to `numberObject`,
+    // which the chart query rejects; everything else lowers to the keyed
+    // `stringObject` shape it accepts.
+    if (
+      ref.numeric === true &&
+      filter !== undefined &&
+      (isComparison(filter.op) || numericMetadataEquality(ref, filter) !== null)
+    )
       return CHART_UNSUPPORTED_FIELD_REASON;
     return chartFilterExclusionReason("metadata");
   }

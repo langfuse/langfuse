@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check } from "@langfuse/icons";
 import Link from "next/link";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog, DialogContent, DialogTitle } from "@/src/components/ui/dialog";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
@@ -8,25 +9,46 @@ import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDia
 import { GATEWAY_OVERVIEW_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { type GatewayLaunchState } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
+import type { FeatureEnablementRequestState } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
 
 const copy = {
   admin: {
-    title: "Introducing Langfuse AI Gateway",
-    lead: "Route Claude Code, Codex, OpenCode, and your own apps through Langfuse. Each call becomes a full trace, along with who made it and what it cost.",
+    title: "Govern AI usage with Langfuse AI Gateway",
+    lead: "Use the gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
     points: [
-      "Use one key across all providers",
-      "Track spend by person, team, and key",
-      "Approve and remove models for entire company",
-      "Record full traces, not just token counts",
+      "See spend and enforce budgets",
+      "Approve models centrally, revoke keys instantly",
+      "Switch providers automatically when a model is down",
+      "Run analytics and evals on your traces",
+    ],
+    features: [
+      "Open source",
+      "BYOK",
+      "Spend dashboard",
+      "Budgets",
+      "Guardrails",
+      "Model controls",
+      "Fallbacks",
+      "Routing",
+      "Data export",
     ],
   },
   member: {
     title: "Get your own AI Gateway key",
     lead: "Access models across all connected providers with a single key you create yourself.",
     points: ["Create your own keys", "One key across all connected providers"],
+    features: [] as string[],
   },
+};
+
+export type GatewayLaunchDialogProps = {
+  organizationId: string;
+  state: GatewayLaunchState;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  requestSetup?: FeatureEnablementRequestState;
 };
 
 export function GatewayLaunchDialog({
@@ -34,15 +56,18 @@ export function GatewayLaunchDialog({
   state,
   open,
   onOpenChange,
-}: {
-  organizationId: string;
-  state: GatewayLaunchState;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+  requestSetup,
+}: GatewayLaunchDialogProps) {
   const capture = usePostHogClientCapture();
-  const { title, lead, points } =
+  const { title, lead, points, features } =
     copy[state === "get-key" ? "member" : "admin"];
+
+  const handleLearnMoreClick = () =>
+    capture("ai_gateway_launch:dialog_learn_more_clicked", { state });
+  const handleSetupClick = () =>
+    capture("ai_gateway_launch:dialog_setup_clicked");
+  const handleGetKeyClick = () =>
+    capture("ai_gateway_launch:dialog_get_key_clicked");
 
   return (
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- design-system Dialog has no hero slot
@@ -83,6 +108,18 @@ export function GatewayLaunchDialog({
                   </li>
                 ))}
               </ul>
+              {features.length > 0 && (
+                <ul
+                  aria-label="Gateway features"
+                  className="mt-3 flex flex-wrap gap-1.5"
+                >
+                  {features.map((feature) => (
+                    <li key={feature} className="flex">
+                      <Badge color="filled" text={feature} />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 items-center justify-between border-t px-8 py-4">
@@ -90,50 +127,76 @@ export function GatewayLaunchDialog({
               href={GATEWAY_OVERVIEW_DOCS_URL}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() =>
-                capture("ai_gateway_launch:dialog_learn_more_clicked", {
-                  state,
-                })
-              }
+              onClick={handleLearnMoreClick}
               className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm"
             >
               Learn more
               <ArrowUpRight size="sm" aria-hidden="true" />
             </Link>
-            {state === "setup" && (
-              <span
-                onClick={() =>
-                  capture("ai_gateway_launch:dialog_setup_clicked")
-                }
-              >
-                <Button
-                  variant="primary"
-                  text="Set up gateway"
-                  href={buildGatewayPagePath(organizationId)}
-                />
-              </span>
-            )}
-            {state === "get-key" && (
-              <span
-                onClick={() =>
-                  capture("ai_gateway_launch:dialog_get_key_clicked")
-                }
-              >
-                <Button
-                  variant="primary"
-                  text="Get gateway key"
-                  href={buildGatewayPagePath(organizationId, "api-keys")}
-                />
-              </span>
-            )}
-            {state === "ask-admin" && (
-              <p role="status" className="text-muted-foreground text-sm">
-                Ask your admin to set it up.
-              </p>
-            )}
+            <GatewayLaunchDialogAction
+              organizationId={organizationId}
+              state={state}
+              onSetupClick={handleSetupClick}
+              onGetKeyClick={handleGetKeyClick}
+              requestSetup={requestSetup}
+            />
           </div>
         </div>
       </DialogContent>
     </Dialog>
   );
+}
+
+function GatewayLaunchDialogAction({
+  organizationId,
+  state,
+  onSetupClick,
+  onGetKeyClick,
+  requestSetup,
+}: {
+  organizationId: string;
+  state: GatewayLaunchState;
+  onSetupClick: () => void;
+  onGetKeyClick: () => void;
+  requestSetup?: FeatureEnablementRequestState;
+}) {
+  switch (state) {
+    case "setup":
+      return (
+        <span onClick={onSetupClick}>
+          <Button
+            variant="primary"
+            text="Set up gateway"
+            href={buildGatewayPagePath(organizationId)}
+          />
+        </span>
+      );
+    case "get-key":
+      return (
+        <span onClick={onGetKeyClick}>
+          <Button
+            variant="primary"
+            text="Get gateway key"
+            href={buildGatewayPagePath(organizationId, "api-keys")}
+          />
+        </span>
+      );
+    case "ask-admin":
+      if (requestSetup) {
+        return (
+          <Button
+            variant="primary"
+            text={requestSetup.label}
+            loading={requestSetup.isPending}
+            disabled={requestSetup.isRequested}
+            onClick={requestSetup.request}
+          />
+        );
+      }
+      return (
+        <p role="status" className="text-muted-foreground text-sm">
+          Ask your admin to set it up.
+        </p>
+      );
+  }
 }

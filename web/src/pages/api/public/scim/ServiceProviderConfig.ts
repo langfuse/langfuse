@@ -1,6 +1,6 @@
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { logger } from "@langfuse/shared/src/server";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 import { type NextApiRequest, type NextApiResponse } from "next";
 
@@ -22,10 +22,9 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: "organizationMembers:read",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeScimError(res, authCheck.error);

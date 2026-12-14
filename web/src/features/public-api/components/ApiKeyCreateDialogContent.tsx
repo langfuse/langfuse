@@ -4,7 +4,6 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
-import { apiKeyRolesForScope } from "@langfuse/shared/rbac";
 
 import { Button } from "@/src/components/ui/button";
 import {
@@ -22,12 +21,15 @@ import {
   SelectContent,
   SelectTrigger,
 } from "@/src/components/ui/select";
-import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
 import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
@@ -35,9 +37,6 @@ import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
 type ApiKeyScope = "project" | "organization";
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
-
-/** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
-const apiKeyRoleOrder: SystemRole[] = ["ADMIN", "VIEWER", "MEMBER"];
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
@@ -53,20 +52,23 @@ export type ApiKeyCreateDialogContentProps =
       onSubmit: (values: ApiKeyCreateValues) => void;
       isPending?: boolean;
     }
-  | (Omit<
+  | (DistributiveOmit<
       React.ComponentProps<typeof ApiKeyDetailContent>,
-      "showMcpSection"
+      "showSetupTabs"
     > & {
       type: "detail";
     });
 
+/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
 export function ApiKeyCreateDialogContent(
   props: ApiKeyCreateDialogContentProps,
 ) {
-  const { scope } = props;
-
   if (props.type === "detail") {
-    const { secretKey, publicKey, baseUrl } = props;
+    const { type: _type, ...detailProps } = props;
 
     return (
       <DialogContent>
@@ -74,13 +76,7 @@ export function ApiKeyCreateDialogContent(
           <DialogTitle>API Keys</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <ApiKeyDetailContent
-            scope={scope}
-            secretKey={secretKey}
-            publicKey={publicKey}
-            baseUrl={baseUrl}
-            showMcpSection={true}
-          />
+          <ApiKeyDetailContent {...detailProps} showSetupTabs={true} />
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
@@ -99,7 +95,8 @@ function ApiKeyCreateForm({
   onSubmit,
   isPending,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const roles = sortApiKeyRoles(withoutGatewayRole(apiKeyRolesForScope(scope)));
+  const roles = apiKeyRolesOfferedForScope(scope);
+  const resourceKinds = apiKeyResourceKinds(scope);
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"
@@ -192,25 +189,29 @@ function ApiKeyCreateForm({
                       key={r}
                       role={r}
                       display={apiKeyRoleDisplay}
+                      showIcon
                       onViewPermissions={openPermissions}
                     />
                   ))}
                 </SelectContent>
               </Select>
-              <button
-                type="button"
-                onClick={() => {
-                  setPermissionsRole(role);
-                  setPermissionsOpen(true);
-                }}
-                className="text-muted-foreground hover:text-foreground ml-1 w-fit text-xs"
-              >
-                View{" "}
-                <span className="inline-flex items-center gap-0.5 underline">
-                  {rolePermissionCountLabel(role)}
-                  <ArrowUpRight size="sm" />
-                </span>
-              </button>
+              <p className="text-muted-foreground ml-1 text-xs">
+                {apiKeyRoleGrowthNote}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionsRole(role);
+                    setPermissionsOpen(true);
+                  }}
+                  className="hover:text-foreground"
+                >
+                  View{" "}
+                  <span className="inline-flex items-center gap-0.5 underline">
+                    {rolePermissionCountLabel(role, resourceKinds)}
+                    <ArrowUpRight size="sm" />
+                  </span>
+                </button>
+              </p>
             </div>
           )}
         </div>
@@ -220,7 +221,8 @@ function ApiKeyCreateForm({
             open={permissionsOpen}
             onOpenChange={setPermissionsOpen}
             role={permissionsRole}
-            display={apiKeyRoleDisplay}
+            display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+            resourceKinds={resourceKinds}
           />
         )}
       </DialogBody>
@@ -231,14 +233,4 @@ function ApiKeyCreateForm({
       </DialogFooter>
     </DialogContent>
   );
-}
-
-/** sortApiKeyRoles puts apiKeyRoleOrder roles first, keeping catalog order for the rest. */
-function sortApiKeyRoles(roles: SystemRole[]): SystemRole[] {
-  const rank = (role: SystemRole) => {
-    const index = apiKeyRoleOrder.indexOf(role);
-    if (index === -1) return apiKeyRoleOrder.length;
-    return index;
-  };
-  return [...roles].sort((a, b) => rank(a) - rank(b));
 }

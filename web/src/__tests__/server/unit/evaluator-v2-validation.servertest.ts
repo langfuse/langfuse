@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  EvalTemplateType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -521,13 +517,13 @@ describe("evaluator configuration validation", () => {
     expect(() =>
       assertCompleteEvaluatorVariableMapping({
         ...mapping("input"),
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       }),
     ).toThrow('Variable "conversation" maps to unknown column "input"');
     expect(() =>
       assertCompleteEvaluatorVariableMapping({
         ...mapping("threads"),
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       }),
     ).not.toThrow();
   });
@@ -557,6 +553,36 @@ describe("evaluator configuration validation", () => {
         },
       }),
     ).rejects.toThrow("Missing mappings for evaluator variables: input");
+  });
+
+  it("rejects evaluator default mappings that mix threads with observation columns", async () => {
+    await expect(
+      assertEvaluatorConfigurationValid({
+        projectId: "project-id",
+        name: "LLM evaluator",
+        definition: {
+          type: EvalTemplateType.LLM_AS_JUDGE,
+          promptMessages: [
+            { role: "user", content: "Judge {{conversation}} and {{output}}" },
+          ],
+          provider: null,
+          model: null,
+          modelParams: null,
+          vars: ["conversation", "output"],
+          variableMapping: [
+            { templateVariable: "conversation", selectedColumnId: "threads" },
+            { templateVariable: "output", selectedColumnId: "output" },
+          ],
+          outputDefinition: {
+            dataType: "NUMERIC",
+            score: { description: "Quality" },
+            reasoning: { description: "Reasoning" },
+          },
+        },
+      }),
+    ).rejects.toThrow(
+      'Variable mapping mixes trace ("conversation") with observation columns ("output")',
+    );
   });
 
   it("rejects unsupported JSONPath expressions in variable mappings", async () => {

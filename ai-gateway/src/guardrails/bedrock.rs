@@ -1,20 +1,23 @@
-//! AWS Bedrock `ApplyGuardrail` adapter authenticated with a Bedrock API key
-//! (`Authorization: Bearer`). All errors and timeouts fail closed (treated as a
-//! guardrail match) so unscreened prompts never bypass a configured guardrail.
+//! AWS Bedrock `ApplyGuardrail` adapter authenticated with either a Bedrock
+//! API key (`Authorization: Bearer`) or AWS `SigV4` credentials. All errors and
+//! timeouts fail closed (treated as a guardrail match) so unscreened prompts
+//! never bypass a configured guardrail.
 use std::{fmt, fmt::Write as _};
 
 use axum::body::Bytes;
 use reqwest::{
-    StatusCode, Url,
-    header::{ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, HeaderValue},
+    Url,
+    header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
-use reqwest_tracing::DisableOtelPropagation;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
-use crate::guardrails::external::{
-    ExternalCallFailure, ExternalFailureKind, ExternalGuardrailClient, ExternalOutcome,
-    read_bounded_body,
+use crate::{
+    aws_sigv4::{AwsSigV4Auth, sign_post},
+    guardrails::{
+        GuardrailLocation,
+        external::{ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+    },
 };
 
 const MAX_BEDROCK_RESPONSE_BYTES: usize = 256 * 1024;
@@ -23,13 +26,29 @@ const BEDROCK_INTERVENED_ACTION: &str = "GUARDRAIL_INTERVENED";
 const BEDROCK_NONE_ACTION: &str = "NONE";
 const BEDROCK_ACTION_BLOCKED: &str = "BLOCKED";
 
+/// Credential for calling Amazon Bedrock `ApplyGuardrail`.
+#[derive(Clone)]
+pub(crate) enum BedrockGuardrailAuth {
+    ApiKey(SecretString),
+    AwsSigV4(AwsSigV4Auth),
+}
+
+impl fmt::Debug for BedrockGuardrailAuth {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiKey(_) => formatter.write_str("ApiKey(..)"),
+            Self::AwsSigV4(auth) => formatter.debug_tuple("AwsSigV4").field(auth).finish(),
+        }
+    }
+}
+
 /// Configuration for an external AWS Bedrock Guardrail resolved from Web.
 #[derive(Clone)]
 pub(crate) struct BedrockGuardrail {
     pub guardrail_id: String,
     pub guardrail_version: String,
     pub region: String,
-    pub api_key: SecretString,
+    pub auth: BedrockGuardrailAuth,
 }
 
 impl fmt::Debug for BedrockGuardrail {
@@ -39,13 +58,18 @@ impl fmt::Debug for BedrockGuardrail {
             .field("guardrail_id", &self.guardrail_id)
             .field("guardrail_version", &self.guardrail_version)
             .field("region", &self.region)
-            .finish_non_exhaustive()
+            .field("auth", &self.auth)
+            .finish()
     }
 }
 
 /// Serializes `blocks` into the AWS Bedrock `ApplyGuardrail` JSON request body
-/// for the given `source` (`"INPUT"` for requests, `"OUTPUT"` for responses).
-pub(crate) fn serialize_blocks(blocks: &[&str], source: &'static str) -> Option<Bytes> {
+/// as `source: "INPUT"` for requests and `"OUTPUT"` for responses.
+pub(crate) fn serialize_blocks(blocks: &[&str], location: GuardrailLocation) -> Option<Bytes> {
+    let source = match location {
+        GuardrailLocation::Request => "INPUT",
+        GuardrailLocation::Response => "OUTPUT",
+    };
     let content = blocks
         .iter()
         .map(|text| GuardrailContentBlock {
@@ -71,79 +95,56 @@ pub(crate) async fn evaluate_one(
         .unwrap_or_else(|| bedrock_runtime_origin(&config.region));
     #[cfg(not(test))]
     let origin = bedrock_runtime_origin(&config.region);
-    let Ok(url) = apply_url(&origin, config) else {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
+    match apply(client, &origin, config, payload).await {
+        Ok(outcome) => outcome,
+        Err(failure) => failure.into_outcome(
+            "bedrock",
+            langfuse_guardrail_id,
             organization_id,
-            region = %config.region,
-            reason = "invalid_url",
-            "bedrock guardrail check failed; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
-    };
-    if client.policy.check_allowed_host(&url).is_err() {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
-            organization_id,
-            region = %config.region,
-            reason = "blocked_destination",
-            "bedrock guardrail destination blocked by outbound policy; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
+            &config.region,
+        ),
     }
-    let Ok(mut authorization) =
-        HeaderValue::from_str(&format!("Bearer {}", config.api_key.expose_secret()))
-    else {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
-            organization_id,
-            region = %config.region,
-            reason = "invalid_credential",
-            "bedrock guardrail check failed; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
-    };
-    authorization.set_sensitive(true);
+}
 
+async fn apply(
+    client: &ExternalGuardrailClient,
+    origin: &str,
+    config: &BedrockGuardrail,
+    payload: Bytes,
+) -> Result<ExternalOutcome, ExternalCallFailure> {
+    let url = apply_url(origin, config).map_err(|_| ExternalCallFailure::InvalidUrl)?;
     let response_limit = MAX_BEDROCK_RESPONSE_BYTES.max(
         payload
             .len()
             .saturating_mul(2)
             .min(MAX_BEDROCK_ANONYMIZED_RESPONSE_BYTES),
     );
-    let request = client
-        .http
-        .post(url)
-        .with_extension(DisableOtelPropagation)
-        .header(AUTHORIZATION, authorization)
-        .header(CONTENT_TYPE, "application/json")
-        .header(ACCEPT, "application/json")
-        .header(ACCEPT_ENCODING, "identity")
-        .body(payload);
-
-    match tokio::time::timeout(client.timeout, send_and_parse(request, response_limit)).await {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(failure)) => {
-            tracing::warn!(
-                guardrail_id = langfuse_guardrail_id,
-                organization_id,
-                region = %config.region,
-                reason = failure.reason(),
-                status = failure.status(),
-                "bedrock guardrail check failed; failing closed"
-            );
-            ExternalOutcome::Failed(failure.kind())
+    let content_length = payload.len();
+    let body = match &config.auth {
+        BedrockGuardrailAuth::ApiKey(api_key) => {
+            client
+                .post_json(url, api_key, payload.into(), content_length, response_limit)
+                .await?
         }
-        Err(_) => {
-            tracing::warn!(
-                guardrail_id = langfuse_guardrail_id,
-                organization_id,
-                region = %config.region,
-                reason = "timeout",
-                "bedrock guardrail check timed out; failing closed"
-            );
-            ExternalOutcome::Failed(ExternalFailureKind::Timeout)
+        BedrockGuardrailAuth::AwsSigV4(auth) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            headers.insert(CONTENT_LENGTH, HeaderValue::from(content_length));
+            headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+            headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+            sign_post(&url, &mut headers, &payload, auth.credentials())
+                .map_err(|_| ExternalCallFailure::InvalidCredential)?;
+            client
+                .post_json_with_headers(url, headers, payload.into(), response_limit)
+                .await?
         }
+    };
+    let parsed: ApplyGuardrailResponse =
+        serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
+    match parsed.action.as_str() {
+        BEDROCK_INTERVENED_ACTION => Ok(extract_external_outcome(parsed)),
+        BEDROCK_NONE_ACTION => Ok(ExternalOutcome::None),
+        _ => Err(ExternalCallFailure::UnexpectedAction),
     }
 }
 
@@ -179,15 +180,15 @@ struct GuardrailTextBlock<'a> {
 #[derive(Deserialize)]
 struct ApplyGuardrailResponse {
     action: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     outputs: Vec<BedrockOutput>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     assessments: Vec<BedrockAssessment>,
 }
 
 #[derive(Deserialize)]
 struct BedrockOutput {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     text: String,
 }
 
@@ -207,30 +208,50 @@ struct BedrockAssessment {
 
 #[derive(Deserialize)]
 struct BedrockSensitiveInfoPolicy {
-    #[serde(rename = "piiEntities", default)]
+    #[serde(
+        rename = "piiEntities",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pii_entities: Vec<BedrockPolicyItem>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     regexes: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockWordPolicy {
-    #[serde(rename = "customWords", default)]
+    #[serde(
+        rename = "customWords",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     custom_words: Vec<BedrockPolicyItem>,
-    #[serde(rename = "managedWordLists", default)]
+    #[serde(
+        rename = "managedWordLists",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     managed_word_lists: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockTopicPolicy {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     topics: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockFilterPolicy {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     filters: Vec<BedrockPolicyItem>,
+}
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Deserialize)]
@@ -239,28 +260,6 @@ struct BedrockPolicyItem {
     action: Option<String>,
     #[serde(default)]
     detected: Option<bool>,
-}
-
-async fn send_and_parse(
-    request: reqwest_middleware::RequestBuilder,
-    response_limit: usize,
-) -> Result<ExternalOutcome, ExternalCallFailure> {
-    let response = request
-        .send()
-        .await
-        .map_err(|_| ExternalCallFailure::Transport)?;
-    let status = response.status();
-    if status != StatusCode::OK {
-        return Err(ExternalCallFailure::HttpStatus(status));
-    }
-    let body = read_bounded_body(response, response_limit).await?;
-    let parsed: ApplyGuardrailResponse =
-        serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
-    match parsed.action.as_str() {
-        BEDROCK_INTERVENED_ACTION => Ok(extract_external_outcome(parsed)),
-        BEDROCK_NONE_ACTION => Ok(ExternalOutcome::None),
-        _ => Err(ExternalCallFailure::UnexpectedAction),
-    }
 }
 
 fn is_detected(detected: Option<bool>) -> bool {
@@ -341,17 +340,18 @@ mod tests {
     use super::*;
     use crate::guardrails::{
         Guardrail, GuardrailAction, GuardrailKind, GuardrailLocation, GuardrailScope,
-        external::ExternalPayloads,
+        external::{ExternalBlock, ExternalFailureKind, ExternalGuardrail, ExternalPayloads},
     };
     use axum::{body::Body, http::Response};
     use http_body_util::BodyExt;
+    use reqwest::{StatusCode, header::AUTHORIZATION};
 
     fn sample_config(guardrail_id: &str, version: &str) -> BedrockGuardrail {
         BedrockGuardrail {
             guardrail_id: guardrail_id.into(),
             guardrail_version: version.into(),
             region: "us-east-1".into(),
-            api_key: SecretString::from("bedrock-api-key-secret"),
+            auth: BedrockGuardrailAuth::ApiKey(SecretString::from("bedrock-api-key-secret")),
         }
     }
 
@@ -362,7 +362,10 @@ mod tests {
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
             redaction_label: None,
-            kind: GuardrailKind::Bedrock(sample_config(guardrail_id, "1")),
+            kind: GuardrailKind::External(ExternalGuardrail::Bedrock(sample_config(
+                guardrail_id,
+                "1",
+            ))),
         }
     }
 
@@ -445,6 +448,24 @@ mod tests {
         }"#;
         let parsed: ApplyGuardrailResponse = serde_json::from_str(blocked_topic).unwrap();
         assert_eq!(extract_external_outcome(parsed), ExternalOutcome::Blocked);
+
+        // AWS Bedrock returns explicit null for unused list fields inside assessments.
+        let blocked_word_with_nulls = r#"{
+            "action": "GUARDRAIL_INTERVENED",
+            "outputs": [{"text": "Sorry, I cannot help with that."}],
+            "assessments": [{
+                "wordPolicy": {
+                    "customWords": [{"match": "braintrust", "action": "BLOCKED", "detected": true}],
+                    "managedWordLists": null
+                },
+                "sensitiveInformationPolicy": {
+                    "piiEntities": null,
+                    "regexes": null
+                }
+            }]
+        }"#;
+        let parsed: ApplyGuardrailResponse = serde_json::from_str(blocked_word_with_nulls).unwrap();
+        assert_eq!(extract_external_outcome(parsed), ExternalOutcome::Blocked);
     }
 
     #[tokio::test]
@@ -502,8 +523,11 @@ mod tests {
             sample_guardrail("g6", "error"),
         ];
         let refs: Vec<&Guardrail> = guardrails.iter().collect();
-        let payloads =
-            ExternalPayloads::for_guardrails(&refs, &["hello world"], GuardrailLocation::Request);
+        let payloads = ExternalPayloads::for_guardrails(
+            &refs,
+            &[ExternalBlock::user("hello world")],
+            GuardrailLocation::Request,
+        );
         let results = client.evaluate_many(&refs, &payloads, "org-1").await;
         assert_eq!(
             results,
@@ -516,5 +540,73 @@ mod tests {
                 ExternalOutcome::Failed(ExternalFailureKind::Unavailable),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn calls_apply_guardrail_with_aws_sigv4_and_redacts_secrets_in_debug() {
+        let config = BedrockGuardrail {
+            guardrail_id: "arn:aws:bedrock:us-east-1:123456789012:guardrail/abc123def".into(),
+            guardrail_version: "1".into(),
+            region: "us-east-1".into(),
+            auth: BedrockGuardrailAuth::AwsSigV4(AwsSigV4Auth::for_test(
+                "ASIA-GUARDRAIL-KEY",
+                "guardrail-secret-access-key",
+                Some("guardrail-session-token"),
+                "us-east-1",
+            )),
+        };
+        let debug = format!("{config:?}");
+        for secret in [
+            "ASIA-GUARDRAIL-KEY",
+            "guardrail-secret-access-key",
+            "guardrail-session-token",
+        ] {
+            assert!(!debug.contains(secret), "debug leaked {secret}");
+        }
+
+        let server = crate::test_support::FakeServer::start(|request| async move {
+            assert_eq!(request.method(), reqwest::Method::POST);
+            assert_eq!(
+                request.uri().path(),
+                "/guardrail/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Aguardrail%2Fabc123def/version/1/apply"
+            );
+            let auth = request
+                .headers()
+                .get(AUTHORIZATION)
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert!(
+                auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIA-GUARDRAIL-KEY/"),
+                "expected SigV4 authorization, got {auth}"
+            );
+            assert!(auth.contains("/us-east-1/bedrock/aws4_request"));
+            assert!(request.headers().contains_key("x-amz-date"));
+            assert_eq!(
+                request.headers().get("x-amz-security-token").unwrap(),
+                "guardrail-session-token"
+            );
+            Response::new(Body::from(r#"{"action":"GUARDRAIL_INTERVENED"}"#))
+        })
+        .await;
+
+        let client =
+            ExternalGuardrailClient::for_test(server.url.clone(), Duration::from_millis(200));
+        let guardrail = Guardrail {
+            id: "g-sigv4".into(),
+            name: "g-sigv4".into(),
+            action: GuardrailAction::Enforce,
+            scope: GuardrailScope::LastTurn,
+            redaction_label: None,
+            kind: GuardrailKind::External(ExternalGuardrail::Bedrock(config)),
+        };
+        let refs = [&guardrail];
+        let payloads = ExternalPayloads::for_guardrails(
+            &refs,
+            &[ExternalBlock::user("hello sigv4")],
+            GuardrailLocation::Request,
+        );
+        let results = client.evaluate_many(&refs, &payloads, "org-1").await;
+        assert_eq!(results, vec![ExternalOutcome::Blocked]);
     }
 }

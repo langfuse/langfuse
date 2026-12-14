@@ -170,7 +170,6 @@ export function PromptVariableEditor({
   validateVariableMappings = true,
   renderPreviewText = (value) => value,
   toolbarStart,
-  toolbarActionsBeforePreview,
   toolbarActions,
   onToolbarClick,
   collapsed = false,
@@ -202,8 +201,6 @@ export function PromptVariableEditor({
   renderPreviewText?: (value: string) => ReactNode;
   /** Controls rendered on the left side of the prompt header. */
   toolbarStart?: ReactNode;
-  /** Controls rendered before the preview toggle on the right side. */
-  toolbarActionsBeforePreview?: ReactNode;
   /** Controls rendered after the preview toggle on the right side. */
   toolbarActions?: ReactNode;
   /** Makes non-interactive areas of the prompt header toggle the message. */
@@ -237,10 +234,7 @@ export function PromptVariableEditor({
 
   const hasToolbar =
     Boolean(toolbarStart) ||
-    (!readOnly &&
-      Boolean(
-        showPreviewToggle || toolbarActionsBeforePreview || toolbarActions,
-      ));
+    (!readOnly && Boolean(showPreviewToggle || toolbarActions));
   const activePreview = previewEnabled ? preview : undefined;
 
   return (
@@ -270,7 +264,6 @@ export function PromptVariableEditor({
             {toolbarStart}
           </div>
           <div className="flex h-6 shrink-0 items-center gap-1">
-            {toolbarActionsBeforePreview}
             {showPreviewToggle ? (
               <label
                 className={cn(

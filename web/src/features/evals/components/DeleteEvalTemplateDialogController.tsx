@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { SquareArrowOutUpRight } from "@langfuse/icons";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";

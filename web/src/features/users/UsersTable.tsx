@@ -69,10 +69,11 @@ type RowData = {
 
 export function UsersTable({
   isV4,
-  showControlsInPageHeader = false,
+  showControlsInPageHeader,
 }: {
   isV4: boolean;
-  showControlsInPageHeader?: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
 }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
@@ -425,7 +426,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The earliest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -435,7 +436,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The latest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -579,7 +580,7 @@ export function UsersTable({
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
@@ -606,8 +607,6 @@ export function UsersTable({
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}

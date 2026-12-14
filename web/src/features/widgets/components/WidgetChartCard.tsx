@@ -133,7 +133,7 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
           {...card}
           content={{
             ...displayContent,
-            compactYAxis: chart.compactYAxis,
+            compactYAxis: chart.compactYAxis ?? true,
             hideXAxisLabels: chart.hideXAxisLabels,
             skeleton: displayContent.skeleton ?? skeleton,
           }}

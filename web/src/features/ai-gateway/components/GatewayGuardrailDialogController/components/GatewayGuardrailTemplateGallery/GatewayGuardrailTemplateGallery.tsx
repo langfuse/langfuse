@@ -1,16 +1,21 @@
-import { ChevronRight } from "@langfuse/icons";
+import { ArrowUpRight, Split } from "@langfuse/icons";
+import { LakeraMark } from "@langfuse/icons/brand";
 import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
   type GatewayGuardrailTemplatePreview,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
+import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayGuardrailTemplateGallery.module.css";
+
+const REQUEST_GUARDRAIL_URL = buildGatewayFeatureRequestUrl("guardrail");
 
 const BUILT_IN_TEMPLATES = GATEWAY_GUARDRAIL_TEMPLATES.filter(
   (template) => !template.external,
@@ -45,8 +50,19 @@ export function GatewayGuardrailTemplateGallery({
 
   return (
     <>
-      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 border-b px-4 pb-3 text-xs">
-        Choose what to detect.
+      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
+        Choose what to detect, or{" "}
+        <a
+          href={REQUEST_GUARDRAIL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-foreground hover:text-foreground/80 focus-visible:ring-ring inline-flex items-center gap-0.5 rounded-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+        >
+          <span className="underline underline-offset-2">
+            request a new one
+          </span>
+          <ArrowUpRight size="sm" aria-hidden />
+        </a>
       </p>
       <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
         <Tabs.List
@@ -147,21 +163,12 @@ function TemplateCardContent({
       )}
     >
       <div className="px-3 pt-3">
-        <div
-          aria-hidden="true"
-          className={cn(
-            styles.preview,
-            "flex h-20 items-center justify-center overflow-hidden rounded-md px-3",
-          )}
+        <TemplatePreview
+          hue={template.preview.kind === "logo" ? "neutral" : "violet"}
+          hoverLabel="Configure"
         >
-          <TemplatePreview preview={template.preview} />
-          <div className="absolute inset-0 hidden items-center justify-center bg-black/40 text-white backdrop-blur-xs group-hover/card:flex">
-            <span className="flex items-center gap-1 text-sm font-bold">
-              Configure
-              <ChevronRight size="base" __rawClassName="translate-y-px" />
-            </span>
-          </div>
-        </div>
+          <TemplatePreviewContent preview={template.preview} />
+        </TemplatePreview>
       </div>
       <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-3.5">
         <span
@@ -181,7 +188,7 @@ function TemplateCardContent({
   );
 }
 
-function TemplatePreview({
+function TemplatePreviewContent({
   preview,
 }: {
   preview: GatewayGuardrailTemplatePreview;
@@ -192,19 +199,13 @@ function TemplatePreview({
         return <AwsColorLogo />;
       case "openai":
         return <SiOpenai size="xl" aria-hidden />;
+      case "lakera":
+        return <LakeraMark size="xl" aria-hidden />;
+      case "decision_model":
+        return <Split size="xl" aria-hidden />;
     }
   }
-  return (
-    <span className="bg-popover/95 border-border/60 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs shadow-2xs">
-      <span className="text-muted-foreground shrink-0">{preview.label}:</span>
-      <span
-        className="text-foreground truncate font-medium"
-        title={preview.value}
-      >
-        {preview.value}
-      </span>
-    </span>
-  );
+  return <TemplatePreview.Chip label={preview.label} value={preview.value} />;
 }
 
 function AwsColorLogo() {

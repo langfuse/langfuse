@@ -168,6 +168,7 @@ const nearbyCloudData = {
       : point,
   ),
 } satisfies ExplorerProps["data"];
+const matchedPoint = nearbyCloudData.points[0];
 
 function ControlledExplorer(args: ExplorerProps) {
   const [selectedTopic, setSelectedTopic] = useState(args.selectedTopic);
@@ -519,10 +520,20 @@ export const FilteringPreservesCamera = meta.story({
   render: function Render(args) {
     const [matchingTraceIds, setMatchingTraceIds] =
       useState<ReadonlySet<string>>();
-    const handleFilter = () =>
-      setMatchingTraceIds(new Set([nearbyCloudData.points[0].traceId]));
-    const handleNoMatches = () => setMatchingTraceIds(new Set());
-    const handleClear = () => setMatchingTraceIds(undefined);
+    const [matchCounts, setMatchCounts] =
+      useState<ReadonlyMap<string, number>>();
+    const handleFilter = () => {
+      setMatchingTraceIds(new Set([matchedPoint.traceId]));
+      setMatchCounts(new Map([[matchedPoint.topicId!, 1]]));
+    };
+    const handleNoMatches = () => {
+      setMatchingTraceIds(new Set());
+      setMatchCounts(new Map());
+    };
+    const handleClear = () => {
+      setMatchingTraceIds(undefined);
+      setMatchCounts(undefined);
+    };
     return (
       <>
         <Button
@@ -536,7 +547,11 @@ export const FilteringPreservesCamera = meta.story({
           onClick={handleNoMatches}
         />
         <Button text="Clear filter" variant="secondary" onClick={handleClear} />
-        <TopicMapExplorer {...args} matchingTraceIds={matchingTraceIds} />
+        <TopicMapExplorer
+          {...args}
+          matchingTraceIds={matchingTraceIds}
+          matchCounts={matchCounts}
+        />
       </>
     );
   },
@@ -571,8 +586,15 @@ export const FilteringPreservesCamera = meta.story({
       }),
     ).toBeVisible();
     await waitForMapSettled(canvasElement);
-    expect(positions()).toEqual(before);
     expect(canvas.getByLabelText("Zoom level").textContent).toBe(zoom);
+    // The matching topic is named with its count; the other names keep their place.
+    const matchedLabel = canvasElement.querySelector<HTMLElement>(
+      `[data-topic-background-label="${matchedPoint.topicId}"]`,
+    );
+    expect(matchedLabel?.textContent).toContain("1 match");
+    const unmatched = (labels: ReturnType<typeof positions>) =>
+      labels.filter(([id]) => id !== matchedPoint.topicId);
+    expect(unmatched(positions())).toEqual(unmatched(before));
     await userEvent.click(canvas.getByRole("button", { name: "No matches" }));
     await expect(
       canvas.getByRole("button", {

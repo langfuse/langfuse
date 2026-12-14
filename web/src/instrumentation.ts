@@ -34,6 +34,9 @@ export async function register() {
   // abruptly and 5xx-ing them; the drain is imported lazily so its heavy
   // dependencies load only when a fatal actually fires.
   if (isNodeRuntime) {
+    // Shared requires dd-trace on the first metric; load it here so replicas
+    // that skip init do not pay that synchronous load while serving traffic.
+    await import("dd-trace");
     const { installProcessErrorHandlers, initializeClickhouseAuth } =
       await import("@langfuse/shared/src/server");
     installProcessErrorHandlers({
@@ -47,8 +50,12 @@ export async function register() {
 
     // Every replica obtains its ClickHouse credentials before it serves a
     // request, also those that skip init. A wrong token configuration stops
-    // startup instead of failing every query.
+    // startup instead of failing every query, and event-bucket encryption
+    // without its key or license stops it instead of writing plaintext.
+    const { assertEncryptionConfig } =
+      await import("@langfuse/shared/src/server/ee/encryption/policy");
     try {
+      assertEncryptionConfig();
       await initializeClickhouseAuth();
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));

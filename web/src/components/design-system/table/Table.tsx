@@ -1,4 +1,7 @@
-/* eslint-disable boundaries/dependencies, react/no-unstable-nested-components */
+/* eslint-disable react/no-unstable-nested-components */
+import { clsx } from "clsx";
+// eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied column classes.
+import { twMerge } from "tailwind-merge";
 import { type OrderByState } from "@langfuse/shared";
 import {
   type ColumnDef,
@@ -12,15 +15,19 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
 import { type ComponentProps, useMemo } from "react";
 
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+// eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { cn } from "@/src/utils/tailwind";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [data-row-click-ignore]";
+
+const LOADING_TEXT_LENGTHS = [14, 10, 12, 16] as const;
 
 function shouldIgnoreRowClickTarget(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
@@ -32,9 +39,18 @@ export type AsyncTableData<T> =
   | { status: "error"; error: string }
   | { status: "success"; data: T };
 
+type TablePrimaryAction = {
+  text: string;
+  onClick: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
+  loading?: boolean;
+};
+
 export interface TableProps<TData> {
   tableName: string;
   columns: ColumnDef<TData>[];
+  primaryAction?: (row: TData) => TablePrimaryAction | null | undefined;
   actions?: (row: TData) => ComponentProps<typeof DropdownMenu>["items"];
   actionsDisabledReason?: string;
   /** `belowMd` for a menu that replaces inline action columns hidden below md. */
@@ -45,6 +61,7 @@ export interface TableProps<TData> {
   loadingRowCount?: number;
   noResultsMessage?: string | null;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
+  isRowClickable?: (row: TData) => boolean;
   getRowLabel?: (row: TData) => string;
   selectedRowId?: string | null;
   columnVisibility?: VisibilityState;
@@ -52,6 +69,7 @@ export interface TableProps<TData> {
   columnOrder?: ColumnOrderState;
   onColumnOrderChange?: OnChangeFn<ColumnOrderState>;
   rowHeight?: "s" | "m" | "l";
+  enableColumnResizing?: boolean;
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
 }
@@ -60,10 +78,16 @@ export interface TableProps<TData> {
 // then resets pagination in a microtask, which renders again: an endless loop
 // once a column reads the row model while loading.
 const NO_ROWS: never[] = [];
+const rowHeightClasses = {
+  s: "h-12",
+  m: "h-24",
+  l: "h-64",
+};
 
 export function Table<TData extends object>({
   tableName,
   columns,
+  primaryAction,
   actions,
   actionsDisabledReason,
   actionsVisibility = "always",
@@ -73,6 +97,7 @@ export function Table<TData extends object>({
   loadingRowCount = 8,
   noResultsMessage = "No results",
   onRowClick,
+  isRowClickable,
   getRowLabel,
   selectedRowId,
   columnVisibility,
@@ -80,81 +105,67 @@ export function Table<TData extends object>({
   columnOrder,
   onColumnOrderChange,
   rowHeight,
+  enableColumnResizing = true,
   topBorder = true,
 }: TableProps<TData>) {
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
-    if (!actions) return columns;
+    if (!actions && !primaryAction) return columns;
+
+    const hasPrimaryAction = Boolean(primaryAction);
+    const hasActions = Boolean(actions);
+    const actionsColumnSize = (() => {
+      if (hasPrimaryAction && hasActions) return 136;
+      if (hasPrimaryAction) return 112;
+      return 48;
+    })();
+    const hideColumnBelowMd =
+      actionsVisibility === "belowMd" && !hasPrimaryAction;
 
     return [
       ...columns,
       {
         id: "__actions",
         header: "",
-        size: 48,
+        size: actionsColumnSize,
         enableResizing: false,
-        headerClassName: cn(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
-        ),
-        cellClassName: cn(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
-        ),
+        headerClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
+        cellClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
         cell: ({ row }) => {
-          const items = actions(row.original);
+          const primary = primaryAction?.(row.original) ?? null;
+          const items = actions ? actions(row.original) : null;
 
           return (
             <div
-              className="ml-auto flex size-6 items-center justify-end"
+              className="ml-auto flex items-center justify-end gap-1"
               onClick={(event) => event.stopPropagation()}
             >
-              {items.length === 0 && actionsDisabledReason ? (
-                <Tooltip label={actionsDisabledReason}>
-                  {({ getTriggerProps }) => (
-                    <span
-                      {...getTriggerProps()}
-                      className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
-                    >
-                      <IconButton
-                        icon={MoreVertical}
-                        label="Open actions menu"
-                        size="sm"
-                        variant="subtle"
-                        disabled
-                      />
-                    </span>
-                  )}
-                </Tooltip>
-              ) : (
-                <DropdownMenu items={items} placement="bottom-end">
-                  {({ getTriggerProps }) => (
-                    <IconButton
-                      icon={MoreVertical}
-                      label="Open actions menu"
-                      size="sm"
-                      variant="subtle"
-                      {...getTriggerProps()}
-                      disabled={items.length === 0}
-                    />
-                  )}
-                </DropdownMenu>
-              )}
+              {primary ? <TablePrimaryActionButton action={primary} /> : null}
+              {items !== null ? (
+                <TableRowOverflowMenu
+                  items={items}
+                  actionsDisabledReason={actionsDisabledReason}
+                />
+              ) : null}
             </div>
           );
         },
         loadingCell: (
-          <div className="ml-auto flex h-4 w-6 items-center justify-center">
-            <MoreVertical
-              size="base"
-              __rawClassName="text-muted-foreground/30 animate-pulse"
-              aria-hidden="true"
-            />
-          </div>
+          <TableActionsLoadingCell
+            hasPrimaryAction={hasPrimaryAction}
+            hasActions={hasActions}
+          />
         ),
       },
     ];
-  }, [actions, actionsDisabledReason, actionsVisibility, columns]);
+  }, [
+    actions,
+    actionsDisabledReason,
+    actionsVisibility,
+    columns,
+    primaryAction,
+  ]);
   const table = useReactTable({
+    enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
     columns: tableColumns,
     getCoreRowModel: getCoreRowModel(),
@@ -171,7 +182,7 @@ export function Table<TData extends object>({
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
-        className={cn(
+        className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
         )}
@@ -206,10 +217,12 @@ export function Table<TData extends object>({
                     <th
                       key={header.id}
                       aria-sort={ariaSort}
-                      className={cn(
-                        "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
-                        column.headerClassName,
-                        column.hideBelowMd && "hidden md:table-cell",
+                      className={twMerge(
+                        clsx(
+                          "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          column.headerClassName,
+                          column.hideBelowMd && "hidden md:table-cell",
+                        ),
                       )}
                       style={{ width: header.getSize() }}
                     >
@@ -302,10 +315,11 @@ export function Table<TData extends object>({
                           }}
                           onMouseDown={header.getResizeHandler()}
                           onTouchStart={header.getResizeHandler()}
-                          className={cn(
-                            "bg-secondary absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none opacity-0 select-none group-hover:opacity-100",
-                            header.column.getIsResizing() &&
-                              "bg-primary-accent opacity-100",
+                          className={clsx(
+                            "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none select-none group-hover:opacity-100",
+                            header.column.getIsResizing()
+                              ? "bg-primary-accent opacity-100"
+                              : "bg-secondary opacity-0",
                           )}
                         />
                       )}
@@ -320,11 +334,7 @@ export function Table<TData extends object>({
               Array.from({ length: loadingRowCount }).map((_, rowIndex) => (
                 <tr
                   key={`loading-row-${rowIndex}`}
-                  className={cn(
-                    "h-12",
-                    rowHeight === "m" && "h-24",
-                    rowHeight === "l" && "h-64",
-                  )}
+                  className={rowHeightClasses[rowHeight ?? "s"]}
                   aria-hidden="true"
                 >
                   {visibleColumns.map((column, columnIndex) => {
@@ -332,29 +342,30 @@ export function Table<TData extends object>({
                     return (
                       <td
                         key={column.id}
-                        className={cn(
-                          "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
-                          column.columnDef.cellPadding === "none"
-                            ? "p-0"
-                            : "p-2",
-                          column.columnDef.cellClassName,
-                          column.columnDef.sensitive && "ph-no-capture",
-                          column.columnDef.hideBelowMd &&
-                            "hidden md:table-cell",
+                        className={twMerge(
+                          clsx(
+                            "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
+                            column.columnDef.cellPadding === "none"
+                              ? "p-0"
+                              : "p-2",
+                            column.columnDef.cellClassName,
+                            column.columnDef.sensitive && "ph-no-capture",
+                            column.columnDef.hideBelowMd &&
+                              "hidden md:table-cell",
+                          ),
                         )}
                       >
                         <div className="flex min-w-0 items-center">
                           {typeof loadingCell === "function" && loadingCell()}
                           {typeof loadingCell !== "function" && loadingCell}
                           {loadingCell === undefined && (
-                            <Skeleton
-                              className={cn(
-                                "h-4 min-w-12",
-                                (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
-                                (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
-                                (rowIndex + columnIndex) % 4 === 2 && "w-2/3",
-                                (rowIndex + columnIndex) % 4 === 3 && "w-5/6",
-                              )}
+                            <SkeletonText
+                              length={
+                                LOADING_TEXT_LENGTHS[
+                                  (rowIndex + columnIndex) %
+                                    LOADING_TEXT_LENGTHS.length
+                                ]!
+                              }
                             />
                           )}
                         </div>
@@ -374,68 +385,77 @@ export function Table<TData extends object>({
               </tr>
             )}
             {data.status === "success" &&
-              table.getRowModel().rows.map((row) => (
-                <tr
-                  key={row.id}
-                  className={cn(
-                    "group/row hover:bg-accent h-12 transition-colors",
-                    rowHeight === "m" && "h-24",
-                    rowHeight === "l" && "h-64",
-                    onRowClick ? "cursor-pointer" : "cursor-default",
-                    onRowClick &&
-                      "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-                    selectedRowId === row.id && "bg-muted",
-                  )}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  aria-label={getRowLabel?.(row.original)}
-                  aria-keyshortcuts={onRowClick ? "Enter Space" : undefined}
-                  aria-selected={
-                    selectedRowId === undefined
-                      ? undefined
-                      : selectedRowId === row.id
-                  }
-                  onClick={(event) => {
-                    if (shouldIgnoreRowClickTarget(event.target)) return;
-                    onRowClick?.(row.original, event);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    if (!event.currentTarget.contains(event.target as Node))
-                      return;
-                    if (shouldIgnoreRowClickTarget(event.target)) return;
-                    if (!onRowClick) return;
-                    event.preventDefault();
-                    onRowClick?.(row.original);
-                  }}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const column = cell.column.columnDef;
-                    return (
-                      <td
-                        key={cell.id}
-                        className={cn(
-                          "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
-                          column.cellPadding === "none" ? "p-0" : "p-2",
-                          column.cellClassName,
-                          column.sensitive && "ph-no-capture",
-                          column.hideBelowMd && "hidden md:table-cell",
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            "flex min-w-0 items-center",
-                            rowHeight === "s" && "h-8",
-                            rowHeight === "m" && "h-20",
-                            rowHeight === "l" && "h-60",
+              table.getRowModel().rows.map((row) => {
+                const handleRowClick =
+                  isRowClickable?.(row.original) === false
+                    ? undefined
+                    : onRowClick;
+                return (
+                  <tr
+                    key={row.id}
+                    className={clsx(
+                      "group/row hover:bg-accent transition-colors",
+                      rowHeightClasses[rowHeight ?? "s"],
+                      handleRowClick ? "cursor-pointer" : "cursor-default",
+                      handleRowClick &&
+                        "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
+                      selectedRowId === row.id && "bg-muted",
+                    )}
+                    tabIndex={handleRowClick ? 0 : undefined}
+                    aria-label={getRowLabel?.(row.original)}
+                    aria-keyshortcuts={
+                      handleRowClick ? "Enter Space" : undefined
+                    }
+                    aria-selected={
+                      selectedRowId === undefined
+                        ? undefined
+                        : selectedRowId === row.id
+                    }
+                    onClick={(event) => {
+                      if (shouldIgnoreRowClickTarget(event.target)) return;
+                      handleRowClick?.(row.original, event);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      if (!event.currentTarget.contains(event.target as Node))
+                        return;
+                      if (shouldIgnoreRowClickTarget(event.target)) return;
+                      if (!handleRowClick) return;
+                      event.preventDefault();
+                      handleRowClick(row.original);
+                    }}
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const column = cell.column.columnDef;
+                      return (
+                        <td
+                          key={cell.id}
+                          className={twMerge(
+                            clsx(
+                              "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
+                              column.cellPadding === "none" ? "p-0" : "p-2",
+                              column.cellClassName,
+                              column.sensitive && "ph-no-capture",
+                              column.hideBelowMd && "hidden md:table-cell",
+                            ),
                           )}
                         >
-                          {flexRender(column.cell, cell.getContext())}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                          <div
+                            className={clsx(
+                              "flex min-w-0 items-center",
+                              rowHeight === "s" && "h-8",
+                              rowHeight === "m" && "h-20",
+                              rowHeight === "l" && "h-60",
+                            )}
+                          >
+                            {flexRender(column.cell, cell.getContext())}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             {data.status === "success" &&
               table.getRowModel().rows.length === 0 && (
                 <tr className="hover:bg-transparent">
@@ -450,6 +470,110 @@ export function Table<TData extends object>({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function TablePrimaryActionButton({ action }: { action: TablePrimaryAction }) {
+  const button = (
+    <Button
+      variant="outline"
+      size="sm"
+      text={action.text}
+      disabled={action.disabled}
+      loading={action.loading}
+      onClick={action.onClick}
+    />
+  );
+
+  if (action.disabled && action.disabledReason) {
+    return (
+      <DisabledActionTooltip label={action.disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return button;
+}
+
+function TableRowOverflowMenu({
+  items,
+  actionsDisabledReason,
+}: {
+  items: ComponentProps<typeof DropdownMenu>["items"];
+  actionsDisabledReason?: string;
+}) {
+  if (items.length === 0 && actionsDisabledReason) {
+    return (
+      <div className="flex size-6 items-center justify-end">
+        <Tooltip label={actionsDisabledReason}>
+          {({ getTriggerProps }) => (
+            <span
+              {...getTriggerProps()}
+              className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
+            >
+              <IconButton
+                icon={MoreVertical}
+                label="Open actions menu"
+                size="sm"
+                variant="subtle"
+                disabled
+              />
+            </span>
+          )}
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex size-6 items-center justify-end">
+      <DropdownMenu items={items} placement="bottom-end">
+        {({ getTriggerProps }) => (
+          <IconButton
+            icon={MoreVertical}
+            label="Open actions menu"
+            size="sm"
+            variant="subtle"
+            {...getTriggerProps()}
+            disabled={items.length === 0}
+          />
+        )}
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function TableActionsLoadingCell({
+  hasPrimaryAction,
+  hasActions,
+}: {
+  hasPrimaryAction: boolean;
+  hasActions: boolean;
+}) {
+  const overflowSkeleton = (
+    <div className="flex h-4 w-6 items-center justify-center">
+      <MoreVertical
+        size="base"
+        __rawClassName="text-muted-foreground/30 animate-pulse"
+        aria-hidden="true"
+      />
+    </div>
+  );
+
+  if (!hasPrimaryAction) {
+    return (
+      <div className="flex w-full items-center justify-end">
+        {overflowSkeleton}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full items-center justify-end gap-1">
+      <div className="bg-skeleton h-7 w-16 rounded-md" />
+      {hasActions ? overflowSkeleton : null}
     </div>
   );
 }

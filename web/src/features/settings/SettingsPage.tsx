@@ -6,7 +6,6 @@ import {
   PagedSettingsContainer,
 } from "@/src/components/PagedSettingsContainer";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { OrganizationDropdownMenu } from "@/src/components/OrganizationDropdownMenu/OrganizationDropdownMenu";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { useAccountSettingsPages } from "@/src/features/account/AccountSettingsPage";
@@ -45,7 +44,7 @@ export function SettingsPage({ scope }: SettingsPageProps) {
     return (
       <ContainerPage headerProps={{ title: "Settings" }}>
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </ContainerPage>
     );

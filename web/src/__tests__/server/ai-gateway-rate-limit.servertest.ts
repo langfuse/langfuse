@@ -44,8 +44,10 @@ describe("AI Gateway organization rate limits", () => {
     apiKeyName: null,
     userName: null,
     userEmail: null,
+    userGroups: [],
     keyMetadata: {},
     keyAllowedModels: null,
+    modelAccessPolicies: null,
     spendLimits: [],
     guardrails: [],
     ingestionProjectId: "project-1",
@@ -54,6 +56,7 @@ describe("AI Gateway organization rate limits", () => {
     rateLimitOverrides: [],
     connection: null,
     providerModel: null,
+    requestOptions: { allowFastMode: true, maxReasoningLevel: null },
     ...overrides,
   });
 
@@ -211,7 +214,7 @@ describe("AI Gateway organization rate limits", () => {
           name: "OpenAI",
           provider: "OPENAI",
           encryptedCredential: "encrypted-credential",
-          allowedModels: null,
+          externalId: null,
           config: null,
           baseURL: null,
           extraHeaders: null,

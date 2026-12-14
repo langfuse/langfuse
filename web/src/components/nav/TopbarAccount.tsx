@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+/* eslint-disable @repo/no-abstracted-overlay-trigger */
 "use client";
 
 import Link from "next/link";
@@ -15,7 +15,6 @@ import {
 } from "@/src/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/src/features/theming/ThemeToggle";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
-import { cn } from "@/src/utils/tailwind";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { accountSettingsPath } from "@/src/features/settings/accountSettingsPath";
 
@@ -26,10 +25,8 @@ import { accountSettingsPath } from "@/src/features/settings/accountSettingsPath
  */
 export const TopbarAccount = ({
   user,
-  className,
 }: {
   user: NonNullable<Session["user"]>;
-  className?: string;
 }) => {
   const showV4Migration = useV4UpgradeUiFlag();
   const { organization } = useQueryProjectOrOrganization();
@@ -40,10 +37,7 @@ export const TopbarAccount = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={cn(
-          "focus-visible:ring-ring rounded-full focus-visible:ring-2 focus-visible:outline-hidden",
-          className,
-        )}
+        className="focus-visible:ring-ring rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
         aria-label="Account menu"
       >
         <Avatar

@@ -20,7 +20,7 @@ import {
 } from "../../../query-ast/sources";
 import type { EventsTableFilterState } from "../../../types";
 import type { CompiledEventsCondition } from "../../repositories/events-predicate";
-import { EVENTS_FIELD_LOWERINGS } from "../../repositories/events-predicate-fields";
+import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
 import {
   compileEventsRowConditions,
   type StartTimeBounds,
@@ -165,7 +165,7 @@ const assertNativeEventsFilters = (advanced: EventsTableFilterState) => {
       );
     }
     const id = fieldIdOf(filter.column);
-    if (id === undefined || !EVENTS_FIELD_LOWERINGS[id]) {
+    if (id === undefined || !eventsFieldLowering(id)) {
       throw new InvalidRequestError(
         `Column ${filter.column} does not match a UI / CH table mapping.`,
       );

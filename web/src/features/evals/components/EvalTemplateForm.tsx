@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useState } from "react";
 import Link from "next/link";
@@ -88,9 +89,6 @@ export const EvalTemplateForm = (props: {
   preFilledFormValues?: EvalTemplateFormPreFill;
   templateTypeSelectorMode?: EvalTemplateTypeSelectorMode;
   onFormSuccess?: (template?: EvalTemplate) => void;
-  onBeforeSubmit?: (
-    template: RouterInput["evals"]["createTemplate"],
-  ) => boolean;
   isEditing?: boolean;
   setIsEditing?: (isEditing: boolean) => void;
   preventRedirect?: boolean;
@@ -104,7 +102,6 @@ export const EvalTemplateForm = (props: {
         existingEvalTemplateId={props.existingEvalTemplate?.id}
         existingEvalTemplateName={props.existingEvalTemplate?.name}
         cloneSourceId={props.cloneSourceId}
-        onBeforeSubmit={props.onBeforeSubmit}
         preFilledFormValues={
           // if a langfuse template is selected, use that, else use the existing template
           // no langfuse template is selected if there is already an existing template
@@ -199,7 +196,6 @@ const InnerEvalTemplateForm = (props: {
   existingEvalTemplateId?: string;
   existingEvalTemplateName?: string;
   onFormSuccess?: (template?: EvalTemplate) => void;
-  onBeforeSubmit?: (template: any) => boolean;
   isEditing?: boolean;
   setIsEditing?: (isEditing: boolean) => void;
   preventRedirect?: boolean;
@@ -313,6 +309,7 @@ const InnerEvalTemplateForm = (props: {
     validate: validateCodeEvalSource,
     reset: resetCodeEvalSourceValidation,
   } = useCodeEvalSourceValidation({
+    projectId: props.projectId,
     enabled: showCodeTemplateForm,
     sourceCode,
     sourceCodeLanguage,
@@ -420,11 +417,6 @@ const InnerEvalTemplateForm = (props: {
   async function submitEvalTemplate(
     evalTemplate: RouterInput["evals"]["createTemplate"],
   ) {
-    // Check if we need to perform any pre-submission validation or confirmation
-    if (props.onBeforeSubmit && !props.onBeforeSubmit(evalTemplate)) {
-      return; // Stop submission - the parent will handle it
-    }
-
     await createEvalTemplateMutation
       .mutateAsync(evalTemplate)
       .then((res) => {
@@ -642,6 +634,7 @@ const InnerEvalTemplateForm = (props: {
             name="sourceCode"
             render={({ field }) => (
               <CodeEvalTemplateFormBody
+                projectId={props.projectId}
                 sourceCode={field.value ?? ""}
                 sourceCodeLanguage={sourceCodeLanguage}
                 onSourceCodeChange={(value) => {

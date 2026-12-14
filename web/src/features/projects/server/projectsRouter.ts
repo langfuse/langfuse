@@ -15,54 +15,13 @@ import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEnti
 import { TRPCError } from "@trpc/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { type Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import { type Session } from "next-auth";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
-  redis,
   getEnvironmentsForProject,
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { StringNoHTMLNonEmpty } from "@langfuse/shared";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
-
-/** updateAuditedProject locks the project, then writes the row and an audit log of the row it replaced. */
-async function updateAuditedProject({
-  prisma,
-  session,
-  projectId,
-  data,
-}: {
-  prisma: PrismaClient;
-  session: Omit<Session, "user"> & {
-    orgId: string;
-    projectId?: string;
-    user: NonNullable<Session["user"]>;
-  };
-  projectId: string;
-  data: Prisma.ProjectUpdateInput;
-}) {
-  await prisma.$transaction(async (tx) => {
-    // Hold the row until this update commits so the before snapshot is the
-    // state this write replaces, not a row a concurrent update already changed.
-    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} AND org_id = ${session.orgId} FOR UPDATE`;
-    const where = { id: projectId, orgId: session.orgId };
-    const before = await tx.project.findFirst({ where });
-    const after = await tx.project.update({ where, data });
-    await auditLog(
-      {
-        session,
-        resourceType: "project",
-        resourceId: projectId,
-        action: "update",
-        before,
-        after,
-      },
-      tx,
-    );
-  });
-}
 
 export const projectsRouter = createTRPCRouter({
   create: protectedOrganizationProcedure
@@ -160,11 +119,11 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await updateAuditedProject({
-        prisma: ctx.prisma,
-        session: ctx.session,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
         projectId: input.projectId,
         data: { name: input.newName },
+        actor: { session: ctx.session },
       });
       return true;
     }),
@@ -190,11 +149,11 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await updateAuditedProject({
-        prisma: ctx.prisma,
-        session: ctx.session,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
         projectId: input.projectId,
         data: { retentionDays: input.retention },
+        actor: { session: ctx.session },
       });
       return true;
     }),
@@ -229,13 +188,11 @@ export const projectsRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "project:delete",
       });
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).delete({
+      await new ProjectService(ctx.prisma).delete({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
+        context: ctx.session,
         canManageGateway: hasOrganizationAccess({
           session: ctx.session,
           organizationId: ctx.session.orgId,
@@ -280,10 +237,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).transfer({
+      await new ProjectService(ctx.prisma).transfer({
         organizationId: ctx.session.orgId,
         targetOrganizationId: input.targetOrgId,
         projectId: input.projectId,

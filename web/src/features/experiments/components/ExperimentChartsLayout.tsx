@@ -150,7 +150,10 @@ function ChartsLayout({
         <div className="grid min-w-0 flex-1 auto-cols-[minmax(260px,1fr)] grid-flow-col divide-x overflow-x-auto overflow-y-hidden">
           {charts.map(renderChart)}
         </div>
-        <div className="shrink-0 border-l pt-1" title={addChartTitle}>
+        <div
+          className="flex shrink-0 items-start border-l p-1"
+          title={addChartTitle}
+        >
           <IconButton
             icon={Plus}
             label="Add chart"

@@ -8,7 +8,7 @@ import type { EventsObservationPublic } from "../queries/createGenerationsQuery"
  * Every events row field, in canonical SELECT order. Both the raw-SQL
  * `EventsQueryBuilder` and the query-AST selects order their columns by it.
  */
-const EVENTS_FIELD_ORDER = [
+export const EVENTS_FIELD_ORDER = [
   "count",
   "uniqueTraceCount",
   "id",
@@ -50,6 +50,8 @@ const EVENTS_FIELD_ORDER = [
   "toolDefinitions",
   "toolCalls",
   "toolCallNames",
+  "toolDefinitionsCount",
+  "toolCallsCount",
   "usagePricingTierId",
   "usagePricingTierName",
   "input",
@@ -129,6 +131,9 @@ export const FIELD_SETS = {
     "toolCalls",
     "toolCallNames",
   ],
+  // Tool counts without the tool payloads: ClickHouse reads only the size
+  // subcolumns (`tool_definitions.size0`, `tool_calls.size0`).
+  toolCounts: ["toolDefinitionsCount", "toolCallsCount"],
   baseWithoutTools: [
     "id",
     "type",
@@ -309,34 +314,14 @@ export const FIELD_SETS = {
     "experimentItemExpectedOutput",
     "experimentItemMetadata",
   ],
-
-  // Experiment items field set
-  experimentItems: [
-    "id", // span_id (observation_id)
-    "traceId",
-    "input",
-    "output",
-    "startTime",
-    "level",
-
-    // Experiment metadata
-    "experimentId",
-    "experimentName",
-    "experimentDatasetId",
-
-    // Experiment item metadata
-    "experimentItemId",
-    "experimentItemRootSpanId",
-    "experimentItemVersion",
-    "experimentItemExpectedOutput",
-    "experimentItemMetadata",
-
-    // Event metadata
-    "metadata",
-  ],
 } as const satisfies Record<string, readonly EventsFieldKey[]>;
 
 export type FieldSetName = keyof typeof FIELD_SETS;
+
+/** Narrows a builder's `Set<string>` entry to an `EventsFieldKey`. */
+export function isEventsFieldKey(key: string): key is EventsFieldKey {
+  return EVENTS_FIELD_ORDER_INDEX.has(key);
+}
 
 // Canonicalize by EVENTS_FIELD_ORDER so SELECT column order does
 // not follow caller field-set order. Clustered ClickHouse reads align result

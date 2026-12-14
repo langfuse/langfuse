@@ -70,6 +70,9 @@ export const BatchExportQuerySchema = z
     orderBy,
     limit: z.number().optional(),
     page: z.number().optional(),
+    // Most rows the export writes. The worker caps it at its
+    // BATCH_EXPORT_ROW_LIMIT, which also applies when it is absent.
+    rowLimit: z.number().int().positive().optional(),
     // Snapshotted at dispatch time from the user's v4 beta flag. When true, the
     // sessions export reads from the ClickHouse events table instead of the
     // legacy traces path. Persisted in the job's query column so the worker reads
@@ -107,12 +110,31 @@ export const BatchExportQuerySchema = z
 
 export type BatchExportQueryType = z.infer<typeof BatchExportQuerySchema>;
 
-export const CreateBatchExportSchema = z.object({
-  projectId: z.string(),
-  name: z.string(),
-  query: BatchExportQuerySchema,
-  format: z.enum(BatchExportFileFormat),
-});
+/** Shown when an events export carries a `positionInTrace` filter. */
+export const POSITION_IN_TRACE_EXPORT_MESSAGE =
+  "The 'Position in trace' filter is not supported for exports. Remove it and export again.";
+
+export const CreateBatchExportSchema = z
+  .object({
+    projectId: z.string(),
+    name: z.string(),
+    query: BatchExportQuerySchema,
+    format: z.enum(BatchExportFileFormat),
+  })
+  // Only on create: the worker parses stored jobs with BatchExportQuerySchema
+  // and rejects this filter in the events export builder, with this message.
+  .superRefine(({ query }, ctx) => {
+    if (
+      query.tableName === BatchTableNames.Events &&
+      (query.filter ?? []).some((leaf) => leaf.type === "positionInTrace")
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["query", "filter"],
+        message: POSITION_IN_TRACE_EXPORT_MESSAGE,
+      });
+    }
+  });
 
 export const BatchExportSchema = z.object({
   id: z.string(),

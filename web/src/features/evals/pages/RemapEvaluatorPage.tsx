@@ -10,7 +10,6 @@ import {
 } from "@/src/features/evals/utils/typeHelpers";
 import { type PartialConfig } from "@/src/features/evals/types";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Button } from "@/src/components/ui/button";
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DismissController } from "@/src/components/DismissController";
@@ -235,8 +234,8 @@ export default function RemapEvaluatorPage() {
         <div>
           {isLoading ? (
             <div className="grid grid-cols-2 gap-6">
-              <Skeleton className="h-[600px] w-full" />
-              <Skeleton className="h-[600px] w-full" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
             </div>
           ) : !oldConfig || !evalTemplate ? (
             <Banner variant="error">

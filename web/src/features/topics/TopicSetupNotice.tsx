@@ -37,7 +37,7 @@ export function TopicSetupNotice({
           actions={[
             {
               text: "Turn back on",
-              disabled: !canWrite,
+              disabled: !canWrite || !canConfigure,
               onClick: onTurnBackOn,
             },
             { text: "Keep off", disabled: !canWrite, onClick: onKeepOff },

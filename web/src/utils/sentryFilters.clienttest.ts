@@ -9,6 +9,8 @@ import {
   isReactDevtoolsInternalEvent,
   isStaleChunkLoadErrorEvent,
   isStaleChunkParseErrorEvent,
+  scrubEmailFromSpanAttributes,
+  scrubUserEmailFromEvent,
 } from "@/src/utils/sentryFilters";
 
 /**
@@ -2723,6 +2725,38 @@ describe("isKitesurfInternalEvent", () => {
       expect(
         isDenylistedNoiseEvent(exceptionEvent(PROXY_TYPEERROR, "TypeError")),
       ).toBe(false);
+    });
+  });
+});
+
+describe("scrubUserEmailFromEvent", () => {
+  it("removes email and keeps the user id", () => {
+    const event = {
+      user: { id: "user-1", email: "person@example.com" },
+    };
+    scrubUserEmailFromEvent(event);
+    expect(event.user).toEqual({ id: "user-1" });
+  });
+
+  it("leaves events without a user untouched", () => {
+    const event = {};
+    scrubUserEmailFromEvent(event);
+    expect(event).toEqual({});
+  });
+});
+
+describe("scrubEmailFromSpanAttributes", () => {
+  it("removes email-named attributes and keeps other user fields", () => {
+    const data = {
+      "user.id": "user-1",
+      "user.email": "person@example.com",
+      email: "person@example.com",
+      "http.route": "/project/[projectId]",
+    };
+    scrubEmailFromSpanAttributes(data);
+    expect(data).toEqual({
+      "user.id": "user-1",
+      "http.route": "/project/[projectId]",
     });
   });
 });

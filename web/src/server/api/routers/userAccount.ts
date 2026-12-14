@@ -6,13 +6,17 @@ import {
 import { TRPCError } from "@trpc/server";
 import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
 import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
-import { belongsToTraceEvalsProject } from "@/src/features/evals/transcriptEvalsAccess";
+import {
+  canToggleV4,
+  hasV4CutoffExemptProject,
+} from "@/src/features/events/lib/v4Rollout";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
   isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
   personalFeaturePreviewFlags,
   INTERNAL_FEATURE_FLAG,
 } from "@/src/features/feature-flags/available-flags";
@@ -22,10 +26,9 @@ import {
   isInternalViewEnabled,
 } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
-import {
-  deleteUserBoundApiKeys,
-  evictRevokedApiKeys,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 
 // Deleting a user fires a foreign-key action on every table that references
 // users, and many of those columns are unindexed, so the delete scans those
@@ -162,11 +165,7 @@ export const userAccountRouter = createTRPCRouter({
       if (
         isInternalFeaturePreviewFlag(input.flag) &&
         !isInternalViewEnabled(ctx.session) &&
-        !ctx.session.user.featureFlags[input.flag] &&
-        !(
-          input.flag === "traceTranscriptEvals" &&
-          belongsToTraceEvalsProject(ctx.session.user)
-        )
+        !ctx.session.user.featureFlags[input.flag]
       ) {
         throw new ForbiddenError(
           "This feature preview requires Internal view or an existing feature grant.",
@@ -175,7 +174,10 @@ export const userAccountRouter = createTRPCRouter({
 
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
 
       if (
         input.enabled &&
@@ -209,8 +211,9 @@ export const userAccountRouter = createTRPCRouter({
 
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
-    const { sfdcRemovals, revokedKeys } = await ctx.prisma.$transaction(
-      async (tx) => {
+    const { sfdcRemovals } = await withTransaction(
+      withPrisma(ctx.session, ctx.prisma),
+      async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
 
@@ -234,7 +237,7 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
-        const revokedKeys = await deleteUserBoundApiKeys(tx, { userId });
+        await deleteApiKeys(txCtx, { userId });
 
         // Delete the user (cascade will handle related records)
         await tx.sessionView.deleteMany({
@@ -249,7 +252,6 @@ export const userAccountRouter = createTRPCRouter({
             orgId,
             email: user?.email,
           })),
-          revokedKeys,
         };
       },
       {
@@ -257,8 +259,6 @@ export const userAccountRouter = createTRPCRouter({
         timeout: DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS,
       },
     );
-
-    await evictRevokedApiKeys(revokedKeys, { userId });
 
     // SFDC: remove every org-member bridge the cascade just deleted. After
     // commit so a rolled-back delete never desyncs SFDC; removeUser never
@@ -305,8 +305,8 @@ export const userAccountRouter = createTRPCRouter({
         };
       }
 
-      // dual mode. On Cloud the date-based rollout applies (handled below) —
-      // users auto-enabled by the rollout are locked on and cannot toggle off.
+      // dual mode. On Cloud only users with access to a cutoff-exempt project
+      // may toggle off — non-exempt users can only recover a missing opt-in.
       // Self-hosted deployments are opt-in, but only once they have also set
       // ALLOW_PREVIEW_OPT_IN=true; otherwise feature paths still gated on that
       // flag would fall back to legacy tables while the core UI reads events,
@@ -335,18 +335,7 @@ export const userAccountRouter = createTRPCRouter({
       const userRolloutState = await ctx.prisma.user.findUnique({
         where: { id: ctx.session.user.id },
         select: {
-          createdAt: true,
           v4BetaEnabled: true,
-          organizationMemberships: {
-            select: {
-              organization: {
-                select: {
-                  id: true,
-                  createdAt: true,
-                },
-              },
-            },
-          },
         },
       });
 
@@ -357,20 +346,20 @@ export const userAccountRouter = createTRPCRouter({
         });
       }
 
+      const accessibleProjectIds = ctx.session.user.organizations.flatMap(
+        (org) => org.projects.map((project) => project.id),
+      );
       const userCanToggleV4 = canToggleV4({
-        userCreatedAt: userRolloutState.createdAt,
-        organizations: userRolloutState.organizationMemberships.map(
-          (membership) => ({
-            id: membership.organization.id,
-            createdAt: membership.organization.createdAt,
-          }),
+        isLangfuseCloud,
+        v4WriteMode,
+        dualPreviewAvailable: true,
+        hasExemptProject: hasV4CutoffExemptProject(
+          accessibleProjectIds,
+          env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
         ),
-        excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-          ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-          : [],
       });
 
-      // Rollout-locked users may recover a missing opt-in, but cannot opt out.
+      // Non-exempt Cloud users may recover a missing opt-in, but cannot opt out.
       if (!userCanToggleV4 && !input.enabled) {
         return {
           success: true,

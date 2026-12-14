@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { TopicsTargetObject, type FilterState } from "@langfuse/shared";
+import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { compactNumberFormatter } from "@/src/utils/numbers";
@@ -7,7 +7,6 @@ import {
   RULE_SAMPLE_FIELD_REGISTRY,
   TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
 } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import {
   SampleObservationSelectorBase,
   type SampleObservation,
@@ -57,7 +56,7 @@ export function RuleSampleObservationSelector({
   selectedObservationId: string | null;
   onSelect: (observation: SampleObservation | null) => void;
   onOpenTrace: (observation: SampleObservation) => void;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
   filterTitle: string;
   filterDescription: string;
   filterTooltip: string;
@@ -76,7 +75,7 @@ export function RuleSampleObservationSelector({
       previewFilters={previewFilters}
       tableName={tableName}
       registry={
-        targetObject === TopicsTargetObject
+        targetObject === EvalTargetObject.TRACE_TRANSCRIPT
           ? TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY
           : RULE_SAMPLE_FIELD_REGISTRY
       }

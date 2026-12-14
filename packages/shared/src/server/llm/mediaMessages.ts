@@ -10,6 +10,7 @@ import {
 import { getMediaDownloadUrl } from "../media/getMediaDownloadUrl";
 import { getS3MediaStorageClient } from "../s3";
 import { mapChatMessagesToModelMessages } from "./ai-sdk/messages";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { LLMValidationError } from "./errors";
 import type { ChatMessage } from "./types";
 import { LLMAdapter } from "./types";
@@ -122,7 +123,11 @@ export const resolveProjectMedia: EvaluatorMediaResolver = async ({
     bucketPath: media.bucketPath,
     contentType: media.contentType,
     ttlSeconds: EVALUATOR_MEDIA_SIGNED_URL_TTL_SECONDS,
+  }).catch((err: unknown) => {
+    if (err instanceof LangfuseNotFoundError) return null;
+    throw err;
   });
+  if (!url) return null;
   return {
     url,
     mediaType: storedMediaType,

@@ -1,6 +1,6 @@
 import { findModel } from "@langfuse/shared/src/server";
 
-import type { GatewayResolveResponse } from "@/src/features/ai-gateway/server/provider/registry";
+import type { GatewayResolvePricing } from "@/src/features/ai-gateway/server/provider/registry";
 
 /**
  * The Langfuse pricing of the model a request is sent upstream with, in the
@@ -11,7 +11,7 @@ import type { GatewayResolveResponse } from "@/src/features/ai-gateway/server/pr
 export async function findGatewayModelPricing(params: {
   projectId: string;
   providerModel: string;
-}): Promise<GatewayResolveResponse["pricing"]> {
+}): Promise<GatewayResolvePricing> {
   const { model, pricingTiers } = await findModel({
     projectId: params.projectId,
     model: params.providerModel,
