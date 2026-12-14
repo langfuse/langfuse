@@ -1,5 +1,6 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import {
   DropdownMenu,
@@ -23,29 +24,13 @@ import {
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
 
-export const Messages: React.FC<MessagesContext> = (props) => {
-  return (
-    <div className="flex h-full flex-col space-y-4 pt-2">
-      <ResizablePanelGroup orientation="vertical">
-        <ResizablePanel minSize="10%">
-          <ChatMessages {...props} />
-        </ResizablePanel>
-        <ResizableHandle withHandle className="bg-transparent" />
-        <ResizablePanel
-          minSize="20%"
-          defaultSize="20%"
-          className="flex flex-col space-y-4"
-        >
-          <GenerationOutput />
-        </ResizablePanel>
-      </ResizablePanelGroup>
-      <SubmitButton />
-    </div>
-  );
-};
-
 const SubmitButton = () => {
   const { handleSubmit, isStreaming } = usePlaygroundContext();
+  const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
   const defaultStreamingEnabled =
     env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
   const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
@@ -57,6 +42,12 @@ const SubmitButton = () => {
     <div className="flex items-center gap-2">
       <Button
         className="flex-1"
+        disabled={!canExecute}
+        title={
+          canExecute
+            ? undefined
+            : "You don't have permission to execute the playground"
+        }
         onClick={() => {
           handleSubmit(streamingEnabled).catch((err) =>
             captureUnknownError("playground.run", err),
@@ -97,6 +88,27 @@ const SubmitButton = () => {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+    </div>
+  );
+};
+
+export const Messages: React.FC<MessagesContext> = (props) => {
+  return (
+    <div className="flex h-full flex-col space-y-4 pt-2">
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel minSize="10%">
+          <ChatMessages {...props} />
+        </ResizablePanel>
+        <ResizableHandle withHandle className="bg-transparent" />
+        <ResizablePanel
+          minSize="20%"
+          defaultSize="20%"
+          className="flex flex-col space-y-4"
+        >
+          <GenerationOutput />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+      <SubmitButton />
     </div>
   );
 };

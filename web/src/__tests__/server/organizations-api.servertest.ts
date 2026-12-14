@@ -3,11 +3,16 @@ import {
   makeAPICall,
 } from "@/src/__tests__/test-utils";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
+import {
+  createOrgMembership,
+  createProjectMembership,
+} from "@langfuse/shared/memberships";
 import { z } from "zod";
 import { randomUUID } from "crypto";
 import {
   createApiKey,
   createBasicAuthHeader,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { assignRole } from "@langfuse/shared/rbac/server";
 import {
@@ -758,10 +763,7 @@ describe("Admin Organizations API", () => {
         label: "wrong-scope legacy role",
         body: { role: "LEGACY_PROJECT_API_KEY" },
       },
-      { label: "admin role", body: { role: "ADMIN" } },
-      { label: "viewer role", body: { role: "VIEWER" } },
       { label: "ingest role", body: { role: "INGEST" } },
-      { label: "scores ingest role", body: { role: "SCORES_INGEST" } },
       { label: "gateway role", body: { role: "AI_GATEWAY" } },
       { label: "role array", body: { role: [] } },
     ])("rejects $label without creating a key", async ({ body }) => {
@@ -778,6 +780,28 @@ describe("Admin Organizations API", () => {
         before,
       );
     });
+
+    it.each(["ADMIN", "VIEWER", "SCORES_INGEST"] as const)(
+      "provisions a key with the %s role under the default env",
+      async (role) => {
+        const response = await makeAPICall<
+          z.infer<typeof ApiKeyResponseSchema>
+        >(
+          "POST",
+          `/api/admin/organizations/${testOrgId}/apiKeys`,
+          { role },
+          `Bearer ${ADMIN_API_KEY}`,
+        );
+        expect(response.status).toBe(201);
+        expect(response.body.role).toBe(role);
+
+        const stored = await prisma.apiKey.findUniqueOrThrow({
+          where: { id: response.body.id },
+          include: { roleAssignments: true },
+        });
+        expect(stored.roleAssignments).toMatchObject([{ systemRole: role }]);
+      },
+    );
 
     it("should create a new API key for an organization with valid admin authentication", async () => {
       const response = await makeZodVerifiedAPICall(
@@ -965,16 +989,17 @@ describe("Admin Organizations API", () => {
           data: { email: `transfer-member-${randomUUID()}@example.com` },
         })
       ).id;
-      const orgMembership = await prisma.organizationMembership.create({
-        data: { orgId: sourceOrgId, userId, role: "MEMBER" },
+      const orgMembership = await createOrgMembership(prisma, {
+        orgId: sourceOrgId,
+        userId,
+        role: "MEMBER",
       });
-      await prisma.projectMembership.create({
-        data: {
-          orgMembershipId: orgMembership.id,
-          projectId,
-          userId,
-          role: "ADMIN",
-        },
+      await createProjectMembership(prisma, {
+        orgId: sourceOrgId,
+        orgMembershipId: orgMembership.id,
+        projectId,
+        userId,
+        role: "ADMIN",
       });
     });
 
@@ -1326,6 +1351,7 @@ describe("Public Organizations API", () => {
             metadata: null as unknown as Prisma.NullableJsonNullValueInput,
           },
         });
+        await invalidateCachedOrgApiKeys(testOrgId);
 
         const response = await makeZodVerifiedAPICall(
           OrganizationProjectsListSchema,

@@ -149,7 +149,7 @@ describe("isCustomerFaultError", () => {
       expect(isCustomerFaultError(wrapped(err))).toBe(true);
     });
 
-    it("classifies a PostHog 401 (status via getter on response) as credentials, but not a 413", () => {
+    it("classifies a PostHog 401 as credentials and a 404 as endpoint_not_found, but not a 413", () => {
       // Mirrors posthog-node's PostHogFetchHttpError: status lives only behind a getter.
       class PostHogFetchHttpError extends Error {
         constructor(private response: { status: number }) {
@@ -163,6 +163,9 @@ describe("isCustomerFaultError", () => {
       expect(
         classifyCustomerFault(new PostHogFetchHttpError({ status: 401 })),
       ).toBe("credentials");
+      expect(
+        classifyCustomerFault(new PostHogFetchHttpError({ status: 404 })),
+      ).toBe("endpoint_not_found");
       expect(
         classifyCustomerFault(new PostHogFetchHttpError({ status: 413 })),
       ).toBeUndefined();

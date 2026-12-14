@@ -67,9 +67,13 @@ export const TestHeaderActionKeyboard = meta.story({
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
-    await expect(
-      body.getByRole("searchbox", { name: "Search projects..." }),
-    ).toHaveFocus();
+    // FloatingFocusManager moves focus after paint, so the field is not focused
+    // on the same turn the menu opens.
+    await waitFor(() =>
+      expect(
+        body.getByRole("searchbox", { name: "Search projects..." }),
+      ).toHaveFocus(),
+    );
 
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{ArrowUp}");
@@ -445,7 +449,9 @@ export const TestCheckboxAndSubmenu = meta.story({
     await expect(
       body.getByRole("menuitem", { name: "Destinations" }),
     ).toHaveFocus();
-    await expect(menu).toBeVisible();
+    // The menu fades in while keyboard navigation continues. Visibility is
+    // opacity, so this can fail until the enter animation leaves 0.
+    await waitFor(() => expect(menu).toBeVisible());
 
     await userEvent.hover(body.getByRole("menuitem", { name: "Destinations" }));
     const submenu = await body.findByRole("menu", { name: "Destinations" });
@@ -473,6 +479,46 @@ export const TestCheckboxAndSubmenu = meta.story({
 
     await userEvent.hover(body.getByRole("menuitem", { name: "Unavailable" }));
     await expect(body.queryByRole("menu", { name: "Unavailable" })).toBeNull();
+  },
+});
+
+const onRadioSelect = fn();
+
+export const TestRadioItems = meta.story({
+  name: "(Test) Radio items",
+  args: {
+    items: [
+      {
+        type: "radio",
+        id: "small",
+        title: "Small",
+        checked: true,
+        onSelect: onRadioSelect,
+      },
+      {
+        type: "radio",
+        id: "large",
+        title: "Large",
+        checked: false,
+        onSelect: onRadioSelect,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    onRadioSelect.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const small = await body.findByRole("menuitemradio", { name: "Small" });
+    await expect(small).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(small);
+    await expect(onRadioSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(body.getByRole("menuitemradio", { name: "Large" }));
+    await expect(onRadioSelect).toHaveBeenCalledOnce();
+    await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
   },
 });
 

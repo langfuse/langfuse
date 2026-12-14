@@ -1,6 +1,5 @@
 import type { LLMAdapter } from "@langfuse/shared";
 import { useState } from "react";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -14,12 +13,11 @@ import {
   isJudgeModelAvailable,
   type JudgeModel,
 } from "@/src/features/evals/v2/judgeModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 
 export function ModelSelector({
   projectId,
-  store,
   defaultModel,
   providerGroups,
   providerAdapters,
@@ -29,7 +27,6 @@ export function ModelSelector({
   onSetProjectDefault,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
   defaultModel: JudgeModel | null;
   providerGroups: Array<[string, string[]]>;
   providerAdapters: Record<string, LLMAdapter>;
@@ -47,8 +44,7 @@ export function ModelSelector({
       modelMode,
     });
   };
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       open: state.modelPickerOpen,
       mode: state.modelMode,

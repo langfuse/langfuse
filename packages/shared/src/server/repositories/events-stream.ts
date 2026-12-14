@@ -4,8 +4,11 @@ import type { FilterCondition } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
 import type { EventsStreamCursor } from "../../domain/eventsStreamCursor";
 import type { EventsQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { groupEventsObservationFilters } from "../queries/clickhouse-sql/events-observation-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { buildEventsStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse, queryClickhouseStream } from "./clickhouse";
 
 // Each page is its own query, so a slow consumer only has to finish one page
@@ -125,6 +128,7 @@ async function resolveEvalSpans(props: EvalStreamProps) {
 
 /** Keeps the rows behind `after`, in stream order. */
 function orderBehind(
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
   after: EventsStreamCursor | undefined,
 ) {

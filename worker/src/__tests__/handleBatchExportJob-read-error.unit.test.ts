@@ -55,6 +55,8 @@ vi.mock("../env", () => ({
     LANGFUSE_S3_BATCH_EXPORT_PREFIX: "",
     BATCH_EXPORT_DOWNLOAD_LINK_EXPIRATION_HOURS: 24,
     BATCH_EXPORT_S3_PART_SIZE_MIB: 20,
+    // These tests cover the JS format path.
+    LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS: ["*"],
   },
 }));
 

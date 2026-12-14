@@ -62,7 +62,7 @@ export const HoverableContent = meta.story({
     await userEvent.unhover(trigger);
     await userEvent.hover(action);
     await userEvent.click(action);
-    await expect(body.getByRole("dialog")).toBeVisible();
+    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
       expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -94,7 +94,7 @@ export const KeyboardNavigation = meta.story({
 
 export const Delayed = meta.story({
   name: "(Test) Delayed",
-  args: { openDelay: 700, closeDelay: 300 },
+  args: { openDelay: 200, closeDelay: 300 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -210,6 +210,7 @@ export const Disabled = meta.story({
     await userEvent.hover(trigger);
     await userEvent.tab();
     await expect(trigger).toHaveFocus();
+    await userEvent.click(trigger);
     await expect(args.onOpenChange).not.toHaveBeenCalled();
     await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
   },

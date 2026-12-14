@@ -10,33 +10,26 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
 }));
 vi.mock("./execution-store", () => ({
-  readTopicExecutionSummary: mocks.read,
+  readTopicExecution: mocks.read,
 }));
 vi.mock("../redis/redis", () => ({
   createBullMQQueueOptionsWithRedis: () => null,
 }));
 vi.mock("../logger", () => ({ logger: { error: vi.fn() } }));
-vi.mock("./config", () => ({ isTopicsEnabled: () => true }));
 
-const execution = (
-  operation: "process" | "update" = "update",
-  count = 1,
-): TopicExecution => ({
+const execution = (count = 1): TopicExecution => ({
   id: "run",
   projectId: "project-a",
   input: topicExecutionInputSchema.parse({
     projectId: "project-a",
     requestId: "request",
     facets: [{ facetId: "facet", version: 1 }],
-    operation,
-    ...(operation === "process"
-      ? { traceIds: Array.from({ length: count }, (_, i) => `trace-${i}`) }
-      : {
-          timeRange: {
-            from: new Date("2026-09-01T00:00:00.000Z"),
-            to: new Date("2026-10-01T00:00:00.000Z"),
-          },
-        }),
+    operation: "update",
+    timeRange: {
+      from: new Date("2026-09-01T00:00:00.000Z"),
+      to: new Date("2026-10-01T00:00:00.000Z"),
+    },
+    analysis: { label: "Weekly review", filter: [], seed: "seed" },
   }),
   status: "queued",
   phase: "queued",
@@ -119,16 +112,6 @@ describe("Topics execution queue state", () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it("refuses to start or resume a legacy manual process run", async () => {
-    mocks.read.mockResolvedValue(execution("process"));
-    const add = vi.fn();
-    mockUpdateQueue({ getJob: vi.fn(), add });
-    await expect(enqueueTopicExecution("project-a", "run")).rejects.toThrow(
-      "no longer",
-    );
-    expect(add).not.toHaveBeenCalled();
-  });
-
   it("reads an update's job state and validates job scope", async () => {
     const getJob = vi.fn().mockResolvedValue({
       data: { payload: { projectId: "project-a", executionId: "run" } },
@@ -142,14 +125,6 @@ describe("Topics execution queue state", () => {
     await expect(
       getTopicExecutionQueueState({ ...execution(), projectId: "project-b" }),
     ).resolves.toBe("missing");
-    getJob.mockClear();
-    await expect(
-      getTopicExecutionQueueState({
-        ...execution("process"),
-        status: "running",
-      }),
-    ).resolves.toBe("missing");
-    expect(getJob).not.toHaveBeenCalled();
     vi.spyOn(TopicsUpdateQueue, "getInstance").mockReturnValue(null);
     await expect(getTopicExecutionQueueState(execution())).rejects.toThrow(
       "Redis",

@@ -129,6 +129,9 @@ types:
         docs: Deprecated alias for name. Contains the same value as name.
       publicKey: string
       displaySecretKey: string
+      role:
+        type: optional<nullable<string>>
+        docs: Permission set assigned to the API key, such as ADMIN or LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly one permission set.
 
   OrganizationApiKeysResponse:
     properties:

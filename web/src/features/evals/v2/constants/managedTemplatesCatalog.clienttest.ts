@@ -1,3 +1,10 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import {
+  initSync as initRuffWasm,
+  PositionEncoding,
+  Workspace,
+} from "@astral-sh/ruff-wasm-web";
 import {
   DecisionModelQuestionsSchema,
   observationVariableMappingList,
@@ -17,7 +24,7 @@ describe("managed evaluator templates catalog", () => {
       ({ key }) => key,
     );
 
-    expect(MANAGED_TEMPLATES_CATALOG.templates).toHaveLength(24);
+    expect(MANAGED_TEMPLATES_CATALOG.templates).toHaveLength(26);
     expect(new Set(templateKeys).size).toBe(templateKeys.length);
 
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
@@ -74,8 +81,13 @@ describe("managed evaluator templates catalog", () => {
         }
       }
       if (template.evaluator.type === "CODE") {
+        const { sourceByLanguage } = template.evaluator;
+        expect(sourceByLanguage.TYPESCRIPT).toBeTruthy();
+        expect(sourceByLanguage.PYTHON).toBeTruthy();
+
         for (const { name } of template.previewScores) {
-          expect(template.evaluator.source).toContain(`name: "${name}"`);
+          expect(sourceByLanguage.TYPESCRIPT).toContain(`name: "${name}"`);
+          expect(sourceByLanguage.PYTHON).toContain(`name="${name}"`);
         }
       }
     }
@@ -91,11 +103,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("All-caps code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): string =>", "(value) =>")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
@@ -140,6 +151,10 @@ describe("managed evaluator templates catalog", () => {
     });
     expect(tooShort.scores[0]?.value).toBe(false);
     expect(tooShort.scores[0]?.comment).toMatch(/too short/);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("exact-match grades only expected_result and ignores sibling keys", () => {
@@ -152,11 +167,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Exact-match code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): value is Record<string, unknown>", "(value)")
       .replaceAll("(value: unknown): unknown", "(value)")
       .replaceAll("(value: unknown)", "(value)")
@@ -232,6 +246,10 @@ describe("managed evaluator templates catalog", () => {
     expect(wholeObjectMatch.scores[0]?.comment).toMatch(
       /no expected_result key/,
     );
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("keyword-overlap scores the fraction of keyword_overlap hits", () => {
@@ -244,11 +262,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Keyword-overlap code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): value is Record<string, unknown>", "(value)")
       .replaceAll("(value: unknown): string", "(value)")
       .replaceAll("(value: unknown)", "(value)")
@@ -312,21 +329,306 @@ describe("managed evaluator templates catalog", () => {
       },
     });
     expect(noKeywords.scores).toEqual([]);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
-  it("ships code evaluator templates that pass client validation", async () => {
+  it("required-tools passes once every required tool is called in any order across trace threads", () => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      ({ key }) => key === "required-tools",
+    );
+
+    expect(template?.evaluator.type).toBe("CODE");
+    if (!template || template.evaluator.type !== "CODE") {
+      throw new Error("Required-tools code evaluator template not found");
+    }
+
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      /function evaluate\(\s*ctx: EvaluationContext<"trace" \| "observation">,\s*\): EvaluationResult/,
+      "function evaluate(ctx)",
+    );
+    const createEvaluator = new Function(
+      `${javascript}\nreturn evaluate;`,
+    ) as () => (
+      ctx:
+        | {
+            targetType: "trace";
+            trace: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
+            };
+          }
+        | {
+            targetType: "observation";
+            observation: {
+              toolCalls: Array<{ name: string }>;
+            };
+          },
+    ) => {
+      scores: Array<{
+        name: string;
+        value: boolean;
+        dataType: string;
+        comment?: string;
+        metadata?: { missingTools?: string[]; calledTools?: string[] };
+      }>;
+    };
+
+    const evaluate = createEvaluator();
+
+    // Out-of-order across multiple threads, with extra and repeated calls: still true.
+    const allCalled = evaluate({
+      targetType: "trace",
+      trace: {
+        threads: [
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [
+                  { type: "tool-call", toolName: "get_account" },
+                  { type: "tool-call", toolName: "extra_helper" },
+                ],
+              },
+            ],
+          },
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [
+                  { type: "text" },
+                  { type: "tool-call", toolName: "search_docs" },
+                  { type: "tool-call", toolName: "search_docs" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(allCalled.scores[0]?.name).toBe("Required tool usage");
+    expect(allCalled.scores[0]?.dataType).toBe("BOOLEAN");
+    expect(allCalled.scores[0]?.value).toBe(true);
+    expect(allCalled.scores[0]?.metadata?.missingTools).toEqual([]);
+
+    // Missing one required tool: false with missing tool named in comment & metadata.
+    const missingOne = evaluate({
+      targetType: "trace",
+      trace: {
+        threads: [
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [{ type: "tool-call", toolName: "search_docs" }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(missingOne.scores[0]?.value).toBe(false);
+    expect(missingOne.scores[0]?.comment).toMatch(/get_account/);
+    expect(missingOne.scores[0]?.metadata?.missingTools).toEqual([
+      "get_account",
+    ]);
+
+    // Observation targets are rejected with a clear target-scope error.
+    expect(() =>
+      evaluate({
+        targetType: "observation",
+        observation: {
+          toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
+        },
+      }),
+    ).toThrow("Please use trace level targets");
+  });
+
+  it("tool-call-order checks expected order across trace threads and allows consecutive retries", () => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      ({ key }) => key === "tool-call-order",
+    );
+
+    expect(template?.evaluator.type).toBe("CODE");
+    if (!template || template.evaluator.type !== "CODE") {
+      throw new Error("Tool-call-order code evaluator template not found");
+    }
+
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      /function evaluate\(\s*ctx: EvaluationContext<"trace" \| "observation">,\s*\): EvaluationResult/,
+      "function evaluate(ctx)",
+    );
+    const createEvaluator = new Function(
+      `${javascript}\nreturn evaluate;`,
+    ) as () => (
+      ctx:
+        | {
+            targetType: "trace";
+            trace: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
+            };
+          }
+        | {
+            targetType: "observation";
+            observation: {
+              toolCalls: Array<{ name: string }>;
+            };
+          },
+    ) => {
+      scores: Array<{
+        name: string;
+        value: boolean;
+        dataType: string;
+        comment?: string;
+        metadata?: { collapsedCalls?: string[] };
+      }>;
+    };
+
+    const evaluate = createEvaluator();
+    const traceWithCalls = (...threadToolLists: string[][]) => ({
+      targetType: "trace" as const,
+      trace: {
+        threads: threadToolLists.map((tools) => ({
+          messages: [
+            {
+              role: "assistant",
+              parts: tools.map((toolName) => ({ type: "tool-call", toolName })),
+            },
+          ],
+        })),
+      },
+    });
+
+    // Exact order with consecutive retries (error recovery) across threads passes.
+    const withRetries = evaluate(
+      traceWithCalls(
+        ["lookup_user", "lookup_user", "verify_identity"],
+        ["verify_identity", "issue_refund", "issue_refund"],
+      ),
+    );
+    expect(withRetries.scores[0]?.name).toBe("Tool call order");
+    expect(withRetries.scores[0]?.dataType).toBe("BOOLEAN");
+    expect(withRetries.scores[0]?.value).toBe(true);
+    expect(withRetries.scores[0]?.metadata?.collapsedCalls).toEqual([
+      "lookup_user",
+      "verify_identity",
+      "issue_refund",
+    ]);
+
+    // Swapped order fails.
+    const swapped = evaluate(
+      traceWithCalls(["lookup_user", "issue_refund", "verify_identity"]),
+    );
+    expect(swapped.scores[0]?.value).toBe(false);
+
+    // Non-consecutive repeat (going back to an earlier tool) fails.
+    const nonConsecutiveRepeat = evaluate(
+      traceWithCalls([
+        "lookup_user",
+        "verify_identity",
+        "lookup_user",
+        "issue_refund",
+      ]),
+    );
+    expect(nonConsecutiveRepeat.scores[0]?.value).toBe(false);
+
+    // Missing final tool fails.
+    const incomplete = evaluate(
+      traceWithCalls(["lookup_user", "verify_identity"]),
+    );
+    expect(incomplete.scores[0]?.value).toBe(false);
+
+    // Observation targets are rejected with a clear target-scope error.
+    expect(() =>
+      evaluate({
+        targetType: "observation",
+        observation: {
+          toolCalls: [
+            { name: "lookup_user" },
+            { name: "verify_identity" },
+            { name: "issue_refund" },
+          ],
+        },
+      }),
+    ).toThrow("Please use trace level targets");
+  });
+
+  it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {
+    const require = createRequire(import.meta.url);
+    initRuffWasm({
+      module: readFileSync(
+        require.resolve("@astral-sh/ruff-wasm-web/ruff_wasm_bg.wasm"),
+      ),
+    });
+
+    // Mirror code_based_eval_handler.py, which only exposes the contract
+    // dataclasses in the exec() namespace, and the editor's Ruff settings.
+    const pythonRunnerScopeWorkspace = new Workspace(
+      {
+        "target-version": "py313",
+        "line-length": 88,
+        "indent-width": 2,
+        builtins: [
+          "EvaluationContext",
+          "ObservationContext",
+          "ExperimentContext",
+          "TraceContext",
+          "EvaluationResult",
+          "Score",
+          "ToolCall",
+        ],
+        lint: {
+          select: ["F821"],
+        },
+      },
+      PositionEncoding.Utf16,
+    );
+
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
       if (template.evaluator.type !== "CODE") continue;
 
-      const result = await validateCodeEvalSourceWithLanguage({
-        source: template.evaluator.source,
-        sourceCodeLanguage: template.evaluator.language,
-      });
+      for (const sourceCodeLanguage of ["TYPESCRIPT", "PYTHON"] as const) {
+        const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
+        expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
-      expect(
-        result.diagnostics.filter(({ severity }) => severity === "error"),
-        template.key,
-      ).toEqual([]);
+        const traceAvailabilityModes =
+          template.target === "trace" ? [true] : [false, true];
+        for (const traceEvalsAvailable of traceAvailabilityModes) {
+          const result = await validateCodeEvalSourceWithLanguage({
+            source,
+            sourceCodeLanguage,
+            traceEvalsAvailable,
+          });
+
+          expect(
+            result.diagnostics,
+            `${template.key}:${sourceCodeLanguage} (traceEvalsAvailable=${traceEvalsAvailable})`,
+          ).toEqual([]);
+        }
+
+        if (sourceCodeLanguage === "PYTHON") {
+          expect(
+            pythonRunnerScopeWorkspace.check(source),
+            `${template.key}:PYTHON runner scope`,
+          ).toEqual([]);
+          expect(
+            pythonRunnerScopeWorkspace.format(source).trimEnd(),
+            `${template.key}:PYTHON ruff formatting`,
+          ).toBe(source);
+        }
+      }
     }
   });
 });

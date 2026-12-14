@@ -1,14 +1,7 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { env } from "@/src/env.mjs";
-
-export const useQueryProject = () => {
-  const router = useRouter();
-  const projectId = router.query.projectId;
-  return useProject(typeof projectId === "string" ? projectId : null);
-};
 
 export const useProject = (projectId: string | null) => {
   const session = useSession();
@@ -34,6 +27,12 @@ export const useProject = (projectId: string | null) => {
     project: null,
     organization: null,
   };
+};
+
+export const useQueryProject = () => {
+  const router = useRouter();
+  const projectId = router.query.projectId;
+  return useProject(typeof projectId === "string" ? projectId : null);
 };
 
 export const useQueryProjectOrOrganization = () => {

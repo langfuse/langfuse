@@ -15,7 +15,6 @@ import {
 import { type EvaluatorsStepProps } from "@/src/features/experiments/types/stepProps";
 import { StepHeader } from "@/src/features/experiments/components/shared/StepHeader";
 import { ExperimentEvaluatorAssignments } from "@/src/features/experiments/components/ExperimentEvaluatorAssignments/ExperimentEvaluatorAssignments";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 export const EvaluatorsStep: React.FC<EvaluatorsStepProps> = ({
   projectId,
@@ -52,7 +51,7 @@ export const EvaluatorsStep: React.FC<EvaluatorsStepProps> = ({
         {hasEvalReadAccess && datasetId ? (
           evaluatorState.version === "v2" ? (
             evaluatorState.isLoadingAssignments ? (
-              <Skeleton className="h-20 w-full" />
+              <div className="bg-skeleton h-20 w-full rounded-md" />
             ) : (
               <ExperimentEvaluatorAssignments
                 ref={evaluatorAssignmentsRef}

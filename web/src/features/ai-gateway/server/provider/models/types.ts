@@ -38,5 +38,9 @@ export interface ModelDiscoveryAdapter {
     baseURL: string | null;
     extraHeaders: Record<string, string>;
     fetcher: typeof fetch;
+    /** Organization owning the connection, used for Bedrock IAM role sessions. */
+    organizationId?: string;
+    /** Encrypted external ID stored on a Bedrock IAM role connection. */
+    externalId?: string | null;
   }): Promise<ModelDiscoveryResult>;
 }

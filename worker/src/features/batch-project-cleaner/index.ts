@@ -1,7 +1,9 @@
 import {
   getDeletedProjects,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   recordIncrement,
 } from "@langfuse/shared/src/server";
@@ -15,6 +17,7 @@ export const BATCH_DELETION_TABLES = [
   "dataset_run_items_rmt",
   "topic_facet_summaries",
   "topic_assignments",
+  "topic_assignments_by_trace",
   "topics",
 ] as const;
 import { env } from "../../env";
@@ -23,8 +26,10 @@ import { RedisLock } from "../../utils/RedisLock";
 
 export type BatchDeletionTable = (typeof BATCH_DELETION_TABLES)[number];
 
+/** @internal */
 export const BATCH_PROJECT_CLEANER_LOCK_PREFIX =
   "langfuse:batch-project-cleaner";
+/** @internal */
 export const BATCH_PROJECT_CLEANER_COUNT_LOCK_KEY = `${BATCH_PROJECT_CLEANER_LOCK_PREFIX}:count-query`;
 
 // Safety net for an abandoned lock; successful count queries release it immediately.
@@ -327,11 +332,6 @@ export class BatchProjectCleaner extends PeriodicExclusiveRunner {
       clickhouseConfigs: {
         request_timeout: env.LANGFUSE_BATCH_PROJECT_CLEANER_DELETE_TIMEOUT_MS,
       },
-      // Patch parts disable the summary projection until they are materialized.
-      clickhouseSettings:
-        this.tableName === "topic_facet_summaries"
-          ? { lightweight_delete_mode: "alter_update" }
-          : undefined,
     });
   }
 }

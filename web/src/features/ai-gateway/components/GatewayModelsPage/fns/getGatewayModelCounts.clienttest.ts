@@ -3,28 +3,43 @@ import { describe, expect, it } from "vitest";
 import { getGatewayModelCounts } from "./getGatewayModelCounts";
 
 describe("getGatewayModelCounts", () => {
-  it("leaves the total unknown when only the allowlist could be read", () => {
+  it("counts discovered models matching active access policies and handles unavailable catalogs", () => {
     expect(
       getGatewayModelCounts(
         [
           {
-            connectionId: "allowlist",
+            connectionId: "conn-a",
             success: true,
-            models: ["a", "b"],
-            catalogUnavailable: true,
+            models: ["gpt-4o", "o3-pro"],
           },
           {
-            connectionId: "all",
+            connectionId: "conn-b",
             success: true,
             models: [],
             catalogUnavailable: true,
           },
         ] as Parameters<typeof getGatewayModelCounts>[0],
         [
-          { id: "allowlist", allowedModels: ["a", "b"] },
-          { id: "all", allowedModels: null },
+          { id: "conn-a", name: "openai" },
+          { id: "conn-b", name: "bedrock" },
         ],
+        [["openai:gpt-4o"]],
       ),
-    ).toEqual({ allowlist: { enabled: 2 }, all: { enabled: "all" } });
+    ).toEqual({ "conn-a": { enabled: 1, total: 2 } });
+
+    expect(
+      getGatewayModelCounts(
+        [
+          {
+            connectionId: "conn-b",
+            success: true,
+            models: [],
+            catalogUnavailable: true,
+          },
+        ] as Parameters<typeof getGatewayModelCounts>[0],
+        [{ id: "conn-b", name: "bedrock" }],
+        null,
+      ),
+    ).toEqual({ "conn-b": { enabled: "all" } });
   });
 });

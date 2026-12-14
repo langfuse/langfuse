@@ -3,7 +3,7 @@ import { eventsTableCols } from "../eventsTable";
 import { filterOperators, FTS_MATCH_OPERATOR } from "../interfaces/filters";
 import { TracingSearchType } from "../interfaces/search";
 import { eventSearchCondition } from "../server/queries/clickhouse-sql/events-observation-row-selection";
-import { COMPATIBLE_FILTER_TYPES } from "../server/queries/clickhouse-sql/filterTypeCompatibility";
+import { COMPATIBLE_FILTER_TYPES } from "../server/clickhouse/filterTypeCompatibility";
 import {
   isFtsMetadataTarget,
   isFtsTextTarget,

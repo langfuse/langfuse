@@ -167,6 +167,20 @@ export const buildProjectPath = (params: { projectId: string }) =>
 export const buildDashboardsPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/dashboards`;
 
+export const buildDashboardPath = (params: {
+  projectId: string;
+  dashboardId: string;
+  timeRange?: { from: string; to: string };
+}) =>
+  appendProductPathQuery(
+    `${buildDashboardsPath(params)}/${encodeURIComponent(params.dashboardId)}`,
+    {
+      dateRange: params.timeRange
+        ? getDateRangeQueryValue(params.timeRange)
+        : undefined,
+    },
+  );
+
 export const buildDashboardWidgetsPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/widgets`;
 
@@ -233,6 +247,17 @@ export const buildPromptsPath = (params: {
 
 export const buildScoresPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/scores`;
+
+/** The Topics page takes the public API's map id (`live_<id>` or `snapshot_<id>`). */
+export const buildTopicsPath = (params: {
+  projectId: string;
+  mapId?: string;
+  facetId?: string;
+}) =>
+  appendProductPathQuery(`${buildProjectPath(params)}/topics`, {
+    map: params.mapId,
+    topicFacet: params.facetId,
+  });
 
 export const buildTracePath = (params: {
   projectId: string;

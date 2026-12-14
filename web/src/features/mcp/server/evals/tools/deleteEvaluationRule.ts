@@ -6,8 +6,7 @@ import { createMcpRuleService } from "../rule-service";
 export const [deleteEvaluationRuleTool, handleDeleteEvaluationRule] =
   defineTool({
     name: "deleteEvaluationRule",
-    description:
-      "Delete an observation evaluation rule by ID. This cannot be undone.",
+    description: "Delete an evaluation rule by ID. This cannot be undone.",
     action: "evaluationRule:CUD",
     baseSchema: EvaluationRuleIdInputSchema,
     inputSchema: EvaluationRuleIdInputSchema,
@@ -24,5 +23,5 @@ export const [deleteEvaluationRuleTool, handleDeleteEvaluationRule] =
           return { message: "Evaluation rule successfully deleted" };
         },
       }),
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
   });

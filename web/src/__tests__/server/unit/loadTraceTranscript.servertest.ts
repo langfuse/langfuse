@@ -14,7 +14,10 @@ vi.mock("@langfuse/shared/src/server", async () => {
   return {
     MAX_OBSERVATIONS_PER_TRACE: 10000,
     orderObservations: (observations: unknown[]) => observations,
-    assembleTranscript: mocks.assemble,
+    assembleTranscriptContext: (observations: unknown[]) => {
+      const transcript = mocks.assemble(observations);
+      return transcript ? { transcript, executionIssues: [] } : null;
+    },
     getObservationsForTraceFromEventsTable: mocks.observations,
     getObservationByIdFromEventsTable: mocks.root,
     normalizeIO: ({ io }: { io: Parameters<typeof normalizeSpanIO>[0] }) =>

@@ -1,4 +1,5 @@
 import { env } from "../../env";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "../repositories/clickhouse";
 import { quoteClickhouseString } from "./clickhouseIdentifiers";
 

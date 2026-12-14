@@ -1,6 +1,7 @@
 import { expect, fn, screen } from "storybook/test";
 
 import preview from "@/.storybook/preview";
+import { alibabaCloudRegionGroups } from "@/src/features/ai-gateway/constants/alibabaCloudRegions";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
 import { RegionField } from "./RegionField";
@@ -40,6 +41,18 @@ export const VertexLocation = meta.story({
       "Requests go to Vertex AI in this location. It can't be changed after saving.",
     groups: vertexLocationGroups,
     value: "global",
+    onChange: fn(),
+  },
+});
+
+export const AlibabaCloudRegion = meta.story({
+  args: {
+    id: "gateway-alibaba-region",
+    label: "Region",
+    description:
+      "Requests go to Alibaba Cloud Model Studio in this region. It can't be changed after saving.",
+    groups: alibabaCloudRegionGroups,
+    value: "ap-southeast-1",
     onChange: fn(),
   },
 });

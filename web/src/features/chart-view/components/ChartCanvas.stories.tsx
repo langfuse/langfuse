@@ -76,13 +76,11 @@ export const LargeDataset = meta.story({
     })),
   },
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText("Large Dataset Warning")).toBeVisible();
+    await expect(canvas.getByText("Large dataset")).toBeVisible();
     await userEvent.click(
       canvas.getByRole("button", { name: /proceed|render|continue/i }),
     );
-    await expect(
-      canvas.queryByText("Large Dataset Warning"),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Large dataset")).not.toBeInTheDocument();
     await expect(canvasElement.querySelector("svg")).toBeVisible();
   },
 });

@@ -15,7 +15,7 @@ export const [updateEvaluationRuleTool, handleUpdateEvaluationRule] =
   defineTool({
     name: "updateEvaluationRule",
     description:
-      "Update an observation evaluation rule, including replacing all evaluator assignments.",
+      "Update an evaluation rule, including replacing all evaluator assignments. A rule's target cannot be changed; on trace rules, every mapped variable must read `threads`.",
     action: "evaluationRule:CUD",
     baseSchema: UpdateEvaluationRuleBaseSchema,
     inputSchema: UpdateEvaluationRuleInputSchema,
@@ -47,5 +47,5 @@ export const [updateEvaluationRuleTool, handleUpdateEvaluationRule] =
           return toMcpEvaluationRule(rule);
         },
       }),
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
   });

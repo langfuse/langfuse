@@ -1,21 +1,12 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { IngestionDialog } from "./IngestionDialog";
 
 const meta = preview.meta({
   component: IngestionDialog,
-  decorators: [
-    (Story) => (
-      <DialogController
-        initialState={() => true}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 const projects = [
@@ -37,6 +28,7 @@ export const SavedConfig = meta.story({
       createdAt: new Date("2026-10-01"),
       updatedAt: new Date("2026-10-01"),
     },
+    hasSpendLimits: false,
     projects,
     isSaving: false,
     onSave: fn(async () => true),
@@ -113,5 +105,16 @@ export const TestNoAccessWarningWithoutRecording = meta.story({
   play: async () => {
     const dialog = within(document.body).getByRole("dialog");
     await expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  },
+});
+
+export const TestSpendLimitsWarningWithoutRecording = meta.story({
+  name: "(Test) Warns that budgets stop applying when nothing is recorded",
+  args: { ...NotRecording.input.args, hasSpendLimits: true },
+  play: async () => {
+    const dialog = within(document.body).getByRole("dialog");
+    await expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Budgets stop applying",
+    );
   },
 });

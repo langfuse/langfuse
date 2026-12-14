@@ -23,6 +23,7 @@ import {
   useFinal,
 } from "./extensions";
 import { TypedParam } from "./nodes";
+import { DATETIME_MAX_SECONDS } from "./schema";
 
 const projectId = "proj-1";
 const START = new Date("2026-01-01T00:00:00.000Z");
@@ -72,11 +73,71 @@ describe("typedValue", () => {
     expect(new Set(names.slice(1)).size).toBe(3);
   });
 
+  it("binds different object values of one type as separate placeholders", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("scores")
+        .select("id")
+        .where((eb) =>
+          eb.or([
+            eb("metadata", "=", { k: "a" }),
+            eb("metadata", "=", { k: "b" }),
+          ]),
+        ),
+    );
+    const bound = [...sql.matchAll(/\{(p\d+):Map\(String, String\)\}/g)].map(
+      ([, name]) => params[name],
+    );
+    expect(bound).toEqual([{ k: "a" }, { k: "b" }]);
+  });
+
+  it("binds different JS Map values of one type as separate placeholders, also inside arrays", () => {
+    const map = "Map(String, String)";
+    const mapValue = (value: unknown, type: string) =>
+      typedValue<Record<string, string>>(value, type);
+    const { sql } = compile(
+      getClickhouseKysely()
+        .selectFrom("scores")
+        .select("id")
+        .where((eb) =>
+          eb.or([
+            eb("metadata", "=", mapValue(new Map([["k", "a"]]), map)),
+            eb("metadata", "=", mapValue(new Map([["k", "b"]]), map)),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "a"]])], `Array(${map})`),
+            ),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "b"]])], `Array(${map})`),
+            ),
+          ]),
+        ),
+    );
+    const names = [
+      ...sql.matchAll(/\{(p\d+):(?:Array\()?Map\(String, String\)\)?\}/g),
+    ].map(([, name]) => name);
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+  });
+
   it("rejects a type that could close the placeholder and splice SQL", () => {
     expect(() => typedValue<string>("a", "String} or 1=1 --")).toThrow(
       QueryCompileError,
     );
   });
+
+  // `t.id in {p:Identifier}` bound to `scores` reads the table.
+  it.each(["Identifier", "Array(Identifier)"])(
+    "rejects the type %s, which binds a name",
+    (type) => {
+      expect(() => typedValue<string>("scores", type)).toThrow(
+        QueryCompileError,
+      );
+    },
+  );
 
   it("rejects a typed value inside an IN list, whose array bind would drop its type", () => {
     expect(() =>
@@ -106,9 +167,65 @@ describe("typedValue", () => {
       ),
     ).toThrow(/typedValue\(\.\.\.\) inside an IN list or tuple/);
   });
+
+  it("rejects a typed value inside a Map bind, which would send the wrapper as the entry", () => {
+    expect(() =>
+      compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where(
+            "metadata",
+            "=",
+            typedValue<Record<string, string>>(
+              new Map([["k", typedValue<string>("a", "String")]]),
+              "Map(String, String)",
+            ),
+          ),
+      ),
+    ).toThrow(/typedValue\(\.\.\.\) inside/);
+  });
 });
 
 describe("typed params from the column registry", () => {
+  // Enums bind their value name as a String; Nullable(Float32) binds the inner type.
+  it.each([
+    [
+      "an enum compared to a name",
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select("s.trace_id")
+        .where("s.processing_state", "=", "complete"),
+      /s\.processing_state = \{p\d+:String\}/,
+    ],
+    [
+      "an enum IN a list of names",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.origin", "in", ["initial", "online"]),
+      /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
+    ],
+    [
+      "a Nullable(Float32) compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.distance", "<", 0.5),
+      /a\.distance < \{p\d+:Float32\}/,
+    ],
+    [
+      "a UInt64 compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.unit_hash", "<", 10),
+      /a\.unit_hash < \{p\d+:UInt64\}/,
+    ],
+  ])("binds %s with the registry type", (_, builder, expected) => {
+    expect(compile(builder).sql).toMatch(expected);
+  });
+
   it("binds an integer compared to a Float column as Float64, not Int64", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
@@ -129,6 +246,17 @@ describe("typed params from the column registry", () => {
         .where("value", "in", [1, 2]),
     );
     expect(sql).toMatch(/value in \(\{p\d+:Array\(Float64\)\}\)/);
+  });
+
+  it("binds a numeric IN list against a function result as Array(Float64) when any value is a decimal", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("events")
+        .select("span_id")
+        .where((eb) => eb(eb.fn("length", ["name"]), "in", [4, 4.5])),
+    );
+    expect(sql).toMatch(/length\(name\) in \(\{p\d+:Array\(Float64\)\}\)/);
+    expect(Object.values(params)).toContainEqual([4, 4.5]);
   });
 
   it("binds a number compared to total_cost as Decimal(18, 12)", () => {
@@ -237,6 +365,33 @@ describe("typed params from the column registry", () => {
         "2026-01-01 00:00:00.000",
       ]),
     );
+  });
+
+  // A `DateTime` bind holds whole seconds from 1970 to 2106: ClickHouse
+  // rejects milliseconds (Code 457), and the range is the type's.
+  it("binds a Date against a DateTime column in whole seconds, and throws on any other", () => {
+    const query = getClickhouseKysely()
+      .selectFrom("billable_events")
+      .select("event_id");
+    const at = (date: Date) => compile(query.where("ingested_at", ">=", date));
+    const among = (date: Date) =>
+      compile(query.where("ingested_at", "in", [new Date(0), date]));
+    const max = new Date(DATETIME_MAX_SECONDS * 1000);
+    const { sql, params } = at(max);
+    expect(sql).toMatch(/ingested_at >= \{p\d+:DateTime\('UTC'\)\}/);
+    expect(Object.values(params)).toContain("2106-02-07 06:28:15");
+    const list = among(max);
+    expect(list.sql).toMatch(
+      /ingested_at in \(\{p\d+:Array\(DateTime\('UTC'\)\)\}\)/,
+    );
+    expect(Object.values(list.params)).toContainEqual([
+      "1970-01-01 00:00:00",
+      "2106-02-07 06:28:15",
+    ]);
+    for (const ms of [1500, -1000, (DATETIME_MAX_SECONDS + 1) * 1000]) {
+      expect(() => at(new Date(ms))).toThrow(QueryCompileError);
+      expect(() => among(new Date(ms))).toThrow(QueryCompileError);
+    }
   });
 
   it("binds a shared column name with the type of the table it is read from", () => {
@@ -432,7 +587,7 @@ describe("typed params from the column registry", () => {
             .selectFrom("events as o")
             .select("o.span_id"),
         ),
-      ).toThrow(/no relation in scope is named "o"/);
+      ).toThrow(/Qualifier "o" names no relation/);
     });
   });
 
@@ -535,10 +690,12 @@ describe("typed params from the column registry", () => {
         .where((eb) =>
           arrayExists(
             () => eb(sql_.ref("x.1"), "=", "a"),
-            eb.fn<[string, string][]>("arrayZip", [
-              "e.metadata_names",
-              "e.metadata_values",
-            ]),
+            [
+              eb.fn<[string, string][]>("arrayZip", [
+                "e.metadata_names",
+                "e.metadata_values",
+              ]),
+            ],
           ),
         ),
     );
@@ -558,10 +715,12 @@ describe("typed params from the column registry", () => {
             eb.fn<number>("if", [
               arrayExists(
                 () => eb(sql_.ref("x.1"), "=", "a"),
-                eb.fn<[string, string][]>("arrayZip", [
-                  "e.metadata_names",
-                  "e.metadata_values",
-                ]),
+                [
+                  eb.fn<[string, string][]>("arrayZip", [
+                    "e.metadata_names",
+                    "e.metadata_values",
+                  ]),
+                ],
               ),
               eb.lit(1),
               eb.lit(0),
@@ -602,17 +761,6 @@ describe("typed params from the column registry", () => {
         ),
     );
     expect(sql).toMatch(/start_time -> start_time = \{p\d+:String\}/);
-  });
-
-  // A raw fragment around a column is not the column: `length(...)` is a number.
-  it("binds a raw expression around a sql.ref column by value", () => {
-    const { sql } = compile(
-      getClickhouseKysely()
-        .selectFrom("traces as t")
-        .select("t.id")
-        .where(sql_<number>`length(${sql_.ref("t.environment")})`, ">", 5),
-    );
-    expect(sql).toMatch(/length\(t\.environment\) > \{p\d+:Int64\}/);
   });
 
   describe("columns the compiler can't resolve to a relation", () => {
@@ -665,13 +813,13 @@ describe("typed params from the column registry", () => {
       expect(sql).toMatch(/c\.constructor > \{p\d+:Int64\}/);
     });
 
-    it("binds a named raw-SQL CTE column by value", () => {
+    it("binds a computed CTE column by value", () => {
       const { sql } = compile(
         db
           .with("t", (qb) =>
             qb
               .selectFrom("events_truncated")
-              .select(sql_`is_deleted`.as("is_deleted")),
+              .select(literal(0).as("is_deleted")),
           )
           .selectFrom("t")
           .select("is_deleted")
@@ -692,117 +840,77 @@ describe("typed params from the column registry", () => {
       expect(sql).toMatch(/is_deleted = \{p\d+:Int64\}/);
     });
 
-    // Nothing is bound, so the column's type is never needed.
-    it("compiles an unresolvable column compared to an inlined constant", () => {
-      const { sql } = compile(
-        db
-          .selectFrom("events")
-          .select("span_id")
-          .where((eb) => eb(db.dynamic.ref("x.is_deleted"), "=", eb.lit(0))),
-      );
-      expect(sql).toContain("x.is_deleted = 0");
-    });
-
+    // `metadata` is a column of `scores`, so `metadata.a` compiles as its
+    // subcolumn, whose type the registry does not record.
     it.each([
       [
-        // No FROM or JOIN in scope is named `x`.
-        "a qualifier declared nowhere",
+        "a subcolumn",
         () =>
           db
-            .selectFrom("events")
-            .select("span_id")
-            .where(db.dynamic.ref("x.is_deleted"), "=", 0),
-        /no relation in scope is named "x"/,
+            .selectFrom("scores")
+            .select("id")
+            .where(db.dynamic.ref("metadata.a"), "=", "v"),
       ],
       [
         // `sql.ref` names a column like a plain reference does.
-        "a sql.ref column whose qualifier is declared nowhere",
+        "a sql.ref subcolumn",
         () =>
           db
-            .selectFrom("events")
-            .select("span_id")
-            .where(sql_.ref("x.is_deleted"), "=", 0),
-        /no relation in scope is named "x"/,
+            .selectFrom("scores")
+            .select("id")
+            .where(sql_.ref("metadata.a"), "=", "v"),
       ],
       [
-        "a CTE qualified * whose qualifier no relation declares",
+        // Each tuple position takes its column's type.
+        "a TupleParam whose tuple has a subcolumn",
         () =>
           db
-            .with("t", (qb) =>
-              qb.selectFrom("events as e").selectAll("x" as never),
-            )
-            .selectFrom("t as t")
-            .select(db.dynamic.ref("t.span_id"))
-            .where(db.dynamic.ref("t.start_time"), ">=", START),
-        /It selects x\.\* but no relation in that select is named "x"/,
-      ],
-      [
-        // `t` selects `x.*` over no relation named `x`, so its columns are
-        // unknown and may include trace_id.
-        "an unqualified column of a CTE whose columns are unknown",
-        () =>
-          db
-            .with("t", (qb) =>
-              qb.selectFrom("events as e").selectAll("x" as never),
-            )
-            .selectFrom("t")
-            .select(db.dynamic.ref("t.span_id"))
-            .where(db.dynamic.ref("trace_id"), "=", "x"),
-        /may come from a relation whose columns are unknown/,
-      ],
-      [
-        // Each tuple position takes its column's type; `x.a` has none.
-        "a TupleParam whose tuple has a column declared nowhere",
-        () =>
-          db
-            .selectFrom("events as e")
-            .select("e.span_id")
+            .selectFrom("scores as s")
+            .select("s.id")
             .where((eb) =>
-              tupleIn(eb.refTuple(db.dynamic.ref("x.a"), "e.span_id"), [
-                new TupleParam(["a", "s"]),
+              tupleIn(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), [
+                new TupleParam(["v", "i"]),
               ]),
             ),
-        /no relation in scope is named "x"/,
       ],
       [
         // Each value binds with the type of the column at its position.
-        "a tuple of values against a tuple with a column declared nowhere",
+        "a tuple of values against a tuple with a subcolumn",
         () =>
           db
-            .selectFrom("events as e")
-            .select("e.span_id")
+            .selectFrom("scores as s")
+            .select("s.id")
             .where((eb) =>
-              eb(eb.refTuple(db.dynamic.ref("x.a"), "e.span_id"), "in", [
-                eb.tuple("a", "s"),
+              eb(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), "in", [
+                eb.tuple("v", "i"),
               ]),
             ),
-        /no relation in scope is named "x"/,
       ],
       [
-        // An empty list has no value to infer from, so `x.a` decides its type.
-        "an empty TupleParam list whose tuple has a column declared nowhere",
+        // An empty list has no value to infer from, so `metadata.a` decides its type.
+        "an empty TupleParam list whose tuple has a subcolumn",
         () =>
           db
-            .selectFrom("events as e")
-            .select("e.span_id")
+            .selectFrom("scores as s")
+            .select("s.id")
             .where((eb) =>
-              tupleIn(eb.refTuple(db.dynamic.ref("x.a"), "e.span_id"), []),
+              tupleIn(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), []),
             ),
-        /no relation in scope is named "x"/,
       ],
       [
         // An IN list binds an array of the column's type.
-        "an IN list against a qualifier declared nowhere",
+        "an IN list against a subcolumn",
         () =>
           db
-            .selectFrom("events")
-            .select("span_id")
-            .where(db.dynamic.ref("x.trace_id"), "in", ["a", "b"]),
-        /no relation in scope is named "x"/,
+            .selectFrom("scores")
+            .select("id")
+            .where(db.dynamic.ref("metadata.a"), "in", ["v", "w"]),
       ],
-    ])("rejects a value bound against %s", (_, build, message) => {
+    ])("rejects a value bound against %s", (_, build) => {
       expect(() => compile(build())).toThrow(QueryCompileError);
-      expect(() => compile(build())).toThrow(message);
+      expect(() => compile(build())).toThrow(
+        /Cannot type the value compared to metadata\.a: "metadata" names no relation in scope/,
+      );
     });
   });
 

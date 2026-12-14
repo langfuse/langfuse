@@ -1,16 +1,14 @@
-import { isTopicsProjectEnabled } from "@langfuse/shared/topics/server";
-
-import { type McpFeatureModule } from "@/src/features/mcp/server/registry";
+import type { McpFeatureModule } from "@/src/features/mcp/server/tools";
 
 import {
   handleListTopicAssignments,
   handleListTopicFacets,
-  handleListTopicRules,
+  handleListTopicMaps,
   handleListTopics,
   handleListTopicSummaries,
   listTopicAssignmentsTool,
   listTopicFacetsTool,
-  listTopicRulesTool,
+  listTopicMapsTool,
   listTopicsTool,
   listTopicSummariesTool,
 } from "./tools";
@@ -18,9 +16,9 @@ import {
 export const topicsFeature = {
   name: "topics",
   description:
-    "Read Topics rules, facets, topic maps and per-trace summaries and assignments in the current Langfuse project",
+    "Read topic maps (live maps and snapshots), facets, topics, and per-trace summaries and assignments in the current Langfuse project",
   tools: [
-    { definition: listTopicRulesTool, handler: handleListTopicRules },
+    { definition: listTopicMapsTool, handler: handleListTopicMaps },
     { definition: listTopicFacetsTool, handler: handleListTopicFacets },
     { definition: listTopicsTool, handler: handleListTopics },
     { definition: listTopicSummariesTool, handler: handleListTopicSummaries },
@@ -29,5 +27,4 @@ export const topicsFeature = {
       handler: handleListTopicAssignments,
     },
   ],
-  isEnabled: (context) => isTopicsProjectEnabled(context.projectId),
 } as const satisfies McpFeatureModule;

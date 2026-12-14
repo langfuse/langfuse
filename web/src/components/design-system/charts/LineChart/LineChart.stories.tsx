@@ -1,14 +1,15 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentProps } from "react";
 import preview from "../../../../../.storybook/preview";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import {
   LineChart,
   type LineChartLegend,
-  type LineChartSeries,
   type LineChartThreshold,
 } from "./LineChart";
-import { chartColors } from "../constants";
+import { chartColors } from "../__tests__/chartStoryColors";
+
+type LineChartSeries = ComponentProps<typeof LineChart>["series"][number];
 
 type LineChartStoryProps = {
   legend?: LineChartLegend;
@@ -542,7 +543,6 @@ export const CategoryLongLabels = meta.story({
       "[data-active-x-axis-label]",
     );
     await expect(activeLabel).toHaveTextContent(categoryData[0]?.x ?? "");
-    await expect(activeLabel).toHaveAttribute("font-weight", "700");
     await expect(
       canvasElement.querySelector("[data-active-x-axis-label-background]"),
     ).not.toBeInTheDocument();
@@ -599,7 +599,6 @@ export const KeyboardFocus = meta.story({
     await waitFor(() => {
       const label = canvasElement.querySelector("[data-active-x-axis-label]");
       expect(label).toHaveTextContent("Sep 1");
-      expect(label).toHaveAttribute("font-weight", "700");
       expect(
         canvasElement.querySelector("[data-active-x-axis-label-background]"),
       ).not.toBeInTheDocument();

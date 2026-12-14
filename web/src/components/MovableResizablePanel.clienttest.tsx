@@ -14,7 +14,6 @@ type TestPanelProps = {
   initialPosition?: MovableResizablePanelPosition;
   initialSize?: MovableResizablePanelSize;
   maxSize?: MovableResizablePanelSize;
-  minSize?: MovableResizablePanelSize;
   ignoreOutsideInteraction?: boolean;
   onActionClick?: () => void;
   onDragHandleDoubleClick?: () => void;
@@ -27,7 +26,6 @@ function TestPanel({
   initialSize = { width: 300, height: 240 },
   ignoreOutsideInteraction,
   maxSize,
-  minSize = { width: 200, height: 160 },
   onActionClick,
   onDragHandleDoubleClick,
   onGeometryChange,
@@ -39,7 +37,7 @@ function TestPanel({
       size: initialSize,
     }),
     maxSize,
-    minSize,
+    minSize: { width: 200, height: 160 },
   });
   const geometry = handle.getGeometry();
 

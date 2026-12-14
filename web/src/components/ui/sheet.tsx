@@ -7,10 +7,8 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
-import {
-  LayerContainerProvider,
-  useLayerContainer,
-} from "@/src/context/LayerContext/LayerContext";
+import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 
 const Sheet = SheetPrimitive.Root;
@@ -89,11 +87,13 @@ const SheetContent = React.forwardRef<
         onEscapeKeyDown={(event) => {
           onEscapeKeyDown?.(event);
           // Nested menus handle Escape after the Sheet's capture listener.
+          // Non-search menus can keep focus on their trigger inside the Sheet.
           // Let them dismiss without closing the surrounding editing surface.
           if (
             popoverContainer?.contains(
               popoverContainer.ownerDocument.activeElement,
-            )
+            ) ||
+            popoverContainer?.querySelector('[role="menu"]')
           ) {
             event.preventDefault();
           }

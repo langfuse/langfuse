@@ -4,6 +4,8 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
 
+import { viewLowersNumericMetadata } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+
 import { type z } from "zod";
 
 /** GetMetricsFilterColumnsParams is the option dictionary the metric filter column specs are built from. */
@@ -37,6 +39,14 @@ type MetricsFilterColumnSpec = {
   column: ColumnDefinition;
   customSelect?: boolean;
 };
+
+/** billableUnitTypeOptions are the unit types the billing ledger records. */
+const billableUnitTypeOptions: SingleValueOption[] = [
+  { value: "trace" },
+  { value: "observation" },
+  { value: "score" },
+  { value: "topic_facet_summary" },
+];
 
 const getMetricsFilterColumnSpecs = ({
   selectedView,
@@ -92,6 +102,7 @@ const getMetricsFilterColumnSpecs = ({
   const aliasesTraceSpelling =
     viewVersion === "v2" && selectedView === "observations";
   const metadataSuggest = viewVersion === "v2";
+  const numericMetadata = viewLowersNumericMetadata(selectedView, viewVersion);
   const filterColumns: MetricsFilterColumnSpec[] = [
     {
       column: {
@@ -137,6 +148,7 @@ const getMetricsFilterColumnSpecs = ({
         type: "stringObject",
         internal: "internalValue",
         ...(metadataSuggest ? { keyOptions: metadataKeyOptions } : {}),
+        ...(numericMetadata ? { numericValues: true } : {}),
       },
       customSelect: metadataSuggest,
     },
@@ -389,6 +401,22 @@ const getMetricsFilterColumnSpecs = ({
         internal: "internalValue",
       },
     });
+  }
+
+  // The billing ledger only has the environment and the unit type.
+  if (selectedView === "billable-units") {
+    return [
+      ...filterColumns.filter(({ column }) => column.id === "environment"),
+      {
+        column: {
+          name: "Unit type",
+          id: "unitType",
+          type: "stringOptions",
+          options: billableUnitTypeOptions,
+          internal: "internalValue",
+        },
+      },
+    ];
   }
 
   return filterColumns;

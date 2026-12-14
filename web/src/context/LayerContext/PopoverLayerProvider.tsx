@@ -1,8 +1,6 @@
 import * as React from "react";
 
-export const PopoverLayerContext = React.createContext<
-  HTMLElement | null | undefined
->(undefined);
+import { PopoverLayerContext } from "./useLayerContainer.pure";
 
 /** Keeps a modal's interactive popovers inside its accessibility subtree. */
 export function PopoverLayerProvider({

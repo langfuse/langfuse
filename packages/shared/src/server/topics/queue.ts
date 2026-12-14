@@ -3,9 +3,8 @@ import { Queue } from "bullmq";
 import { QueueJobs, QueueName, type TQueueJobTypes } from "../queues";
 import { createBullMQQueueOptionsWithRedis } from "../redis/redis";
 import { logger } from "../logger";
-import { isTopicsEnabled } from "./config";
-import { readTopicExecutionSummary } from "./execution-store";
-import type { TopicExecutionSummary } from "../../topics";
+import { readTopicExecution } from "./execution-store";
+import type { TopicExecution } from "../../topics";
 
 const RETENTION_SECONDS = 7 * 86400;
 const ownsExecution = (state: string) =>
@@ -34,7 +33,6 @@ function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
 export class TopicsUpdateQueue {
   private static instance: Queue<TopicsUpdateJob> | null = null;
   static getInstance(): Queue<TopicsUpdateJob> | null {
-    if (!isTopicsEnabled()) return null;
     if (!this.instance)
       this.instance = createTopicsQueue(QueueName.TopicsUpdate);
     return this.instance;
@@ -44,7 +42,6 @@ export class TopicsUpdateQueue {
 export class TopicsSetupQueue {
   private static instance: Queue<TopicsSetupJob> | null = null;
   static getInstance(): Queue<TopicsSetupJob> | null {
-    if (!isTopicsEnabled()) return null;
     if (!this.instance)
       this.instance = createTopicsQueue(QueueName.TopicsSetup);
     return this.instance;
@@ -94,6 +91,48 @@ export async function enqueueTopicRuleSetup(
   );
 }
 
+/** Idempotent per estimate run: the job ID is the run ID. */
+export async function enqueueTopicCostEstimate(
+  projectId: string,
+  estimateKey: string,
+  runId: string,
+): Promise<void> {
+  const queue = TopicsSetupQueue.getInstance();
+  if (!queue) throw new Error("Topics cost estimates require Redis.");
+  await queue.add(
+    QueueJobs.TopicsSetup,
+    {
+      id: runId,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsSetup,
+      payload: { projectId, estimateKey },
+    },
+    { jobId: runId },
+  );
+}
+
+/** Idempotent per backfill: the job ID derives from its ID. */
+export async function enqueueTopicFacetBackfill(
+  projectId: string,
+  facetBackfillId: string,
+): Promise<void> {
+  const queue = TopicsSetupQueue.getInstance();
+  if (!queue) throw new Error("Topics backfills require Redis.");
+  const id = createHash("sha256")
+    .update(JSON.stringify([projectId, facetBackfillId, "facet-backfill"]))
+    .digest("hex");
+  await queue.add(
+    QueueJobs.TopicsSetup,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsSetup,
+      payload: { projectId, facetBackfillId },
+    },
+    { jobId: id },
+  );
+}
+
 const snapshotSetupJobId = (projectId: string, executionId: string) =>
   createHash("sha256")
     .update(JSON.stringify([projectId, executionId, "snapshot-setup"]))
@@ -126,12 +165,8 @@ export async function enqueueTopicSnapshotSetup(
   );
 }
 
-export async function getTopicExecutionQueueState(
-  execution: TopicExecutionSummary,
-) {
+export async function getTopicExecutionQueueState(execution: TopicExecution) {
   const { projectId, id: executionId } = execution;
-  // Manual process runs had their own queue, which no longer exists.
-  if (execution.input.operation === "process") return "missing" as const;
   // A snapshot summarizing first has only its setup job until the fit is enqueued.
   if (execution.phase === "summarizing") {
     const job = await TopicsSetupQueue.getInstance()?.getJob(
@@ -158,10 +193,8 @@ export async function enqueueTopicExecution(
   projectId: string,
   executionId: string,
 ): Promise<void> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
+  const execution = await readTopicExecution(projectId, executionId);
   if (!execution) throw new Error("Topics execution scope mismatch.");
-  if (execution.input.operation === "process")
-    throw new Error("Manual Topics runs can no longer be started or resumed.");
   const queue = TopicsUpdateQueue.getInstance();
   if (!queue)
     throw new Error("Topics requires the local development server and Redis.");

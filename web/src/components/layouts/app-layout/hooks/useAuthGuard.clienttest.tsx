@@ -1,9 +1,9 @@
 import { renderHook } from "@testing-library/react";
 import type { Mock } from "vitest";
-import type { Session } from "next-auth";
 import type { SessionContextValue } from "next-auth/react";
 import { useRouter } from "next/router";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { useAuthGuard } from "@/src/components/layouts/app-layout/hooks/useAuthGuard";
 
 vi.mock("next/router", () => ({
@@ -39,7 +39,7 @@ function unauthenticated(): SessionContextValue {
 function authenticated(): SessionContextValue {
   return {
     status: "authenticated",
-    data: { user: { id: "u1", email: "a@b.c" } } as Session,
+    data: createSession({ user: { id: "u1", email: "a@b.c" } }),
     update: vi.fn(),
   };
 }

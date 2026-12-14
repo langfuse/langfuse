@@ -35,10 +35,9 @@ export const [updateSkillLabelsTool, handleUpdateSkillLabels] = defineTool({
             apiKeyId: context.apiKeyId,
             orgId: context.orgId,
             projectId: context.projectId,
-            accessLevel: context.accessLevel,
             ctx: context.auth,
           },
         }),
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });

@@ -19,7 +19,7 @@ import { useQueryProject } from "@/src/features/projects/hooks";
 import { useSession } from "next-auth/react";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 
 export default function ConfigureRetention() {
@@ -128,16 +128,16 @@ export default function ConfigureRetention() {
               )}
             />
             <div className="mt-4">
-              <ActionButton
+              <LockedActionButton
+                lock="data-retention"
                 variant="secondary"
                 hasAccess={hasAccess}
-                hasEntitlement={hasEntitlement}
                 loading={setRetention.isPending}
                 disabled={form.getValues().retention === null}
                 type="submit"
               >
                 Save
-              </ActionButton>
+              </LockedActionButton>
             </div>
           </form>
         </Form>

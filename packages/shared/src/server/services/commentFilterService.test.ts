@@ -94,6 +94,48 @@ describe("applyCommentFilters", () => {
     });
   });
 
+  it("resolves a set comment content filter as having a comment", async () => {
+    const commentedIds = ["commented-observation"];
+    const countLookup = mockResults("getObjectIdsByCommentCount", commentedIds);
+
+    await expect(
+      resolve([
+        {
+          type: "null",
+          column: "commentContent",
+          operator: "is not null",
+          value: "",
+        },
+      ]),
+    ).resolves.toEqual(selection(commentedIds));
+    expect(countLookup).toHaveBeenCalledExactlyOnceWith({
+      ...commonArgs,
+      operator: ">=",
+      value: 1,
+    });
+  });
+
+  it("resolves a set comment content filter given by display name", async () => {
+    const commentedIds = ["commented-observation"];
+    const countLookup = mockResults("getObjectIdsByCommentCount", commentedIds);
+
+    await expect(
+      resolve([
+        {
+          type: "null",
+          column: "Comment Content",
+          operator: "is not null",
+          value: "",
+        },
+      ]),
+    ).resolves.toEqual(selection(commentedIds));
+    expect(countLookup).toHaveBeenCalledExactlyOnceWith({
+      ...commonArgs,
+      operator: ">=",
+      value: 1,
+    });
+  });
+
   it("uses the tightest zero-inclusive upper bound", async () => {
     const excludedIds = ["observation-above-tightest-bound"];
     const countLookup = mockResults("getObjectIdsByCommentCount", excludedIds);
@@ -163,6 +205,32 @@ describe("applyCommentFilters", () => {
     expect(countLookup).toHaveBeenCalledTimes(countResults.length);
     expect(contentLookup).toHaveBeenCalledTimes(contentResults.length);
   });
+
+  it.each([
+    {
+      filter: {
+        type: "datetime" as const,
+        column: "commentCount",
+        operator: ">=" as const,
+        value: new Date("2026-01-01T00:00:00Z"),
+      },
+      message: `Filter on "commentCount" does not support type "datetime". Supported types: number.`,
+    },
+    {
+      filter: {
+        ...idFilter("any of", ["needs-review"]),
+        column: "Comment Content",
+      },
+      message: `Filter on "Comment Content" does not support type "stringOptions". Supported types: string, null.`,
+    },
+  ])(
+    "rejects an unsupported $filter.type filter on $filter.column",
+    async ({ filter, message }) => {
+      const result = resolve([filter]);
+      await expect(result).rejects.toThrow(InvalidRequestError);
+      await expect(result).rejects.toThrow(message);
+    },
+  );
 
   it("validates the final content-filter intersection", async () => {
     const broadIds = Array.from(

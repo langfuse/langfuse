@@ -100,7 +100,6 @@ type MovableResizablePanelProps = {
    * pointerdown, which suppresses every compat mouse event including
    * `dblclick`, so a plain `onDoubleClick` on the handle never fires. */
   onDragHandleDoubleClick?: () => void;
-  style?: CSSProperties;
 };
 
 const DEFAULT_BOUNDS_PADDING = 8;
@@ -547,7 +546,6 @@ export const MovableResizablePanel = forwardRef<
     handle,
     ignoreOutsideInteraction = false,
     onDragHandleDoubleClick,
-    style,
   },
   forwardedRef,
 ) {
@@ -736,7 +734,6 @@ export const MovableResizablePanel = forwardRef<
         top: renderedPanel.position.top,
         width: renderedPanel.size.width,
         height: renderedPanel.size.height,
-        ...style,
       }}
       onPointerDown={handleMovePointerDown}
       onPointerMove={handleMovePointerMove}

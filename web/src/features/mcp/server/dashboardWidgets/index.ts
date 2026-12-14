@@ -1,8 +1,4 @@
-import type { McpFeatureModule } from "../registry";
-import {
-  createDashboardWidgetTool,
-  handleCreateDashboardWidget,
-} from "./tools/createDashboardWidget";
+import type { McpFeatureModule } from "../tools";
 import * as dashboardCrud from "./tools/dashboardCrud";
 
 export const dashboardWidgetsFeature = {
@@ -14,16 +10,8 @@ export const dashboardWidgetsFeature = {
       handler: dashboardCrud.handleListDashboardWidgets,
     },
     {
-      definition: createDashboardWidgetTool,
-      handler: handleCreateDashboardWidget,
-    },
-    {
       definition: dashboardCrud.getDashboardWidgetTool,
       handler: dashboardCrud.handleGetDashboardWidget,
-    },
-    {
-      definition: dashboardCrud.updateDashboardWidgetTool,
-      handler: dashboardCrud.handleUpdateDashboardWidget,
     },
     {
       definition: dashboardCrud.deleteDashboardWidgetTool,

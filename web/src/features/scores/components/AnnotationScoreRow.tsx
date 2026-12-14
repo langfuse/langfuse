@@ -401,7 +401,7 @@ export function AnnotationScoreRow({
                         min={config.minValue ?? undefined}
                         max={config.maxValue ?? undefined}
                         step="any"
-                        className="aria-invalid:border-destructive text-xs"
+                        className="aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:ring-destructive/40 text-xs"
                         disabled={config.isArchived || locked}
                         onBlur={(event) => {
                           field.onBlur();
@@ -432,7 +432,6 @@ export function AnnotationScoreRow({
                         projectId={target.scoreMetadata.projectId}
                         config={config}
                         categories={categories}
-                        name={field.name}
                         value={field.value ?? ""}
                         disabled={config.isArchived || locked}
                         analyticsData={{

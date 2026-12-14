@@ -1,16 +1,26 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   entitlementAccess,
+  ForbiddenError,
   type EntitlementLimit,
-} from "@/src/features/entitlements/constants/entitlements";
-import { type Plan } from "@langfuse/shared";
-import { TRPCError } from "@trpc/server";
+  type Plan,
+} from "@langfuse/shared";
+import { organizationMemberLimitMessage } from "@/src/features/entitlements/constants/organizationMemberLimitMessage";
 import { type Session } from "next-auth";
 
 type HasEntitlementLimitParams = {
   entitlementLimit: EntitlementLimit;
   sessionUser: NonNullable<Session["user"]>;
 } & ({ projectId: string } | { orgId: string });
+
+const hasEntitlementLimitBasedOnPlan = ({
+  plan,
+  entitlementLimit,
+}: {
+  plan: Plan | null;
+  entitlementLimit: EntitlementLimit;
+}) => {
+  return entitlementAccess[plan ?? "oss"].entitlementLimits[entitlementLimit];
+};
 
 /**
  * Get the limit for a specific entitlement based on the session user (to be used server-side).
@@ -31,16 +41,6 @@ export const hasEntitlementLimit = (
     plan,
     entitlementLimit: p.entitlementLimit,
   });
-};
-
-const hasEntitlementLimitBasedOnPlan = ({
-  plan,
-  entitlementLimit,
-}: {
-  plan: Plan | null;
-  entitlementLimit: EntitlementLimit;
-}) => {
-  return entitlementAccess[plan ?? "oss"].entitlementLimits[entitlementLimit];
 };
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -99,6 +99,9 @@ const isWithinEntitlementLimit = (
   return p.currentUsage < limit;
 };
 
+/** A 403 that callers can tell apart from an access check's. */
+export class EntitlementLimitExceededError extends ForbiddenError {}
+
 /**
  * Throws if usage exceeds the entitlement limit
  */
@@ -107,9 +110,11 @@ export const throwIfExceedsLimit = (
 ) => {
   if (!isWithinEntitlementLimit(p)) {
     const limit = hasEntitlementLimit(p);
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: `Usage (${p.currentUsage}) exceeds the limit (${limit}) for entitlement: ${p.entitlementLimit}`,
-    });
+    throw new EntitlementLimitExceededError(
+      p.entitlementLimit === "organization-member-count" &&
+        typeof limit === "number"
+        ? organizationMemberLimitMessage(p.currentUsage, limit)
+        : `Usage (${p.currentUsage}) exceeds the limit (${limit}) for entitlement: ${p.entitlementLimit}`,
+    );
   }
 };

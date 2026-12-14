@@ -7,7 +7,7 @@ import { type PanZoomAnchor } from "@/src/utils/panZoomGestures";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { shareLabel, topicValue } from "./topic-value-display";
 import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
@@ -21,6 +21,7 @@ type TopicTreemapProps = {
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   previewOnSelect?: boolean;
+  inset?: keyof typeof INSETS;
 };
 
 type TileTier = "large" | "medium" | "small" | "tiny";
@@ -28,7 +29,8 @@ type TileTier = "large" | "medium" | "small" | "tiny";
 type TopicTileProps = {
   previewOnSelect: boolean;
   topic: TopicDisplay;
-  share: number;
+  /** All traces in the window; shares are of this. */
+  total: number;
   colors: TopicDisplay["tiles"]["small"];
   isSelected: boolean;
   onSelect: (topicId: string) => void;
@@ -39,17 +41,32 @@ type TopicTileProps = {
 };
 
 type TopicTileButtonProps = TopicTileProps & {
-  shareLabel: string;
+  primaryValue: string;
+  caption: string;
   triggerProps?: Record<string, unknown>;
 };
 
-const TILE_GAP = 8;
+export const TILE_GAP = 8;
 /** Tiles above this area (px²) get the stronger resting tint. */
-const BIG_TILE_AREA = 30_000;
+export const BIG_TILE_AREA = 30_000;
 /** Zoom multiplies the layout height at a fixed width, so every tile stays reachable by scrolling down. */
 const MAX_ZOOM = 8;
 /** The panel width less 1rem a side, whether or not the gutter holds a scrollbar. */
-const TILES_WIDTH = "w-[min(100%,100cqw_-_2rem)]";
+/** "page" insets the tiles 1rem from the panel; "frame" sits them close inside a group's frame. */
+const INSETS = {
+  page: {
+    scroll: "py-4 pl-4",
+    viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
+    tiles: "w-[min(100%,100cqw_-_2rem)]",
+    sticky: "top-4",
+  },
+  frame: {
+    scroll: "py-1 pl-1",
+    viewport: "top-1 bottom-1 left-1 w-[min(100%_-_0.25rem,100cqw_-_0.5rem)]",
+    tiles: "w-[min(100%,100cqw_-_0.5rem)]",
+    sticky: "top-1",
+  },
+} as const;
 
 const TILE_PADDING: Record<TileTier, string> = {
   large: "p-3",
@@ -90,7 +107,7 @@ const COUNT_SIZE: Record<TileTier, string> = {
   tiny: "",
 };
 
-function tileTier(width: number, height: number): TileTier {
+export function tileTier(width: number, height: number): TileTier {
   if (width >= 240 && height >= 160) return "large";
   if (width >= 112 && height >= 96) return "medium";
   if (width >= 40 && height >= 32) return "small";
@@ -102,7 +119,7 @@ function tileLabelLayout(
   name: string,
   rect: { width: number; height: number },
   tier: TileTier,
-  shareLabel: string | null,
+  caption: string | null,
 ) {
   const contentWidth = rect.width - PADDING_PX[tier];
   const lines = (reserved: number) =>
@@ -111,10 +128,9 @@ function tileLabelLayout(
     );
   const perLine = Math.max(1, Math.floor(contentWidth / NAME_CHAR_PX[tier]));
   const needed = Math.ceil(name.length / perLine);
-  const shareLines = shareLabel
+  const shareLines = caption
     ? Math.ceil(
-        shareLabel.length /
-          Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
+        caption.length / Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
       )
     : 0;
   const footer =
@@ -153,7 +169,8 @@ function TopicTileButton({
   onSelect,
   rect,
   tier,
-  shareLabel,
+  primaryValue,
+  caption,
   triggerProps,
 }: TopicTileButtonProps) {
   function selectTopic() {
@@ -165,7 +182,7 @@ function TopicTileButton({
     topic.name,
     rect,
     tier,
-    showShare ? shareLabel : null,
+    showShare ? caption : null,
   );
   return (
     <button
@@ -204,14 +221,9 @@ function TopicTileButton({
       {showCount && (
         <span className="flex flex-col gap-0.5">
           <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
-            {compactNumberFormatter(
-              topic.count,
-              topic.count >= 100_000 ? 0 : 1,
-            )}
+            {primaryValue}
           </span>
-          {showShare && (
-            <span className="text-xs opacity-80">{shareLabel}</span>
-          )}
+          {showShare && <span className="text-xs opacity-80">{caption}</span>}
         </span>
       )}
     </button>
@@ -219,12 +231,20 @@ function TopicTileButton({
 }
 
 function TopicTile(props: TopicTileProps) {
-  const { topic, share, tier, previewOnSelect, capped } = props;
-  const percentLabel = `${Math.round(share * 100)}% of traces`;
-  const shareLabel = capped ? `${percentLabel} · shown smaller` : percentLabel;
+  const { topic, total, tier, previewOnSelect, capped } = props;
+  const value = topicValue(topic.count, total);
+  const caption = capped
+    ? `${value.secondary} · shown smaller`
+    : value.secondary;
   // Tap-to-preview tiles skip the tooltip; on desktop a capped tile keeps it to explain its size.
   if (previewOnSelect || ((tier === "large" || tier === "medium") && !capped)) {
-    return <TopicTileButton {...props} shareLabel={shareLabel} />;
+    return (
+      <TopicTileButton
+        {...props}
+        primaryValue={value.primary}
+        caption={caption}
+      />
+    );
   }
   return (
     <CustomTooltip
@@ -233,7 +253,8 @@ function TopicTile(props: TopicTileProps) {
         <span className="ph-no-capture flex flex-col gap-0.5">
           <span className="font-bold">{topic.name}</span>
           <span className="text-muted-foreground text-xs">
-            {topic.count.toLocaleString()} traces · {percentLabel}
+            {topic.count.toLocaleString()} traces ·{" "}
+            {shareLabel(topic.count, total)} of traces
           </span>
           {capped && (
             <span className="text-muted-foreground text-xs">
@@ -246,7 +267,8 @@ function TopicTile(props: TopicTileProps) {
       {({ getTriggerProps }) => (
         <TopicTileButton
           {...props}
-          shareLabel={shareLabel}
+          primaryValue={value.primary}
+          caption={caption}
           triggerProps={getTriggerProps()}
         />
       )}
@@ -254,7 +276,11 @@ function TopicTile(props: TopicTileProps) {
   );
 }
 
-function layoutTiles(topics: TopicDisplay[], width: number, height: number) {
+export function layoutTiles(
+  topics: TopicDisplay[],
+  width: number,
+  height: number,
+) {
   return layoutTreemap(layoutWeights(topics), width, height, TILE_GAP).map(
     (tile) => ({
       ...tile,
@@ -264,13 +290,15 @@ function layoutTiles(topics: TopicDisplay[], width: number, height: number) {
   );
 }
 
-export function TopicTreemap({
+function TopicTreemapRoot({
   total,
   topics,
   selectedTopicId,
   onSelectTopic,
   previewOnSelect = false,
+  inset = "page",
 }: TopicTreemapProps) {
+  const insets = INSETS[inset];
   /** The visible span of the tiles when the tile was tapped, in px from the top of the tiles. */
   const [preview, setPreview] = useState<{
     id: string;
@@ -373,7 +401,8 @@ export function TopicTreemap({
         className={cn(
           // A stable gutter keeps the tile width the same when zoom adds a scrollbar.
           // It sits in the right padding, so the tiles line up with the controls above.
-          "relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden py-4 pl-4 [scrollbar-gutter:stable]",
+          "relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden [scrollbar-gutter:stable]",
+          insets.scroll,
           zoom > 1 ? "overflow-y-auto" : "overflow-y-hidden",
         )}
       >
@@ -381,13 +410,17 @@ export function TopicTreemap({
         <div
           ref={viewportRef}
           aria-hidden
-          className="pointer-events-none invisible absolute top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]"
+          className={cn(
+            "pointer-events-none invisible absolute",
+            insets.viewport,
+          )}
         />
         {zoom > 1 && (
           <div
             className={cn(
-              "sticky top-4 z-1 flex h-0 items-start justify-end",
-              TILES_WIDTH,
+              "sticky z-1 flex h-0 items-start justify-end",
+              insets.sticky,
+              insets.tiles,
             )}
           >
             <div className="p-2">
@@ -404,7 +437,7 @@ export function TopicTreemap({
         <section
           aria-label="Topics"
           ref={contentRef}
-          className={cn("relative", TILES_WIDTH)}
+          className={cn("relative", insets.tiles)}
           style={{ height: layoutHeight }}
           onClick={dismissPreview}
         >
@@ -412,7 +445,7 @@ export function TopicTreemap({
             <TopicTile
               key={item.id}
               topic={item}
-              share={total > 0 ? item.count / total : 0}
+              total={total}
               colors={
                 width * height > BIG_TILE_AREA
                   ? item.tiles.big
@@ -443,3 +476,8 @@ export function TopicTreemap({
     </div>
   );
 }
+
+/** `Tile` lets grouped layouts draw the same tiles inside their frames. */
+export const TopicTreemap = Object.assign(TopicTreemapRoot, {
+  Tile: TopicTile,
+});

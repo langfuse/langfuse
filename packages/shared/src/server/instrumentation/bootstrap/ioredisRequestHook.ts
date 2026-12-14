@@ -1,6 +1,6 @@
 import { type Span } from "@opentelemetry/api";
 
-import { API_KEY_CACHE_KEY_PREFIX } from "../../auth/apiKeyCache";
+import { AUTHZ_CONTEXT_CACHE_KEY_PREFIX } from "../../auth/apiKeyCache";
 
 // Values can be whole cached payloads (e.g. prompts); unbounded attributes
 // inflate every span the telemetry agent has to buffer.
@@ -35,7 +35,7 @@ export function ioredisRequestHook(
     return;
   }
   const args = [...cmdArgs].map(String);
-  if (args[0]?.includes(API_KEY_CACHE_KEY_PREFIX)) {
+  if (args[0]?.includes(AUTHZ_CONTEXT_CACHE_KEY_PREFIX)) {
     for (let i = 1; i < args.length; i++) {
       args[i] = "[REDACTED]";
     }

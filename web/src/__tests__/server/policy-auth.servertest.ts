@@ -8,7 +8,6 @@ import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 
 import { Authenticator } from "@/src/features/apiKey/authenticator";
 import { authorize } from "@/src/features/rbac/authorize";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 
 describe("policy authenticate() composition", () => {
   let fixture: Awaited<ReturnType<typeof createOrgProjectAndApiKey>>;
@@ -16,14 +15,13 @@ describe("policy authenticate() composition", () => {
   const basicHeader = () =>
     createBasicAuthHeader(fixture.publicKey, fixture.secretKey);
 
-  const backfillFastHash = async () => {
-    await new ApiAuthService(prisma, null).verifyAuthHeaderAndReturnScope(
-      basicHeader(),
-    );
-  };
-
   const auth = (authorization: string) =>
     new Authenticator().authenticate({ headers: { authorization } });
+
+  /** backfillFastHash authenticates over Basic, which stores the fast hash Bearer lookups need. */
+  const backfillFastHash = async () => {
+    await auth(basicHeader());
+  };
 
   beforeEach(async () => {
     fixture = await createOrgProjectAndApiKey({ plan: "Hobby" });

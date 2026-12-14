@@ -4,6 +4,7 @@ import type { ColumnDefinition } from "../tableDefinitions/types";
 import { promptsTableCols } from "../tableDefinitions/promptsTable";
 import { type FilterState } from "../types";
 import { tableColumnsToSqlFilter } from "./filterToPrisma";
+import { datasetItemsFilterCols } from "./repositories/dataset-items-columns";
 
 const metadataCol: ColumnDefinition = {
   name: "metadata",
@@ -123,4 +124,46 @@ describe("tableColumnsToSqlFilter empty array selections", () => {
       expect(sql.sql).toContain("tags");
     },
   );
+});
+
+describe("tableColumnsToSqlFilter dataset item status", () => {
+  const build = (filter: FilterState[number]) =>
+    tableColumnsToSqlFilter(
+      [filter],
+      datasetItemsFilterCols,
+      "dataset_item_events",
+    );
+
+  it.each([
+    ["any of", "IN"],
+    ["none of", "NOT IN"],
+  ] as const)(
+    "compares the enum column with each `%s` value cast to the enum",
+    (operator, sqlOperator) => {
+      const sql = build({
+        type: "stringOptions",
+        column: "status",
+        operator,
+        value: ["ACTIVE", "UNKNOWN", "ARCHIVED"],
+      });
+      expect(sql.text).toBe(
+        `di.status ${sqlOperator} ($1::"DatasetStatus",$2::"DatasetStatus")`,
+      );
+      expect(sql.values).toEqual(["ACTIVE", "ARCHIVED"]);
+    },
+  );
+
+  it.each([
+    ["any of", "FALSE"],
+    ["none of", "TRUE"],
+  ] as const)("compiles `%s` of only unknown values to %s", (operator, sql) => {
+    expect(
+      build({
+        type: "stringOptions",
+        column: "status",
+        operator,
+        value: ["UNKNOWN"],
+      }).text,
+    ).toBe(sql);
+  });
 });

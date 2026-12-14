@@ -14,7 +14,7 @@ export default function WidgetsPage() {
   const { projectId } = router.query as { projectId: string };
   const hasCUDAccess = useHasProjectAccess({
     projectId,
-    scope: "prompts:CUD",
+    scope: "dashboards:CUD",
   });
 
   return (
@@ -30,15 +30,27 @@ export default function WidgetsPage() {
           activeTab: DASHBOARD_TABS.WIDGETS,
         },
         actionButtonsRight: (
-          <ActionButton
-            icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
-            hasAccess={hasCUDAccess}
-            href={`/project/${projectId}/widgets/new`}
-            trackingEventName="dashboard:new_widget_form_open"
-            variant="default"
-          >
-            New widget
-          </ActionButton>
+          <>
+            <ActionButton
+              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              hasAccess={hasCUDAccess}
+              href={`/project/${projectId}/widgets/new?kind=markdown`}
+              trackingEventName="dashboard:new_widget_form_open"
+              trackingProps={{ kind: "markdown" }}
+              variant="outline"
+            >
+              New text
+            </ActionButton>
+            <ActionButton
+              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              hasAccess={hasCUDAccess}
+              href={`/project/${projectId}/widgets/new`}
+              trackingEventName="dashboard:new_widget_form_open"
+              variant="default"
+            >
+              New chart
+            </ActionButton>
+          </>
         ),
       }}
     >

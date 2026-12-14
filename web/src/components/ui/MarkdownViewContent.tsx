@@ -11,6 +11,9 @@ import {
   isValidElement,
   Children,
   createElement,
+  createContext,
+  useContext,
+  type ComponentProps,
 } from "react";
 import ReactMarkdown, {
   type Options,
@@ -77,6 +80,64 @@ const isChecklist = (children: ReactNode) =>
       (child.props as any)?.className === "task-list-item",
   );
 
+// True inside a bullet checklist: its checkboxes hang in the marker gutter.
+// A numbered checklist keeps its numbers there, so its checkboxes stay inline.
+const HangingCheckboxContext = createContext(false);
+
+// True where task lists show their `[x]` / `[ ]` markers as typed.
+const TaskListAsTextContext = createContext(false);
+
+function TaskCheckbox({
+  type,
+  checked,
+  disabled,
+}: Pick<ComponentProps<"input">, "type" | "checked" | "disabled">) {
+  const hanging = useContext(HangingCheckboxContext);
+  const asText = useContext(TaskListAsTextContext);
+  if (asText) return checked ? "[x]" : "[ ]";
+  return (
+    <input
+      type={type}
+      checked={checked}
+      disabled={disabled}
+      // Centred on the first line, 6px before the label.
+      className={hanging ? "absolute top-0.5 -left-5.5" : undefined}
+    />
+  );
+}
+
+// A loose task item keeps the space after its checkbox inside the paragraph,
+// where a hanging checkbox would leave it in front of the label.
+const dropCheckboxSpace = (children: ReactNode): ReactNode => {
+  const items = Children.toArray(children);
+  const [checkbox, label] = items;
+  if (
+    !isValidElement(checkbox) ||
+    (checkbox.props as { type?: string }).type !== "checkbox" ||
+    typeof label !== "string" ||
+    !label.startsWith(" ")
+  )
+    return children;
+  return [checkbox, label.slice(1), ...items.slice(2)];
+};
+
+function TaskList({ children }: { children?: ReactNode }) {
+  const asText = useContext(TaskListAsTextContext);
+  if (asText)
+    return <ul className="list-outside list-disc pl-6">{children}</ul>;
+  // Same indent as the other lists: the checkbox sits in the marker gutter.
+  return (
+    <HangingCheckboxContext.Provider value>
+      <ul className="list-none pl-6">{children}</ul>
+    </HangingCheckboxContext.Provider>
+  );
+}
+
+function ParagraphContent({ children }: { children?: ReactNode }) {
+  const hanging = useContext(HangingCheckboxContext);
+  return hanging ? dropCheckboxSpace(children) : children;
+}
+
 const transformListItemChildren = (children: ReactNode) =>
   Children.map(children, (child) =>
     isTextElement(child)
@@ -95,6 +156,7 @@ const transformListItemChildren = (children: ReactNode) =>
  * Only root-relative paths are rewritten — absolute URLs (with a scheme),
  * protocol-relative (`//`), hash (`#`), search (`?`), and `./`/`../` refs are
  * left untouched (Next's `<Link>` did not prepend the base path to those either).
+ * @internal
  */
 export const prependBasePathToInternalHref = (
   href: string,
@@ -262,6 +324,11 @@ const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
     : defaultUrlTransform(url);
 };
 
+// In a muted view (`group/markdown` with `data-muted`) headings keep the foreground colour. Their margin
+// replaces the 8px `space-y-2` margin of the block they sit in, so text sits 6px under them.
+const mutedHeading =
+  "group-data-muted/markdown:text-foreground group-data-muted/markdown:not-last:mb-1.5";
+
 // Module-level so custom-element types stay stable across parent re-renders.
 // Inline renderers (especially `pre`, which wraps fenced `code`) are a new
 // component type every render and remount CodeBlock, dropping local state.
@@ -270,7 +337,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
     if (isImageNode(node)) {
       return children;
     }
-    return <p className="mb-2 whitespace-pre-wrap last:mb-0">{children}</p>;
+    return (
+      <p className="mb-2 whitespace-pre-wrap last:mb-0">
+        <ParagraphContent>{children}</ParagraphContent>
+      </p>
+    );
   },
   a({ children, href }) {
     const promptReference = parsePromptReferenceMarkdownHref(href);
@@ -320,7 +391,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
     return <span className="text-muted-foreground underline">{children}</span>;
   },
   ul({ children }) {
-    if (isChecklist(children)) return <ul className="list-none">{children}</ul>;
+    if (isChecklist(children)) return <TaskList>{children}</TaskList>;
 
     // Nested items contain a block list after the label. list-outside
     // plus left padding keeps the marker in the gutter beside that line.
@@ -328,34 +399,54 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
   ol({ children, start }) {
     return (
-      <ol start={start} className="list-outside list-decimal pl-6">
-        {children}
-      </ol>
+      <HangingCheckboxContext.Provider value={false}>
+        <ol start={start} className="list-outside list-decimal pl-6">
+          {children}
+        </ol>
+      </HangingCheckboxContext.Provider>
     );
   },
-  li({ children }) {
-    return <li className="mt-1">{transformListItemChildren(children)}</li>;
+  li({ children, className }) {
+    return (
+      <li className={cn("mt-1", className === "task-list-item" && "relative")}>
+        {transformListItemChildren(children)}
+      </li>
+    );
   },
+  // Only task list items render an input.
+  input: TaskCheckbox,
   pre({ children }) {
     return <pre className="py-2">{children}</pre>;
   },
   h1({ children }) {
-    return <h1 className="text-2xl font-bold">{children}</h1>;
+    return (
+      <h1 className={cn("text-2xl font-bold", mutedHeading)}>{children}</h1>
+    );
   },
   h2({ children }) {
-    return <h2 className="text-xl font-bold">{children}</h2>;
+    return (
+      <h2 className={cn("text-xl font-bold", mutedHeading)}>{children}</h2>
+    );
   },
   h3({ children }) {
-    return <h3 className="text-lg font-bold">{children}</h3>;
+    return (
+      <h3 className={cn("text-lg font-bold", mutedHeading)}>{children}</h3>
+    );
   },
   h4({ children }) {
-    return <h4 className="text-base font-bold">{children}</h4>;
+    return (
+      <h4 className={cn("text-base font-bold", mutedHeading)}>{children}</h4>
+    );
   },
   h5({ children }) {
-    return <h5 className="text-base font-bold">{children}</h5>;
+    return (
+      <h5 className={cn("text-base font-bold", mutedHeading)}>{children}</h5>
+    );
   },
   h6({ children }) {
-    return <h6 className="text-xs font-bold">{children}</h6>;
+    return (
+      <h6 className={cn("text-xs font-bold", mutedHeading)}>{children}</h6>
+    );
   },
   code: MarkdownCode,
   blockquote({ children }) {
@@ -405,13 +496,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
 };
 
-function MarkdownRenderer({
-  markdown,
-  className,
-}: {
-  markdown: string;
-  className?: string;
-}) {
+function MarkdownRenderer({ markdown }: { markdown: string }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -426,7 +511,7 @@ function MarkdownRenderer({
 
   if (tooLargeOrDeep) {
     return (
-      <div className={cn("space-y-2 overflow-x-auto text-sm", className)}>
+      <div className="space-y-2 overflow-x-auto text-sm">
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
           <Info size="sm" />
           Content is too large or deeply nested to render as markdown.
@@ -444,12 +529,7 @@ function MarkdownRenderer({
   try {
     // If parsing succeeds, render with ReactMarkdown
     return (
-      <div
-        className={cn(
-          "space-y-2 overflow-x-auto text-sm wrap-break-word",
-          className,
-        )}
-      >
+      <div className="space-y-2 overflow-x-auto text-sm wrap-break-word">
         <MemoizedReactMarkdown
           remarkPlugins={
             promptReferenceProjectId
@@ -477,7 +557,17 @@ function MarkdownRenderer({
     );
   }
 }
-export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
+export function MarkdownViewContent({
+  state,
+  muted = false,
+  taskLists = "checkbox",
+}: {
+  state: MarkdownViewState;
+  /** Body text in the muted colour, headings in the foreground colour, text closer under a heading. */
+  muted?: boolean;
+  /** `text`: task items show `[x]` / `[ ]` as typed, not a checkbox. */
+  taskLists?: "checkbox" | "text";
+}) {
   const {
     markdown,
     audio,
@@ -486,52 +576,60 @@ export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
     remainingMedia,
   } = state;
   return (
-    <div className="text-foreground-secondary grid grid-flow-row gap-2">
-      {typeof markdown === "string" ? (
-        // plain string
-        standaloneMediaDescriptor?.kind === "s3" ? (
-          <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
-        ) : inlineMediaReferenceStrings.length > 0 ? (
-          inlineMediaReferenceStrings.map((referenceString, index) => (
-            <LangfuseMediaView
-              key={`${referenceString}-${index}`}
-              mediaReferenceString={referenceString}
-            />
-          ))
-        ) : (
-          <MarkdownRenderer markdown={markdown} />
-        )
-      ) : (
-        // content parts (multi-modal)
-        (markdown ?? []).map(renderContentPart)
-      )}
-      {audio ? (
-        <>
-          <MarkdownRenderer
-            markdown={audio.transcript ? "[Audio] \n" + audio.transcript : ""}
-          />
-          <LangfuseMediaView
-            mediaReferenceString={audio.data.referenceString}
-          />
-        </>
-      ) : null}
-      {remainingMedia.length > 0 && (
-        <>
-          <div className="text-muted-foreground border-t py-1 text-xs">
-            Media
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {remainingMedia.map((m) => (
+    <TaskListAsTextContext.Provider value={taskLists === "text"}>
+      <div
+        data-muted={muted || undefined}
+        className={cn(
+          "group/markdown grid grid-flow-row gap-2",
+          muted ? "text-muted-foreground" : "text-foreground-secondary",
+        )}
+      >
+        {typeof markdown === "string" ? (
+          // plain string
+          standaloneMediaDescriptor?.kind === "s3" ? (
+            <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
+          ) : inlineMediaReferenceStrings.length > 0 ? (
+            inlineMediaReferenceStrings.map((referenceString, index) => (
               <LangfuseMediaView
-                mediaAPIReturnValue={m}
-                variant="icon"
-                key={m.mediaId}
+                key={`${referenceString}-${index}`}
+                mediaReferenceString={referenceString}
               />
-            ))}
-          </div>
-        </>
-      )}
-    </div>
+            ))
+          ) : (
+            <MarkdownRenderer markdown={markdown} />
+          )
+        ) : (
+          // content parts (multi-modal)
+          (markdown ?? []).map(renderContentPart)
+        )}
+        {audio ? (
+          <>
+            <MarkdownRenderer
+              markdown={audio.transcript ? "[Audio] \n" + audio.transcript : ""}
+            />
+            <LangfuseMediaView
+              mediaReferenceString={audio.data.referenceString}
+            />
+          </>
+        ) : null}
+        {remainingMedia.length > 0 && (
+          <>
+            <div className="text-muted-foreground border-t py-1 text-xs">
+              Media
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {remainingMedia.map((m) => (
+                <LangfuseMediaView
+                  mediaAPIReturnValue={m}
+                  variant="icon"
+                  key={m.mediaId}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </TaskListAsTextContext.Provider>
   );
 
   function renderContentPart(

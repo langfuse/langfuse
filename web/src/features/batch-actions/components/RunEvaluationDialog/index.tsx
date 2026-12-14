@@ -7,6 +7,7 @@ import {
   type BatchEvalSourceTable,
   BatchEvalSourceTable as SourceTable,
   extractVariables,
+  getEvalTargetObjectFromSourceTable,
 } from "@langfuse/shared";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import {
@@ -23,7 +24,7 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { ExternalLink, Plus } from "@langfuse/icons";
+import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { EvaluatorMappingStep } from "./EvaluatorMappingStep";
 import {
   buildQueryWithSelectedIds,
@@ -33,11 +34,16 @@ import {
 } from "./utils";
 import { BATCH_EVAL_EVALUATOR_LIMIT } from "@/src/features/batch-actions/validation";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import {
+  createRuleSetupStore,
+  findUnreadableAssignments,
+} from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/coverEvaluatorPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 
 type RunEvaluationDialogProps = {
   projectId: string;
@@ -66,7 +72,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     sourceTable = SourceTable.EVENTS,
   } = props;
 
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [mappingSearch, setMappingSearch] = useState("");
   const [mappingSearchQuery, setMappingSearchQuery] = useState("");
   const debouncedMappingSearch = useDebounce(setMappingSearchQuery, 300, false);
@@ -82,6 +88,15 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     ruleSetupStore,
     (state) => state.assignments,
   );
+  const unreadableEvaluator = useStore(
+    ruleSetupStore,
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
+  );
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "batch_run",
+    targetObject: getEvalTargetObjectFromSourceTable(sourceTable),
+  });
 
   const evaluatorsQuery = api.evalsV2.options.useQuery(
     {
@@ -185,6 +200,9 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     if (selectedCount === 0) {
       return "Select at least one evaluator.";
     }
+    if (unreadableEvaluator !== null) {
+      return `Map every variable of ${unreadableEvaluator} to observation fields before running.`;
+    }
     if (mappingsComplete) {
       return null;
     }
@@ -192,7 +210,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   })();
 
   const onSubmit = async () => {
-    if (selectedCount === 0 || !mappingsComplete) {
+    if (
+      selectedCount === 0 ||
+      unreadableEvaluator !== null ||
+      !mappingsComplete
+    ) {
       return;
     }
 
@@ -253,68 +275,69 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   const createEvaluatorHref = getCreateEvaluatorHref(projectId);
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) =>
-        !open && !runEvaluationMutation.isPending && props.onClose()
-      }
-    >
-      <DialogContent
-        size="lg"
-        className="flex max-h-[85vh] min-h-[38vh] flex-col"
+    <RuleSetupStoreProvider store={ruleSetupStore}>
+      <Dialog
+        open
+        onOpenChange={(open) =>
+          !open && !runEvaluationMutation.isPending && props.onClose()
+        }
       >
-        <DialogHeader>
-          <DialogTitle>
-            {isExperimentsSource
-              ? `Evaluate items from ${displayCount} experiment${displayCount === 1 ? "" : "s"}`
-              : sourceTable === SourceTable.EXPERIMENT_ITEMS
-                ? `Evaluate up to ${displayCount} experiment item${displayCount === 1 ? "" : "s"} across ${experimentItemsExperimentCount} experiment${experimentItemsExperimentCount === 1 ? "" : "s"}`
-                : `Evaluate ${displayCount} ${scopeLabel}${displayCount === 1 ? "" : "s"}`}
-          </DialogTitle>
-          <DialogDescription>
-            Select evaluators and review their variable mappings.
-          </DialogDescription>
-        </DialogHeader>
+        <DialogContent
+          size="lg"
+          className="flex max-h-[85vh] min-h-[38vh] flex-col"
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {isExperimentsSource
+                ? `Evaluate items from ${displayCount} experiment${displayCount === 1 ? "" : "s"}`
+                : sourceTable === SourceTable.EXPERIMENT_ITEMS
+                  ? `Evaluate up to ${displayCount} experiment item${displayCount === 1 ? "" : "s"} across ${experimentItemsExperimentCount} experiment${experimentItemsExperimentCount === 1 ? "" : "s"}`
+                  : `Evaluate ${displayCount} ${scopeLabel}${displayCount === 1 ? "" : "s"}`}
+            </DialogTitle>
+            <DialogDescription>
+              Select evaluators and review their variable mappings.
+            </DialogDescription>
+          </DialogHeader>
 
-        <DialogBody className="min-h-0 flex-1 overflow-y-auto">
-          <EvaluatorMappingStep
-            projectId={projectId}
-            store={ruleSetupStore}
-            evaluatorOptions={evaluatorOptions}
-            isQueryLoading={evaluatorsQuery.isLoading}
-            isQueryError={evaluatorsQuery.isError}
-            queryErrorMessage={evaluatorsQuery.error?.message}
-            search={mappingSearch}
-            onSearchChange={(value) => {
-              setMappingSearch(value);
-              debouncedMappingSearch(value);
-            }}
-            sampleObject={sampleObject}
-            costObservationCount={costObservationCount}
-          />
-        </DialogBody>
-
-        <DialogFooter className="flex justify-between">
-          <div />
-          <div className="flex items-center gap-2">
-            <CreateEvaluatorButton
-              href={createEvaluatorHref}
-              onClick={() => {
-                capture("eval:onboarding_started", {
-                  entryPoint: "batch_evaluation",
-                });
+          <DialogBody className="min-h-0 flex-1 overflow-y-auto">
+            <EvaluatorMappingStep
+              projectId={projectId}
+              evaluatorOptions={evaluatorOptions}
+              isQueryLoading={evaluatorsQuery.isLoading}
+              isQueryError={evaluatorsQuery.isError}
+              queryErrorMessage={evaluatorsQuery.error?.message}
+              search={mappingSearch}
+              onSearchChange={(value) => {
+                setMappingSearch(value);
+                debouncedMappingSearch(value);
               }}
+              sampleObject={sampleObject}
+              costObservationCount={costObservationCount}
             />
-            <MappingRunButton
-              disabledReason={mappingRunDisabledReason}
-              selectedCount={selectedCount}
-              loading={runEvaluationMutation.isPending}
-              onClick={onSubmit}
-            />
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </DialogBody>
+
+          <DialogFooter className="flex justify-between">
+            <div />
+            <div className="flex items-center gap-2">
+              <CreateEvaluatorButton
+                href={createEvaluatorHref}
+                onClick={() => {
+                  capture("eval:onboarding_started", {
+                    entryPoint: "batch_evaluation",
+                  });
+                }}
+              />
+              <MappingRunButton
+                disabledReason={mappingRunDisabledReason}
+                selectedCount={selectedCount}
+                loading={runEvaluationMutation.isPending}
+                onClick={onSubmit}
+              />
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </RuleSetupStoreProvider>
   );
 }
 
@@ -336,7 +359,7 @@ function CreateEvaluatorButton({
       >
         <Plus size="base" aria-hidden="true" />
         Create new Evaluator
-        <ExternalLink size="base" aria-hidden="true" />
+        <SquareArrowOutUpRight size="base" aria-hidden="true" />
       </Link>
     </Button>
   );
