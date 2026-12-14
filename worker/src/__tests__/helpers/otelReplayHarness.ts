@@ -314,7 +314,6 @@ export async function runOneOtelReplay(
             scope: {
               projectId,
               orgId: params.orgId ?? "otel-replay-org",
-              accessLevel: "project",
             },
           },
           ingestionVersion: "4",

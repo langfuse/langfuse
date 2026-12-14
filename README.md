@@ -84,7 +84,7 @@ Watch a quick demo of the project here:
 
 - [Evaluations](https://langfuse.com/docs/evaluation/overview) are key to the AI agent development workflow, and Langfuse adapts to your needs. It supports LLM-as-a-judge, code evaluators, user feedback collection, manual labeling, and custom evaluation pipelines via APIs/SDKs. Use [Datasets and Experiments](https://langfuse.com/docs/evaluation/experiments/datasets) to build test sets and benchmarks for pre-deployment testing and continuous improvement.
 
-- [AI Gateway](https://langfuse.com/docs/gateway/overview) (beta) gives your organization one endpoint for calls to your model providers. Keep provider credentials in one place, hand out per-user or service account gateway keys, approve models centrally, track AI spend per user, key, and model, and record every call as a Langfuse trace.
+- [AI Gateway](https://langfuse.com/docs/gateway/overview) gives your organization one endpoint for calls to your model providers. Keep provider credentials in one place, hand out per-user or service account gateway keys, approve models centrally, track AI spend per user, key, and model, and record every call as a Langfuse trace.
 
 - [Metrics and Dashboards](https://langfuse.com/docs/metrics/overview): Track latency, cost, and quality across any dimension with [custom dashboards](https://langfuse.com/docs/metrics/features/custom-dashboards), the metrics API, and alerts.
 
@@ -135,7 +135,7 @@ Langfuse is built on [OpenTelemetry](https://langfuse.com/integrations/native/op
 | Integration                                                                     | Supports                       | Description                                                                                                                                      |
 | ------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [OpenTelemetry](https://langfuse.com/integrations/native/opentelemetry)         | Any language                   | Send OTLP traces from your application or OpenTelemetry Collector to Langfuse's OpenTelemetry endpoint.                                          |
-| [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) (beta)        | Any OpenAI or Anthropic client | Route model calls through one endpoint to trace every call, keep provider keys in one place, and track cost without SDK or code changes.         |
+| [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview)               | Any OpenAI or Anthropic client | Route model calls through one endpoint to trace every call, keep provider keys in one place, and track cost without SDK or code changes.         |
 | [SDK](https://langfuse.com/docs/observability/sdk/overview)                     | Python, JS/TS                  | Manual instrumentation using the SDKs for full flexibility.                                                                                      |
 | [OpenAI](https://langfuse.com/integrations/model-providers/openai-py)           | Python, JS/TS                  | Automated instrumentation using drop-in replacement of OpenAI SDK.                                                                               |
 | [LangChain & LangGraph](https://langfuse.com/integrations/frameworks/langchain) | Python, JS/TS                  | Automated instrumentation by passing callback handler to LangChain or LangGraph application.                                                     |
@@ -214,7 +214,7 @@ pip install langfuse openai
 
 ```bash filename=".env"
 LANGFUSE_SECRET_KEY="sk-lf-..."
-LANGFUSE_PUBLIC_KEY="pk-lf-..."
+LANGFUSE_PUBLIC_KEY="<your-project-id>"
 LANGFUSE_BASE_URL="https://cloud.langfuse.com" # 🇪🇺 EU region
 # LANGFUSE_BASE_URL="https://us.cloud.langfuse.com" # 🇺🇸 US region
 # LANGFUSE_BASE_URL="https://jp.cloud.langfuse.com" # 🇯🇵 Japan region
@@ -410,7 +410,7 @@ This helps us to:
 
 The telemetry does not include raw traces, prompts, observations, scores, or dataset contents. We document the exact fields that are collected, where they are sent, and the implementation reference in our [telemetry docs](https://langfuse.com/self-hosting/security/telemetry).
 
-For Langfuse OSS, you can opt out by setting `TELEMETRY_ENABLED=false`.
+Whether to send these statistics is the deployment owner's choice. For Langfuse OSS, you can opt out by setting `TELEMETRY_ENABLED=false`.
 
 <!-- Scarf pixel — cookie-free, privacy-friendly analytics for README views (no cookies, no IP/PII stored). https://docs.scarf.sh/web-traffic/ -->
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5f9b700f-ee94-4940-b005-e72def008ffa&page=README.md" />

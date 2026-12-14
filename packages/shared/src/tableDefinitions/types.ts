@@ -1,3 +1,5 @@
+import type { EventsScalarFieldId } from "../server/repositories/events-predicate-fields";
+
 export type UiColumnMatchable = Readonly<{
   uiTableName: string;
   uiTableId: string;
@@ -13,6 +15,11 @@ export type UiColumnMapping = UiColumnMatchable &
     clickhouseTypeOverwrite?: string;
     queryPrefix?: string;
     emptyEqualsNull?: boolean;
+    /**
+     * Field id of the events predicate whose lowering this column reads; its
+     * null filter takes the field's emptiness rule.
+     */
+    eventsFieldId?: EventsScalarFieldId;
   }>;
 
 export const matchesUiColumnMapping = (
@@ -52,6 +59,12 @@ export type MultiValueOption = {
 
 export type OptionsDefinition = SingleValueOption | MultiValueOption;
 
+/**
+ * A Postgres enum type. Comparing the column itself, rather than `col::text`,
+ * lets the planner use the column's statistics.
+ */
+export type PostgresEnum = { typeName: string; values: readonly string[] };
+
 export type ColumnDefinition =
   | {
       name: string;
@@ -83,6 +96,8 @@ export type ColumnDefinition =
       internal: string;
       nullable?: boolean;
       aliases?: string[]; // Used for backward compatibility with legacy column names, e.g. "traces.name" → "traces.traceName"
+      /** Set when `internal` is a Postgres enum column; option filters then compare it as the enum. */
+      postgresEnum?: PostgresEnum;
     }
   | {
       name: string;

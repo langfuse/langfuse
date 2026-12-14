@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-style-props */
 import { type FilterState } from "@langfuse/shared";
+import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import {
@@ -7,7 +8,7 @@ import {
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
@@ -17,6 +18,7 @@ import { useMemo } from "react";
 
 export const TracesAndObservationsTimeSeriesCard = ({
   actions,
+  actionsForSelection,
   className,
   projectId,
   globalFilterState,
@@ -30,6 +32,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
   sync,
 }: {
   actions?: DataCardActions;
+  actionsForSelection?: PresetSelectionActions;
   className?: string;
   projectId: string;
   globalFilterState: FilterState;
@@ -47,8 +50,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
 }) => {
   const isV2 = metricsVersion === "v2";
 
-  const tracesQuery: QueryType = {
-    view: "traces",
+  const tracesQuery = dashboardQuery(metricsVersion, "traces", {
     dimensions: [],
     metrics: [{ measure: "count", aggregation: "count" }],
     filters: mapLegacyUiTableFilterToView("traces", globalFilterState),
@@ -59,7 +61,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
@@ -101,8 +103,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     return acc + Number(item.count_count);
   }, 0);
 
-  const observationsQuery: QueryType = {
-    view: "observations",
+  const observationsQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "level" }],
     metrics: [{ measure: "count", aggregation: "count" }],
     filters: mapLegacyUiTableFilterToView("observations", globalFilterState),
@@ -113,7 +114,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const observations = useScheduledDashboardExecuteQuery(
     {
@@ -186,7 +187,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     <div className={className}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={actions}
+        actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
         title={isV2 ? "Observations by time" : "Traces by time"}
         tabs={tabs}
         content={(() => {

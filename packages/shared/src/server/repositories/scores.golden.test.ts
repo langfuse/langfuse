@@ -17,7 +17,7 @@ vi.mock("./clickhouse", () => ({
 
 // Break the query-options -> server-barrel import cycle that otherwise fails
 // module initialization when the graph is entered from this repository file.
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

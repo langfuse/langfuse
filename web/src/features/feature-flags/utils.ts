@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import type { Session } from "next-auth";
+import { hasInternalAccess } from "@langfuse/shared";
 import {
   availableFlags,
   defaultOnFeaturePreviewFlags,
@@ -18,25 +19,7 @@ import { type Flags } from "./types";
 export const getFeaturePreviewOptOutFlag = (flag: UserFeatureFlag) =>
   `feature-preview:${flag}:disabled`;
 
-const hasInternalEmailDomain = (email: string | null | undefined) => {
-  const normalizedEmail = email?.toLowerCase();
-  return (
-    normalizedEmail?.endsWith("@langfuse.com") === true ||
-    normalizedEmail?.endsWith("@clickhouse.com") === true
-  );
-};
-
-/**
- * Staff email domains and experimental deployments can use
- * internal surfaces. It never grants customer data access.
- */
-export const hasInternalAccess = ({
-  isExperimentalFeaturesEnabled,
-  email,
-}: {
-  isExperimentalFeaturesEnabled: boolean;
-  email: string | null | undefined;
-}) => isExperimentalFeaturesEnabled || hasInternalEmailDomain(email);
+export { hasInternalAccess };
 
 export const isInternalViewEnabled = (session: Session | null | undefined) =>
   hasInternalAccess({

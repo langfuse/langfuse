@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from "react";
+import { useCallback } from "react";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
@@ -42,18 +42,4 @@ export function useTopicsCapture() {
     },
     [capture, projectId, orgId],
   );
-}
-
-/**
- * Runs `onView` once per mount for each new `key`; `null` waits. Views are
- * PostHog's external state, so this is an effect, not a render side effect.
- */
-export function useTopicsViewCapture(key: string | null, onView: () => void) {
-  const captured = useRef(new Set<string>());
-  const view = useEffectEvent(onView);
-  useEffect(() => {
-    if (key === null || captured.current.has(key)) return;
-    captured.current.add(key);
-    view();
-  }, [key]);
 }

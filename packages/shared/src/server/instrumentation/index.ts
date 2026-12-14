@@ -4,7 +4,7 @@ import {
   PutMetricDataCommand,
 } from "@aws-sdk/client-cloudwatch";
 import * as opentelemetry from "@opentelemetry/api";
-import * as dd from "dd-trace";
+import type * as DdTrace from "dd-trace";
 import { env } from "../../env";
 import { logger } from "../logger";
 import { getProjectSize } from "../projectSize";
@@ -380,6 +380,18 @@ const metricName = (stat: string): string =>
     ? `langfuse.shadow.${stat.replace(/^langfuse\./, "")}`
     : stat;
 
+// Loading dd-trace takes ~0.5s. Web and worker load it at startup anyway, but
+// every other importer of this barrel (e.g. each isolated test process) would
+// pay for it, so require it on first use. Keep the module, not `dogstatsd`:
+// `init()` replaces the noop client.
+let ddTrace: typeof DdTrace | undefined;
+const dogstatsd = () => {
+  if (!ddTrace) {
+    ddTrace = require("dd-trace") as typeof DdTrace;
+  }
+  return ddTrace.dogstatsd;
+};
+
 export const recordGauge = (
   stat: string,
   value?: number | undefined,
@@ -393,7 +405,7 @@ export const recordGauge = (
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
     sendCloudWatchMetric(buildCloudWatchKey(name, tags), value ?? 0, true);
   }
-  dd.dogstatsd.gauge(name, value, tags);
+  dogstatsd().gauge(name, value, tags);
 };
 
 export const recordIncrement = (
@@ -405,7 +417,7 @@ export const recordIncrement = (
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
     sendCloudWatchMetric(buildCloudWatchKey(name, tags), value ?? 1, false);
   }
-  dd.dogstatsd.increment(name, value, tags);
+  dogstatsd().increment(name, value, tags);
 };
 
 export const recordHistogram = (
@@ -413,7 +425,7 @@ export const recordHistogram = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.histogram(metricName(stat), value, tags);
+  dogstatsd().histogram(metricName(stat), value, tags);
 };
 
 export const recordDistribution = (
@@ -421,7 +433,7 @@ export const recordDistribution = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.distribution(metricName(stat), value, tags);
+  dogstatsd().distribution(metricName(stat), value, tags);
 };
 
 /**

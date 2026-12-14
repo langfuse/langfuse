@@ -41,6 +41,8 @@ type ProcessOtelEventsParams = {
   earlyBatch?: EarlyOtelBatch;
   mediaPath?: "early" | "reference";
   inputByteLength?: number;
+  /** Shadow replay times assembly before passing these inputs to the direct writer. */
+  eventInputs?: ReturnType<OtelIngestionProcessor["processToEvent"]>;
 };
 
 /** The nullable timestamp columns of events_full, from the native row schema. */
@@ -86,9 +88,9 @@ export async function processOtelEvents({
   earlyBatch,
   mediaPath,
   inputByteLength,
-}: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
   // Evals and direct event writes share the enriched trace attributes.
-  const eventInputs = processor.processToEvent(resourceSpans);
+  eventInputs = processor.processToEvent(resourceSpans),
+}: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
   if (eventInputs.length === 0) {
     return;
   }

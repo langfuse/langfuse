@@ -10,7 +10,7 @@ import {
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -36,8 +36,7 @@ export function ScoresCard(props: {
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-numeric",
+  const scoresQuery = dashboardQuery(props.metricsVersion, "scores-numeric", {
     dimensions: [{ field: "name" }, { field: "dataType" }, { field: "source" }],
     metrics: [{ measure: "value", aggregation: "avg" }],
     filters: mapLegacyUiTableFilterToView(
@@ -51,7 +50,7 @@ export function ScoresCard(props: {
     fromTimestamp: props.fromTimestamp.toISOString(),
     toTimestamp: props.toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const scores = useScheduledDashboardExecuteQuery(
     {

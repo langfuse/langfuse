@@ -1,4 +1,4 @@
-import { fn, userEvent, expect } from "storybook/test";
+import { fn, userEvent, expect, waitFor } from "storybook/test";
 import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
 import preview from "../../../../../../.storybook/preview";
@@ -38,11 +38,31 @@ export const Default = meta.story({
 
 export const SelectsTemplate = meta.story({
   name: "(Test) Selects a recommended template",
-  args: { template, onSelect: fn() },
+  args: { template, onSelect: fn(), showTarget: true },
   play: async ({ canvas, args }) => {
-    await userEvent.click(
-      canvas.getByRole("button", { name: /Classify chat intent/ }),
-    );
+    const card = canvas.getByRole("button", { name: /Classify chat intent/ });
+    const observationLabel = canvas.getByText("Observation").parentElement;
+    await expect(observationLabel).toHaveStyle({ opacity: "0" });
+    await userEvent.tab();
+    await waitFor(() => expect(observationLabel).toHaveStyle({ opacity: "1" }));
+    await expect(canvas.queryByText("Trace")).not.toBeInTheDocument();
+    await userEvent.click(card);
     await expect(args.onSelect).toHaveBeenCalledWith(template);
+  },
+});
+
+export const TraceScope = meta.story({
+  name: "(Test) Shows trace scope on hover or focus when trace evals are enabled",
+  args: {
+    template: { ...template, target: "trace" as const },
+    onSelect: fn(),
+    showTarget: true,
+  },
+  play: async ({ canvas }) => {
+    const traceLabel = canvas.getByText("Trace").parentElement;
+    await expect(traceLabel).toHaveStyle({ opacity: "0" });
+    await userEvent.tab();
+    await waitFor(() => expect(traceLabel).toHaveStyle({ opacity: "1" }));
+    await expect(canvas.queryByText("Observation")).not.toBeInTheDocument();
   },
 });

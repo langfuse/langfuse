@@ -224,7 +224,15 @@ async function uploadOverflowFields(
   writes: RustOtelWrites,
 ): Promise<OtelMediaResolution[]> {
   const overflowResults = new Array<OtelMediaResolution>(requests.length);
+  // Fields from several observations can upload concurrently. Time each
+  // observation from its first field starting to its last field settling.
+  const timings = new Map<number, { startedAt: number; durationMs: number }>();
   await forEachMedia(requests, async (request) => {
+    let timing = timings.get(request.eventIndex);
+    if (!timing) {
+      timing = { startedAt: performance.now(), durationMs: 0 };
+      timings.set(request.eventIndex, timing);
+    }
     let reference: string | undefined;
     let outcome = "failed";
     try {
@@ -275,7 +283,15 @@ async function uploadOverflowFields(
       { field: request.field, outcome },
     );
     overflowResults[request.index] = { index: request.index, reference };
+    timing.durationMs = performance.now() - timing.startedAt;
   });
+  for (const { durationMs } of timings.values()) {
+    recordDistribution(
+      "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+      durationMs,
+      { implementation: "rust" },
+    );
+  }
   return overflowResults;
 }
 

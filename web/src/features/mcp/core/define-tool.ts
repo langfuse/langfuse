@@ -17,8 +17,9 @@ import type {
   ToolAnnotations,
   ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
-import type { ApiAction } from "@/src/features/public-api/server/enforceAuth";
-import type { ServerContext } from "../types";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import type { AuthorizedServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
@@ -26,7 +27,7 @@ import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
  */
 export type ToolHandler<TInput> = (
   input: TInput,
-  context: ServerContext,
+  context: AuthorizedServerContext,
   /** The SDK's context of the tools/call request; absent in direct calls. */
   mcpRequest?: McpRequestContext,
 ) => Promise<unknown>;
@@ -62,7 +63,7 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   handler: ToolHandler<TInput>;
 
   /** Action the caller must hold to run this tool. */
-  action: ApiAction;
+  action: McpToolAction;
 
   /**
    * MCP tool annotations (a display title and behavior hints such as
@@ -89,7 +90,7 @@ interface DefineAuditedToolOptions<
   /** Handler that reports what its response contains through `audit`. */
   handler: (
     input: TInput,
-    context: ServerContext,
+    context: AuthorizedServerContext,
     audit: AccessAuditRecorder,
   ) => Promise<unknown>;
 }
@@ -100,7 +101,7 @@ interface DefineAuditedToolOptions<
 export interface ToolDefinition<TName extends string = string> {
   name: TName;
   description: string;
-  action: ApiAction;
+  action: McpToolAction;
   inputSchema: Tool["inputSchema"];
   annotations?: ToolAnnotations;
   _meta?: ReturnType<typeof toMcpAppToolMeta>;
@@ -217,7 +218,7 @@ export function defineTool<TInput, const TName extends string>(
 
   const wrappedHandler: ToolHandler<TInput> = async (
     rawInput: unknown,
-    context: ServerContext,
+    context: AuthorizedServerContext,
     mcpRequest?: McpRequestContext,
   ) => {
     // Validate input with the full schema (including refinements)
@@ -238,3 +239,6 @@ export function defineTool<TInput, const TName extends string>(
 
   return [toolDefinition, wrappedHandler];
 }
+
+/** McpToolAction is the action an MCP tool requires: a project action, or none for tools that skip authz. */
+type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;

@@ -15,6 +15,12 @@ const flexibleUsageCostSchema = z.record(
   z.coerce.number().nullable(),
 );
 
+// Native OTLP evaluation rows may retain the original numeric or boolean values.
+const otlpScalarStringSchema = z
+  .union([z.string(), z.number(), z.boolean()])
+  .transform(String)
+  .nullish();
+
 export const observationForEvalSchema = z.object({
   // Identifiers
   span_id: z.string(),
@@ -26,7 +32,7 @@ export const observationForEvalSchema = z.object({
   type: z.string(),
   name: z.string(),
   environment: z.string().default(DEFAULT_TRACE_ENVIRONMENT),
-  version: z.string().nullish(),
+  version: otlpScalarStringSchema,
   level: z.string().default(ObservationLevel.DEFAULT),
   status_message: z.string().nullish(),
 
@@ -36,7 +42,7 @@ export const observationForEvalSchema = z.object({
   session_id: z.string().nullish(),
   is_app_root: z.boolean().default(false),
   tags: z.array(z.string()).default([]),
-  release: z.string().nullish(),
+  release: otlpScalarStringSchema,
 
   // Model
   provided_model_name: z.string().nullish(),
@@ -403,6 +409,7 @@ export {
 export {
   observationEvalFilterColumns,
   eventsEvalFilterColumns,
+  eventFilterDefinition,
   observationEvalFilterColsWithOptions,
   type ObservationEvalOptions,
 } from "./spanFilters";

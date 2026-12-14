@@ -5,6 +5,7 @@ import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/Expand
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { useResizeObserver } from "@/src/hooks/useResizeObserver";
 import { cn } from "@/src/utils/tailwind";
+import { DecisionModelResultView } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelResultView/DecisionModelResultView";
 import type { TestResultPanelState } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestResultPanelView/TestResultPanelView";
 
 const containerClassName =
@@ -20,15 +21,6 @@ function scoreText(state: FinishedTestState) {
   if (state.status === "llm-success") return state.score;
   if (state.status === "code-success") {
     return state.scores.map((score) => score.value).join(", ");
-  }
-  if (state.status === "decision-success") {
-    return state.results
-      .map((result) => {
-        if (result.type === "choice") return result.choice;
-        if (result.type === "score") return String(result.score);
-        return String(result.probability);
-      })
-      .join(", ");
   }
   return "";
 }
@@ -134,6 +126,13 @@ export function EvaluatorTestResult({
         <Banner variant="error" title="Test run failed">
           {state.message}
         </Banner>
+      </div>
+    );
+  }
+  if (state.status === "decision-success" && state.results.length > 0) {
+    return (
+      <div className={containerClassName}>
+        <DecisionModelResultView results={state.results} />
       </div>
     );
   }

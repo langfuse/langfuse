@@ -19,6 +19,14 @@ const STORY_EXTENSIONS = "@(js|jsx|mjs|ts|tsx)";
 // explicit story titles are rejected by the title plugin.
 const STORY_TITLE_GROUPS: StoryTitleGroup[] = [
   {
+    directory: "src/components/design-system/charts",
+    titlePrefix: "Design/Components/Charts",
+  },
+  {
+    directory: "src/components/design-system/fields",
+    titlePrefix: "Design/Components/Fields",
+  },
+  {
     directory: "src/components/design-system/table/columns",
     titlePrefix: "Design/Components/Table/Columns",
   },
@@ -61,8 +69,9 @@ const DESIGN_REFERENCE_STORIES = [
   "ThemeTokens/Typography",
   "ThemeTokens/Layout",
   "ThemeTokens/Charts",
-  // Hidden backing stories for the Form Elements docs page (`tags: ["!dev"]`).
-  "FormElements",
+  "ControlHeights",
+  // Hidden backing stories for the Field Overview docs page (`tags: ["!dev"]`).
+  "Fields",
 ] as const;
 
 /**
@@ -255,6 +264,10 @@ const config: StorybookConfig = {
       {
         find: /^@langfuse\/shared\/query$/,
         replacement: `${sharedSrc}/features/query`,
+      },
+      {
+        find: /^@langfuse\/shared\/dashboards$/,
+        replacement: `${sharedSrc}/features/dashboards`,
       },
       // Client-safe role catalog, imported by the RBAC role-select UI and its
       // stories. No `/rbac/server` rule: a story pulling server-only code

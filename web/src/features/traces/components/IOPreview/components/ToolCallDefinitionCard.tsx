@@ -1,5 +1,3 @@
-/* eslint-disable @repo/no-style-props */
-
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { ChevronDown, ChevronRight, Wrench } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
@@ -21,7 +19,6 @@ export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
-  className?: string;
 }
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
@@ -46,13 +43,11 @@ function hasToolCallArguments(argumentsValue: unknown): boolean {
 
 function ToolCallArgumentsList({
   toolCalls,
-  className,
 }: {
   toolCalls: ToolCallInvocation[];
-  className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div className="flex flex-col gap-3">
       {toolCalls.map((toolCall) => {
         const hasArguments = hasToolCallArguments(toolCall.arguments);
 
@@ -205,7 +200,6 @@ function ToolDefinitionRow({
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
-  className,
 }: ToolCallDefinitionCardProps) {
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
@@ -214,7 +208,7 @@ export function ToolCallDefinitionCard({
   );
 
   return (
-    <div className={cn("divide-border flex flex-col divide-y", className)}>
+    <div className="divide-border flex flex-col divide-y">
       {tools.map((tool, index) => {
         const toolKey = `${tool.name}-${index}`;
 

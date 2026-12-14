@@ -30,6 +30,7 @@ export function TeamInviteStep({ status, ...formProps }: TeamInviteStepProps) {
       title={TEAM_NOTIFY_COPY.title}
       status={status}
       isCollapsible={false}
+      size="md"
       description={teamInviteDescription(status)}
     >
       {status === "current" ? <TeamInviteForm {...formProps} /> : null}

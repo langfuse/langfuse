@@ -7,7 +7,7 @@ import { LangfuseNotFoundError } from "@langfuse/shared";
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTraceByIdFromEventsTable,
   getTracesIdentifierForSession,
@@ -355,16 +355,11 @@ const tryGetObservationFromEvents = async ({
   startTimeLowerBound?: Date;
 }): Promise<ObservationLookupResult> => {
   try {
-    const observation = await getObservationByIdFromEventsTable({
+    const observation = await getObservationIdentityByIdFromEventsTable({
       id: observationId,
       projectId,
       traceId,
       startTimeLowerBound,
-      fetchWithInputOutput: false,
-      renderingProps: {
-        truncated: true,
-        shouldJsonParse: false,
-      },
     });
     return { observation, transientError: false };
   } catch (error) {

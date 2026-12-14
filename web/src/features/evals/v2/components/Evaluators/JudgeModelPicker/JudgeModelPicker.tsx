@@ -8,11 +8,11 @@ import {
   TriangleAlert,
 } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button, type ButtonProps } from "@/src/components/ui/button";
+import { Button } from "@/src/components/ui/button";
 import {
   Command,
   CommandEmpty,
@@ -23,7 +23,7 @@ import {
   CommandSeparator,
 } from "@/src/components/ui/command";
 import { Popover, PopoverContent } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { cn } from "@/src/utils/tailwind";
 
@@ -79,9 +79,11 @@ export type JudgeModelPickerProps =
   | DecisionJudgeModelPickerProps;
 
 type JudgeModelPickerTriggerProps = Omit<
-  ButtonProps,
-  "children" | "className" | "disabled" | "type" | "variant"
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "children" | "className" | "disabled" | "type"
 > & {
+  loading?: boolean;
+  loadingText?: ReactNode;
   mode: JudgeModelMode;
   defaultModel?: JudgeModel | null;
   selectedModel: JudgeModel | null;
@@ -102,9 +104,9 @@ export const JudgeModelPickerTrigger = forwardRef<
       selectedModel,
       missingDefaultLabel,
       modelAvailability = "available",
-      // Handled here rather than by `Button`, which swaps its children for the
-      // spinner. That would drop the model label mid-mutation and collapse this
-      // content-width trigger, shifting everything next to it in the header.
+      // The model label stays while loading. Swapping it for the spinner would
+      // collapse this content-width trigger and shift everything next to it in
+      // the header.
       loading,
       loadingText,
       disabled,
@@ -137,18 +139,17 @@ export const JudgeModelPickerTrigger = forwardRef<
     ) : null;
 
     return (
-      <Button
+      <button
         {...buttonProps}
         ref={forwardedRef}
         type="button"
-        variant="outline"
         disabled={disabled || loading}
         // The label stays put while loading, so announce the pending action
         // for anyone who cannot see the spinner.
         aria-label={loading && loadingText ? String(loadingText) : undefined}
         aria-busy={loading || undefined}
         className={cn(
-          selectTriggerClassName,
+          selectTriggerButtonClassName,
           "w-auto max-w-full min-w-0 justify-start",
           borderVariant === "contrast" && "border-border-contrast",
         )}
@@ -190,7 +191,7 @@ export const JudgeModelPickerTrigger = forwardRef<
         ) : (
           <DropdownIndicator />
         )}
-      </Button>
+      </button>
     );
   },
 );

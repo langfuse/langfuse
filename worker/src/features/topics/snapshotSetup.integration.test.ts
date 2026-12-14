@@ -11,7 +11,7 @@ import {
   createTopicExecution,
   createTopicFacet,
   enqueueTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   readTopicSnapshotSummarizing,
   writeTopicSnapshotSummarizing,
   writeTopicSummaries,
@@ -176,9 +176,7 @@ describe("Topics snapshot summarizing", () => {
       );
     });
     expect(dispatched.sort()).toEqual([...traceIds].sort());
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       phase: "summarizing",
       facets: [{ counts: { requested: 3, complete: 0 } }],
     });
@@ -217,9 +215,7 @@ describe("Topics snapshot summarizing", () => {
       projectId,
       execution.id,
     );
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       status: "queued",
       phase: "queued",
       facets: [{ counts: { requested: 3, complete: 3 } }],

@@ -319,10 +319,8 @@ function ExperimentPromptBadges({
 
 export default function ExperimentsTable({
   projectId,
-  defaultFilter,
   fixedFilter = [],
   sessionFilterContextId,
-  showControlsInPageHeader = false,
 }: ExperimentsTableProps) {
   const router = useRouter();
 
@@ -419,19 +417,6 @@ export default function ExperimentsTable({
     // v4-only surface — drives `isV4` on filters:* analytics.
     isV4: true,
   });
-
-  // Apply default filter on mount (only if no existing filter)
-  const hasAppliedDefaultFilter = useRef(false);
-  useEffect(() => {
-    if (
-      defaultFilter &&
-      defaultFilter.length > 0 &&
-      !hasAppliedDefaultFilter.current
-    ) {
-      hasAppliedDefaultFilter.current = true;
-      queryFilter.setFilterState(defaultFilter, { origin: "system" });
-    }
-  }, [defaultFilter, queryFilter]);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -550,6 +535,7 @@ export default function ExperimentsTable({
     prefix: "Trace",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.traceItem,
+    compactRows,
   });
 
   // Observation-level item scores (scores on observations, observation_id IS NOT NULL)
@@ -573,6 +559,7 @@ export default function ExperimentsTable({
         : [],
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.observationItem,
+    compactRows,
   });
 
   // Experiment-level scores (direct dataset_run_id match)
@@ -595,6 +582,7 @@ export default function ExperimentsTable({
     prefix: "Experiment",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.experiment,
+    compactRows,
   });
 
   const availableMetricOptions = useMemo(
@@ -970,18 +958,16 @@ export default function ExperimentsTable({
   return (
     <DataTableControlsProvider tableName={filterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader && (
-          <TableHeaderControls
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-            desktopOnly
-          />
-        )}
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+          desktopOnly
+        />
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={true}
               filterState={queryFilter.searchBarFilterState}
@@ -1015,8 +1001,6 @@ export default function ExperimentsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               actionButtons={[
                 <ExperimentsMultiSelectActionMenu
                   key="experiments-multi-select-actions"

@@ -200,7 +200,6 @@ function SdkUsageSeriesRows({
   needsAction,
   suffix,
   migratedByKey,
-  unknownSeriesLabel = "Custom instrumentation",
   hideMissingApiKey = false,
   projectId,
   analyticsSection,
@@ -211,8 +210,6 @@ function SdkUsageSeriesRows({
   suffix: (series: V4MigrationSdkUsageSeries) => ReactNode;
   /** Required rows whose key later sent on the new ingestion API. */
   migratedByKey?: Map<string, MigratedKeySeries>;
-  /** Row label when the series carries no usable SDK name. */
-  unknownSeriesLabel?: string;
   /** Omits the empty-key fallback when it is not useful to the user. */
   hideMissingApiKey?: boolean;
   /** Enables the evidence deep link. */
@@ -228,7 +225,7 @@ function SdkUsageSeriesRows({
       {series.map((usage) => {
         const sdkLabel =
           usage.canonicalSdkName === null && usage.sdkName === "unknown"
-            ? unknownSeriesLabel
+            ? "Custom instrumentation"
             : formatSdkVersion({
                 language: usage.canonicalSdkName ?? usage.sdkName,
                 version: usage.sdkVersion,
@@ -560,7 +557,6 @@ function V4MigrationCustomInstrumentationSection({
       <SdkUsageSeriesRows
         series={section.series}
         projectId={projectId}
-        unknownSeriesLabel="Custom instrumentation"
         hideMissingApiKey
         analyticsSection="custom_instrumentation"
         migratedByKey={getMigratedSeriesByKey(sdk)}

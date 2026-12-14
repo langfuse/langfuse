@@ -1,4 +1,4 @@
-import { MAX_TOPIC_SUMMARY_CHARACTERS } from "./summaryResult";
+import { MAX_TOPIC_SUMMARY_CHARACTERS } from "@langfuse/shared/topics/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordDistribution,

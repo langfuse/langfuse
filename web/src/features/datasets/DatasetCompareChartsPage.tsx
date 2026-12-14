@@ -42,7 +42,7 @@ import {
   DATASET_RUN_COMPARE_TABS,
   getDatasetRunCompareTabs,
 } from "@/src/features/navigation/utils/dataset-run-compare-tabs";
-import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 
 function DatasetCompareChartsLegacy() {
   const router = useRouter();
@@ -143,11 +143,8 @@ function DatasetCompareChartsLegacy() {
             <MultiSelectKeyValues
               key="select-runs"
               title="Experiments"
-              showSelectedValueStrings={false}
               placeholder="Select runs to compare"
               className="w-fit"
-              variant="outline"
-              hideClearButton
               iconLeft={
                 <List size="base" color="default" __rawClassName="mr-2" />
               }

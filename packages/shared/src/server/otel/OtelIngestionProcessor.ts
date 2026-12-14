@@ -43,13 +43,24 @@ import {
 import { env } from "../../env";
 import { OtelIngestionQueue } from "../redis/otelIngestionQueue";
 import {
-  isValidDateString,
+  readDateString,
   flattenJsonToPathArrays,
   hasUnstorableYear,
 } from "./utils";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+import { stringDateTime } from "../ingestion/types";
+import {
+  CLICKHOUSE_DATETIME_STRING,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
+
+const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
+const UTF8_BYTES_VALUE_DECODER = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+});
 
 export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
 
@@ -404,7 +415,6 @@ export class OtelIngestionProcessor {
               validKey: true,
               scope: {
                 projectId: this.projectId,
-                accessLevel: "project" as const,
                 orgId: this.orgId,
               },
             },
@@ -453,9 +463,11 @@ export class OtelIngestionProcessor {
                 const spanAttributes = this.extractSpanAttributes(span);
                 const traceId = this.parseId(span.traceId);
                 const spanId = this.parseId(span.spanId);
-                const parentSpanId = span?.parentSpanId
-                  ? this.parseId(span.parentSpanId)
-                  : null;
+                // An id that decodes to nothing, such as an empty byte array,
+                // means the span has no parent.
+                const parentSpanId =
+                  (span?.parentSpanId ? this.parseId(span.parentSpanId) : "") ||
+                  null;
                 const timestamps = OtelIngestionProcessor.resolveSpanTimestamps(
                   {
                     startTimeUnixNano: span.startTimeUnixNano,
@@ -522,9 +534,9 @@ export class OtelIngestionProcessor {
                 const serviceName = resourceAttributes?.["service.name"] as
                   | string
                   | undefined;
-                const serviceVersion = resourceAttributes?.[
-                  "service.version"
-                ] as string | undefined;
+                const serviceVersion = (this.coerceScalarAttributeToString(
+                  resourceAttributes?.["service.version"],
+                ) ?? undefined) as string | undefined;
                 const telemetrySdkLanguage = resourceAttributes?.[
                   "telemetry.sdk.language"
                 ] as string | undefined;
@@ -650,10 +662,10 @@ export class OtelIngestionProcessor {
                     spanAttributes,
                     resourceAttributes,
                   ),
-                  version:
-                    spanAttributes?.[LangfuseOtelSpanAttributes.VERSION] ??
-                    resourceAttributes?.["service.version"] ??
-                    null,
+                  version: this.extractVersion(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   startTimeISO,
                   endTimeISO,
@@ -728,12 +740,10 @@ export class OtelIngestionProcessor {
                     decodeMetadataValues,
                     scopeSpan.scope?.name,
                   ),
-                  release:
-                    (spanAttributes?.[
-                      LangfuseOtelSpanAttributes.RELEASE
-                    ] as string) ??
-                    resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-                    null,
+                  release: this.extractRelease(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   input: normalizedTools.input,
                   output: normalizedTools.output,
@@ -1160,14 +1170,12 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         userId: this.extractUserId(
           attributes,
           decodeMetadataValues,
@@ -1208,14 +1216,12 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         // Child updates must not replace an explicit trace user with a fallback.
         userId: this.extractExplicitUserId(attributes, decodeMetadataValues),
         /** CMA session inference belongs to root traces and individual observations. */
@@ -1351,9 +1357,8 @@ export class OtelIngestionProcessor {
       startTime: startTimeISO,
       endTime: endTimeISO,
       environment: this.extractEnvironment(attributes, resourceAttributes),
-      completionStartTime: this.extractCompletionStartTime(
-        attributes,
-        startTimeISO,
+      completionStartTime: OtelIngestionProcessor.toIsoDateTime(
+        this.extractCompletionStartTime(attributes, startTimeISO),
       ),
       metadata: normalizedToolMetadata.metadata,
       level,
@@ -1361,10 +1366,7 @@ export class OtelIngestionProcessor {
         attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] ??
         span.status?.message ??
         null,
-      version:
-        attributes[LangfuseOtelSpanAttributes.VERSION] ??
-        resourceAttributes?.["service.version"] ??
-        null,
+      version: this.extractVersion(attributes, resourceAttributes),
       modelParameters: this.extractModelParameters(
         attributes,
         instrumentationScopeName,
@@ -1679,7 +1681,105 @@ export class OtelIngestionProcessor {
         return parsedInt;
       }
     }
+    if (value.bytesValue !== undefined) {
+      const parsedBytes = this.convertOtelBytesValue(value.bytesValue);
+      if (parsedBytes !== undefined) {
+        return parsedBytes;
+      }
+    }
     return JSON.stringify(value);
+  }
+
+  /**
+   * Converts an OTLP `bytesValue` into a UTF-8 string when the payload is valid
+   * UTF-8, or a canonical standard base64 string for arbitrary binary bytes.
+   *
+   * Protobuf exports reach the worker as Node's JSON-serialized `Buffer`
+   * (`{ type: "Buffer", data: number[] }`) or an in-memory `Uint8Array`, while
+   * OTLP/JSON exports encode `bytesValue` as a base64 string.
+   *
+   * Returns `undefined` for unrecognized or malformed payloads so the caller
+   * falls back to stringifying the wrapper.
+   */
+  private convertOtelBytesValue(bytesValue: unknown): string | undefined {
+    let bytes: Uint8Array | undefined;
+
+    if (bytesValue instanceof Uint8Array) {
+      bytes = bytesValue;
+    } else if (typeof bytesValue === "string") {
+      bytes = this.decodeOtelBase64Bytes(bytesValue);
+    } else if (
+      OtelIngestionProcessor.isPlainObject(bytesValue) &&
+      bytesValue.type === "Buffer" &&
+      Array.isArray(bytesValue.data)
+    ) {
+      const data = bytesValue.data;
+      const decoded = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) {
+        const entry = data[i];
+        if (
+          typeof entry !== "number" ||
+          !Number.isInteger(entry) ||
+          entry < 0 ||
+          entry > 255
+        ) {
+          return undefined;
+        }
+        decoded[i] = entry;
+      }
+      bytes = decoded;
+    }
+
+    if (!bytes) {
+      return undefined;
+    }
+
+    try {
+      return UTF8_BYTES_VALUE_DECODER.decode(bytes);
+    } catch {
+      return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      ).toString("base64");
+    }
+  }
+
+  private decodeOtelBase64Bytes(input: string): Uint8Array | undefined {
+    if (input.length === 0) {
+      return new Uint8Array(0);
+    }
+    const isStandard = STANDARD_BASE64_RE.test(input);
+    const isUrlSafe = !isStandard && URL_SAFE_BASE64_RE.test(input);
+    if (!isStandard && !isUrlSafe) {
+      return undefined;
+    }
+    const hasPadding = input.endsWith("=");
+    if (hasPadding && input.length % 4 !== 0) {
+      return undefined;
+    }
+    const normalized = isUrlSafe
+      ? input.replace(/-/g, "+").replace(/_/g, "/")
+      : input;
+    const inputPadLen = normalized.endsWith("==") ? 2 : hasPadding ? 1 : 0;
+    const unpadded =
+      inputPadLen > 0 ? normalized.slice(0, -inputPadLen) : normalized;
+    if (unpadded.length % 4 === 1) {
+      return undefined;
+    }
+    const expectedPadLen = (4 - (unpadded.length % 4)) % 4;
+    if (hasPadding && inputPadLen !== expectedPadLen) {
+      return undefined;
+    }
+    const canonical =
+      expectedPadLen === 0
+        ? unpadded
+        : `${unpadded}${"=".repeat(expectedPadLen)}`;
+    const decoded = Buffer.from(canonical, "base64");
+    if (decoded.toString("base64") !== canonical) {
+      return undefined;
+    }
+    return decoded;
   }
 
   /**
@@ -1713,7 +1813,7 @@ export class OtelIngestionProcessor {
         return -1;
       }
       if (typeof intValue.high === "number") {
-        return intValue.high * Math.pow(2, 32) + intValue.low;
+        return intValue.high * 2 ** 32 + intValue.low;
       }
     }
     return undefined;
@@ -3600,12 +3700,13 @@ export class OtelIngestionProcessor {
     return {};
   }
 
-  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency. */
+  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency, and a `__proto__` key. */
   private toNumericEntries(
     details: Record<string, unknown>,
   ): Record<string, number> {
     const result: Record<string, number> = {};
     for (const [key, value] of Object.entries(details)) {
+      if (key === "__proto__") continue;
       const numeric = this.toFiniteNumber(value);
       if (Number.isFinite(numeric)) result[key] = numeric;
     }
@@ -3622,20 +3723,10 @@ export class OtelIngestionProcessor {
     attributes: Record<string, unknown>,
     startTimeISO?: string,
   ): string | null {
-    try {
-      const value = attributes[
-        LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME
-      ] as any;
-
-      if (isValidDateString(value)) return value;
-
-      // Older SDKs have double stringified timestamps that need JSON parsing
-      // "\"2025-10-01T08:45:26.112648Z\""
-      const parsed = JSON.parse(value);
-      if (isValidDateString(parsed)) return parsed;
-    } catch {
-      // Fallthrough
-    }
+    const reported = OtelIngestionProcessor.readCompletionStartTime(
+      attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME],
+    );
+    if (reported) return reported;
 
     // Vercel AI SDK: <= v6 reports milliseconds, v7 reports the GenAI
     // semconv metric name in seconds.
@@ -3660,6 +3751,40 @@ export class OtelIngestionProcessor {
     }
 
     return null;
+  }
+
+  /**
+   * The reported completion start time as written, or null when the attribute
+   * holds no date string.
+   */
+  private static readCompletionStartTime(value: unknown): string | null {
+    // Older SDKs JSON-encode the timestamp: "\"2025-10-01T08:45:26.112648Z\""
+    if (typeof value === "string" && value.startsWith('"')) {
+      try {
+        return readDateString(JSON.parse(value));
+      } catch {
+        return null;
+      }
+    }
+    return readDateString(value);
+  }
+
+  /**
+   * A date string as the ISO date-time the legacy ingestion schema requires,
+   * naming the instant the events table stores for the same text. That table
+   * takes text shaped like a ClickHouse datetime ("2025-10-01 08:45:26") as
+   * written, so it is UTC unless it carries an offset; `Date` reads the rest.
+   */
+  private static toIsoDateTime(value: string | null): string | null {
+    if (value === null || stringDateTime.safeParse(value).success) return value;
+
+    if (CLICKHOUSE_DATETIME_STRING.test(value)) {
+      const withSeparator = value.replace(" ", "T");
+      for (const candidate of [withSeparator, `${withSeparator}Z`]) {
+        if (stringDateTime.safeParse(candidate).success) return candidate;
+      }
+    }
+    return new Date(value).toISOString();
   }
 
   private extractTags(
@@ -4027,14 +4152,51 @@ export class OtelIngestionProcessor {
    */
   private parseExperimentItemVersion(value: unknown): string | undefined {
     if (value == null || value === "") return undefined;
-    const stringValue = String(value);
-    if (isValidDateString(stringValue)) {
-      return convertDateToClickhouseDateTime(new Date(stringValue));
+    const dateString = readDateString(value);
+    if (dateString) {
+      return convertDateToClickhouseDateTime(new Date(dateString));
     }
     logger.warn(
       "OTEL invalid experiment item version, dropping. Expected timestamp.",
     );
     return undefined;
+  }
+
+  /**
+   * Coerces non-null scalar OTLP attribute values to strings while leaving
+   * nullish values null and non-scalar values unchanged.
+   */
+  private coerceScalarAttributeToString(value: unknown): unknown {
+    if (value == null) return null;
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      return String(value);
+    }
+    return value;
+  }
+
+  private extractVersion(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.VERSION] ??
+        resourceAttributes?.["service.version"],
+    );
+  }
+
+  private extractRelease(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
+        resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE],
+    );
   }
 
   /**

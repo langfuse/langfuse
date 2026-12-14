@@ -25,6 +25,8 @@ napi = { version = "3", default-features = false, features = ["napi9", "serde-js
 napi-derive = "3"
 ndarray = "0.16"
 indexmap = { version = "2", features = ["serde"] }
+itoa = "1"
+minimal-lexical = "0.2.1"
 ryu-js = "=1.0.3"
 jiter = { version = "=0.17.0", default-features = false }
 num-bigint = "=0.4.8"

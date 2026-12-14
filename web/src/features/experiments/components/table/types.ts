@@ -72,6 +72,9 @@ const EXPERIMENT_COLOR_STYLES = [
   }, // Comparison 10 - violet
 ] as const;
 
+export type ExperimentMarkerColor =
+  (typeof EXPERIMENT_COLOR_STYLES)[number]["markerColor"];
+
 export type ExperimentColorStyle = (typeof EXPERIMENT_COLOR_STYLES)[number] & {
   markerClass: (typeof markerColors)[keyof typeof markerColors];
 };
@@ -117,19 +120,10 @@ export type ExperimentsTableRow = {
 export type ExperimentsTableProps = {
   projectId: string;
   hideControls?: boolean;
-  /** Default filters to apply on mount when no existing filters are set */
-  defaultFilter?: FilterState;
   /** Hidden filters that scope the table but should not be user-visible */
   fixedFilter?: FilterState;
   /** Unique context ID to isolate filter state from other ExperimentsTable instances */
   sessionFilterContextId?: string;
-  /**
-   * When true, render the time-range picker and auto-refresh button in the
-   * page header (next to the title) via the header controls slot, instead of
-   * inside the table toolbar. Only used when the table is the primary content
-   * of a `Page`.
-   */
-  showControlsInPageHeader?: boolean;
 };
 
 /**
@@ -186,7 +180,6 @@ type ExperimentOption = {
  */
 export type ExperimentItemsTableProps = {
   projectId: string;
-  hideControls?: boolean;
   /** Available experiments for filter targeting (baseline + comparisons) */
   availableExperiments?: ExperimentOption[];
   /** Page-owned presentation controls in the table toolbar. */

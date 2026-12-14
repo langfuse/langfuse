@@ -70,6 +70,12 @@ const meta = preview.meta({
   component: InteractiveAsyncAutocomplete,
 });
 
+export const Empty = meta.story({
+  args: {
+    initialValue: [],
+  },
+});
+
 export const Default = meta.story({
   args: {
     initialValue: [SAMPLE_OPTIONS[0]!],

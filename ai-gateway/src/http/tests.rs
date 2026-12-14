@@ -3577,3 +3577,97 @@ async fn response_guardrail_deadline_and_busy_preserve_usage_without_storing_unr
     assert!(!uploaded_text.contains("123-45-6789"));
     assert!(uploaded_text.contains("prompt_tokens"));
 }
+
+#[tokio::test]
+async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400() {
+    let web = FakeServer::start(|_| async {
+        let mut resolved: serde_json::Value = serde_json::from_slice(
+            &to_bytes(resolution_response("provider-token").into_body(), 64 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        resolved["request_limits"] = serde_json::json!({
+            "allow_fast_mode": false,
+            "max_reasoning_level": "medium"
+        });
+        Response::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(resolved.to_string()))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async {
+        Response::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"id":"resp-1","status":"completed"}"#))
+            .unwrap()
+    })
+    .await;
+    let gateway = Gateway::start(Some(InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(provider.url.clone(), ProviderLimits::default()),
+    )))
+    .await;
+
+    let reasoning_denied = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","reasoning":{"effort":"high"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reasoning_denied.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(reasoning_denied.into_body(), 16 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(body["error"]["code"], "reasoning_level_not_allowed");
+    assert_eq!(provider.calls(), 0);
+
+    let fast_denied = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","service_tier":"fast"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fast_denied.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(fast_denied.into_body(), 16 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(body["error"]["code"], "fast_mode_not_allowed");
+    assert_eq!(provider.calls(), 0);
+
+    let allowed = gateway
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/openai/v1/responses")
+                .header(header::AUTHORIZATION, "Bearer gateway-key")
+                .body(Body::from(
+                    r#"{"model":"Production key:gpt-5","input":"hi","reasoning":{"effort":"medium"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 1);
+}

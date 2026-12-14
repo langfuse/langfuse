@@ -3,7 +3,6 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { fetchEvalRules } from "../fetchEvalRules";
 
@@ -68,7 +67,9 @@ describe("evaluation rule fetching", () => {
     mocks.hasNoRules.mockImplementation(
       async (_projectId, scope) => scope === "eventBased",
     );
-    mocks.findMany.mockResolvedValue([rule("transcript", TopicsTargetObject)]);
+    mocks.findMany.mockResolvedValue([
+      rule("transcript", EvalTargetObject.TRACE_TRANSCRIPT),
+    ]);
     expect(await fetchEvalRules(projectId)).toEqual({
       observationRules: [],
       traceTranscriptRules: [],
@@ -81,7 +82,7 @@ describe("evaluation rule fetching", () => {
   });
 
   it("fetches both targets once and keeps transcript rules and facet assignments out of observation scheduling", async () => {
-    const transcript = rule("transcript", TopicsTargetObject, [
+    const transcript = rule("transcript", EvalTargetObject.TRACE_TRANSCRIPT, [
       EvalTemplateType.FACET,
       EvalTemplateType.CODE,
     ]);
@@ -151,7 +152,7 @@ describe("evaluation rule fetching", () => {
   });
 
   it.each([
-    ["eventBased", TopicsTargetObject, "traceTranscriptRules"],
+    ["eventBased", EvalTargetObject.TRACE_TRANSCRIPT, "traceTranscriptRules"],
     ["traceTranscriptBased", EvalTargetObject.EVENT, "observationRules"],
   ] as const)(
     "a cached absence in %s does not hide the other target or refresh its own TTL",
@@ -169,8 +170,8 @@ describe("evaluation rule fetching", () => {
       const targets = mocks.findMany.mock.calls[0][0].where.OR;
       expect(targets).toHaveLength(1);
       expect(targets[0].targetObject).toEqual(
-        targetObject === TopicsTargetObject
-          ? TopicsTargetObject
+        targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+          ? EvalTargetObject.TRACE_TRANSCRIPT
           : { in: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT] },
       );
       expect(mocks.setNoRules).not.toHaveBeenCalled();

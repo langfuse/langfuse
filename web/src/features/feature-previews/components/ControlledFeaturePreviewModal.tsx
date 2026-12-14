@@ -6,8 +6,6 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
-import { belongsToTraceEvalsProject } from "@/src/features/evals/transcriptEvalsAccess";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -27,13 +25,13 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
-  const internalViewEnabled = useInternalFeaturesEnabled();
   const { isV4 } = useReadPath();
   const capture = usePostHogClientCapture();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
@@ -55,18 +53,6 @@ export function ControlledFeaturePreviewModal({
 
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) =>
     setFeaturePreviewEnabled.mutate({ flag, enabled });
-
-  const hasTraceEvalsProject = belongsToTraceEvalsProject(
-    authSession.data?.user,
-  );
-
-  const isTraceEvalsPreviewOn =
-    internalViewEnabled ||
-    authSession.data?.user?.featureFlags.traceTranscriptEvals === true;
-
-  const traceEvalsWarningReason = internalViewEnabled
-    ? "Trace transcript evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
-    : undefined;
 
   const isModernSessionEnabled =
     isV4 &&
@@ -97,17 +83,6 @@ export function ControlledFeaturePreviewModal({
       onToggle: onToggle("unifiedTraceSessionView"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
-    ...(hasTraceEvalsProject
-      ? {
-          traceTranscriptEvals: {
-            enabled: isTraceEvalsPreviewOn,
-            disabled: internalViewEnabled,
-            warningReason: traceEvalsWarningReason,
-            onToggle: onToggle("traceTranscriptEvals"),
-            isToggling: setFeaturePreviewEnabled.isPending,
-          },
-        }
-      : {}),
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:

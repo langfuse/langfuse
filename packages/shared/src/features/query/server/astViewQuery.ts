@@ -41,6 +41,7 @@ import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
+import type { Condition } from "../../../server/repositories/events-predicate";
 import type { QueryType, ViewDeclarationType, ViewVersion } from "../types";
 import type { QueryLevel } from "./registryEntry";
 import {
@@ -72,6 +73,13 @@ import {
 
 /** What `QueryBuilder` knows about one `build` call besides the query and its view. */
 export type BuildContext = {
+  /**
+   * Row conditions over the events rows `e`, built by the caller; empty for
+   * most calls. Only a view whose spec sets `takesEventsConditions` reads
+   * them; the driver rejects them for any other.
+   * Each is any boolean expression, AND/OR trees included; the list is ANDed.
+   */
+  extraEventsConditions: readonly Condition[];
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;
@@ -147,11 +155,12 @@ export type AstView<
    */
   serves: readonly ViewDeclarationType[];
   /**
-   * A per-view choice to accept `numberObject` metadata filters in
-   * `validateFilters`: only the observations view sets it, the traces view
-   * deliberately does not.
+   * The source reads one row per events row as `e` and ANDs
+   * `ctx.extraEventsConditions` into its WHERE. Unset: the driver throws
+   * `QueryCompileError` for a call with extra conditions, so a view that
+   * would ignore them never returns unconditioned rows.
    */
-  numericMetadata?: true;
+  takesEventsConditions?: true;
   /**
    * One dashboard filter's condition, on the column
    * {@link resolveFilterColumn} resolved. Filters on the time dimension
@@ -197,13 +206,23 @@ export type AstView<
   /** The time column the time bucket truncates and the values an entity bucket reads. */
   bucketValues: () => BucketValues;
   /**
-   * The inner select of a two-level query, one row per entity: the keys it
-   * selects and groups by, and its alias.
+   * The aggregate a single-level query without metrics selects as `count`;
+   * default `count(*)`. A view whose rows are not one per counted unit sets
+   * it, so the count reads units, not rows. Level `two` does not read it.
    */
-  perEntity: {
-    keys: readonly StringReference<DB, Base>[];
-    alias: string;
-  };
+  metriclessCount?: () => AliasableExpression<unknown>;
+  /**
+   * The inner select of a two-level query, one row per entity: the keys it
+   * selects and groups by, and its alias. A view without it is single-level
+   * only: a plan of level `two` throws `QueryCompileError`.
+   */
+  perEntity?: PerEntity<DB, Base>;
+};
+
+/** The keys and alias of a two-level query's inner select ({@link AstView}). */
+type PerEntity<DB, Base extends keyof DB & string> = {
+  keys: readonly StringReference<DB, Base>[];
+  alias: string;
 };
 
 /** The level of a view whose only rule is `canUseSingleLevelQuery`, when the caller allows one. */
@@ -279,14 +298,33 @@ export function astViewsByDeclaration(
 }
 
 /**
- * The SQL and parameters of `query` on `view`, built with `spec`. The
- * steps, in order:
+ * Throws `QueryCompileError` for non-empty `extraEventsConditions` on a view that
+ * does not take them (`takes`), which would return rows without them.
+ */
+export function assertTakesExtraEventsConditions(
+  takes: boolean,
+  view: ViewDeclarationType,
+  version: ViewVersion,
+  extraEventsConditions: readonly Condition[],
+): void {
+  if (extraEventsConditions.length > 0 && !takes) {
+    throw new QueryCompileError(
+      `View "${view.name}" (${version}) takes no extra row conditions.`,
+    );
+  }
+}
+
+/**
+ * The SQL and parameters of `query` on `view`, built with `spec`. Throws
+ * `QueryCompileError` for `ctx.extraEventsConditions` on a spec without
+ * `takesEventsConditions`. The steps, in order:
  * 1. Map the query's dimensions and metrics, apply the bucket, add the
  *    dimensions a metric requires.
  * 2. Validate the filters and lower each with `lowerFilter`.
  * 3. Collect the relations of the output and of the filters; throw for one
  *    the declaration does not list.
- * 4. `plan`: the level, and what the view decides.
+ * 4. `plan`: the level, and what the view decides. Level `two` throws
+ *    `QueryCompileError` for a view without `perEntity`.
  * 5. Validate ORDER BY.
  * 6. `source`: FROM, JOINs, WHERE.
  * 7. Select at the plan's level, add the outer clauses, compile.
@@ -310,13 +348,17 @@ function buildAstViewQuery<
   view: ViewDeclarationType,
   ctx: BuildContext,
 ): { query: string; parameters: Record<string, unknown> } {
+  assertTakesExtraEventsConditions(
+    spec.takesEventsConditions === true,
+    view,
+    ctx.version,
+    ctx.extraEventsConditions,
+  );
   const requestedDimensions = mapDimensions(query.dimensions, view);
   const metrics = mapMetrics(query.metrics, view);
   const bucket = applyBucketingDimension(query, view, ctx.version);
   const dimensions = withRequiredDimensions(requestedDimensions, metrics, view);
-  validateFilters(query.filters, view, {
-    numericMetadata: spec.numericMetadata,
-  });
+  validateFilters(query.filters, view);
   const filters = query.filters.map((filter) =>
     spec.lowerFilter(
       resolveFilterColumn(view, filter.column),
@@ -340,6 +382,7 @@ function buildAstViewQuery<
   );
   assertKnownRelationTables(view, filterRelations);
   const plan = spec.plan({ ...input, relations, filterRelations });
+  const perEntity = plan.level === "two" ? perEntityOf(spec, view) : undefined;
   const orderBy = validateAndProcessOrderBy(
     query.orderBy,
     dimensions,
@@ -351,6 +394,7 @@ function buildAstViewQuery<
   const window: TimeWindow = {
     from: utcDateTime(from),
     to: utcDateTime(to),
+    instants: { from, to },
     durationMs: to.getTime() - from.getTime(),
   };
   const source = spec.source({
@@ -375,7 +419,7 @@ function buildAstViewQuery<
     bucket,
     bins: ctx.chartConfig?.bins,
   };
-  if (plan.level === "single") {
+  if (perEntity === undefined) {
     return compileWithOuterClauses(
       ctx.projectId,
       outerClauses,
@@ -385,8 +429,24 @@ function buildAstViewQuery<
   return compileWithOuterClauses(
     ctx.projectId,
     outerClauses,
-    twoLevelSelect(spec, selectInput),
+    twoLevelSelect(spec, perEntity, selectInput),
   );
+}
+
+/**
+ * The `perEntity` of `spec`, for a plan of level `two`. Throws
+ * `QueryCompileError` for a view without one: it is single-level only.
+ */
+function perEntityOf<DB, Base extends keyof DB & string, F, P extends ViewPlan>(
+  spec: AstView<DB, Base, F, P>,
+  view: ViewDeclarationType,
+): PerEntity<DB, Base> {
+  if (!spec.perEntity) {
+    throw new QueryCompileError(
+      `View "${view.name}" has no perEntity, so its plan cannot be level two.`,
+    );
+  }
+  return spec.perEntity;
 }
 
 /** What both select shapes read: the view's source and the query's mapped output. */
@@ -437,6 +497,7 @@ function singleLevelSelect<
       metrics,
       (metric) => spec.measure(metric, "single"),
       bins,
+      spec.metriclessCount?.(),
     ),
   ]);
 }
@@ -454,10 +515,11 @@ function twoLevelSelect<
   P extends ViewPlan,
 >(
   spec: AstView<DB, Base, F, P>,
+  perEntity: PerEntity<DB, Base>,
   { source, dimensions, metrics, bucket, bins }: AstSelectInput<DB, Base>,
 ) {
   const db = getClickhouseKysely();
-  const keys = spec.perEntity.keys.map((key) => db.dynamic.ref(key));
+  const keys = perEntity.keys.map((key) => db.dynamic.ref(key));
   const perElementKeys = dimensions
     .filter((d) => d.explodeArray || d.pairExpand)
     .map((d) => aliasRef(dimensionAlias(d)));
@@ -470,7 +532,7 @@ function twoLevelSelect<
     ])
     .groupBy([...keys, ...perElementKeys]);
   return astOuterSelect(
-    inner.as(spec.perEntity.alias),
+    inner.as(perEntity.alias),
     dimensions,
     bucket,
     metrics,

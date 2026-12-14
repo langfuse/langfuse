@@ -19,9 +19,6 @@ vi.mock("../redis/redis", () => ({
     del: async (key: string) => mocks.cache.delete(key),
   },
 }));
-vi.mock("./traceEvalsConfig", () => ({
-  isTraceEvalsProjectEnabled: (projectId: string) => projectId !== "unlisted",
-}));
 
 import {
   getTraceEvalsProcessingSampling,
@@ -51,7 +48,7 @@ describe("getTraceEvalsProcessingSampling", () => {
     });
   });
 
-  it("caches zero until a rule change invalidates it, and skips unlisted projects", async () => {
+  it("caches zero until a rule change invalidates it", async () => {
     mocks.findRules.mockResolvedValue([]);
     expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0);
     expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0);
@@ -60,18 +57,16 @@ describe("getTraceEvalsProcessingSampling", () => {
     mocks.findRules.mockResolvedValue([{ sampling: 1 }]);
     await invalidateTraceEvalsProcessingActive("project-a");
     expect(await getTraceEvalsProcessingSampling("project-a")).toBe(1);
-
-    expect(await getTraceEvalsProcessingSampling("unlisted")).toBe(0);
     expect(mocks.findRules).toHaveBeenCalledTimes(2);
   });
 
-  it("propagates a failed lookup and falls back to the allowlist answer from cache", async () => {
+  it("propagates a failed lookup and admits nothing from cache", async () => {
     mocks.findRules.mockRejectedValue(new Error("postgres down"));
     await expect(getTraceEvalsProcessingSampling("project-a")).rejects.toThrow(
       "postgres down",
     );
 
-    expect(await getTraceEvalsProcessingSampling("project-a")).toBe(1);
+    expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0);
     expect(mocks.findRules).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -33,7 +33,6 @@ const KNOWN_IN_APP_AGENT_PROGRESS_TOOLS = [
     (toolName) => `langfuse_${toolName}`,
   ),
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   "langfuseDocs_search",
   "langfuseDocs_fetch",
   "skill",
@@ -100,7 +99,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listScores: "Browsing scores",
   langfuse_listTopicAssignments: "Browsing topic assignments",
   langfuse_listTopicFacets: "Browsing topic facets",
-  langfuse_listTopicRules: "Browsing topic rules",
+  langfuse_listTopicMaps: "Browsing topic maps",
   langfuse_listTopicSummaries: "Browsing topic summaries",
   langfuse_listTopics: "Browsing topics",
   langfuse_updateAnnotationQueueItem: "Updating annotation queue item",
@@ -197,8 +196,17 @@ describe("getInAppAgentToolProgressLabel", () => {
     ).toBe("Looking up observation filters");
   });
 
+  it("keeps the previous headline while a page link is built", () => {
+    expect(
+      getInAppAgentActivityProgressLabel([
+        "langfuse_createDashboard",
+        IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      ]),
+    ).toBe(getInAppAgentActivityProgressLabel(["langfuse_createDashboard"]));
+  });
+
   it("keeps a readable headline for every known tool", () => {
-    const awkward = /Looking at up\b|Propose Redirect/;
+    const awkward = /Looking at up\b/;
     const labels = KNOWN_IN_APP_AGENT_PROGRESS_TOOLS.flatMap((toolName) => [
       `${toolName} → ${getInAppAgentActivityProgressLabel([toolName])}`,
       `${toolName}×2 → ${getInAppAgentActivityProgressLabel([toolName, toolName])}`,

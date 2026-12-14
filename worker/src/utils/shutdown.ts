@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { ClickHouseClientManager, logger } from "@langfuse/shared/src/server";
 import { disconnectAllRedisInstances } from "@langfuse/shared/src/server";
 
@@ -25,6 +26,7 @@ import {
   batchTraceDeletionCleaner,
   traceDeleteBatchActionRunner,
   inAppAgentIntegrityRunner,
+  haloAutomationScheduler,
   deletedMaskCleaner,
   auditLogRelay,
   queueMetricsRunner,
@@ -41,7 +43,7 @@ import {
 // the worker would otherwise loop across the fleet without ever failing.
 let drainStartedBySignal = false;
 
-export const onShutdown: NodeJS.SignalsListener = async (signal) => {
+export const onShutdown = async (signal: NodeJS.Signals) => {
   logger.info(`Received ${signal}, closing server...`);
   if (!drainPromise) drainStartedBySignal = true;
   await drainAndClose();
@@ -102,6 +104,7 @@ const runDrainAndClose = async () => {
   traceDeleteBatchActionRunner?.stop();
 
   inAppAgentIntegrityRunner?.stop();
+  haloAutomationScheduler?.stop();
 
   // Stop deleted-mask cleaner
   deletedMaskCleaner?.stop();
@@ -144,6 +147,7 @@ const runDrainAndClose = async () => {
   await Promise.all([
     inAppAgentRetentionCleaner?.drain(5_000),
     inAppAgentIntegrityRunner?.drain(5_000),
+    haloAutomationScheduler?.drain(5_000),
   ]);
 
   // Closes the shared client and every per-queue client in one pass. Each

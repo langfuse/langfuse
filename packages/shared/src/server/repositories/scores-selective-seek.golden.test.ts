@@ -44,7 +44,7 @@ vi.mock("./clickhouse", () => ({
 // query-options imports the server barrel, which cannot finish initializing when
 // the graph is entered from this repository file; the events scores path never
 // calls it.
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: mockShouldSkipScoresDedup,
 }));

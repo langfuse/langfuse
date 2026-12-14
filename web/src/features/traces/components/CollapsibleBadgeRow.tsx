@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * CollapsibleBadgeRow - metadata-badge row wrapper shared by the trace and
  * observation detail headers.
@@ -17,10 +16,8 @@ import { useIsMobile } from "@/src/hooks/use-mobile";
 
 export function CollapsibleBadgeRow({
   children,
-  className,
 }: {
   children: React.ReactNode;
-  className?: string;
 }) {
   const isMobile = useIsMobile();
   const [expanded, setExpanded] = useState(false);
@@ -28,9 +25,7 @@ export function CollapsibleBadgeRow({
   // Desktop: unchanged full wrapped badge row.
   if (!isMobile) {
     return (
-      <div
-        className={cn("flex flex-wrap items-center gap-x-4 gap-y-0", className)}
-      >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-0">
         {children}
       </div>
     );

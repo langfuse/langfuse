@@ -4,8 +4,8 @@
  * names, and the filter conditions on the columns the view can filter by.
  * Server-only; names, labels and the other view metadata stay in
  * `dataModel.ts`, which the client imports. Entries read the
- * `billable_events` ledger as `b`. A filter on any other column, `metadata`
- * and `*Name` columns included, throws.
+ * `billable_events` ledger as `b`. A filter on `metadata` throws: the ledger
+ * has no metadata column.
  */
 import type {
   AliasableExpression,
@@ -26,12 +26,15 @@ import {
   startsWith,
   tuple,
   typedValue,
-  utcDateTime,
 } from "../../../server/query-ast/extensions";
-import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
+import {
+  DATETIME_MAX_SECONDS,
+  type ClickHouseDatabase,
+} from "../../../server/query-ast/schema";
+import type { FilterColumn } from "./viewQuerySteps";
 
 /** The relation a billable-units query reads: the ledger as `b`. */
-type BillableUnitsDb = { b: ClickHouseDatabase["billable_events"] };
+export type BillableUnitsDb = { b: ClickHouseDatabase["billable_events"] };
 
 /** Builder of a query that reads the ledger as `b`. */
 export type BillableUnitsBuilder = ExpressionBuilder<BillableUnitsDb, "b">;
@@ -96,57 +99,129 @@ export function billableUnitsMeasure(name: string): Read<unknown> {
 }
 
 /**
- * The value a filter on `column` compares: `b.ingested_at` or the dimension
- * of that name. Throws `InvalidRequestError` for a column outside
- * {@link BILLABLE_UNITS_FILTER_COLUMNS}.
- */
-function billableUnitsFilterValue(column: string): Read<string | Date> {
-  const name = BILLABLE_UNITS_FILTER_COLUMNS.find((c) => c === column);
-  if (name === undefined) {
-    throw new InvalidRequestError(
-      `Invalid filter column ${column} for billable units. Must be one of ${BILLABLE_UNITS_FILTER_COLUMNS.join(", ")}`,
-    );
-  }
-  return name === "ingested_at"
-    ? (eb) => eb.ref("b.ingested_at")
-    : billableUnitsDimension(name);
-}
-
-/**
- * `condition` as one condition over `b`, with the string builder's SQL per
- * operator: `b.event_type = {v}`, `position(b.environment, {v}) > 0`,
- * `b.event_type in ({vs})`, `b.ingested_at >= {t}`, `b.environment is null`.
- * Throws `InvalidRequestError` for a column outside
- * {@link BILLABLE_UNITS_FILTER_COLUMNS}; the query builder rejects a filter
+ * `condition` on `column` as one condition over `b`. Throws
+ * `InvalidRequestError` for `metadata`; the query builder rejects a filter
  * type the column does not take before this runs.
  */
 export function billableUnitsFilterCondition(
   eb: BillableUnitsBuilder,
+  column: FilterColumn,
   condition: PredicateCondition,
 ): Expression<SqlBool> {
-  const column = condition.field.id;
-  const value = billableUnitsFilterValue(column);
+  switch (column.kind) {
+    case "metadata":
+      throw metadataFilterError(condition);
+    case "time":
+      return ingestedAtFilter(eb, condition);
+    case "dimension":
+      return dimensionFilter(
+        eb,
+        billableUnitsDimension(column.name)(eb),
+        condition,
+      );
+  }
+}
+
+/**
+ * A `null` or `datetime` condition on `b.ingested_at`, the latter through
+ * {@link ingestedAtCondition}.
+ */
+function ingestedAtFilter(
+  eb: BillableUnitsBuilder,
+  condition: PredicateCondition,
+): Expression<SqlBool> {
   if (condition.type === "null") {
-    return eb(value(eb), condition.op === "is null" ? "is" : "is not", null);
+    return nullCondition(eb, eb.ref("b.ingested_at"), condition);
   }
   if (condition.type === "datetime") {
-    return eb(value(eb), condition.op, utcDateTime(new Date(condition.value)));
+    return ingestedAtCondition(eb, condition.op, new Date(condition.value));
+  }
+  throw noLoweringError(condition);
+}
+
+/**
+ * A `null`, `stringOptions` or `string` condition on the dimension `value`,
+ * with the string builder's SQL per operator: `value = {v}`,
+ * `position(value, {v}) > 0`, `value in ({vs})`, `value is null`.
+ */
+function dimensionFilter(
+  eb: BillableUnitsBuilder,
+  value: Expression<string>,
+  condition: PredicateCondition,
+): Expression<SqlBool> {
+  if (condition.type === "null") {
+    return nullCondition(eb, value, condition);
   }
   if (condition.type === "stringOptions") {
     const list = eb.parens(
       typedValue<string>(condition.value, "Array(String)"),
     );
-    return eb(
-      billableUnitsDimension(column)(eb),
-      condition.op === "any of" ? "in" : "not in",
-      list,
-    );
+    return eb(value, condition.op === "any of" ? "in" : "not in", list);
   }
   if (condition.type === "string") {
-    return stringCondition(eb, billableUnitsDimension(column)(eb), condition);
+    return stringCondition(eb, value, condition);
   }
-  throw new QueryCompileError(
-    `'${condition.type}' conditions on '${column}' have no billable-units lowering.`,
+  throw noLoweringError(condition);
+}
+
+/** `value is null` or `value is not null`. */
+function nullCondition(
+  eb: BillableUnitsBuilder,
+  value: Expression<unknown>,
+  condition: Extract<PredicateCondition, { type: "null" }>,
+): Expression<SqlBool> {
+  return eb(value, condition.op === "is null" ? "is" : "is not", null);
+}
+
+/**
+ * `b.ingested_at op at` with the rows of the exact millisecond comparison.
+ * The column holds whole seconds, and the compiler binds a `Date` against it
+ * as `DateTime('UTC')` only in whole seconds, so with `s` = `at` in seconds:
+ * - `>= at` and `> at` become `>= first`, the first whole second they keep:
+ *   ⌈s⌉ and ⌊s⌋ + 1;
+ * - `<= at` and `< at` become `<= last`, the last whole second they keep:
+ *   ⌊s⌋ and ⌈s⌉ - 1.
+ * A bound past the type's range (0 to `DATETIME_MAX_SECONDS`) is clamped
+ * on the side that keeps every row (`>= 0`, `<= max`); on the side that
+ * keeps none it becomes `> max` or `< 0`.
+ */
+export function ingestedAtCondition(
+  eb: BillableUnitsBuilder,
+  op: ">=" | ">" | "<=" | "<",
+  at: Date,
+): Expression<SqlBool> {
+  const column = eb.ref("b.ingested_at");
+  const s = at.getTime() / 1000;
+  if (op === ">=" || op === ">") {
+    const first = op === ">=" ? Math.ceil(s) : Math.floor(s) + 1;
+    return first > DATETIME_MAX_SECONDS
+      ? eb(column, ">", secondDate(DATETIME_MAX_SECONDS))
+      : eb(column, ">=", secondDate(Math.max(first, 0)));
+  }
+  const last = op === "<=" ? Math.floor(s) : Math.ceil(s) - 1;
+  return last < 0
+    ? eb(column, "<", secondDate(0))
+    : eb(column, "<=", secondDate(Math.min(last, DATETIME_MAX_SECONDS)));
+}
+
+/** The instant `seconds` after the unix epoch. */
+function secondDate(seconds: number): Date {
+  return new Date(seconds * 1000);
+}
+
+/** The ledger has no metadata column, so a `metadata` filter is rejected. */
+function metadataFilterError(
+  condition: PredicateCondition,
+): InvalidRequestError {
+  return new InvalidRequestError(
+    `Invalid filter column ${condition.field.id} for billable units. Must be one of ${BILLABLE_UNITS_FILTER_COLUMNS.join(", ")}`,
+  );
+}
+
+/** A filter type the column takes but the ledger has no lowering for. */
+function noLoweringError(condition: PredicateCondition): QueryCompileError {
+  return new QueryCompileError(
+    `'${condition.type}' conditions on '${condition.field.id}' have no billable-units lowering.`,
   );
 }
 

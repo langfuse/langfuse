@@ -655,6 +655,7 @@ export function DataTable<TData extends object, TValue>({
                           sortingEnabled && "cursor-pointer",
                           getPinningClasses(header.column),
                           columnDef.headerClassName,
+                          columnDef.sensitive && "ph-no-capture",
                           columnDef.hideBelowMd && "hidden md:table-cell",
                         )}
                         style={{
@@ -1616,6 +1617,7 @@ function TableBodyComponent<TData>({
                       getPinningClasses(column),
                       getCellBackgroundClassName(columnDef.cellBackground),
                       columnDef.cellClassName,
+                      columnDef.sensitive && "ph-no-capture",
                       columnDef.hideBelowMd && "hidden md:table-cell",
                     )}
                     style={{
@@ -1774,6 +1776,7 @@ function TableDataRow<TData>({
           getPinningClasses(cell.column),
           getCellBackgroundClassName(columnDef.cellBackground),
           columnDef.cellClassName,
+          columnDef.sensitive && "ph-no-capture",
           columnDef.hideBelowMd && "hidden md:table-cell",
         )}
         style={{

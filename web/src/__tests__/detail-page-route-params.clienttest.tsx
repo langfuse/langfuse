@@ -2,6 +2,8 @@ import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { Mock } from "vitest";
 import { useRouter } from "next/router";
+import { SessionProvider } from "next-auth/react";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const sessionView = vi.hoisted(() => ({
   isV4: false,
@@ -44,15 +46,13 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: sessionView.isV4, isResolved: true }),
 }));
 
-vi.mock("@/src/features/widgets/components/ConnectedWidgetForm", () => ({
-  ConnectedWidgetForm: ({ projectId }: { projectId: string }) => (
+vi.mock("@/src/features/widgets/components/SavedWidgetEditor", () => ({
+  SavedWidgetEditor: ({ projectId }: { projectId: string }) => (
     <div data-testid="widget-form">{projectId}</div>
   ),
 }));
 
-vi.mock("@/src/features/widgets/utils", () => ({
-  getDefaultView: () => "traces",
-}));
+vi.mock("@/src/features/widgets/utils", () => ({}));
 
 vi.mock("@/src/features/dashboard/components/SelectDashboardDialog", () => ({
   SelectDashboardDialog: () => null,
@@ -132,6 +132,19 @@ function mockRouterQuery(query: Record<string, string | string[] | undefined>) {
     query,
     isReady: Object.keys(query).length > 0,
   });
+}
+
+function renderNewWidgetRoute() {
+  const session = createSession({
+    organizations: [
+      { id: "org-1", role: "MEMBER", projects: [{ id: "p1", role: "ADMIN" }] },
+    ],
+  });
+  return render(
+    <SessionProvider session={session}>
+      <NewWidgetRoute />
+    </SessionProvider>,
+  );
 }
 
 describe("detail page deep-link route params", () => {
@@ -239,19 +252,19 @@ describe("detail page deep-link route params", () => {
 
   test("new widget does not mount the form while router.query is empty", () => {
     mockRouterQuery({});
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.queryByTestId("widget-form")).toBeNull();
   });
 
   test("new widget mounts the form once projectId is a string", () => {
     mockRouterQuery({ projectId: "p1" });
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.getByTestId("widget-form")).toHaveTextContent("p1");
   });
 
   test("new widget does not mount the form when projectId is a duplicate query array", () => {
     mockRouterQuery({ projectId: ["p1", "p1"] });
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.queryByTestId("widget-form")).toBeNull();
   });
 });

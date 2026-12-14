@@ -33,7 +33,7 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createTokenUsageTableColumn } from "@/src/components/design-system/table/columns/createTokenUsageTableColumn";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
 import {
   buildLocalIsoDatePresentation,
@@ -52,7 +52,6 @@ import {
 } from "@/src/components/ObservationLevelTag";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
 import {
   Copy,
@@ -455,12 +454,16 @@ function buildTraceColumns(
       header: "Action",
       size: 70,
       isFixedPosition: true,
-      renderMenu: () => (
-        <DropdownMenuItem className="text-destructive">
-          <Trash size="base" __rawClassName="mr-2" />
-          Delete trace
-        </DropdownMenuItem>
-      ),
+      getMenuItems: () => [
+        {
+          type: "item",
+          id: "delete",
+          title: "Delete trace",
+          icon: Trash,
+          variant: "destructive",
+          onClick: () => {},
+        },
+      ],
     }),
   ];
 }
@@ -1241,28 +1244,19 @@ const promptColumns: LangfuseColumnDef<PromptRow>[] = [
       ) : null;
     },
   },
-  {
+  createLinkTableColumn<PromptRow, number>({
     accessorKey: "numberOfObservations",
     header: "Number of Observations (7d)",
-    id: "numberOfObservations",
     size: 170,
-    cell: ({ row }) => {
-      if (row.original.type === "folder") return null;
-      const n = row.original.numberOfObservations;
-      // Real cell shows a Skeleton h-3 w-1/2 while metrics load; here metrics
-      // are "loaded", so it always renders the TextLink (0 still links).
-      if (n === undefined) {
-        return <div className="bg-skeleton h-3 w-1/2 rounded-md" />;
-      }
-      return (
-        <TextLink
-          path="/observations"
-          value={n.toLocaleString()}
-          title={n.toLocaleString()}
-        />
-      );
+    getCell: (count, { row }) => {
+      if (row.original.type === "folder") return undefined;
+      if (count == null) return { type: "loading" };
+      return {
+        type: "link",
+        props: { path: "/observations", value: count.toLocaleString() },
+      };
     },
-  },
+  }),
   {
     accessorKey: "tags",
     header: "Tags",
@@ -1416,20 +1410,27 @@ const iconCellColumns: LangfuseColumnDef<IconCellRow>[] = [
           );
         case "link":
           return (
-            <TextLink path="#" value={name} icon={ListTree} title={name} />
+            <a
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
+              href="#"
+              title={name}
+            >
+              <ListTree size="base" />
+              <span className="truncate">{name}</span>
+            </a>
           );
         case "folder":
           return (
-            <TextLink
-              path=""
-              value={name}
-              icon={Folder}
-              onClick={() => undefined}
+            <button
+              type="button"
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
               title={name}
-            />
+            >
+              <Folder size="base" />
+              <span className="truncate">{name}</span>
+            </button>
           );
         case "plain":
-        default:
           return (
             <span className="inline-flex max-w-full min-w-0 items-center">
               <IdTableCell value={name} />

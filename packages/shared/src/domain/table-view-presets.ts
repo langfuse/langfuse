@@ -19,6 +19,9 @@ export enum TableViewPresetTableName {
   Monitors = "monitors",
 }
 
+/** Events-table columns that show one metadata key are `metadata.<key>`. */
+export const METADATA_COLUMN_ID_PREFIX = "metadata.";
+
 /**
  * Categories used to group system table view presets into the quick-access
  * chip row rendered beneath the search bar (v4 events table). This enum is the

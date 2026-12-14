@@ -921,7 +921,6 @@ function TableViewPresetsDrawerContentBody({
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem asChild>
                                   <DeleteButton
-                                    itemId={view.id}
                                     projectId={projectId}
                                     scope="TableViewPresets:CUD"
                                     entityToDeleteName="view"

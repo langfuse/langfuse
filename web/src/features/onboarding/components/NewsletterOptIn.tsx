@@ -7,7 +7,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { createForm } from "@/src/components/design-system/factories/createForm";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { LangfuseWordmark } from "@/src/components/design-system/LangfuseWordmark/LangfuseWordmark";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";

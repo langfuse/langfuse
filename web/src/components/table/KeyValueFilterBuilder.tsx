@@ -1,8 +1,12 @@
+import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
+import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
+import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import {
   Popover,
   PopoverAnchor,
@@ -14,11 +18,6 @@ import {
   numericRowText,
   parseNumericEntryValue,
 } from "@/src/features/filters/lib/sidebar-filter-actions";
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/features/filters/lib/numeric-operator-select";
 import { Plus, X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import type {
@@ -119,17 +118,29 @@ const STRING_OPERATOR_OPTIONS = Object.entries(STRING_OPERATOR_LABELS).map(
 type NumericOperator = keyof typeof NUMERIC_OPERATOR_LABELS;
 
 /** @internal */
-export const stringRowOperatorOptions = (
-  filter: StringKeyValueFilterEntry,
-  numericValues: boolean,
-) =>
+export const stringRowOperatorOptions = (numericValues: boolean) =>
   numericValues
     ? textAndNumericOperatorOptions(
         STRING_OPERATOR_OPTIONS,
         NUMERIC_OPERATOR_OPTIONS,
-        filter.valueType === "number" && filter.operator === "=",
+        true,
       )
     : STRING_OPERATOR_OPTIONS;
+
+/**
+ * "Expects a number" for a numeric row whose text is not a finite number
+ * (`abc`, see parseNumericEntryValue); undefined
+ * for a text row or a blank value, which is a plain draft.
+ */
+const numericRowError = (
+  filter: StringKeyValueFilterEntry,
+  text: string,
+): string | undefined =>
+  filter.valueType === "number" &&
+  text.trim() !== "" &&
+  parseNumericEntryValue(text) === null
+    ? "Expects a number"
+    : undefined;
 
 const stringRowOperatorValue = (filter: StringKeyValueFilterEntry): string =>
   operatorSelectValue(filter.valueType === "number", filter.operator);
@@ -184,6 +195,7 @@ function SuggestingInput({
   details,
   placeholder,
   disabled,
+  error,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -192,8 +204,16 @@ function SuggestingInput({
   details?: Record<string, string>;
   placeholder: string;
   disabled?: boolean;
+  /** Why `value` cannot apply. Shown once the user leaves the input or
+   *  presses Enter, hidden again while they edit it. */
+  error?: string;
 }) {
   const listId = useId();
+  const errorId = useId();
+  // True from blur or Enter until the next edit, so a half-typed `-` or `2.`
+  // is not flagged while the user is still typing.
+  const [settled, setSettled] = useState(false);
+  const shownError = settled ? error : undefined;
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -226,6 +246,8 @@ function SuggestingInput({
     setActiveIndex(-1);
   };
 
+  // Escape dismisses the list, arrows cycle the highlight, Enter accepts the
+  // highlighted suggestion or, with none, settles the value (shows `error`).
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape" && open) {
       // Stop here: the sidebar may live in a Sheet that also closes on Escape.
@@ -248,130 +270,149 @@ function SuggestingInput({
       setActiveIndex((current) => ((current + 1 + step + slots) % slots) - 1);
       return;
     }
-    if (event.key === "Enter" && active !== undefined) {
-      event.preventDefault();
-      accept(active);
+    if (event.key === "Enter") {
+      if (active !== undefined) {
+        event.preventDefault();
+        accept(active);
+        return;
+      }
+      setSettled(true);
     }
   };
 
   return (
-    <Popover open={open}>
-      <PopoverAnchor asChild>
-        {/* The field's input does not accept pointer handlers. A picked
+    <>
+      <Popover open={open}>
+        <PopoverAnchor asChild>
+          {/* The field's input does not accept pointer handlers. A picked
             suggestion dismisses the list without blurring, so a later press
             on the same field has to open it again. Focus alone does not:
             the input never lost focus. */}
-        <span
-          className="block w-full"
-          onMouseDown={() => {
-            selectOnRelease.current = !focused || dismissed;
-            setDismissed(false);
-            setReplacing(true);
-            // Ranking changes when this press starts a replace. A highlight
-            // from the previous query would otherwise point at a different row.
-            setActiveIndex(-1);
-          }}
-          onMouseUp={(e) => {
-            // Select a committed suggestion so the next character replaces it
-            // instead of appending. A partial query is left unselected so
-            // typing continues the search. mouseup, not mousedown: the click
-            // would otherwise put the caret back. A press into an already
-            // open list does not select, so the caret stays put.
-            const input = e.currentTarget.querySelector("input");
-            if (
-              selectOnRelease.current &&
-              input &&
-              value.length > 0 &&
-              suggestions.includes(value)
-            ) {
-              input.select();
-            }
-            selectOnRelease.current = false;
-          }}
-        >
-          <Input
-            type="text"
-            placeholder={placeholder}
-            value={value}
-            onChange={(e) => {
-              onChange(e.target.value);
-              setReplacing(false);
+          <span
+            className="block w-full"
+            onMouseDown={() => {
+              selectOnRelease.current = !focused || dismissed;
               setDismissed(false);
-              setActiveIndex(-1);
-            }}
-            onFocus={(e) => {
-              setFocused(true);
               setReplacing(true);
-              if (value.length > 0 && suggestions.includes(value)) {
-                e.currentTarget.select();
-              }
-            }}
-            // Blur resets the whole interaction, not just focus: a stale
-            // `activeIndex` would let the next Enter accept a highlight the
-            // user never made, and a stale `dismissed` would survive into
-            // whichever row React reuses this index-keyed instance for after
-            // a row is deleted.
-            onBlur={() => {
-              setFocused(false);
-              setDismissed(false);
+              // Ranking changes when this press starts a replace. A highlight
+              // from the previous query would otherwise point at a different row.
               setActiveIndex(-1);
-              setReplacing(false);
             }}
-            onKeyDown={handleKeyDown}
-            disabled={disabled}
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={listId}
-            aria-activedescendant={
-              active !== undefined ? `${listId}-${activeIndex}` : undefined
-            }
-          />
-        </span>
-      </PopoverAnchor>
-      <PopoverContent
-        // Suggestions read as an extension of the input, so they match its
-        // width instead of the popover default's 18rem floor.
-        className="ph-no-capture w-(--radix-popover-trigger-width) min-w-0 p-1"
-        align="start"
-        // Focus stays in the input — this is a suggestion list, not a dialog.
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => e.preventDefault()}
-      >
-        <div id={listId} role="listbox">
-          {ranked.map((suggestion, i) => (
-            <button
-              key={suggestion}
-              id={`${listId}-${i}`}
-              type="button"
-              role="option"
-              aria-selected={i === activeIndex}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm",
-                i === activeIndex ? "bg-accent" : "hover:bg-accent",
-              )}
-              title={suggestion}
-              // mousedown, not click: the input must not blur before we apply.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                accept(suggestion);
+            onMouseUp={(e) => {
+              // Select a committed suggestion so the next character replaces it
+              // instead of appending. A partial query is left unselected so
+              // typing continues the search. mouseup, not mousedown: the click
+              // would otherwise put the caret back. A press into an already
+              // open list does not select, so the caret stays put.
+              const input = e.currentTarget.querySelector("input");
+              if (
+                selectOnRelease.current &&
+                input &&
+                value.length > 0 &&
+                suggestions.includes(value)
+              ) {
+                input.select();
+              }
+              selectOnRelease.current = false;
+            }}
+          >
+            <Input
+              type="text"
+              placeholder={placeholder}
+              value={value}
+              onChange={(e) => {
+                onChange(e.target.value);
+                setReplacing(false);
+                setDismissed(false);
+                setActiveIndex(-1);
+                setSettled(false);
               }}
-            >
-              <span className="min-w-0 flex-1 truncate" title={suggestion}>
-                {suggestion}
-              </span>
-              {details?.[suggestion] && (
-                <span className="text-muted-foreground shrink-0 text-xs">
-                  {details[suggestion]}
+              onFocus={(e) => {
+                setFocused(true);
+                setReplacing(true);
+                if (value.length > 0 && suggestions.includes(value)) {
+                  e.currentTarget.select();
+                }
+              }}
+              // Blur resets the whole interaction, not just focus: a stale
+              // `activeIndex` would let the next Enter accept a highlight the
+              // user never made, and a stale `dismissed` would survive into
+              // whichever row React reuses this index-keyed instance for after
+              // a row is deleted.
+              onBlur={() => {
+                setFocused(false);
+                setDismissed(false);
+                setActiveIndex(-1);
+                setReplacing(false);
+                setSettled(true);
+              }}
+              onKeyDown={handleKeyDown}
+              disabled={disabled}
+              error={shownError !== undefined}
+              aria-invalid={shownError !== undefined}
+              aria-describedby={shownError !== undefined ? errorId : undefined}
+              role="combobox"
+              aria-expanded={open}
+              aria-controls={listId}
+              aria-activedescendant={
+                active !== undefined ? `${listId}-${activeIndex}` : undefined
+              }
+            />
+          </span>
+        </PopoverAnchor>
+        <PopoverContent
+          // Suggestions read as an extension of the input, so they match its
+          // width instead of the popover default's 18rem floor.
+          className="ph-no-capture w-(--radix-popover-trigger-width) min-w-0 p-1"
+          align="start"
+          // Focus stays in the input — this is a suggestion list, not a dialog.
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
+          <div id={listId} role="listbox">
+            {ranked.map((suggestion, i) => (
+              <button
+                key={suggestion}
+                id={`${listId}-${i}`}
+                type="button"
+                role="option"
+                aria-selected={i === activeIndex}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm",
+                  i === activeIndex ? "bg-accent" : "hover:bg-accent",
+                )}
+                title={suggestion}
+                // mousedown, not click: the input must not blur before we apply.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  accept(suggestion);
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate" title={suggestion}>
+                  {suggestion}
                 </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+                {details?.[suggestion] && (
+                  <span className="text-muted-foreground shrink-0 text-xs">
+                    {details[suggestion]}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {shownError !== undefined && (
+        <FormError id={errorId} message={shownError} />
+      )}
+    </>
   );
 }
 
+/**
+ * Rows of key/operator/value conditions for one keyed facet (metadata,
+ * scores). Complete rows go to `onChange`; incomplete ones (no key, no value,
+ * a numeric value that is not a number) stay local drafts.
+ */
 export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
   const {
     mode,
@@ -482,6 +523,10 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
       {localFilters.map((filter, index) => {
         const isNumericRow =
           "valueType" in filter && filter.valueType === "number";
+        // The string facet's value input text (the typed text on a numeric row).
+        const valueText = isNumericRow
+          ? numericRowText(filter.value, typedNumbers[index])
+          : (filter.value as string);
         const availableValuesForKey = filter.key
           ? (availableValues[filter.key] ?? [])
           : [];
@@ -672,10 +717,7 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                   value={stringRowOperatorValue(
                     filter as StringKeyValueFilterEntry,
                   )}
-                  options={stringRowOperatorOptions(
-                    filter as StringKeyValueFilterEntry,
-                    numericValues,
-                  )}
+                  options={stringRowOperatorOptions(numericValues)}
                   placeholder="Operator"
                   onValueChange={(value) =>
                     handleFilterChange(index, stringRowOperatorUpdate(value))
@@ -685,14 +727,11 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                 {/* String value input, hidden for value-less presence operators */}
                 {isStringPresenceOperator(filter.operator) ? null : (
                   <SuggestingInput
-                    value={
-                      isNumericRow
-                        ? numericRowText(
-                            filter.value as string,
-                            typedNumbers[index],
-                          )
-                        : (filter.value as string)
-                    }
+                    value={valueText}
+                    error={numericRowError(
+                      filter as StringKeyValueFilterEntry,
+                      valueText,
+                    )}
                     onChange={(value) => {
                       if (isNumericRow) {
                         setTypedNumbers({ ...typedNumbers, [index]: value });

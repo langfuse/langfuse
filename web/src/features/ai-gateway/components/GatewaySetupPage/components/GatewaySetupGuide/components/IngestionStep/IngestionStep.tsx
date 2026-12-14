@@ -45,6 +45,7 @@ export function IngestionStep({
       title="Choose how gateway traffic is recorded"
       status={status}
       isCollapsible={false}
+      size="md"
       description={description}
       descriptionNoCapture={recorded}
     >

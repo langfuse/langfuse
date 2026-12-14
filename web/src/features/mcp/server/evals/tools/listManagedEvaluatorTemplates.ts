@@ -5,6 +5,7 @@ import {
 } from "@langfuse/shared";
 
 import { managedEvaluatorTemplateService } from "@/src/features/evals/v2/fns/templateGallery/managedEvaluatorTemplateService";
+import type { ManagedTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 
@@ -19,6 +20,43 @@ const ListManagedEvaluatorTemplatesInput = z.object({
     ])
     .optional(),
 });
+
+function mapManagedEvaluatorForMcp(evaluator: ManagedTemplate["evaluator"]) {
+  switch (evaluator.type) {
+    case EvalTemplateType.CODE:
+      return {
+        type: evaluator.type,
+        language: evaluator.language,
+        source: evaluator.sourceByLanguage[evaluator.language],
+      };
+    case EvalTemplateType.LLM_AS_JUDGE:
+      return {
+        type: evaluator.type,
+        promptMessages: evaluator.promptMessages,
+        variables: evaluator.variables,
+        outputDefinition: evaluator.outputDefinition,
+      };
+    case EvalTemplateType.DECISION_MODEL:
+      return {
+        type: evaluator.type,
+        questions: evaluator.questions,
+        state: evaluator.state,
+      };
+  }
+}
+
+function mapManagedTemplateForMcp(template: ManagedTemplate) {
+  return {
+    key: template.key,
+    name: template.name,
+    categories: template.categories,
+    icon: template.icon,
+    description: template.description,
+    maintainer: template.maintainer,
+    previewScores: template.previewScores,
+    evaluator: mapManagedEvaluatorForMcp(template.evaluator),
+  };
+}
 
 export const [
   listManagedEvaluatorTemplatesTool,
@@ -42,7 +80,14 @@ export const [
         "mcp.evaluator_template_category": input.category,
         "mcp.evaluator_template_type": input.type,
       },
-      fn: async () => managedEvaluatorTemplateService.list(input),
+      fn: async () => {
+        const catalog = managedEvaluatorTemplateService.list(input);
+        return {
+          schemaVersion: catalog.schemaVersion,
+          categories: catalog.categories,
+          templates: catalog.templates.map(mapManagedTemplateForMcp),
+        };
+      },
     }),
   annotations: { readOnlyHint: true },
 });

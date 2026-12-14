@@ -70,7 +70,7 @@ const getObservationRecordsForTrace = async (params: {
     projectId,
     timestamp,
     selectIOAndMetadata: !omitLargeFields,
-    selectToolData: !omitLargeFields,
+    toolData: omitLargeFields ? "none" : "full",
   });
 };
 

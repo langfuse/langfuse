@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import type * as Encryption from "@langfuse/shared/encryption";
+import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,9 @@ const mockEnv = vi.hoisted(() => ({
   LANGFUSE_AI_GATEWAY_JWT_KEY_ID: "key-id" as string | undefined,
   LANGFUSE_AI_GATEWAY_JWT_ISSUER: "test-issuer",
   LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "test-audience",
+  LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: "false" as
+    | "true"
+    | "false",
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined as string | undefined,
 }));
 
@@ -41,6 +45,18 @@ const assumeGatewayBedrockRole = vi.hoisted(() =>
     sessionToken: "bedrock-role-session",
   })),
 );
+
+const getAzureEntraAccessToken = vi.hoisted(() =>
+  vi.fn(async () => "entra-access-token"),
+);
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedServer>();
+  return {
+    ...actual,
+    getAzureEntraAccessToken,
+  };
+});
 
 vi.mock(
   "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
@@ -69,6 +85,16 @@ vi.mock("@langfuse/shared/encryption", () => ({
         roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
       });
     }
+    if (value === "encrypted-azure-sp") {
+      return JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "11111111-1111-1111-1111-111111111111",
+        clientSecret: "sp-secret",
+      });
+    }
+    if (value === "encrypted-azure-mi") {
+      return "__AZURE_DEFAULT_CREDENTIALS__";
+    }
     return "sk-test";
   }),
 }));
@@ -78,13 +104,28 @@ const serviceWith = (
   keyOrgId = "org-1",
   guardrails: unknown[] = [],
   guardrailConnections: unknown[] = [],
+  groupMemberships: unknown[] = [],
 ) => {
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayModelAccessPolicy: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "default",
+            allowedModels: ["*"],
+            onlyPricedModels: false,
+            allowFastMode: true,
+            maxReasoningLevel: null,
+            assignments: [{ scope: "ORGANIZATION" }],
+          },
+        ]),
+    },
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
+    groupMembership: { findMany: () => Promise.resolve(groupMemberships) },
     roleAssignment: {
       findMany: () =>
         Promise.resolve([
@@ -125,6 +166,7 @@ const row = (overrides: {
   userId?: string | null;
   note?: string | null;
   user?: { name: string | null; email: string | null } | null;
+  cloudConfig?: unknown;
 }) => ({
   id: "key-1",
   orgId: "org-1",
@@ -142,6 +184,7 @@ const row = (overrides: {
     overrides.metadata === undefined ? null : { metadata: overrides.metadata },
   gatewaySpendLimits: [],
   organization: {
+    cloudConfig: overrides.cloudConfig ?? null,
     gatewaySpendLimits: [],
     gatewayConfig: {
       defaultIngestionProjectId: overrides.withoutProject ? null : "project-1",
@@ -201,6 +244,7 @@ describe("GatewayResolveService", () => {
         key_name: "CI key",
         user_name: "Alice",
         user_email: "alice@example.com",
+        user_groups: [],
         key_metadata: { team: "platform", project_id: "spoofed-project" },
         provider_connection_id: "connection-1",
       },
@@ -213,6 +257,10 @@ describe("GatewayResolveService", () => {
       spend_limits: [],
       guardrails: [],
       response_guardrails: [],
+      request_limits: {
+        allow_fast_mode: true,
+        max_reasoning_level: null,
+      },
       pricing: null,
     });
   });
@@ -239,10 +287,65 @@ describe("GatewayResolveService", () => {
           user_id: userId,
           user_name: null,
           user_email: null,
+          user_groups: [],
         },
       });
     },
   );
+
+  it("includes the key owner's organization groups on attribution only when entitled", async () => {
+    const memberships = [
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-eng",
+          displayName: "Engineering",
+          gatewaySpendLimits: [],
+        },
+      },
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-ml",
+          displayName: "ML Platform",
+          gatewaySpendLimits: [],
+        },
+      },
+    ];
+
+    const entitledService = serviceWith(
+      () => Promise.resolve(row({ cloudConfig: { plan: "Enterprise" } })),
+      "org-1",
+      [],
+      [],
+      memberships,
+    );
+    const entitled = await entitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(entitled).attribution.user_groups,
+    ).toEqual([
+      { id: "grp-eng", name: "Engineering" },
+      { id: "grp-ml", name: "ML Platform" },
+    ]);
+
+    const unentitledService = serviceWith(
+      () => Promise.resolve(row({ cloudConfig: { plan: "Hobby" } })),
+      "org-1",
+      [],
+      [],
+      memberships,
+    );
+    const unentitled = await unentitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(unentitled).attribution.user_groups,
+    ).toEqual([]);
+  });
 
   it("drops key metadata that is not a flat object of scalars", async () => {
     const service = serviceWith(() =>
@@ -810,6 +913,20 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "default",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
       roleAssignment: {
         findMany: () =>
           Promise.resolve([
@@ -897,6 +1014,129 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("resolves Azure Entra ID connections to Bearer auth on OpenAI and Anthropic formats and returns 503 on exchange or gate failures", async () => {
+    getAzureEntraAccessToken.mockResolvedValue("entra-access-token");
+
+    const makeAzureService = (encryptedCredential: string) => {
+      const azureRow = {
+        ...row({}),
+        organization: {
+          ...row({}).organization,
+          gatewayAiConnections: [
+            {
+              id: "conn-azure-entra",
+              name: "Azure Foundry",
+              provider: "AZURE",
+              encryptedCredential,
+              externalId: null,
+              allowedModels: null,
+              config: null,
+              baseURL:
+                "https://contoso.services.ai.azure.com/api/projects/prod",
+              extraHeaders: null,
+            },
+          ],
+        },
+      };
+      const prisma = {
+        apiKey: { findFirst: () => Promise.resolve(azureRow) },
+        gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayModelAccessPolicy: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                id: "default",
+                allowedModels: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+                assignments: [{ scope: "ORGANIZATION" }],
+              },
+            ]),
+        },
+        groupMembership: { findMany: () => Promise.resolve([]) },
+        roleAssignment: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                systemRole: "AI_GATEWAY_INFERENCE",
+                orgId: "org-1",
+                projectId: null,
+              },
+            ]),
+        },
+      } as unknown as PrismaClient;
+      const authenticator = new GatewayApiKeyAuthenticator(prisma);
+      const service = new GatewayResolveService();
+      return async (apiFormat: GatewayApiFormat) => {
+        const context = await authenticator.authenticateRequest({
+          fastHashedSecretKey: "hashed-secret-key",
+          apiFormat,
+          model: "Azure Foundry:claude-sonnet",
+        });
+        return service.resolve({
+          context,
+          apiFormat,
+          pricing: service.findPricing(context),
+        });
+      };
+    };
+
+    const resolveSp = makeAzureService("encrypted-azure-sp");
+    const anthropicResolved = await resolveSp("anthropic.messages");
+    expect(GatewayResolveResponseSchema.parse(anthropicResolved)).toMatchObject(
+      {
+        connection: {
+          provider: "azure",
+          base_url: "https://contoso.services.ai.azure.com/anthropic/v1",
+          auth: { type: "Bearer", token: "entra-access-token" },
+        },
+      },
+    );
+
+    const openaiResolved = await resolveSp("openai.responses");
+    expect(GatewayResolveResponseSchema.parse(openaiResolved)).toMatchObject({
+      connection: {
+        provider: "azure",
+        base_url: "https://contoso.services.ai.azure.com/openai/v1",
+        auth: { type: "Bearer", token: "entra-access-token" },
+      },
+    });
+
+    // Entra exchange outage fails with 503 rather than blaming the caller's key.
+    getAzureEntraAccessToken.mockRejectedValueOnce(new Error("AADSTS7000215"));
+    await expect(resolveSp("anthropic.messages")).rejects.toMatchObject({
+      status: 503,
+    });
+
+    // Managed identity is blocked at runtime unless explicitly enabled on self-hosted.
+    const resolveMi = makeAzureService("encrypted-azure-mi");
+    await expect(resolveMi("openai.responses")).rejects.toMatchObject({
+      status: 503,
+    });
+
+    mockEnv.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED = "true";
+    try {
+      const miResolved = await resolveMi("anthropic.messages");
+      expect(GatewayResolveResponseSchema.parse(miResolved)).toMatchObject({
+        connection: {
+          provider: "azure",
+          base_url: "https://contoso.services.ai.azure.com/anthropic/v1",
+          auth: { type: "Bearer", token: "entra-access-token" },
+        },
+      });
+
+      // Cloud always blocks managed identity even if the opt-in env var is set.
+      mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+      await expect(resolveMi("openai.responses")).rejects.toMatchObject({
+        status: 503,
+      });
+    } finally {
+      mockEnv.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED = "false";
+      mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+    }
   });
 
   it("resolves decision-model guardrails from gateway connections and fails closed when unavailable", async () => {
@@ -1054,5 +1294,335 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("merges matching policy request_limits onto the resolve response", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-1",
+            orgId: "org-1",
+            userId: "user-1",
+            scope: "ORGANIZATION",
+            note: "dev-key",
+            createdAt: new Date(0),
+            expiresAt: null,
+            user: {
+              name: "Alice",
+              email: "alice@example.com",
+              createdAt: new Date(0),
+              gatewaySpendLimits: [],
+            },
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-1",
+                  name: "openai-prod",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+            {
+              id: "pol-group-base",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: false,
+              maxReasoningLevel: "LOW",
+              assignments: [{ scope: "GROUP" }],
+            },
+            {
+              id: "pol-group-extra",
+              allowedModels: ["openai-prod:*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: "MEDIUM",
+              assignments: [{ scope: "GROUP" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const service = new GatewayResolveService();
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "openai-prod:gpt-5",
+    });
+    const resolved = await service.resolve({
+      context,
+      apiFormat: "openai.responses",
+      pricing: Promise.resolve(null),
+    });
+
+    expect(GatewayResolveResponseSchema.parse(resolved).request_limits).toEqual(
+      {
+        allow_fast_mode: true,
+        max_reasoning_level: "medium",
+      },
+    );
+  });
+
+  it("falls back to an existing connection named route when no virtual model matches", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-route-legacy",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "legacy-route-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-route",
+                  name: "route",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "route:gpt-4o",
+    });
+
+    expect(context.virtualModelRoute).toBeNull();
+    expect(context.connection?.id).toBe("conn-route");
+    expect(context.providerModel).toBe("gpt-4o");
+  });
+
+  it("routes virtual models targeting Vercel embedding models on openai.embeddings", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-vercel-embed",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "vercel-embed-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-vercel",
+                  name: "vercel",
+                  provider: "VERCEL",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayVirtualModel: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "vm-embed",
+              slug: "embed",
+              steps: [
+                {
+                  strategy: "weighted",
+                  targets: [
+                    {
+                      connectionId: "conn-vercel",
+                      model: "openai/text-embedding-3-small",
+                      weight: 100,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.embeddings",
+      model: "route:embed",
+    });
+
+    expect(context.connection?.id).toBe("conn-vercel");
+    expect(context.providerModel).toBe("openai/text-embedding-3-small");
+    expect(context.virtualModelRoute?.steps).toHaveLength(1);
+    expect(context.virtualModelRoute?.steps[0]?.targets[0]?.providerModel).toBe(
+      "openai/text-embedding-3-small",
+    );
+
+    const service = new GatewayResolveService();
+    const v1 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 1,
+      }),
+    );
+    expect(v1.version).toBe(1);
+    expect("connection" in v1).toBe(true);
+    expect("steps" in v1).toBe(false);
+
+    const v2 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2.version).toBe(2);
+    expect("connection" in v2).toBe(false);
+    expect("pricing" in v2).toBe(false);
+    if (v2.version === 2) {
+      expect(v2.virtual_model).toEqual({ id: "vm-embed", slug: "embed" });
+      expect(v2.steps).toHaveLength(1);
+      expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
+        "openai/text-embedding-3-small",
+      );
+    }
   });
 });

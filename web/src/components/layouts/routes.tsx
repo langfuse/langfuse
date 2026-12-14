@@ -25,6 +25,7 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
   ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
@@ -32,6 +33,7 @@ import { type ReactNode } from "react";
 import { type Session } from "next-auth";
 import { type OrganizationScope } from "@langfuse/shared/rbac";
 import { SupportButton } from "@/src/components/nav/SupportButton";
+import { planDialogSearch } from "@/src/ee/features/billing/utils/planDialogLink";
 import { V4SidebarToggle } from "@/src/features/events/components/V4SidebarToggle";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { BookACallButton } from "@/src/components/nav/BookACallButton";
@@ -64,12 +66,12 @@ export enum RouteGroup {
   Infrastructure = "Infrastructure",
 }
 
-export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
-  [RouteGroup.AiGateway]: <FeatureReleaseStatus status="beta" />,
-};
-
 export type Route = {
-  id?: "v4-migration" | "ai-gateway" | "gateway-ingestion-project";
+  id?:
+    | "v4-migration"
+    | "ai-gateway"
+    | "gateway-ingestion-project"
+    | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
   featureFlag?: Flag;
@@ -80,6 +82,8 @@ export type Route = {
   organizationRbacScope?: OrganizationScope;
   icon?: IconComponent; // ignored for nested routes
   href: string;
+  /** Query string added to the link, e.g. "?tab=x"; not part of matching the active route. */
+  search?: string;
   isActive?: (pathname: string, asPath: string) => boolean;
   legacyPathname?: string; // link used when the V4 preview is disabled
   items?: Array<Route>; // folder
@@ -138,6 +142,11 @@ export const ROUTES: Route[] = [
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
+      },
+      {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
       },
       {
         title: "Budgets",
@@ -363,6 +372,7 @@ export const ROUTES: Route[] = [
     title: "Upgrade plan",
     icon: Sparkle,
     href: "/project/[projectId]/settings/billing",
+    search: planDialogSearch("sidebar"),
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
@@ -374,6 +384,7 @@ export const ROUTES: Route[] = [
     title: "Upgrade plan",
     icon: Sparkle,
     href: "/organization/[organizationId]/settings/billing",
+    search: planDialogSearch("sidebar"),
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
@@ -396,6 +407,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Book a call",
+    id: "book-a-call",
     section: RouteSection.Secondary,
     href: "",
     menuNode: ({ isCollapsed }) => (

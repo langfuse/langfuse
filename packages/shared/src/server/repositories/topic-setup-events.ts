@@ -4,6 +4,7 @@ import {
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 import type { TopicEmbeddingConfig, TopicFacetRef } from "../../topics";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "./constants";
 
@@ -24,7 +25,7 @@ const summarizedTraceIdsSql = (days: TopicSetupDays) => `
   SELECT trace_id
   FROM topic_facet_summaries
   WHERE project_id = {projectId: String}
-    AND unit_start_time >= {now: DateTime64(3)} - INTERVAL ${days} DAY
+    AND unit_start_time >= {now: DateTime64(3, 'UTC')} - INTERVAL ${days} DAY
     AND trace_id != ''
     AND (facet_id, facet_version) IN arrayZip({facetIds: Array(String)}, {facetVersions: Array(UInt32)})
     AND (processing_state != 'complete' OR (embedding_model = {embeddingModel: String} AND embedding.size0 = {embeddingDimensions: UInt32}))

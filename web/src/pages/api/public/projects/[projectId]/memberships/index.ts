@@ -8,7 +8,7 @@ import {
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { hasEntitlementBasedOnPlan, BaseError } from "@langfuse/shared";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { prisma } from "@langfuse/shared/src/db";
@@ -38,10 +38,9 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: req.method === "GET" ? "projectMembers:read" : "projectMembers:CUD",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeOrgError(res, authCheck.error);

@@ -1921,6 +1921,14 @@ describe("trace micro-batch scheduling with Redis", () => {
       "langfuse.trace_dispatch.topics_gate_failures",
       1,
     );
+    vi.spyOn(shared, "getTraceEvalsProcessingSampling").mockRejectedValueOnce(
+      new Error("postgres down"),
+    );
+    expect(await resolveTraceDispatchSamplingRate("other-project")).toBe(0);
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.trace_dispatch.trace_evals_gate_failures",
+      1,
+    );
     // Nothing is admitted without events dispatch.
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "false";
     expect(await resolveTraceDispatchSamplingRate("project")).toBe(0);

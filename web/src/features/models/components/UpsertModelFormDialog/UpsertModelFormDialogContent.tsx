@@ -87,7 +87,7 @@ export function UpsertModelFormDialogContent({
         }
         router.push(modelDetailHref(owner, modelId));
       }}
-      onCancel={closeDialog}
+      onDiscard={closeDialog}
       closeGuardRef={closeGuardRef}
     />
   );

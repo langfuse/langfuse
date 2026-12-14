@@ -102,7 +102,7 @@ export const TraceViews = meta.story({
     label: "Trace views",
     tabs: [
       { value: "trace", label: "Trace" },
-      { value: "messages", label: "Messages", internal: true },
+      { value: "messages", label: "Messages", releaseStatus: "internal" },
     ],
   },
 });

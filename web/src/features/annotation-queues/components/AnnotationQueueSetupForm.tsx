@@ -7,7 +7,7 @@ import { CreateQueueWithAssignmentsData } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Textarea } from "@/src/components/ui/textarea";
 
 const setupSchema = CreateQueueWithAssignmentsData.extend({

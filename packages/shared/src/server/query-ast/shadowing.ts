@@ -25,7 +25,7 @@ import {
   walkNodes,
 } from "./nodes";
 import { selectRelations } from "./relations";
-import { COLUMN_DATA_TYPES } from "./schema";
+import { REGISTRY_COLUMN_NAMES } from "./schema";
 
 /**
  * Rejects every name that ClickHouse could resolve before a relation name,
@@ -54,6 +54,11 @@ export class NameShadowingPlugin implements KyselyPlugin {
   }
 }
 
+/**
+ * Throws `UnscopedRelationError` for a FROM/JOIN alias named like a registry
+ * column (`traces as metadata`), and for a relation or CTE name that is also
+ * an expression name (select or ARRAY JOIN alias, lambda parameter).
+ */
 function assertNoShadowing(root: OperationNode): void {
   const relationNames = new Set<string>();
   // FROM/JOIN alias nodes, by identity: every other alias names an expression.
@@ -68,7 +73,7 @@ function assertNoShadowing(root: OperationNode): void {
       if (aliasNode) relationAliases.add(aliasNode);
       const name = relation.alias ?? relation.table?.table.identifier.name;
       if (name === undefined) continue;
-      if (relation.alias && relation.alias in COLUMN_DATA_TYPES) {
+      if (relation.alias && REGISTRY_COLUMN_NAMES.has(relation.alias)) {
         throw new UnscopedRelationError(
           `FROM/JOIN alias "${relation.alias}" is also a column name: ClickHouse reads "${relation.alias}.<field>" as a subcolumn of that column. Choose another alias.`,
         );

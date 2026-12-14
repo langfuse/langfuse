@@ -25,8 +25,6 @@ interface SlackConnectionCardProps {
   disabled?: boolean;
   /** Optional callback when connection status changes */
   onConnectionChange?: (connected: boolean) => void;
-  /** Whether to show the connect button in the card */
-  showConnectButton?: boolean;
 }
 
 /**
@@ -43,13 +41,11 @@ interface SlackConnectionCardProps {
  * @param projectId - The project ID for the Slack integration
  * @param disabled - Whether the component should be disabled
  * @param onConnectionChange - Optional callback when connection status changes
- * @param showConnectButton - Whether to show the connect button in the card (default: true)
  */
 export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
   projectId,
   disabled = false,
   onConnectionChange,
-  showConnectButton = true,
 }) => {
   // Connecting and disconnecting a workspace is project integration config,
   // separate from managing the automations that use it.
@@ -147,16 +143,14 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
               </p>
             )}
 
-            {showConnectButton && (
-              <SlackConnectButton
-                projectId={projectId}
-                disabled={disabled || !canManageIntegration}
-                onSuccess={() => handleConnectionChange(true)}
-                onError={(error: Error) => {
-                  console.error("Slack connection error:", error);
-                }}
-              />
-            )}
+            <SlackConnectButton
+              projectId={projectId}
+              disabled={disabled || !canManageIntegration}
+              onSuccess={() => handleConnectionChange(true)}
+              onError={(error: Error) => {
+                console.error("Slack connection error:", error);
+              }}
+            />
           </div>
         </CardContent>
       </Card>

@@ -1,0 +1,9 @@
+# Explicit AI review gate policy (read from the base branch).
+# Enforces Cursor Bugbot as the sole required AI gate reviewer and requires a
+# human reviewer whenever Bugbot flags a PR as High or Critical risk.
+reviewers:
+  - bugbot
+
+approver:
+  risk: block
+  forks: cosign

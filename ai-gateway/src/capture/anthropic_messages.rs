@@ -1,6 +1,9 @@
 use super::{
     InputOmission, MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest,
-    bounded_string, error_detail, facts::ProviderFacts, response::ResponseBody,
+    bounded_string, error_detail,
+    estimate::{self, TokenEstimate},
+    facts::ProviderFacts,
+    response::ResponseBody,
 };
 use crate::resolution::IngestionMode;
 use axum::http::HeaderMap;
@@ -39,6 +42,8 @@ pub(super) struct AnthropicMessagesCapture {
     terminal: bool,
     request_complete: bool,
     response_valid: bool,
+    /// Generated text of a stream whose final usage has not arrived.
+    unreported_output: Option<TokenEstimate>,
 }
 
 /// A capture gap: the recorded output no longer matches what was relayed.
@@ -219,6 +224,7 @@ impl AnthropicMessagesCapture {
             terminal: false,
             request_complete: false,
             response_valid: true,
+            unreported_output: None,
         };
         match request {
             Ok(request) => {
@@ -235,9 +241,25 @@ impl AnthropicMessagesCapture {
 
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = ResponseBody::from_headers(headers);
+        self.unreported_output =
+            matches!(self.body, ResponseBody::Sse(_)).then(TokenEstimate::default);
         if matches!(self.body, ResponseBody::Unavailable) {
             self.response_valid = false;
         }
+    }
+
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        let Some(output) = self.unreported_output.as_ref() else {
+            return false;
+        };
+        // `message_start` reports the input and a placeholder output count.
+        estimate::complete_usage(
+            self.usage.get_or_insert_with(Map::new),
+            ("input_tokens", input),
+            ("output_tokens", output),
+            None,
+        );
+        true
     }
 
     pub(super) fn push_bytes(&mut self, bytes: &[u8], parse_limit: usize) -> bool {
@@ -373,14 +395,18 @@ impl AnthropicMessagesCapture {
                 }) {
                     self.response_valid = false;
                 }
-                return delta.is_some_and(|delta| {
-                    ["text", "thinking", "partial_json"].iter().any(|key| {
-                        delta
-                            .get(*key)
-                            .and_then(Value::as_str)
-                            .is_some_and(|content| !content.is_empty())
-                    })
-                });
+                let generated = ["text", "thinking", "partial_json"]
+                    .into_iter()
+                    .filter_map(|key| delta?.get(key)?.as_str())
+                    .filter(|content| !content.is_empty());
+                let mut started = false;
+                for content in generated {
+                    if let Some(output) = self.unreported_output.as_mut() {
+                        output.add(content);
+                    }
+                    started = true;
+                }
+                return started;
             }
             Some("message_delta") => {
                 if let Some(delta) = event.get("delta").and_then(Value::as_object) {
@@ -388,6 +414,7 @@ impl AnthropicMessagesCapture {
                 }
                 if let Some(usage) = event.get("usage").and_then(Value::as_object) {
                     self.merge_usage(usage);
+                    self.unreported_output = None;
                 }
                 // Gateways such as Vercel report billing here, once it is known.
                 self.capture_provider_metadata(&event);
@@ -553,6 +580,18 @@ const BLOCK_DELTA: Node = Object::new(&[])
         None,
     )
     .node();
+
+/// Where Anthropic Messages requests carry reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["output_config"], &["effort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[&["thinking"]],
+        crate::policy_limits::Check::AnthropicThinking,
+    ),
+];
 
 #[cfg(test)]
 mod tests;

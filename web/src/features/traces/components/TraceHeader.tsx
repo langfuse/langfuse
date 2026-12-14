@@ -28,7 +28,7 @@ import {
   useSingleTraceData,
 } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
-import { aggregateTraceMetrics } from "@/src/features/traces/fns/traceAggregation";
+import { aggregateTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { useTraceTopicFacets } from "@/src/features/topics/trace/useTraceTopicFacets";
 import { PlusIcon, SquarePen, MessageSquare } from "@langfuse/icons";
 import { AnnotationQueueObjectType } from "@langfuse/shared";

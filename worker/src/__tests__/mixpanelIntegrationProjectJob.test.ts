@@ -127,7 +127,11 @@ vi.mock("@langfuse/shared/src/db", () => ({
   },
 }));
 
-vi.mock("@langfuse/shared/src/server", () => ({
+// The real classifier, so the auto-disable tests exercise the shipped allowlist.
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  classifyCustomerFault: (
+    await importOriginal<typeof import("@langfuse/shared/src/server")>()
+  ).classifyCustomerFault,
   QueueName: { MixpanelIntegrationProcessingQueue: "mixpanel" },
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   recordIncrement: vi.fn(),

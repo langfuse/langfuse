@@ -64,7 +64,7 @@ describe("experiment item search contract", () => {
     );
     expect(query.skippedFilters).toEqual([]);
     expect(query.text).toBe(
-      "itemMetadata.language:en eventMetadata.model:test",
+      "itemMetadata.language:=en eventMetadata.model:=test",
     );
     expect(
       planCommit(query.text, undefined, EXPERIMENT_ITEMS_FIELD_REGISTRY),

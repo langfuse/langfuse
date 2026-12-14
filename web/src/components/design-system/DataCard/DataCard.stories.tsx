@@ -512,14 +512,14 @@ export const ConsistentHeaderHeight = meta.story({
         select.top + select.height / 2 - heading.top - heading.height / 2,
       ),
     ).toBeLessThan(1);
-    const menuButton = canvas.getByRole("button", { name: "Widget actions" });
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
     menuButton.focus();
     await expect(menuButton).toBeVisible();
     const menu = menuButton.getBoundingClientRect();
-    await expect(menu.left).toBeLessThan(select.right);
-    await expect(menu.right).toBeGreaterThan(select.left);
-    await expect(menu.top).toBeLessThan(select.bottom);
-    await expect(menu.bottom).toBeGreaterThan(select.top);
+    await expect(menu.left).toBeGreaterThanOrEqual(select.right);
+    await expect(
+      Math.abs(menu.top + menu.height / 2 - heading.top - heading.height / 2),
+    ).toBeLessThan(1);
     await userEvent.click(menuButton);
     await waitFor(async () => {
       await expect(

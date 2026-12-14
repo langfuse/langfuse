@@ -269,8 +269,8 @@ export interface PreparedOtelBatch {
 /** Validate an unmasked document and optionally compact recognized media before native normalization. */
 export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): Promise<EarlyOtelBatch>
 
-/** Identify the rule that explains the entire stored input difference. */
-export declare function shadowInputMismatchRule(ts: string, rust: string): Promise<string | null>
+/** Identify the rule that explains the entire difference between two stored inputs or outputs. */
+export declare function shadowMismatchRule(ts: string, rust: string): Promise<string | null>
 
 /**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the

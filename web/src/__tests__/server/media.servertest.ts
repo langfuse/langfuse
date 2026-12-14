@@ -863,6 +863,52 @@ describe("Media Upload API", () => {
         }),
       ).resolves.toEqual([]);
     });
+
+    it("signs each trace media URL for the bucket recorded on its media row", async () => {
+      const traceId = `trace-${crypto.randomUUID()}`;
+      const buckets = [
+        `media-old-${crypto.randomUUID()}`,
+        `media-new-${crypto.randomUUID()}`,
+      ];
+
+      for (const [index, bucketName] of buckets.entries()) {
+        const mediaId = crypto.randomUUID();
+        await prisma.media.create({
+          data: {
+            id: mediaId,
+            projectId,
+            sha256Hash: crypto.randomUUID(),
+            bucketName,
+            bucketPath: `media/${mediaId}.png`,
+            contentType: MediaContentType.PNG,
+            contentLength: 1234,
+            uploadHttpStatus: 200,
+          },
+        });
+        await prisma.traceMedia.create({
+          data: {
+            id: crypto.randomUUID(),
+            projectId,
+            traceId,
+            mediaId,
+            field: index === 0 ? "input" : "output",
+          },
+        });
+      }
+
+      const media = await caller.media.getByTraceOrObservationId({
+        projectId,
+        traceId,
+      });
+
+      expect(media.map((m) => m.field).sort()).toEqual(["input", "output"]);
+      for (const m of media) {
+        const [expectedBucket, otherBucket] =
+          m.field === "input" ? buckets : [buckets[1], buckets[0]];
+        expect(m.url).toContain(expectedBucket);
+        expect(m.url).not.toContain(otherBucket);
+      }
+    });
   });
 
   describe("Request Validation", () => {

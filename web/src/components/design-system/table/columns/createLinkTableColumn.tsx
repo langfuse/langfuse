@@ -4,7 +4,7 @@ import { type CellContext, type RowData } from "@tanstack/react-table";
 import {
   TextLink,
   type TextLinkIconProps,
-} from "@/src/components/design-system/TextLink/TextLink";
+} from "@/src/components/design-system/table/internal/TextLink/TextLink";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import {
   createTableColumn,
@@ -25,7 +25,7 @@ export function createLinkTableColumn<TData extends RowData, TValue = string>({
     value: TValue | null | undefined,
     context: CellContext<TData, TValue | null | undefined>,
   ) =>
-    | { type: "loading" }
+    | { type: "loading"; skeleton?: "half-width" }
     | { type: "empty" }
     | { type: "text"; value: string }
     | { type: "link"; props: LinkTableColumnProps }
@@ -37,7 +37,13 @@ export function createLinkTableColumn<TData extends RowData, TValue = string>({
     renderCell: (value, context) => {
       const cell = getCell(value, context);
       if (!cell) return null;
-      if (cell.type === "loading") return <SkeletonText length={14} />;
+      if (cell.type === "loading") {
+        return cell.skeleton === "half-width" ? (
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+        ) : (
+          <SkeletonText length={14} />
+        );
+      }
       if (cell.type === "empty") return <EmptyValue />;
       if (cell.type === "text") return <span>{cell.value}</span>;
 

@@ -25,7 +25,7 @@ type MediaBody = { contentType: string; bytes: Buffer };
 const MEDIA_BODY = Buffer.from("hi".repeat(2048));
 const MEDIA_BASE64 = MEDIA_BODY.toString("base64");
 const MEDIA_URI = `data:image/png;base64,${MEDIA_BASE64}`;
-const SMALL_MEDIA_BODY = Buffer.from("small media");
+const SMALL_MEDIA_BODY = Buffer.from("small media body");
 const SMALL_MEDIA_BASE64 = SMALL_MEDIA_BODY.toString("base64");
 const SMALL_MEDIA_URI = `data:image/png;base64,${SMALL_MEDIA_BASE64}`;
 
@@ -581,8 +581,7 @@ describe(
     it.each(["deep objects", "many tiny media"] as const)(
       "handles %s entirely through the native API",
       async (shape) => {
-        const uri =
-          shape === "deep objects" ? MEDIA_URI : "data:image/png;base64,aGk=";
+        const uri = shape === "deep objects" ? MEDIA_URI : SMALL_MEDIA_URI;
         const count = shape === "deep objects" ? 32 : 16_385;
         let value = JSON.stringify(uri);
         if (shape === "deep objects") {

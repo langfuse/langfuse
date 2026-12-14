@@ -5,6 +5,7 @@
  * create a module in /server/[feature-name]/ and list it in MCP_FEATURES.
  */
 
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
 import { promptsFeature } from "./prompts";
@@ -14,6 +15,7 @@ import { annotationQueuesFeature } from "./annotationQueues";
 import { commentsFeature } from "./comments";
 import { datasetsFeature } from "./datasets";
 import { healthFeature } from "./health";
+import { projectsFeature } from "./projects";
 import { scoresFeature } from "./scores";
 import { metricsFeature } from "./metrics";
 import { modelsFeature } from "./models";
@@ -21,6 +23,7 @@ import { llmConnectionsFeature } from "./llmConnections";
 import { mediaFeature } from "./media";
 import { batchEvaluationsFeature, evalsFeature } from "./evals";
 import { dashboardWidgetsFeature } from "./dashboardWidgets";
+import { dashboardWidgetAuthoringFeature } from "./dashboardWidgets/authoring";
 import { feedbackFeature } from "./feedback";
 import { experimentsFeature } from "./experiments";
 import { externalMediaStorageFeature } from "@/src/ee/features/external-media-storage/server/mcp";
@@ -28,6 +31,12 @@ import { monitorsFeature } from "./monitors";
 import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
+
+/** projectIdArgument names the project a tool call runs in, for keys bound to no project. */
+export const projectIdArgument = "projectId";
+
+const projectIdArgumentDescription =
+  "ID of the project to run this tool in. Take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one; otherwise call listProjects and match the project's name, and ask the user if more than one matches.";
 
 /** A tool's definition (for the MCP protocol) and its handler. */
 export interface RegisteredTool<TName extends string = string> {
@@ -72,6 +81,7 @@ const MCP_FEATURES = [
   commentsFeature,
   datasetsFeature,
   healthFeature,
+  projectsFeature,
   scoresFeature,
   metricsFeature,
   modelsFeature,
@@ -80,6 +90,7 @@ const MCP_FEATURES = [
   evalsFeature,
   batchEvaluationsFeature,
   dashboardWidgetsFeature,
+  dashboardWidgetAuthoringFeature,
   feedbackFeature,
   experimentsFeature,
   externalMediaStorageFeature,
@@ -112,7 +123,16 @@ if (duplicate) {
   );
 }
 
-/** The tools a request in this context lists. */
+const reservedProjectIdTool = MCP_TOOLS.find(
+  (tool) => projectIdArgument in (tool.definition.inputSchema.properties ?? {}),
+);
+if (reservedProjectIdTool) {
+  throw new Error(
+    `MCP tool '${reservedProjectIdTool.definition.name}' declares \`${projectIdArgument}\`, a reserved parameter`,
+  );
+}
+
+/** getEnabledTools lists the tools enabled in context, adding a projectId argument when no project is bound. */
 export async function getEnabledTools(
   context: ServerContext,
 ): Promise<RegisteredTool[]> {
@@ -123,9 +143,20 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  return enabled.flat();
+  const tools = enabled.flat();
+  const callable = automationCallableTools(tools, context);
+  if (context.projectId) return callable;
+  return callable.map(withProjectIdArgument);
 }
 
+/** automationCallableTools keeps only the tools an automation may call; other contexts get every tool. */
+function automationCallableTools(
+  tools: RegisteredTool[],
+  context: ServerContext,
+): RegisteredTool[] {
+  if (context.inAppAgent?.permissions !== "automation") return tools;
+  return tools.filter((tool) => canCallTool(tool, context));
+}
 /**
  * The tool with this name, when its feature is enabled in this context. Only
  * the owning feature's check runs, so a call costs no other feature's lookup.
@@ -155,10 +186,39 @@ export function canCallTool(
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
+  if (inAppAgent?.permissions === "automation") {
+    return [...inAppAgent.allowedToolNames].some(
+      (name) => name === tool.definition.name,
+    );
+  }
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );
+}
+
+/** withProjectIdArgument adds the required projectId argument to a project tool's input schema. */
+function withProjectIdArgument(tool: RegisteredTool): RegisteredTool {
+  const { definition } = tool;
+  if (definition.action === __dangerouslySkipAuthz) return tool;
+  const { inputSchema } = definition;
+  return {
+    ...tool,
+    definition: {
+      ...definition,
+      inputSchema: {
+        ...inputSchema,
+        properties: {
+          ...inputSchema.properties,
+          [projectIdArgument]: {
+            type: "string",
+            description: projectIdArgumentDescription,
+          },
+        },
+        required: [...(inputSchema.required ?? []), projectIdArgument],
+      },
+    },
+  };
 }

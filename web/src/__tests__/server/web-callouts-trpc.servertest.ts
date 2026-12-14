@@ -14,7 +14,7 @@ import { decrypt } from "@langfuse/shared/encryption";
 import {
   fetchWithSecureRedirects,
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTraceByIdFromEventsTable,
   getTracesIdentifierForSession,
@@ -48,7 +48,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
     ...actual,
     fetchWithSecureRedirects: vi.fn(),
     getObservationById: vi.fn(),
-    getObservationByIdFromEventsTable: vi.fn(),
+    getObservationIdentityByIdFromEventsTable: vi.fn(),
     getTraceById: vi.fn(),
     getTraceByIdFromEventsTable: vi.fn(),
     getTracesIdentifierForSession: vi.fn(),
@@ -316,7 +316,9 @@ describe("webCallouts router", () => {
     });
     mockSuccessfulTargetValidation();
     (getTraceByIdFromEventsTable as Mock).mockResolvedValue(undefined);
-    (getObservationByIdFromEventsTable as Mock).mockResolvedValue(undefined);
+    (getObservationIdentityByIdFromEventsTable as Mock).mockResolvedValue(
+      undefined,
+    );
     (getTracesIdentifierForSession as Mock).mockResolvedValue([]);
     (getTracesIdentifierForSessionFromEvents as Mock).mockResolvedValue([]);
   });
@@ -731,7 +733,7 @@ describe("webCallouts router", () => {
     // Bounded pass: the events-table lookup transient-errors, then the legacy
     // lookup cleanly misses. The transient error on the earlier source must not
     // suppress the unbounded retry, which finds the backfilled observation.
-    (getObservationByIdFromEventsTable as Mock)
+    (getObservationIdentityByIdFromEventsTable as Mock)
       .mockRejectedValueOnce(new Error("ClickHouse timeout"))
       .mockResolvedValue({
         id: "observation-1",
@@ -750,8 +752,9 @@ describe("webCallouts router", () => {
       }),
     ).resolves.toEqual({ success: true, status: 204 });
 
-    expect(getObservationByIdFromEventsTable).toHaveBeenCalledTimes(2);
-    const eventsCalls = (getObservationByIdFromEventsTable as Mock).mock.calls;
+    expect(getObservationIdentityByIdFromEventsTable).toHaveBeenCalledTimes(2);
+    const eventsCalls = (getObservationIdentityByIdFromEventsTable as Mock).mock
+      .calls;
     expect(eventsCalls[0][0].startTimeLowerBound).toEqual(traceTimestamp);
     expect(eventsCalls[1][0].startTimeLowerBound).toBeUndefined();
   });
@@ -768,7 +771,7 @@ describe("webCallouts router", () => {
     // lookup transient-errors. The later transient error must not discard the
     // earlier clean-miss signal — the unbounded retry still runs and finds the
     // backfilled observation via the events table.
-    (getObservationByIdFromEventsTable as Mock)
+    (getObservationIdentityByIdFromEventsTable as Mock)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValue({
         id: "observation-1",
@@ -789,8 +792,9 @@ describe("webCallouts router", () => {
       }),
     ).resolves.toEqual({ success: true, status: 204 });
 
-    expect(getObservationByIdFromEventsTable).toHaveBeenCalledTimes(2);
-    const eventsCalls = (getObservationByIdFromEventsTable as Mock).mock.calls;
+    expect(getObservationIdentityByIdFromEventsTable).toHaveBeenCalledTimes(2);
+    const eventsCalls = (getObservationIdentityByIdFromEventsTable as Mock).mock
+      .calls;
     expect(eventsCalls[0][0].startTimeLowerBound).toEqual(traceTimestamp);
     expect(eventsCalls[1][0].startTimeLowerBound).toBeUndefined();
   });

@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
   createTraceTranscriptStorage,
   logger,
@@ -8,7 +9,7 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   getEnabledTopicsModels,
-  readTopicExecutionSummary,
+  readTopicExecution,
   isValidTopicSummary,
   listTopicFacets,
   listTopicRules,
@@ -103,9 +104,8 @@ async function snapshotFacetIds(
   executionId: string,
   facets: TopicFacet[],
 ): Promise<string[] | null> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
-  if (execution?.input.operation !== "update" || execution.status === "failed")
-    return null;
+  const execution = await readTopicExecution(projectId, executionId);
+  if (!execution || execution.status === "failed") return null;
   return execution.input.facets.flatMap(({ facetId, version }) =>
     facets.some(
       (facet) => facet.id === facetId && facet.versions[0]?.version === version,
@@ -141,14 +141,18 @@ function pendingFacetIds(facets: TopicFacet[], rows: TopicSummary[]): string[] {
   return facets.map((facet) => facet.id).filter((id) => !done.has(id));
 }
 
-/** Unreadable objects are retried; a stored object that does not parse never will. */
+/** Unreadable objects are retried; a stored object that does not parse or decrypt never will. */
 async function readInputs(
   event: TopicsTraceEventType,
 ): Promise<TraceTranscriptData | null> {
   try {
     return await inputStorage.get(event.transcriptS3Path);
   } catch (error) {
-    if (error instanceof SyntaxError || error instanceof ZodError) {
+    if (
+      error instanceof SyntaxError ||
+      error instanceof ZodError ||
+      isDecryptionError(error)
+    ) {
       logger.warn("Stored Topics trace input is invalid", {
         projectId: event.projectId,
         traceId: event.traceId,

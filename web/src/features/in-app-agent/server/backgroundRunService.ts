@@ -12,9 +12,8 @@ import {
   InAppAgentRunQueue,
   logger,
   QueueJobs,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -72,11 +71,10 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      await deleteInAppAgentMcpApiKeyFromDb({
-        prisma: params.prisma,
+      await deleteApiKeys(params.prisma, {
         id: apiKeyId,
         projectId: params.projectId,
-        redis,
+        isInAppAgentKey: true,
       });
     },
   });
