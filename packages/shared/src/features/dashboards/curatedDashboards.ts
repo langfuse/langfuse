@@ -396,7 +396,7 @@ const usageBillableUnitsSection: Section = {
   key: "billable-units",
   title: "Billable units",
   content:
-    "Counts from the append-only billing ledger by ingestion time across traces, observations, all score types, and topic facet summaries. Only the dashboard environment filter applies to these charts.",
+    "Counts from the append-only billing ledger by ingestion time across traces, observations, all score types, and topic facet summaries. The ledger is not backfilled — earlier periods appear in Activity below. Only the dashboard environment filter applies.",
   charts: [
     {
       key: "billable-units-total",
