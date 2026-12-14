@@ -312,21 +312,35 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     });
   });
 
-  it("silences 422 errors while preserving scope meta and retries errored columns", () => {
-    const userIdRefetch = vi.fn();
+  it("silences 422 errors while preserving scope meta and tracks in-flight column retries", async () => {
+    let resolveUserIdRetry!: () => void;
+    const userIdRefetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveUserIdRetry = resolve;
+        }),
+    );
+    let resolveBulkRetry!: () => void;
+    const bulkRefetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveBulkRetry = resolve;
+        }),
+    );
+
     mocks.bulkData = undefined;
     mocks.bulkState = {
       isError: true,
       isFetching: false,
-      refetch: vi.fn(),
+      refetch: bulkRefetch,
     };
     mocks.perColumnState.userId = {
       isError: true,
-      isFetching: true,
+      isFetching: false,
       refetch: userIdRefetch,
     };
 
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       useEventsFilterOptions({
         projectId: "p",
         startTimeFilter: [START_TIME],
@@ -346,14 +360,42 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     });
     expect(result.current.erroredColumns.has("userId")).toBe(true);
     expect(result.current.erroredColumns.has("level")).toBe(true);
+    expect(result.current.retryingColumns.has("userId")).toBe(false);
+    expect(result.current.retryingColumns.has("level")).toBe(false);
+
+    // Simulate React Query v5 resetting a data-less errored query to pending on refetch.
+    mocks.perColumnState.userId = {
+      isError: false,
+      isFetching: true,
+      refetch: userIdRefetch,
+    };
+    act(() => result.current.retryColumn("userId"));
+    rerender();
+    expect(userIdRefetch).toHaveBeenCalledTimes(1);
+    expect(bulkRefetch).not.toHaveBeenCalled();
     expect(result.current.retryingColumns.has("userId")).toBe(true);
     expect(result.current.retryingColumns.has("level")).toBe(false);
 
-    act(() => result.current.retryColumn("userId"));
-    expect(userIdRefetch).toHaveBeenCalledTimes(1);
-    expect(mocks.bulkState.refetch).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveUserIdRetry();
+      await Promise.resolve();
+    });
+    expect(result.current.retryingColumns.has("userId")).toBe(false);
 
+    mocks.bulkState = {
+      isError: false,
+      isFetching: true,
+      refetch: bulkRefetch,
+    };
     act(() => result.current.retryColumn("level"));
-    expect(mocks.bulkState.refetch).toHaveBeenCalledTimes(1);
+    rerender();
+    expect(bulkRefetch).toHaveBeenCalledTimes(1);
+    expect(result.current.retryingColumns.has("level")).toBe(true);
+
+    await act(async () => {
+      resolveBulkRetry();
+      await Promise.resolve();
+    });
+    expect(result.current.retryingColumns.has("level")).toBe(false);
   });
 });

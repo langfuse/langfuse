@@ -63,15 +63,14 @@ export function FilterValuesPopover({
   const counts = new Map(
     displayValues.map((option) => [option.value, option.count ?? 0]),
   );
+  const hasMissingValues = observed?.[optionKey] === undefined;
+  const isRetrying =
+    hasMissingValues && Boolean(retryingColumns?.has(errorColumn));
   const hasLoadError =
-    observed?.[optionKey] === undefined &&
-    Boolean(erroredColumns?.has(errorColumn));
-  const isRetrying = Boolean(retryingColumns?.has(errorColumn));
+    hasMissingValues &&
+    (Boolean(erroredColumns?.has(errorColumn)) || isRetrying);
   const pending =
-    canRequestValues &&
-    requestable &&
-    observed?.[optionKey] === undefined &&
-    !hasLoadError;
+    canRequestValues && requestable && hasMissingValues && !hasLoadError;
   const apply = (action: TokenFacetAction) => {
     const next = applyTokenFacetAction(
       state,
