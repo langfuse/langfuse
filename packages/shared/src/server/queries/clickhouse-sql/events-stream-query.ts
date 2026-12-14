@@ -1,10 +1,7 @@
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { POSITION_IN_TRACE_EXPORT_MESSAGE } from "../../../features/batchExport/types";
 import type { TracingSearchType } from "../../../interfaces/search";
-import {
-  conditionFromFilter,
-  fromFilterState,
-} from "../../../query-ast/filterStateCodec";
+import { fromFilterState } from "../../../query-ast/filterStateCodec";
 import type {
   PredicateAnd,
   PredicateSearch,
@@ -38,14 +35,12 @@ import {
   lowerEventsSearch,
 } from "../../repositories/events-predicate";
 import { eventsRowFieldSelects } from "../../repositories/events-selects";
-import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import type { EventsQueryBuilder } from "./event-query-builder";
 import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 import {
   assertEventsRowSelectionLowerable,
-  type EventsObservationFilterGroups,
   groupEventsObservationFilters,
-  resolveLegacyScoreFilterColumn,
+  scoreConditionsOf,
   startTimeBoundsOf,
   startTimeFromOf,
   startTimeLowerBoundOf,
@@ -358,22 +353,4 @@ function blobExportRowsQuery({
       }),
     )
     .limit(rowLimit);
-}
-
-/**
- * The score filters as predicate conditions, observation scores before trace
- * scores; the legacy `scores` column resolves to the typed score field of
- * its filter type.
- */
-function scoreConditionsOf(filterGroups: EventsObservationFilterGroups) {
-  return [...filterGroups.observationScores, ...filterGroups.traceScores].map(
-    (scoreFilter) =>
-      conditionFromFilter({
-        ...scoreFilter,
-        column: resolveLegacyScoreFilterColumn(
-          scoreFilter,
-          eventsTableUiColumnDefinitions,
-        ),
-      }),
-  );
 }
