@@ -679,18 +679,14 @@ export const Empty = meta.story({
   },
 });
 
-// KNOWN GAP (research inventory G1): data.isError is never rendered by DataTable.
-// On a query error, data.data is undefined, so the body falls into the
-// `!data.data` branch and renders skeleton rows FOREVER — the error message is
-// discarded and the user sees an infinite loading state. This story exposes that
-// bug; the fix is to add a real error UI branch to TableBodyComponent.
 export const Error = meta.story({
   args: {
     data: {
       isLoading: false,
       isError: true,
-      error: "Failed to load traces: upstream query timed out (504).",
     },
+    errorMessage: "Couldn't load traces",
+    onRetry: fn(),
     pagination: {
       totalCount: null,
       onChange: fn(),

@@ -918,3 +918,55 @@ describe("DataTable row click", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 });
+
+describe("DataTable error state", () => {
+  it("renders InlineErrorState with retry and updates retrying state inside MemoizedTableBody", () => {
+    const onRetry = vi.fn();
+    const peekView = {
+      itemType: "TRACE" as const,
+      closePeek: vi.fn(),
+      tableName: "errorStateTest",
+      isV4: true,
+    };
+
+    const { rerender } = render(
+      <DataTable
+        tableName="errorStateTest"
+        columns={columns}
+        hidePagination
+        peekView={peekView}
+        errorMessage="Couldn't load traces"
+        errorDescription="Please narrow your request."
+        onRetry={onRetry}
+        isFetching={false}
+        data={{ isLoading: false, isError: true }}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Couldn't load traces");
+    expect(status).toHaveTextContent("Please narrow your request.");
+    expect(document.querySelectorAll(".bg-skeleton")).toHaveLength(0);
+
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    expect(retryButton).toBeEnabled();
+    fireEvent.click(retryButton);
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    rerender(
+      <DataTable
+        tableName="errorStateTest"
+        columns={columns}
+        hidePagination
+        peekView={peekView}
+        errorMessage="Couldn't load traces"
+        errorDescription="Please narrow your request."
+        onRetry={onRetry}
+        isFetching={true}
+        data={{ isLoading: false, isError: true }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
+});
