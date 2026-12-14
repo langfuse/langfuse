@@ -433,17 +433,27 @@ describe("GatewayMcpToolCatalogService", () => {
       authHeaderPrefix: null,
       encryptedCredential: null,
     };
-    const userCredentials = new Map([["user-a", encrypt("user-a-secret")]]);
+    const userCredentials = new Map([
+      ["user-a", encrypt("user-a-secret")],
+      ["user-b", encrypt("user-b-secret")],
+    ]);
     const { prisma } = createFakePrisma(userServer, userCredentials);
     const { redis } = createFakeRedis();
+    const toolsByKey = new Map([
+      ["user-a-secret", "user_a_private_tool"],
+      ["user-b-secret", "user_b_private_tool"],
+    ]);
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
       const headers = new Headers(init?.headers);
-      expect(headers.get("x-api-key")).toBe("user-a-secret");
+      const toolName = toolsByKey.get(headers.get("x-api-key") ?? "") ?? null;
+      if (!toolName) {
+        return new Response("unauthorized", { status: 401 });
+      }
       return new Response(
         JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
-          result: { tools: [{ name: "private_tool" }] },
+          result: { tools: [{ name: toolName }] },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -458,20 +468,32 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(userAResult.error).toBeNull();
     expect(userAResult.tools.map((tool) => tool.name)).toEqual([
-      "private_tool",
+      "user_a_private_tool",
     ]);
 
-    // User B has no saved credential and must never read User A's cached tools.
+    // User B has their own credential and must hit upstream for their own tools rather than reading User A's cached tools.
     const userBResult = await service.listTools({
       organizationId: "org-1",
       serverId: "srv-1",
       userId: "user-b",
     });
-    expect(userBResult.tools).toEqual([]);
-    expect(userBResult.error).toContain("Connect tab");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(userBResult.error).toBeNull();
+    expect(userBResult.tools.map((tool) => tool.name)).toEqual([
+      "user_b_private_tool",
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    // If User A's key is later rejected with HTTP 401, clear cached tools instead of showing stale ones.
+    // User C has no saved credential and gets the setup prompt without calling upstream.
+    const userCResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-c",
+    });
+    expect(userCResult.tools).toEqual([]);
+    expect(userCResult.error).toContain("Connect tab");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // If User A's key is later rejected with HTTP 401, clear cached tools while keeping the refresh lock throttle.
     fetchMock.mockResolvedValueOnce(
       new Response("unauthorized", { status: 401 }),
     );
@@ -484,5 +506,14 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(revokedResult.tools).toEqual([]);
     expect(revokedResult.syncedAt).toBeNull();
     expect(revokedResult.error).toContain("HTTP 401");
+
+    const throttledFollowUp = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+    });
+    expect(throttledFollowUp.tools).toEqual([]);
+    expect(throttledFollowUp.error).toContain("recently ran");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

@@ -31,6 +31,13 @@ import {
   GatewayMcpCapabilitySchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
+const SET_UNLESS_INVALIDATED_LUA = `
+if redis.call("GET", KEYS[1]) == ARGV[3] then
+  return 0
+end
+return redis.call("SET", KEYS[1], ARGV[1], "EX", tonumber(ARGV[2]))
+`;
+
 const CACHE_PREFIX = "ai-gateway:resolve";
 
 /** invalidatedEntryTtlSeconds outlasts any in-flight resolve that read a key before it was invalidated */
@@ -461,6 +468,7 @@ export class GatewayResolveCache {
     serverName: string;
     userId: string;
     entry: CachedMcpUserCredential;
+    replaceStale?: boolean;
   }) {
     if (!this.enabled) return;
 
@@ -470,16 +478,22 @@ export class GatewayResolveCache {
       params.userId,
     );
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    const serialized = JSON.stringify(params.entry);
     try {
       // Kept outside organizationIndexKey to avoid O(users * servers) set growth;
       // server edits invalidate via serverUpdatedAt and credential edits invalidate directly.
-      await this.redis!.set(
-        key,
-        JSON.stringify(params.entry),
-        "EX",
-        configuredTtl,
-        "NX",
-      );
+      if (params.replaceStale) {
+        await this.redis!.eval(
+          SET_UNLESS_INVALIDATED_LUA,
+          1,
+          key,
+          serialized,
+          String(configuredTtl),
+          JSON.stringify(apiKeyCacheInvalidated),
+        );
+      } else {
+        await this.redis!.set(key, serialized, "EX", configuredTtl, "NX");
+      }
     } catch (error) {
       logger.error(
         "Error writing gateway MCP user credential resolve cache",

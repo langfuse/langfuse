@@ -229,10 +229,17 @@ export class GatewayMcpToolCatalogService {
         error,
       });
       if (error instanceof McpToolDiscoveryError && error.isAuthError) {
-        await invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
-          userId: cacheUserId,
-          redis: this.redis,
-        });
+        // Drop only the cached tools so stale tools stay hidden while the
+        // refresh lock continues throttling upstream retries for the window.
+        if (this.redis) {
+          try {
+            await this.redis.del(
+              toolsCacheKey(params.organizationId, server.id, cacheUserId),
+            );
+          } catch {
+            // Redis is optional; still surface the auth error.
+          }
+        }
         return {
           tools: [],
           syncedAt: null,

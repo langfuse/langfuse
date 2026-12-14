@@ -248,6 +248,7 @@ export class GatewayMcpResolveService {
             serverUpdatedAt: cacheEntry.updatedAt,
             encryptedCredential: loaded.userEncryptedCredential ?? null,
           },
+          replaceStale: true,
         }),
       );
     }
@@ -387,6 +388,7 @@ export class GatewayMcpResolveService {
         serverUpdatedAt: params.server.updatedAt,
         encryptedCredential,
       },
+      replaceStale: params.cached.hit,
     });
     return encryptedCredential;
   }

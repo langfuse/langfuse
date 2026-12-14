@@ -50,14 +50,15 @@ export function GatewayMcpConnectPanel({
   const gatewayKeyDescription: RichDescription = manageApiKeysHref
     ? [
         { type: "link", text: "Create a new key", href: manageApiKeysHref },
-        { type: "text", text: " or " },
-        {
-          type: "link",
-          text: "use an existing one",
-          href: manageApiKeysHref,
-        },
+        { type: "text", text: " or use an existing one as " },
+        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
+        { type: "text", text: "." },
       ]
-    : [{ type: "text", text: "Create a new key or use an existing one." }];
+    : [
+        { type: "text", text: "Create a new key or use an existing one as " },
+        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
+        { type: "text", text: "." },
+      ];
 
   const handleClientChange = (value: string) => {
     const matched = GATEWAY_MCP_CONNECT_CLIENTS.find(
