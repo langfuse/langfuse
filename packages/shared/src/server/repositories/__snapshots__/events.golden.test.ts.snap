@@ -1641,6 +1641,810 @@ LIMIT 1 BY
 ]
 `;
 
+exports[`golden: events filtered streams family > buildEventsBatchExportFormattedQuery format=csv scores=mixed 1`] = `
+[
+  {
+    "fn": "buildEventsBatchExportFormattedQuery",
+    "params": {
+      "param1": "release",
+      "param2": "comments",
+      "param3": "quality",
+      "param4": "we\`ird\\name",
+      "param5": "Answer Relevance",
+      "param6": "golden-project",
+      "param7": "2026-01-02 00:00:00.000",
+      "param8": 100,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    __lf_r.id AS id,
+    __lf_r.trace_id AS traceId,
+    nullIf(__lf_r.trace_name, '') AS traceName,
+    __lf_r.type AS type,
+    __lf_r.name AS name,
+    __lf_r.start_time AS startTime,
+    __lf_r.end_time AS endTime,
+    __lf_r.completion_start_time AS completionStartTime,
+    __lf_r.environment AS environment,
+    __lf_r.version AS version,
+    __lf_r.user_id AS userId,
+    __lf_r.session_id AS sessionId,
+    __lf_r.level AS level,
+    __lf_r.status_message AS statusMessage,
+    __lf_r.prompt_name AS promptName,
+    __lf_r.prompt_id AS promptId,
+    __lf_r.prompt_version AS promptVersion,
+    __lf_r.model_id AS modelId,
+    __lf_r.provided_model_name AS providedModelName,
+    __lf_r.model_parameters AS modelParameters,
+    toJSONString(__lf_r.usage_details) AS usageDetails,
+    toJSONString(__lf_r.cost_details) AS costDetails,
+    __lf_r.total_cost AS totalCost,
+    __lf_r.input AS input,
+    __lf_r.output AS output,
+    toJSONString(
+        mapFromArrays(
+            arrayFilter(
+                (k, u) -> (u = 1),
+                arrayReverse(mapKeys(__lf_r.metadata)),
+                arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+            ),
+            arrayFilter(
+                (v, u) -> (u = 1),
+                arrayReverse(mapValues(__lf_r.metadata)),
+                arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+            )
+        )
+    ) AS metadata,
+    __lf_r.latency AS latencyMs,
+    __lf_r.time_to_first_token AS timeToFirstTokenMs,
+    toJSONString(__lf_r.tags) AS tags,
+    __lf_r.__scores[{param1:String}] AS release,
+    __lf_r.parent_observation_id AS parentObservationId,
+    __lf_r.__scores[{param2:String}] AS comments,
+    __lf_r.__scores[{param3:String}] AS quality,
+    __lf_r.__scores[{param4:String}] AS \`we\\\`ird\\\\name\`,
+    __lf_r.__scores[{param5:String}] AS \`Answer Relevance\`
+FROM
+(
+    SELECT
+        *,
+        mapFromArrays(
+            __score_names,
+            arrayMap(
+                n -> if(
+                    has(__numeric_score_names, n),
+                    toJSONString(
+                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg)))
+                    ),
+                    toJSONString(
+                        arrayMap(
+                            s -> assumeNotNull(s.2),
+                            arrayFilter(
+                                s -> ((s.1) = n),
+                                arrayConcat(score_categories_tuples, trace_score_categories_tuples)
+                            )
+                        )
+                    )
+                ),
+                __score_names
+            )
+        ) AS __scores,
+        arrayMap(s -> (s.1), arrayConcat(scores_avg, trace_scores_avg)) AS __numeric_score_names,
+        arrayDistinct(
+            arrayConcat(
+                __numeric_score_names,
+                arrayMap(s -> (s.1), arrayConcat(score_categories_tuples, trace_score_categories_tuples))
+            )
+        ) AS __score_names
+    FROM
+    (
+        WITH
+            __lf_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    observation_id,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE __lf_scores.project_id = {param6:String}
+                    GROUP BY
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value
+                    ORDER BY trace_id ASC
+                ) AS __lf_tmp
+                GROUP BY
+                    observation_id,
+                    trace_id
+            ),
+            __lf_trace_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    project_id,
+                    groupUniqArray(id) AS score_ids,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE (__lf_scores.project_id = {param6:String})
+                        AND (observation_id IS NULL)
+                    GROUP BY
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value
+                ) AS __lf_tmp
+                GROUP BY
+                    project_id,
+                    trace_id
+            )
+        SELECT
+            __lf_e.span_id AS id,
+            __lf_e.trace_id AS trace_id,
+            __lf_e.project_id AS project_id,
+            __lf_e.environment AS environment,
+            __lf_e.type AS type,
+            __lf_e.parent_span_id AS parent_observation_id,
+            __lf_e.name AS name,
+            __lf_e.level AS level,
+            __lf_e.status_message AS status_message,
+            __lf_e.version AS version,
+            __lf_e.bookmarked AS bookmarked,
+            __lf_e.public AS public,
+            __lf_e.user_id AS user_id,
+            __lf_e.session_id AS session_id,
+            ifNull(
+                coalesce(
+                    nullIf(__lf_e.trace_name, ''),
+                    if(((__lf_e.parent_span_id = '') OR (__lf_e.is_app_root = true)), nullIf(__lf_e.name, ''), NULL)
+                ),
+                ''
+            ) AS trace_name,
+            __lf_e.start_time AS start_time,
+            __lf_e.end_time AS end_time,
+            __lf_e.completion_start_time AS completion_start_time,
+            __lf_e.created_at AS created_at,
+            __lf_e.updated_at AS updated_at,
+            __lf_e.provided_model_name AS provided_model_name,
+            __lf_e.model_parameters AS model_parameters,
+            __lf_e.usage_details AS usage_details,
+            __lf_e.cost_details AS cost_details,
+            __lf_e.total_cost AS total_cost,
+            __lf_e.prompt_id AS prompt_id,
+            __lf_e.prompt_name AS prompt_name,
+            __lf_e.prompt_version AS prompt_version,
+            __lf_e.tool_definitions AS tool_definitions,
+            __lf_e.tool_calls AS tool_calls,
+            __lf_e.tool_call_names AS tool_call_names,
+            __lf_e.usage_pricing_tier_id AS usage_pricing_tier_id,
+            __lf_e.usage_pricing_tier_name AS usage_pricing_tier_name,
+            mapFromArrays(arrayReverse(__lf_e.metadata_names), arrayReverse(__lf_e.metadata_values)) AS metadata,
+            __lf_e.tags AS tags,
+            __lf_e.release AS release,
+            __lf_e.model_id AS model_id,
+            if(isNull(__lf_e.end_time), NULL, dateDiff('millisecond', __lf_e.start_time, __lf_e.end_time)) AS latency,
+            if(
+                isNull(__lf_e.completion_start_time),
+                NULL,
+                dateDiff('millisecond', __lf_e.start_time, __lf_e.completion_start_time)
+            ) AS time_to_first_token,
+            __lf_e.input AS input,
+            __lf_e.output AS output,
+            __lf_s.scores_avg AS scores_avg,
+            __lf_s.score_categories AS score_categories,
+            __lf_s.score_categories_tuples AS score_categories_tuples,
+            __lf_ts.scores_avg AS trace_scores_avg,
+            __lf_ts.score_categories_tuples AS trace_score_categories_tuples
+        FROM events_full AS __lf_e
+        LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
+        LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
+        WHERE (__lf_e.project_id = {param6:String})
+            AND (__lf_e.start_time < {param7:DateTime64(3, 'UTC')})
+        ORDER BY
+            __lf_e.project_id DESC,
+            toStartOfMinute(__lf_e.start_time) DESC,
+            __lf_e.start_time DESC
+        LIMIT 1 BY
+            __lf_e.span_id,
+            __lf_e.project_id
+        LIMIT {param8:Int64}
+    ) AS __lf_export_rows
+) AS __lf_r
+FORMAT CSVWithNames",
+  },
+]
+`;
+
+exports[`golden: events filtered streams family > buildEventsBatchExportFormattedQuery format=csv scores=none 1`] = `
+[
+  {
+    "fn": "buildEventsBatchExportFormattedQuery",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-02 00:00:00.000",
+      "param3": 100,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    __lf_r.id AS id,
+    __lf_r.trace_id AS traceId,
+    nullIf(__lf_r.trace_name, '') AS traceName,
+    __lf_r.type AS type,
+    __lf_r.name AS name,
+    __lf_r.start_time AS startTime,
+    __lf_r.end_time AS endTime,
+    __lf_r.completion_start_time AS completionStartTime,
+    __lf_r.environment AS environment,
+    __lf_r.version AS version,
+    __lf_r.user_id AS userId,
+    __lf_r.session_id AS sessionId,
+    __lf_r.level AS level,
+    __lf_r.status_message AS statusMessage,
+    __lf_r.prompt_name AS promptName,
+    __lf_r.prompt_id AS promptId,
+    __lf_r.prompt_version AS promptVersion,
+    __lf_r.model_id AS modelId,
+    __lf_r.provided_model_name AS providedModelName,
+    __lf_r.model_parameters AS modelParameters,
+    toJSONString(__lf_r.usage_details) AS usageDetails,
+    toJSONString(__lf_r.cost_details) AS costDetails,
+    __lf_r.total_cost AS totalCost,
+    __lf_r.input AS input,
+    __lf_r.output AS output,
+    toJSONString(
+        mapFromArrays(
+            arrayFilter(
+                (k, u) -> (u = 1),
+                arrayReverse(mapKeys(__lf_r.metadata)),
+                arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+            ),
+            arrayFilter(
+                (v, u) -> (u = 1),
+                arrayReverse(mapValues(__lf_r.metadata)),
+                arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+            )
+        )
+    ) AS metadata,
+    __lf_r.latency AS latencyMs,
+    __lf_r.time_to_first_token AS timeToFirstTokenMs,
+    toJSONString(__lf_r.tags) AS tags,
+    __lf_r.release AS release,
+    __lf_r.parent_observation_id AS parentObservationId
+FROM
+(
+    SELECT
+        *,
+        mapFromArrays(
+            __score_names,
+            arrayMap(
+                n -> if(
+                    has(__numeric_score_names, n),
+                    toJSONString(
+                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg)))
+                    ),
+                    toJSONString(
+                        arrayMap(
+                            s -> assumeNotNull(s.2),
+                            arrayFilter(
+                                s -> ((s.1) = n),
+                                arrayConcat(score_categories_tuples, trace_score_categories_tuples)
+                            )
+                        )
+                    )
+                ),
+                __score_names
+            )
+        ) AS __scores,
+        arrayMap(s -> (s.1), arrayConcat(scores_avg, trace_scores_avg)) AS __numeric_score_names,
+        arrayDistinct(
+            arrayConcat(
+                __numeric_score_names,
+                arrayMap(s -> (s.1), arrayConcat(score_categories_tuples, trace_score_categories_tuples))
+            )
+        ) AS __score_names
+    FROM
+    (
+        WITH
+            __lf_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    observation_id,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE __lf_scores.project_id = {param1:String}
+                    GROUP BY
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value
+                    ORDER BY trace_id ASC
+                ) AS __lf_tmp
+                GROUP BY
+                    observation_id,
+                    trace_id
+            ),
+            __lf_trace_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    project_id,
+                    groupUniqArray(id) AS score_ids,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE (__lf_scores.project_id = {param1:String})
+                        AND (observation_id IS NULL)
+                    GROUP BY
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value
+                ) AS __lf_tmp
+                GROUP BY
+                    project_id,
+                    trace_id
+            )
+        SELECT
+            __lf_e.span_id AS id,
+            __lf_e.trace_id AS trace_id,
+            __lf_e.project_id AS project_id,
+            __lf_e.environment AS environment,
+            __lf_e.type AS type,
+            __lf_e.parent_span_id AS parent_observation_id,
+            __lf_e.name AS name,
+            __lf_e.level AS level,
+            __lf_e.status_message AS status_message,
+            __lf_e.version AS version,
+            __lf_e.bookmarked AS bookmarked,
+            __lf_e.public AS public,
+            __lf_e.user_id AS user_id,
+            __lf_e.session_id AS session_id,
+            ifNull(
+                coalesce(
+                    nullIf(__lf_e.trace_name, ''),
+                    if(((__lf_e.parent_span_id = '') OR (__lf_e.is_app_root = true)), nullIf(__lf_e.name, ''), NULL)
+                ),
+                ''
+            ) AS trace_name,
+            __lf_e.start_time AS start_time,
+            __lf_e.end_time AS end_time,
+            __lf_e.completion_start_time AS completion_start_time,
+            __lf_e.created_at AS created_at,
+            __lf_e.updated_at AS updated_at,
+            __lf_e.provided_model_name AS provided_model_name,
+            __lf_e.model_parameters AS model_parameters,
+            __lf_e.usage_details AS usage_details,
+            __lf_e.cost_details AS cost_details,
+            __lf_e.total_cost AS total_cost,
+            __lf_e.prompt_id AS prompt_id,
+            __lf_e.prompt_name AS prompt_name,
+            __lf_e.prompt_version AS prompt_version,
+            __lf_e.tool_definitions AS tool_definitions,
+            __lf_e.tool_calls AS tool_calls,
+            __lf_e.tool_call_names AS tool_call_names,
+            __lf_e.usage_pricing_tier_id AS usage_pricing_tier_id,
+            __lf_e.usage_pricing_tier_name AS usage_pricing_tier_name,
+            mapFromArrays(arrayReverse(__lf_e.metadata_names), arrayReverse(__lf_e.metadata_values)) AS metadata,
+            __lf_e.tags AS tags,
+            __lf_e.release AS release,
+            __lf_e.model_id AS model_id,
+            if(isNull(__lf_e.end_time), NULL, dateDiff('millisecond', __lf_e.start_time, __lf_e.end_time)) AS latency,
+            if(
+                isNull(__lf_e.completion_start_time),
+                NULL,
+                dateDiff('millisecond', __lf_e.start_time, __lf_e.completion_start_time)
+            ) AS time_to_first_token,
+            __lf_e.input AS input,
+            __lf_e.output AS output,
+            __lf_s.scores_avg AS scores_avg,
+            __lf_s.score_categories AS score_categories,
+            __lf_s.score_categories_tuples AS score_categories_tuples,
+            __lf_ts.scores_avg AS trace_scores_avg,
+            __lf_ts.score_categories_tuples AS trace_score_categories_tuples
+        FROM events_full AS __lf_e
+        LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
+        LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
+        WHERE (__lf_e.project_id = {param1:String})
+            AND (__lf_e.start_time < {param2:DateTime64(3, 'UTC')})
+        ORDER BY
+            __lf_e.project_id DESC,
+            toStartOfMinute(__lf_e.start_time) DESC,
+            __lf_e.start_time DESC
+        LIMIT 1 BY
+            __lf_e.span_id,
+            __lf_e.project_id
+        LIMIT {param3:Int64}
+    ) AS __lf_export_rows
+) AS __lf_r
+FORMAT CSVWithNames",
+  },
+]
+`;
+
+exports[`golden: events filtered streams family > buildEventsBatchExportFormattedQuery format=json scores=mixed 1`] = `
+[
+  {
+    "fn": "buildEventsBatchExportFormattedQuery",
+    "params": {
+      "param1": "release",
+      "param2": "comments",
+      "param3": "quality",
+      "param4": "we\`ird\\name",
+      "param5": "Answer Relevance",
+      "param6": "golden-project",
+      "param7": "2026-01-02 00:00:00.000",
+      "param8": 100,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    __lf_r.id AS id,
+    __lf_r.trace_id AS traceId,
+    nullIf(__lf_r.trace_name, '') AS traceName,
+    __lf_r.type AS type,
+    __lf_r.name AS name,
+    __lf_r.start_time AS startTime,
+    __lf_r.end_time AS endTime,
+    __lf_r.completion_start_time AS completionStartTime,
+    __lf_r.environment AS environment,
+    __lf_r.version AS version,
+    __lf_r.user_id AS userId,
+    __lf_r.session_id AS sessionId,
+    __lf_r.level AS level,
+    __lf_r.status_message AS statusMessage,
+    __lf_r.prompt_name AS promptName,
+    __lf_r.prompt_id AS promptId,
+    __lf_r.prompt_version AS promptVersion,
+    __lf_r.model_id AS modelId,
+    __lf_r.provided_model_name AS providedModelName,
+    __lf_r.model_parameters AS modelParameters,
+    __lf_r.usage_details AS usageDetails,
+    __lf_r.cost_details AS costDetails,
+    __lf_r.total_cost AS totalCost,
+    __lf_r.input AS input,
+    __lf_r.output AS output,
+    mapFromArrays(
+        arrayFilter(
+            (k, u) -> (u = 1),
+            arrayReverse(mapKeys(__lf_r.metadata)),
+            arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+        ),
+        arrayFilter(
+            (v, u) -> (u = 1),
+            arrayReverse(mapValues(__lf_r.metadata)),
+            arrayEnumerateUniq(arrayReverse(mapKeys(__lf_r.metadata)))
+        )
+    ) AS metadata,
+    __lf_r.latency AS latencyMs,
+    __lf_r.time_to_first_token AS timeToFirstTokenMs,
+    __lf_r.tags AS tags,
+    __lf_r.__scores[{param1:String}] AS release,
+    __lf_r.parent_observation_id AS parentObservationId,
+    __lf_r.__scores[{param2:String}] AS comments,
+    __lf_r.__scores[{param3:String}] AS quality,
+    __lf_r.__scores[{param4:String}] AS \`we\\\`ird\\\\name\`,
+    __lf_r.__scores[{param5:String}] AS \`Answer Relevance\`
+FROM
+(
+    SELECT
+        *,
+        mapFromArrays(
+            __score_names,
+            arrayMap(
+                n -> if(
+                    has(__numeric_score_names, n),
+                    CAST(
+                        arrayMap(s -> (s.2), arrayFilter(s -> ((s.1) = n), arrayConcat(scores_avg, trace_scores_avg))),
+                        'Variant(Array(Float64), Array(String))'
+                    ),
+                    CAST(
+                        arrayMap(
+                            s -> assumeNotNull(s.2),
+                            arrayFilter(
+                                s -> ((s.1) = n),
+                                arrayConcat(score_categories_tuples, trace_score_categories_tuples)
+                            )
+                        ),
+                        'Variant(Array(Float64), Array(String))'
+                    )
+                ),
+                __score_names
+            )
+        ) AS __scores,
+        arrayMap(s -> (s.1), arrayConcat(scores_avg, trace_scores_avg)) AS __numeric_score_names,
+        arrayDistinct(
+            arrayConcat(
+                __numeric_score_names,
+                arrayMap(s -> (s.1), arrayConcat(score_categories_tuples, trace_score_categories_tuples))
+            )
+        ) AS __score_names
+    FROM
+    (
+        WITH
+            __lf_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    observation_id,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE __lf_scores.project_id = {param6:String}
+                    GROUP BY
+                        observation_id,
+                        trace_id,
+                        comment,
+                        name,
+                        data_type,
+                        string_value
+                    ORDER BY trace_id ASC
+                ) AS __lf_tmp
+                GROUP BY
+                    observation_id,
+                    trace_id
+            ),
+            __lf_trace_scores_agg AS
+            (
+                SELECT
+                    trace_id,
+                    project_id,
+                    groupUniqArray(id) AS score_ids,
+                    groupArrayIf(
+                        tuple(name, avg_value, data_type, string_value),
+                        (data_type IN ('NUMERIC', 'BOOLEAN'))
+                    ) AS scores_avg,
+                    groupArrayIf(
+                        concat(name, ':', string_value),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories,
+                    groupUniqArrayIf(
+                        concat(name, ':', lowerUTF8(string_value)),
+                        ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+                    ) AS score_booleans,
+                    groupArrayIf(
+                        tuple(name, string_value, data_type),
+                        ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+                    ) AS score_categories_tuples
+                FROM
+                (
+                    SELECT
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value,
+                        avg(value) AS avg_value
+                    FROM scores AS __lf_scores
+                    FINAL
+                    WHERE (__lf_scores.project_id = {param6:String})
+                        AND (observation_id IS NULL)
+                    GROUP BY
+                        project_id,
+                        trace_id,
+                        id,
+                        name,
+                        data_type,
+                        string_value
+                ) AS __lf_tmp
+                GROUP BY
+                    project_id,
+                    trace_id
+            )
+        SELECT
+            __lf_e.span_id AS id,
+            __lf_e.trace_id AS trace_id,
+            __lf_e.project_id AS project_id,
+            __lf_e.environment AS environment,
+            __lf_e.type AS type,
+            __lf_e.parent_span_id AS parent_observation_id,
+            __lf_e.name AS name,
+            __lf_e.level AS level,
+            __lf_e.status_message AS status_message,
+            __lf_e.version AS version,
+            __lf_e.bookmarked AS bookmarked,
+            __lf_e.public AS public,
+            __lf_e.user_id AS user_id,
+            __lf_e.session_id AS session_id,
+            ifNull(
+                coalesce(
+                    nullIf(__lf_e.trace_name, ''),
+                    if(((__lf_e.parent_span_id = '') OR (__lf_e.is_app_root = true)), nullIf(__lf_e.name, ''), NULL)
+                ),
+                ''
+            ) AS trace_name,
+            __lf_e.start_time AS start_time,
+            __lf_e.end_time AS end_time,
+            __lf_e.completion_start_time AS completion_start_time,
+            __lf_e.created_at AS created_at,
+            __lf_e.updated_at AS updated_at,
+            __lf_e.provided_model_name AS provided_model_name,
+            __lf_e.model_parameters AS model_parameters,
+            __lf_e.usage_details AS usage_details,
+            __lf_e.cost_details AS cost_details,
+            __lf_e.total_cost AS total_cost,
+            __lf_e.prompt_id AS prompt_id,
+            __lf_e.prompt_name AS prompt_name,
+            __lf_e.prompt_version AS prompt_version,
+            __lf_e.tool_definitions AS tool_definitions,
+            __lf_e.tool_calls AS tool_calls,
+            __lf_e.tool_call_names AS tool_call_names,
+            __lf_e.usage_pricing_tier_id AS usage_pricing_tier_id,
+            __lf_e.usage_pricing_tier_name AS usage_pricing_tier_name,
+            mapFromArrays(arrayReverse(__lf_e.metadata_names), arrayReverse(__lf_e.metadata_values)) AS metadata,
+            __lf_e.tags AS tags,
+            __lf_e.release AS release,
+            __lf_e.model_id AS model_id,
+            if(isNull(__lf_e.end_time), NULL, dateDiff('millisecond', __lf_e.start_time, __lf_e.end_time)) AS latency,
+            if(
+                isNull(__lf_e.completion_start_time),
+                NULL,
+                dateDiff('millisecond', __lf_e.start_time, __lf_e.completion_start_time)
+            ) AS time_to_first_token,
+            __lf_e.input AS input,
+            __lf_e.output AS output,
+            __lf_s.scores_avg AS scores_avg,
+            __lf_s.score_categories AS score_categories,
+            __lf_s.score_categories_tuples AS score_categories_tuples,
+            __lf_ts.scores_avg AS trace_scores_avg,
+            __lf_ts.score_categories_tuples AS trace_score_categories_tuples
+        FROM events_full AS __lf_e
+        LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
+        LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
+        WHERE (__lf_e.project_id = {param6:String})
+            AND (__lf_e.start_time < {param7:DateTime64(3, 'UTC')})
+        ORDER BY
+            __lf_e.project_id DESC,
+            toStartOfMinute(__lf_e.start_time) DESC,
+            __lf_e.start_time DESC
+        LIMIT 1 BY
+            __lf_e.span_id,
+            __lf_e.project_id
+        LIMIT {param8:Int64}
+    ) AS __lf_export_rows
+) AS __lf_r
+FORMAT JSONEachRow",
+  },
+]
+`;
+
 exports[`golden: events filtered streams family > buildEventsBlobExportStreamQuery cutoff=unset 1`] = `
 {
   "queries": [
