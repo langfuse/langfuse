@@ -1,0 +1,185 @@
+{
+  "label": "2026-W51-1214",
+  "window": { "startUtc": "2026-12-07T05:37:00Z", "endUtc": "2026-12-14T05:37:13Z", "days": 7 },
+  "workflow": "pipeline.yml (CI/CD)",
+  "basis": "timing from successful merge_group runs only; weekly = median of the 5 dense (n>=5) daily medians 2026-12-07..2026-12-11 (Mon-Fri); 2026-12-12 Sat had 1 merge_group run, 2026-12-13 Sun and 2026-12-14 Mon had 0",
+  "sample": { "runsSampled": 31, "denseDays": ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"], "perDay": 6 },
+
+  "weekly": {
+    "perceived": 276,
+    "gated": 227,
+    "execution": 273,
+    "runnerWait": 4,
+    "webBuild": 55,
+    "webRunTests": 82,
+    "webJob": 186,
+    "workerBuild": 29,
+    "workerRunTests": 88,
+    "workerJob": 158,
+    "e2eJob": 147,
+    "e2eBuild": 33,
+    "e2eRun": 47,
+    "storybookJob": 136,
+    "storybookRun": 107,
+    "webClientJob": 104,
+    "webClientRun": 82,
+    "e2eServerJob": 140,
+    "aiGatewayE2eJob": 188,
+    "fipsMax": 272
+  },
+
+  "daily": {
+    "2026-12-07": { "n": 6, "perceived": 305, "gated": 227, "execution": 300, "runnerWait": 5, "webJob": 210, "webRunTests": 106, "workerJob": 164, "workerRunTests": 91, "storybookJob": 136, "storybookRun": 104, "webClientJob": 134, "webClientRun": 100, "e2eJob": 127, "e2eServerJob": 140, "fipsMax": 300 },
+    "2026-12-08": { "n": 6, "perceived": 306, "gated": 232, "execution": 302, "runnerWait": 4, "webJob": 194, "webRunTests": 90, "workerJob": 161, "workerRunTests": 91, "storybookJob": 132, "storybookRun": 107, "webClientJob": 107, "webClientRun": 82, "e2eJob": 175, "e2eServerJob": 156, "fipsMax": 301 },
+    "2026-12-09": { "n": 6, "perceived": 273, "gated": 216, "execution": 269, "runnerWait": 4, "webJob": 186, "webRunTests": 82, "workerJob": 158, "workerRunTests": 88, "storybookJob": 126, "storybookRun": 98, "webClientJob": 98, "webClientRun": 78, "e2eJob": 195, "e2eServerJob": 165, "fipsMax": 269 },
+    "2026-12-10": { "n": 6, "perceived": 276, "gated": 199, "execution": 273, "runnerWait": 4, "webJob": 183, "webRunTests": 81, "workerJob": 155, "workerRunTests": 86, "storybookJob": 138, "storybookRun": 107, "webClientJob": 104, "webClientRun": 82, "e2eJob": 147, "e2eServerJob": 137, "fipsMax": 272 },
+    "2026-12-11": { "n": 6, "perceived": 261, "gated": 228, "execution": 257, "runnerWait": 4, "webJob": 169, "webRunTests": 75, "workerJob": 154, "workerRunTests": 85, "storybookJob": 224, "storybookRun": 196, "webClientJob": 100, "webClientRun": 79, "e2eJob": 130, "e2eServerJob": 126, "fipsMax": 256 },
+    "2026-12-12": { "n": 1, "perceived": 245, "gated": 222, "execution": 242, "runnerWait": 3, "webJob": 167, "webRunTests": 73, "workerJob": 147, "workerRunTests": 82, "storybookJob": 217, "storybookRun": 190, "webClientJob": 104, "webClientRun": 84, "e2eJob": 145, "e2eServerJob": 133, "fipsMax": 241, "note": "single run, not dense, excluded from the weekly median" }
+  },
+
+  "pooled": { "n": 31, "gatedP50": 226, "gatedP90": 288, "perceivedP50": 282, "perceivedP90": 354, "executionP50": 279, "executionP90": 349, "runnerWaitP50": 4, "runnerWaitP90": 5 },
+
+  "totalRuns": {
+    "windowAllEvents": 1860,
+    "byEvent": { "pullRequest": 1343, "push": 240, "mergeGroup": 277 },
+    "mergeGroup": 277,
+    "success": 253,
+    "failed": 24,
+    "cancelled": 0,
+    "failureRatePct": 8.7,
+    "infraOnlyRuns": 3,
+    "testOrCodeRuns": 21,
+    "cascades": 5,
+    "cascadeRuns": 13,
+    "dailyFailureRate": {
+      "2026-12-07": { "total": 87, "failed": 9, "pct": 10.3 },
+      "2026-12-08": { "total": 54, "failed": 3, "pct": 5.6 },
+      "2026-12-09": { "total": 47, "failed": 9, "pct": 19.1 },
+      "2026-12-10": { "total": 43, "failed": 1, "pct": 2.3 },
+      "2026-12-11": { "total": 45, "failed": 2, "pct": 4.4 },
+      "2026-12-12": { "total": 1, "failed": 0, "pct": 0.0 }
+    }
+  },
+
+  "gateDeterminant": { "testsWeb": 11, "testsStorybook": 9, "testAiGatewayE2e": 4, "e2eTests": 3, "testDockerBuild": 2, "testsWorker": 2, "ofSampled": 31,
+    "note": "tests-storybook accounts for 9 of the last 10 sampled runs from 2026-12-10T15:39Z onward; tests-web held the gate in every sampled run before that" },
+  "executionPole": { "testsFips": 30, "testsStorybook": 1, "ofSampled": 31,
+    "note": "tests-fips is not in all-ci-passed needs, so it sets execution/perceived but gates nothing" },
+
+  "failuresByJob": {
+    "tests-storybook": 9,
+    "test-worker-llm-connections": 6,
+    "tests-worker": 5,
+    "e2e-tests": 3,
+    "typecheck and native checks": 3,
+    "test-docker-build": 2,
+    "tests-web": 2,
+    "tests-fips": 1
+  },
+
+  "failuresByTest": [
+    { "job": "test-worker-llm-connections", "file": "worker/src/__tests__/llmConnections.test.ts", "tests": ["GoogleAIStudio > structured output - v2 categorical eval schema", "GoogleAIStudio > multi-part message completion", "GoogleAIStudio > structured output - legacy eval schema", "GoogleAIStudio > structured output - v2 boolean eval schema", "GoogleAIStudio > multi-message completion", "Bedrock > structured output - v2 categorical eval schema", "Bedrock > tool calling"], "runs": 6, "runIds": [47868899544, 48081015035, 48269128569, 48322321346, 48322879218, 48764895227], "retries": 0, "evidence": "sibling providers green in the same run; 8 distinct test names across 2 providers over 5 days", "verdict": "live third-party provider call, external flake" },
+    { "job": "tests-storybook", "file": "web/src (various *.stories.tsx)", "tests": ["harness abort: Error: Failed to run the test <file>"], "runs": 5, "runIds": [47908770290, 48038139289, 48041861547, 48323789593, 48514732299], "retries": 0, "evidence": "a different .stories.tsx each run; 6-13 files left unrun in the same job", "verdict": "Chromium memfd mapping cap closed the page websocket mid-suite; fixed on main by #21797 at 2026-12-10T15:39Z, 0 recurrences in the 3.7 days since" },
+    { "job": "tests-worker", "file": "worker/src/__tests__/localCache.test.ts", "tests": ["LocalCache > should expire entries after ttl"], "runs": 4, "runIds": [48363906927, 48370193457, 48372095067, 48373738733], "retries": 0, "evidence": "all four inside 2026-12-09T17:37Z..18:26Z", "verdict": "fixed on main by #21836 at 2026-12-09T18:46Z, 0 recurrences since" },
+    { "job": "tests-storybook", "file": "web/src/features/traces/components/IOPreview/IOPreviewPretty.stories.tsx", "tests": ["(Test) Table expansion survives switching between mounted view paths"], "runs": 1, "runIds": [47818856592], "retries": 0 },
+    { "job": "tests-storybook", "file": "web/src/features/ai-gateway/components/GatewayRoutesCell/GatewayRoutesCell.stories.tsx", "tests": ["Overflow"], "runs": 1, "runIds": [48038139289], "retries": 0 },
+    { "job": "tests-worker", "file": "worker/src/__tests__/otelReplay.properties.providers.test.ts", "tests": ["OTEL replay adversarial properties > stores the same row and gives evaluation the same observation for the attributes the TypeScript processor reads"], "runs": 1, "runIds": [47829855867], "retries": 0, "verdict": "W50 PRIMARY finding; fixed on main by #21688 at 2026-12-07T16:43Z; the only occurrence this week was at 13:22Z, before the fix; 0 recurrences since" },
+    { "job": "tests-fips", "file": "web/src/__tests__/server/sessions-ui-table.servertest.ts", "tests": ["trpc.sessions > LFE-4113: should GET correct metrics for a list of sessions without observations"], "runs": 1, "runIds": [48808450810], "retries": 0, "note": "tests-fips is not in all-ci-passed needs, so this did not block the gate" },
+    { "job": "typecheck and native checks + e2e-tests", "file": "web/src/components/design-system/Tabs/Tabs.tsx", "tests": ["typecheck TS2304: Cannot find name 'cn' (471,22)", "Scan client bundle for minifier-dropped bindings: 1 undeclared identifier"], "runs": 3, "runIds": [47831137324, 47831244148, 47831804571], "retries": 0, "verdict": "merge-queue-only semantic conflict; no commit on main ever carried the broken state; the queue did its job" }
+  ],
+
+  "infraFailures": [
+    { "job": "test-docker-build (web, worker)", "step": "Login to Iron Bank", "runs": 2, "runIds": [47775990585, 47776670461], "window": "2026-12-07T07:56Z..08:01Z" },
+    { "job": "tests-web", "step": "Migrate DB", "runs": 2, "runIds": [48370193457, 48375044901], "window": "2026-12-09T18:08Z..18:32Z" }
+  ],
+
+  "vitestSegments": {
+    "note": "vitest reports transform/setup/import/tests as summed worker time; Duration is wall clock",
+    "testsWeb": { "run": 150259319440, "day": "2026-12-11", "files": 418, "tests": 8069, "duration": 78.4, "transform": 89.4, "setup": 2.1, "import": 525.4, "testsTime": 382.3, "importOverTests": 1.37 },
+    "testsWorker": { "run": 150259319384, "day": "2026-12-11", "files": 251, "tests": 3348, "duration": 88.5, "transform": 9.0, "import": 206.8, "testsTime": 384.4, "importOverTests": 0.54 },
+    "testsWebClient": [
+      { "run": 146769389106, "day": "2026-12-07", "files": 660, "tests": 6275, "duration": 127.7, "transform": 75.3, "setup": 21.5, "import": 429.1, "testsTime": 118.9, "environment": 128.1, "importOverTests": 3.61 },
+      { "run": 150259319377, "day": "2026-12-11", "files": 674, "tests": 6118, "duration": 93.8, "transform": 35.8, "setup": 26.2, "import": 220.0, "testsTime": 108.6, "environment": 139.5, "importOverTests": 2.03 }
+    ],
+    "testsStorybook": [
+      { "run": 146627878666, "dayUtc": "2026-12-07T12:19Z", "files": 468, "tests": 2571, "duration": 91.9, "setup": 40.0, "import": 62.5, "testsTime": 218.2 },
+      { "run": 149252425198, "dayUtc": "2026-12-10T15:00Z", "files": 483, "tests": 2648, "duration": 89.7, "setup": 38.6, "import": 61.4, "testsTime": 216.4 },
+      { "run": 149266151695, "dayUtc": "2026-12-10T15:18Z", "files": 484, "tests": 2651, "duration": 137.6, "setup": 70.1, "import": 114.8, "testsTime": 285.4 },
+      { "run": 149281770977, "dayUtc": "2026-12-10T15:39Z", "files": 485, "tests": 2662, "duration": 260.0, "setup": 205.2, "import": 180.6, "testsTime": 311.3, "headSha": "b846d731a1", "note": "first run carrying #21797" },
+      { "run": 150543137446, "dayUtc": "2026-12-12T07:20Z", "files": 496, "tests": 2736, "duration": 186.7, "setup": 135.5, "import": 114.0, "testsTime": 283.3 }
+    ]
+  },
+
+  "slowestTests": {
+    "testsWorker": [
+      { "t": 51.62, "file": "worker/src/__tests__/otelReplay.properties.providers.test.ts", "test": "OTEL replay adversarial properties > keeps provider fallback and serialized-value parity" },
+      { "t": 37.69, "file": "worker/src/__tests__/otelReplay.properties.sideEffects.test.ts", "test": "OTEL replay adversarial properties > keeps rows, lookups and evaluation decisions aligned when known attributes carry the wrong type" },
+      { "t": 24.27, "file": "worker/src/__tests__/otelReplay.properties.test.ts", "test": "OTEL replay adversarial properties > persists broad recursive JSON input/output and recursive metadata with identity and precedence intact" },
+      { "t": 19.46, "file": "worker/src/__tests__/otelReplay.properties.test.ts", "test": "OTEL replay adversarial properties > persists edge-biased recursive JSON input/output and recursive metadata with identity and precedence intact" },
+      { "t": 18.39, "file": "worker/src/__tests__/otelReplay.properties.sideEffects.test.ts", "test": "OTEL replay adversarial properties > keeps rows, lookups, overflow uploads and trace activity aligned when lookups and uploads fail" }
+    ],
+    "testsWorkerFiles": [
+      { "t": 64.25, "file": "worker/src/__tests__/otelReplay.properties.providers.test.ts", "tests": 3 },
+      { "t": 56.08, "file": "worker/src/__tests__/otelReplay.properties.sideEffects.test.ts", "tests": 2 },
+      { "t": 43.73, "file": "worker/src/__tests__/otelReplay.properties.test.ts", "tests": 2 },
+      { "t": 41.27, "file": "worker/src/__tests__/otelReplay.integration.test.ts", "tests": 66 },
+      { "t": 15.6, "file": "worker/src/__tests__/batchExport.test.ts", "tests": 74 }
+    ],
+    "testsWeb": [
+      { "t": 3.34, "file": "web/src/__tests__/server/repositories/event-repository.servertest.ts", "test": "Clickhouse Events Repository Test > streams complete traces with full payloads and exact per-trace time bounds" },
+      { "t": 2.01, "file": "web/src/__tests__/server/rate-limit.servertest.ts", "test": "RateLimitService > should admit requests again once the window has actually expired" },
+      { "t": 1.4, "file": "web/src/__tests__/server/unit/teardown.servertest.ts", "test": "server test resource cleanup > closes clients created through the built shared server export" }
+    ],
+    "testsWebFiles": [
+      { "t": 25.3, "file": "web/src/__tests__/server/repositories/event-repository.servertest.ts", "tests": 111 },
+      { "t": 16.55, "file": "web/src/__tests__/server/queryBuilder.servertest.ts", "tests": 129 },
+      { "t": 16.41, "file": "web/src/__tests__/server/score-comparison-analytics.servertest.ts", "tests": 46 }
+    ],
+    "testsWebClient": [
+      { "t": 7.78, "file": "web/src/features/traces/components/TraceTimeline/components/Timeline/fns/layout.clienttest.ts", "test": "layout > stays finite on degenerate shapes, degenerate boxes and compression" },
+      { "t": 4.1, "file": "web/src/__tests__/json-utils.clienttest.ts", "test": "Performance Comparison > Large Object Performance > should handle large object: 250K keys, depth 1 (~10MB)" }
+    ],
+    "testsStorybook": [
+      { "t": 4.41, "file": "web/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/SessionConversationalView.stories.tsx", "test": "(Test) Filtered Thread Indices And Individual Tools" },
+      { "t": 3.4, "file": "web/src/features/in-app-agent/components/InAppAgentWindow.stories.tsx", "test": "(Test) Background hint" }
+    ],
+    "testsStorybookFiles": [
+      { "t": 15.41, "file": "web/src/features/sessions/.../SessionConversationalView.stories.tsx", "tests": 25 },
+      { "t": 10.33, "file": "web/src/features/traces/components/TraceTimeline/components/Timeline/Timeline.stories.tsx", "tests": 64 },
+      { "t": 8.06, "file": "web/src/features/topics/TopicTreemapView.stories.tsx", "tests": 9 }
+    ]
+  },
+
+  "retries": { "inRunRetries": 0, "note": "every Failed tests entry across all 18 failure logs read this week reported retries=0; no Retried tests (N) block appeared in any sampled log" },
+
+  "followUps": [
+    { "rank": 0, "topic": "tests-storybook is the new gate determinant", "detail": "PR #21797 (merged 2026-12-10T15:39Z) sets VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB=100000 on web's test-storybook script so Chromium GC runs after every file. It eliminated the storybook harness aborts (9 failures before, 0 in the 3.7 days since) at the cost of vitest setup time 38.6s -> 135-205s and the run Storybook tests step 95-108s -> 190-290s. tests-storybook took the gate in 9 of the 10 sampled runs after the change; tests-web held it in all 11 sampled runs before. tests-storybook runs on blacksmith-8vcpu with VITEST_MAX_WORKERS=4 and timeout-minutes: 10; the job now sits at 217-326s against that 10-minute cap. Decide whether to keep paying ~+150s of gate-critical time or to cut the GC cost (more browser workers, or GC every N files instead of every file)." },
+    { "rank": 1, "topic": "test-worker-llm-connections gates on live third-party APIs", "detail": "6 of 24 merge-queue failures. 8 distinct test names across GoogleAIStudio (5 runs) and Bedrock (1 run); sibling providers pass in the same run; retries=0. The job IS in all-ci-passed needs, so a provider hiccup blocks the queue. Structural question for a human: should a live-provider smoke test gate the merge queue at all." },
+    { "rank": 2, "topic": "tests-fips is the execution pole and gates nothing", "detail": "30 of 31 sampled runs; fipsMax 272 vs execution 273. Unchanged from W50 (34/35). Report only, never diff." },
+    { "rank": 3, "topic": "web-client import cost is down sharply", "detail": "PR #21676 (2026-12-07T16:17Z, 'load icon barrels natively in web client tests') cut vitest import from 429.1s to 220.0s and the import/tests ratio from 3.61x to 2.03x; webClientJob 123 -> 104 (-15.4%). This was the W50 report's named lever and a human acted on it. Import is still the largest single term - keep naming it, but it is no longer the top lever." },
+    { "rank": 4, "topic": "otelReplay property tests dominate worker test time", "detail": "the four otelReplay.properties.* / otelReplay.integration files account for 205s of summed test time in 73 tests; the single slowest test is 51.62s. Not a regression, but the obvious target if workerJob needs to come down." },
+    { "rank": 5, "topic": "lint is no longer a failure bucket", "detail": "W50 had lint as the largest bucket at 15 failures; W51 has zero lint failures." }
+  ],
+
+  "resolvedThisWeek": [
+    { "finding": "W50 PRIMARY: otelReplay providers cross-implementation __proto__ defect", "fixedBy": "#21688", "fixedAt": "2026-12-07T16:43:55Z", "recurrencesSince": 0 },
+    { "finding": "W50 suggested diff: traceBatchDeleteBatchAction 'deletes only selected legacy traces from a persisted batch action' needed an explicit 30s timeout", "fixedBy": "#21660", "fixedAt": "2026-12-07T17:05:39Z", "note": "landed as a suite-level timeout option rather than a positional per-test argument; the test now runs in 3.06s and passed in every sampled run", "recurrencesSince": 0 },
+    { "finding": "W50 lever: tests-web-client import-bound at 4.16x", "fixedBy": "#21676", "fixedAt": "2026-12-07T16:17:23Z", "effect": "import 429.1s -> 220.0s, ratio 3.61x -> 2.03x" },
+    { "finding": "localCache TTL test used the real clock", "fixedBy": "#21836", "fixedAt": "2026-12-09T18:46:06Z", "recurrencesSince": 0 },
+    { "finding": "storybook Chromium memfd mapping cap closed the page websocket mid-suite", "fixedBy": "#21797", "fixedAt": "2026-12-10T15:39Z", "recurrencesSince": 0, "cost": "see followUps rank 0" }
+  ],
+
+  "comparisonToW50": {
+    "perceived": { "w50": 295, "w51": 276, "pct": -6.4 },
+    "gated": { "w50": 238, "w51": 227, "pct": -4.6 },
+    "execution": { "w50": 291, "w51": 273, "pct": -6.2 },
+    "webJob": { "w50": 212, "w51": 186, "pct": -12.3 },
+    "webRunTests": { "w50": 94, "w51": 82, "pct": -12.8 },
+    "workerJob": { "w50": 157, "w51": 158, "pct": 0.6 },
+    "storybookJob": { "w50": 142, "w51": 136, "pct": -4.2, "note": "weekly median hides the regression: 126-138 on 12-07..12-10, 224 on 12-11, 217 on 12-12" },
+    "webClientJob": { "w50": 123, "w51": 104, "pct": -15.4 },
+    "e2eJob": { "w50": 160, "w51": 147, "pct": -8.1 },
+    "failureRatePct": { "w50": 12.9, "w51": 8.7 },
+    "mergeGroupRuns": { "w50": 396, "w51": 277 }
+  }
+}

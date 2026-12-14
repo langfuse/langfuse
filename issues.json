@@ -949,11 +949,11 @@
   "suggestedDiff": true,
   "diff": "worker/src/__tests__/traceBatchDeleteBatchAction.test.ts - give 'deletes only selected legacy traces from a persisted batch action' an explicit 30s timeout via vitest's positional timeout argument",
   "diffReason": "The test medians 3.07s against the default 5000ms (61% utilisation) and failed twice this week at 5003ms and 5006ms, retries=0, on tests-worker (mode-azure). Raising a timeout that is 1.6x the median to 10x the median is not loosening the assertion - the test checks exactly the same thing. Verified only structurally: both edit anchors applied and reverted cleanly, vitest is ^4.1.12 and the positional-timeout form is already used in this package. The sandbox has no node_modules, no Postgres and no ClickHouse, so no run was executed.",
-  "appliedOnMain": null,
+  "appliedOnMain": true,
   "expectedImpact": "removes ~2 merge-queue failures per week (3.9% of this week's failures)",
-  "outcome": "diff-suggested",
-  "status": "open",
-  "lastCheckedAt": "2026-12-07",
+  "outcome": "diff-suggested; applied on main by a human as #21660; effect confirmed",
+  "status": "closed-delivered",
+  "lastCheckedAt": "2026-12-14",
   "flakyTests": "NOT A FLAKE, a real defect: worker otelReplay.properties.providers.test.ts > 'stores the same row and gives evaluation the same observation for the attributes the TypeScript processor reads' failed on 11-30 and 12-02 (plus twice in W49). Seeds 1703431942 and 1376565321, shrunk 7 and 12 times, both reducing to the SAME minimal counterexample: one ai-scope span whose langfuse.observation.cost_details is the JSON string {\"__proto__\":0}. Two independent seeds converging on one shape rules out a flake. The failing assertion is the stored-row comparison, not the evaluation-snapshot comparison. ONE GENUINE TIMEOUT FLAKE: traceBatchDeleteBatchAction.test.ts, 2 runs, see diff. THREE SEPARATE STORYBOOK STORIES failed once each (AddCustomModelDialog 11-30, SearchComposer 12-01) plus one truncated run on 12-03 that reported only 422 of 450 files with no FAIL line - a browser or runner crash. EXTERNAL, not flakes: 2 live-provider failures (openai.responses 12-01, GoogleAIStudio 12-04). SUCCESS-PATH SIGNAL EMPTY AGAIN: zero Retried and zero Flaky reporter blocks in any of the 12 sampled jobs, and every Failed tests entry reads retries=0, so nothing is retried in-run anywhere.",
   "followUps": [
    "PRIMARY: otelReplay.properties.providers.test.ts > 'stores the same row...' is a REAL divergence, not a flake. Two independent seeds (1703431942, 1376565321) shrank to the identical counterexample: langfuse.observation.cost_details carrying the JSON string {\"__proto__\":0}. The file already documents at lines 1205-1206 that a __proto__ key is lost when the Rust row crosses into JavaScript, and withoutUnportableText strips it for the evaluation-snapshot comparison - but comparableOtelReplayRows (otelReplayHarness.ts:117) strips only clock fields, so the row comparison still sees the divergence. Either the Rust path should preserve the key or the row comparison should normalise it; this is a human decision, not a CI tuning one. 4 known occurrences across W49+W50.",
@@ -965,6 +965,154 @@
    "No in-run retries anywhere: zero Retried/Flaky reporter blocks, every failure retries=0. Any retry policy change would be visible immediately in these numbers.",
    "CLOSED from W49: followUp[0] ai-gateway-e2e job-scoped cache is by design - pipeline.yml:1768-1769 documents the cache-cold build deliberately. followUp[4] live Bedrock calls - #21291 (merged 2026-12-01) bounded live LLM calls; the count fell 3 -> 1 and moved to GoogleAIStudio. followUp[6] the otelReplay counterexample is now captured (see PRIMARY).",
    "STILL OPEN from W49: followUp[1] tests-fips is the whole execution envelope (34/35) and is not in the all-ci-passed needs list. followUp[3] models-trpc flake did not recur, but model-definitions.servertest.ts failed twice on 12-01. followUp[8] the 11-24 anomaly remains unexplained. followUp[9] carried items: merge-queue batching, session-factory migration, correctionScoreBilling, app-shell-overflow.spec.ts."
+  ],
+  "appliedAt": "2026-12-07T17:05:39Z",
+  "appliedBy": "#21660 (commit 3dd99086f3)",
+  "appliedNote": "Landed with the same effect but a different shape: the suite got a timeout option (COUNTS_POLL_TIMEOUT_MS = 20_000, suiteOptions = { timeout: 30_000 }) instead of a positional per-test timeout argument. Verified on main at 2026-12-14: worker/src/__tests__/traceBatchDeleteBatchAction.test.ts line 204 declares the test with no positional timeout and inherits the suite option.",
+  "verifiedEffect": "The test ran in 3.06s and passed in every sampled merge-queue run in 2026-12-07..12-14; zero timeout failures of that test in the window (W50 attributed ~2 merge-queue failures per week to it).",
+  "otherFollowUpsResolved": [
+   {
+    "finding": "PRIMARY: otelReplay providers __proto__ cross-implementation defect",
+    "fixedBy": "#21688",
+    "fixedAt": "2026-12-07T16:43:55Z",
+    "recurrencesSince": 0
+   },
+   {
+    "finding": "named lever: tests-web-client import-bound at 4.16x",
+    "actedOnBy": "#21676",
+    "at": "2026-12-07T16:17:23Z",
+    "effect": "import 429.1s -> 220.0s, ratio 3.61x -> 2.03x, webClientJob 123 -> 104"
+   }
+  ]
+ },
+ {
+  "title": "CI Runtime Report: 2026-12-07..2026-12-14 (W51)",
+  "number": null,
+  "url": null,
+  "openedAt": "2026-12-14",
+  "pass": 1,
+  "isoWeek": "2026-W51",
+  "window": {
+   "from": "2026-12-07",
+   "to": "2026-12-14"
+  },
+  "historyFile": "history/2026-W51-1214.json",
+  "chart": "charts/2026-W51-1214.svg",
+  "note": "Number/url are structurally null: safe-outputs creates the issue after the agent exits and no issue-read MCP tool exists. Identify by label ci-performance, assignee wochinge, title prefix, opened 2026-12-14. Do NOT re-file missing_tool for the issue-reader gap.",
+  "headline": "A good week on both axes, with one deliberate trade-off to adjudicate. Merge-queue failure rate fell 12.9% -> 8.7% (24 of 277) and every headline timing improved: gated 238 -> 227s, perceived 295 -> 276s, webJob 212 -> 186s, webClientJob 123 -> 104s. All three W50 findings were acted on by humans and all three held. The one new structural fact: PR #21797 (2026-12-10T15:39Z) forces Chromium GC after every Storybook test file, which eliminated the storybook harness aborts (9 failures before, 0 since) but pushed vitest setup from 38.6s to 135-205s and made tests-storybook the gate determinant in 9 of the 10 sampled runs since. tests-web held the gate in all 11 sampled runs before it.",
+  "weeklyAggregate": {
+   "perceived": 276,
+   "gated": 227,
+   "execution": 273,
+   "runnerWait": 4,
+   "webBuildStep": 55,
+   "webRunTestsStep": 82,
+   "webJob": 186,
+   "workerBuildStep": 29,
+   "workerRunTestsStep": 88,
+   "workerJob": 158,
+   "e2eTestsJob": 147,
+   "e2eBuildStep": 33,
+   "e2eRunStep": 47,
+   "storybookJob": 136,
+   "storybookRunStep": 107,
+   "webClientJob": 104,
+   "webClientRunStep": 82,
+   "e2eServerJob": 140,
+   "aiGatewayE2eJob": 188,
+   "fipsMaxJob": 272,
+   "unit": "seconds; median of the 5 dense daily medians (12-07..12-11, Mon-Fri)"
+  },
+  "pooled": {
+   "n": 31,
+   "gatedP50": 226,
+   "gatedP90": 288,
+   "perceivedP50": 282,
+   "perceivedP90": 354,
+   "executionP50": 279,
+   "executionP90": 349
+  },
+  "totalRuns": {
+   "mergeGroup": 277,
+   "success": 253,
+   "failed": 24,
+   "cancelled": 0,
+   "failureRate": "8.7%",
+   "testOrCodeShare": "21/24",
+   "infraShare": "3/24",
+   "externalProviderShare": "6/24",
+   "cascadeRuns": "13/24 across five incidents"
+  },
+  "suggestedDiff": false,
+  "diff": null,
+  "diffReason": "No diff is emitted. The week's one actionable regression (tests-storybook, +150s on the gating path) lives in web/package.json and web/vitest.storybook.config.mts and can only be judged by running the Storybook browser suite. This sandbox has no node_modules, no pnpm and no browser, so no relevant check could be run, and the rules forbid shipping a diff whose checks were not run. The trade-off is also a product decision (reliability bought with wall clock) that belongs to a human, so it is written up as a costed choice instead.",
+  "appliedOnMain": null,
+  "expectedImpact": null,
+  "outcome": "report-only",
+  "status": "open",
+  "lastCheckedAt": "2026-12-14",
+  "gateDeterminant": {
+   "tests-web": 11,
+   "tests-storybook": 9,
+   "test-ai-gateway-e2e": 4,
+   "e2e-tests": 3,
+   "test-docker-build": 2,
+   "tests-worker": 2,
+   "ofSampled": 31
+  },
+  "executionPole": {
+   "tests-fips": 30,
+   "tests-storybook": 1,
+   "ofSampled": 31
+  },
+  "flakyTests": [
+   {
+    "file": "worker/src/__tests__/llmConnections.test.ts",
+    "scope": "GoogleAIStudio (5 runs) + Bedrock (1 run)",
+    "runs": 6,
+    "evidence": "sibling providers green in the same run; 8 distinct test names over 5 days; retries=0",
+    "verdict": "external provider flake, still open"
+   },
+   {
+    "file": "web/src (various *.stories.tsx)",
+    "scope": "harness abort 'Failed to run the test <file>'",
+    "runs": 5,
+    "evidence": "a different file each run; 6-13 files left unrun",
+    "verdict": "fixed by #21797 on 2026-12-10T15:39Z, 0 recurrences since"
+   },
+   {
+    "file": "worker/src/__tests__/localCache.test.ts",
+    "scope": "LocalCache > should expire entries after ttl",
+    "runs": 4,
+    "verdict": "fixed by #21836 on 2026-12-09T18:46Z, 0 recurrences since"
+   },
+   {
+    "file": "web/src/features/traces/components/IOPreview/IOPreviewPretty.stories.tsx",
+    "scope": "(Test) Table expansion survives switching between mounted view paths",
+    "runs": 1,
+    "verdict": "single occurrence, watch"
+   },
+   {
+    "file": "web/src/features/ai-gateway/components/GatewayRoutesCell/GatewayRoutesCell.stories.tsx",
+    "scope": "Overflow",
+    "runs": 1,
+    "verdict": "single occurrence, watch"
+   },
+   {
+    "file": "web/src/__tests__/server/sessions-ui-table.servertest.ts",
+    "scope": "trpc.sessions > LFE-4113: should GET correct metrics for a list of sessions without observations",
+    "runs": 1,
+    "job": "tests-fips (web)",
+    "verdict": "single occurrence, watch; tests-fips does not gate"
+   }
+  ],
+  "followUps": [
+   "RANK 0 — decide the tests-storybook GC trade-off: #21797 bought 9 fewer failures/week with ~+150s on the gate-critical path. Levers that do not undo the fix: raise VITEST_MAX_WORKERS above 4 on the 8-vCPU runner, or GC every N files instead of every file. Job now sits at 217-326s against timeout-minutes: 10.",
+   "RANK 1 — test-worker-llm-connections gates the merge queue on live GoogleAIStudio/Bedrock calls: 6 of 24 failures, 8 distinct test names, retries=0, siblings green. Structural question for a human.",
+   "RANK 2 — tests-fips remains the execution pole (30/31) while gating nothing. Report only, never diff.",
+   "RANK 3 — otelReplay.properties.* + otelReplay.integration are 205s of summed worker test time in 73 tests; slowest single test 51.62s. The obvious target if workerJob needs to fall.",
+   "RANK 4 — web-client import is down from 3.61x to 2.03x of test time after #21676; still the largest single term but no longer the top lever.",
+   "RANK 5 — lint went from W50's largest failure bucket (15) to zero."
   ]
  }
 ]
