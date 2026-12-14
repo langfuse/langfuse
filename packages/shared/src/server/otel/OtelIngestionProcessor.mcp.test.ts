@@ -181,9 +181,10 @@ describe("OtelIngestionProcessor MCP semantic conventions", () => {
         },
       ],
     });
-    const legacyUpdatedEvents = await createProcessor().processToIngestionEvents(
-      childWithTraceUpdateBatch,
-    );
+    const legacyUpdatedEvents =
+      await createProcessor().processToIngestionEvents(
+        childWithTraceUpdateBatch,
+      );
     const updatedTrace = legacyUpdatedEvents.find(
       (e) => e.type === "trace-create",
     );
@@ -213,9 +214,7 @@ describe("OtelIngestionProcessor MCP semantic conventions", () => {
     });
 
     const explicitMessageBatch = buildMcpToolSpanBatch({
-      spanAttributes: [
-        { key: "error.type", value: { stringValue: "-32603" } },
-      ],
+      spanAttributes: [{ key: "error.type", value: { stringValue: "-32603" } }],
       status: { code: 2, message: "Internal error: upstream timeout" },
     });
 

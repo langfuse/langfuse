@@ -359,6 +359,8 @@ impl<'a> EventSource<'a> {
         let mut row = OtelStorageRow::from_attributes(&mut attributes);
         if claude_managed_agent_session_id(&self.attributes, self.scope_name).is_some() {
             row.session_id = attributes.identity(CLAUDE_SESSION_SOURCES);
+        } else if parent_span_id.is_none() {
+            row.session_id = attributes.identity(ROOT_SESSION_SOURCES);
         }
         apply_context_fields(
             &mut row,
@@ -366,8 +368,26 @@ impl<'a> EventSource<'a> {
             &mut self.cache,
             &mut self.diagnostics,
         );
+        let level = self.level();
         let status_message = row.status_message.or_else(|| {
-            let value = self.span.status.as_ref()?.message.as_deref()?;
+            let span_message = self
+                .span
+                .status
+                .as_ref()
+                .and_then(|status| status.message.as_deref());
+            if let Some(Value::String(message)) = span_message {
+                if !message.is_empty() {
+                    return Some(message.as_str().to_owned());
+                }
+            }
+            if level == "ERROR" {
+                if let Some(Value::String(error_type)) = self.attributes.get("error.type") {
+                    if !error_type.is_empty() {
+                        return Some(error_type.as_str().to_owned());
+                    }
+                }
+            }
+            let value = span_message?;
             retain_evaluation_value(&mut evaluation_fields, "status_message", value);
             value_as_string(value)
         });
@@ -384,7 +404,7 @@ impl<'a> EventSource<'a> {
                 config.is_langfuse_internal,
                 &mut self.cache,
             ),
-            level: self.level(),
+            level,
             start_time,
             end_time,
             status_message,
@@ -501,6 +521,16 @@ const CLAUDE_SESSION_SOURCES: &[AttributeSource] = &[
     AttributeSource::Span("langfuse.session.id"),
     AttributeSource::Span("session.id"),
     AttributeSource::Span("anthropic.session.id"),
+];
+
+const ROOT_SESSION_SOURCES: &[AttributeSource] = &[
+    AttributeSource::Span("langfuse.session.id"),
+    AttributeSource::Span("session.id"),
+    AttributeSource::Span("gen_ai.conversation.id"),
+    AttributeSource::Span("mcp.session.id"),
+    AttributeSource::Span("langfuse.observation.metadata.langfuse_session_id"),
+    AttributeSource::Span("langfuse.trace.metadata.langfuse_session_id"),
+    AttributeSource::Span("ai.telemetry.metadata.sessionId"),
 ];
 
 const PROMPT_NAME_KEYS: &[&str] = &["langfuse.observation.prompt.name", "langfuse.prompt.name"];

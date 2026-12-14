@@ -888,3 +888,55 @@ fn preserves_truncated_per_key_values_while_decoding_valid_siblings() {
     assert_eq!(event.metadata["note"], json!(r#"{"message":"truncated"#));
     assert_eq!(event.metadata["environment"], json!("prod"));
 }
+
+#[test]
+fn maps_mcp_session_on_root_spans_and_error_type_fallback() {
+    let root_input = json!([{"scopeSpans": [{
+        "scope": {"name": "@modelcontextprotocol/server", "version": "2.0.0"},
+        "spans": [{
+            "traceId": "trace-mcp",
+            "spanId": "span-mcp-root",
+            "name": "tools/call search_docs",
+            "status": {"code": 2, "message": ""},
+            "attributes": [
+                string_attribute("gen_ai.operation.name", "execute_tool"),
+                string_attribute("gen_ai.tool.name", "search_docs"),
+                string_attribute("mcp.session.id", "mcp-sess-123"),
+                string_attribute("error.type", "tool_error"),
+            ]
+        }]
+    }]}]);
+    let root_event = process_json(&root_input, &EventBuildConfig::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(root_event.event_type, "TOOL");
+    assert_eq!(root_event.name, "search_docs");
+    assert_eq!(root_event.session_id.as_deref(), Some("mcp-sess-123"));
+    assert_eq!(root_event.level, "ERROR");
+    assert_eq!(root_event.status_message.as_deref(), Some("tool_error"));
+
+    let child_input = json!([{"scopeSpans": [{
+        "scope": {"name": "@modelcontextprotocol/server", "version": "2.0.0"},
+        "spans": [{
+            "traceId": "trace-mcp",
+            "spanId": "span-mcp-child",
+            "parentSpanId": "span-agent-parent",
+            "name": "tools/call search_docs",
+            "status": {"code": 2, "message": "upstream timeout"},
+            "attributes": [
+                string_attribute("gen_ai.operation.name", "execute_tool"),
+                string_attribute("gen_ai.tool.name", "search_docs"),
+                string_attribute("mcp.session.id", "mcp-sess-child"),
+                string_attribute("error.type", "-32603"),
+            ]
+        }]
+    }]}]);
+    let child_event = process_json(&child_input, &EventBuildConfig::default())
+        .unwrap()
+        .remove(0);
+    assert_eq!(child_event.session_id, None);
+    assert_eq!(
+        child_event.status_message.as_deref(),
+        Some("upstream timeout")
+    );
+}
