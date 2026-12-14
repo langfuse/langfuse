@@ -44,6 +44,7 @@ import {
   STORAGE_SESSION_POLICY_MAX_LENGTH,
   buildStorageWriteSessionPolicy,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageSessionPolicy";
+import { secretFamily } from "@/src/features/blobstorage-integration/testUpload";
 
 type UpsertBlobStorageIntegrationInput = {
   type: BlobStorageIntegrationType;
@@ -81,25 +82,6 @@ function assertValidGcsServiceAccountKey(secret: string): void {
   }
   if (!GCPServiceAccountKeySchema.safeParse(parsed).success) {
     throw new InvalidRequestError("Invalid GCP service account JSON key");
-  }
-}
-
-// Which providers can read each other's stored secret. S3 and S3-compatible
-// share the access key shape; an Azure account key and a GCS JSON key do not.
-function secretFamily(type: BlobStorageIntegrationType) {
-  switch (type) {
-    case BlobStorageIntegrationType.S3:
-    case BlobStorageIntegrationType.S3_COMPATIBLE:
-      return "s3";
-    case BlobStorageIntegrationType.AZURE_BLOB_STORAGE:
-      return "azure";
-    case BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE:
-      return "gcs";
-    default: {
-      const _exhaustive: never = type;
-      _exhaustive;
-      return null;
-    }
   }
 }
 
