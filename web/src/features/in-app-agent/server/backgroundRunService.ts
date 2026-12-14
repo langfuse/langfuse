@@ -206,12 +206,16 @@ export async function startBackgroundRun(params: {
   topicsAvailable: boolean;
   model: string | undefined;
   aiTelemetryEnabled: boolean;
+  /** Applied only when this run creates the conversation. */
+  approvalMode?: InAppAgentApprovalMode;
 }) {
   const conversation = await ensureOwnedConversation({
     prisma: params.prisma,
     projectId: params.projectId,
     conversationId: params.conversationId,
     userId: params.userId,
+    initialAlwaysAllowedTools:
+      params.approvalMode === "auto" ? [IN_APP_AGENT_AUTO_MODE_GRANT] : [],
   });
 
   // Reconcile before counting capacity: this turn is allowed to replace a run

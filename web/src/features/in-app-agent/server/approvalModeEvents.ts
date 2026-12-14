@@ -11,7 +11,7 @@ export function captureInAppAgentApprovalModeChanged(
   userId: string,
   properties: {
     approvalMode: InAppAgentApprovalMode;
-    source: "composer" | "tool_card";
+    source: "composer" | "tool_card" | "new_conversation";
   },
 ) {
   const region = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;

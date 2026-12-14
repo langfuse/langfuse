@@ -349,6 +349,11 @@ function InAppAiAgentProviderInner({
   const [unpersistedConversationIds, setUnpersistedConversationIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
+  // The mode picked before the first message; new conversations start in it.
+  const [draftApprovalMode, setDraftApprovalMode] =
+    useState<InAppAgentApprovalMode>("ask");
+  // Auto mode for conversations whose first `startRun` has not landed yet.
+  const autoModeConversationIdsRef = useRef(new Set<string>());
   const [loadingEventIds, setLoadingEventIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -847,7 +852,11 @@ function InAppAiAgentProviderInner({
             conversationId,
             message: params.message,
             context: [...params.context],
+            approvalMode: autoModeConversationIdsRef.current.has(conversationId)
+              ? "auto"
+              : undefined,
           });
+          autoModeConversationIdsRef.current.delete(conversationId);
           setUnpersistedConversationIds((current) => {
             if (!current.has(started.conversationId)) {
               return current;
@@ -1106,6 +1115,9 @@ function InAppAiAgentProviderInner({
             new Set(current).add(conversationId),
           );
           setSelectedConversationId(conversationId);
+          if (draftApprovalMode === "auto") {
+            autoModeConversationIdsRef.current.add(conversationId);
+          }
         }
 
         const storedMessages =
@@ -1165,6 +1177,7 @@ function InAppAiAgentProviderInner({
       clearLoadingEvents,
       error,
       createRunContext,
+      draftApprovalMode,
       getOrCreateBackgroundSession,
       isSelectedConversationHydrating,
       isRunning,
@@ -1482,7 +1495,12 @@ function InAppAiAgentProviderInner({
     [resumeToolApproval],
   );
 
-  // Shows the requested mode while the switch is saving, then the stored one.
+  // A new chat, or one whose first message is still being saved, shows the
+  // draft mode; a saved one shows its stored mode, or the requested one while
+  // a switch is saving.
+  const isDraftConversation =
+    !selectedConversationId ||
+    unpersistedConversationIds.has(selectedConversationId);
   const isSavingApprovalMode =
     setApprovalModeMutation.isPending &&
     setApprovalModeMutation.variables.conversationId === selectedConversationId;
@@ -1490,15 +1508,19 @@ function InAppAiAgentProviderInner({
     conversationQuery.data?.conversation.id === selectedConversationId
       ? conversationQuery.data.conversation.approvalMode
       : undefined;
-  const approvalMode =
+  const savedApprovalMode =
     storedApprovalMode && isSavingApprovalMode
       ? setApprovalModeMutation.variables.approvalMode
       : storedApprovalMode;
+  const approvalMode = isDraftConversation
+    ? draftApprovalMode
+    : savedApprovalMode;
 
   const { mutate: mutateApprovalMode } = setApprovalModeMutation;
   const setApprovalMode = useCallback(
     (mode: InAppAgentApprovalMode) => {
-      if (!selectedConversationId) {
+      if (isDraftConversation || !selectedConversationId) {
+        setDraftApprovalMode(mode);
         return;
       }
       mutateApprovalMode({
@@ -1507,7 +1529,12 @@ function InAppAiAgentProviderInner({
         approvalMode: mode,
       });
     },
-    [mutateApprovalMode, projectId, selectedConversationId],
+    [
+      isDraftConversation,
+      mutateApprovalMode,
+      projectId,
+      selectedConversationId,
+    ],
   );
 
   const approveWithAutoMode = useCallback(

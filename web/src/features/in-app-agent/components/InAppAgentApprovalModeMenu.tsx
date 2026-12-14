@@ -9,7 +9,7 @@ import type { InAppAgentApprovalMode } from "@langfuse/shared/in-app-agent";
 const APPROVAL_MODES = {
   ask: {
     title: "Ask before changes",
-    shortTitle: "Ask",
+    shortTitle: "Ask first",
     description: "Halo asks before every change",
     icon: Hand,
   },
@@ -56,6 +56,7 @@ export function InAppAgentApprovalModeMenu({
           variant="ghost"
           className="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
           title={current.title}
+          aria-label={`Approval mode: ${current.shortTitle}`}
         >
           <CurrentIcon size="sm" aria-hidden="true" />
           {current.shortTitle}

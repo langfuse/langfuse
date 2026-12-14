@@ -79,6 +79,8 @@ const StartRunInput = ConversationIdInput.extend({
    * resolved and sanitized server-side, then stored for the worker to replay.
    */
   context: z.array(AgUiContextSchema).default([]),
+  /** The mode picked before the first message; applied only to a new conversation. */
+  approvalMode: InAppAgentApprovalModeSchema.optional(),
 });
 
 const CancelRunInput = ConversationIdInput.extend({
@@ -241,7 +243,7 @@ export const inAppAgentRouter = createTRPCRouter({
 
       // The concurrency ceiling is enforced inside `startBackgroundRun`, which
       // owns the conversation lookup it has to reconcile against first.
-      return startBackgroundRun({
+      const result = await startBackgroundRun({
         prisma: ctx.prisma,
         projectId: input.projectId,
         orgId: rateLimitScope.orgId,
@@ -254,7 +256,17 @@ export const inAppAgentRouter = createTRPCRouter({
         topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
+        approvalMode: input.approvalMode,
       });
+
+      if (input.approvalMode === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "new_conversation",
+        });
+      }
+
+      return result;
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing
