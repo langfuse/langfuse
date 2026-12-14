@@ -573,16 +573,11 @@ pub(crate) fn extract_gateway_key(
     allow_x_api_key: bool,
 ) -> Result<&str, InferenceHttpError> {
     let bearer = single_header(headers, header::AUTHORIZATION.as_str())?
-        .map(|value| {
-            value
-                .split_once(' ')
-                .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
-                .map(|(_, token)| token)
-                .ok_or(InferenceHttpError::Credential)
-        })
-        .transpose()?;
+        .map(extract_bearer_token)
+        .transpose()?
+        .flatten();
     let api_key = if allow_x_api_key {
-        single_header(headers, "x-api-key")?
+        single_header(headers, "x-api-key")?.filter(|value| !value.trim().is_empty())
     } else {
         None
     };
@@ -591,10 +586,9 @@ pub(crate) fn extract_gateway_key(
             return Err(InferenceHttpError::AmbiguousCredential);
         }
         (Some(key), _) | (None, Some(key)) => key,
-        (None, None) => return Err(InferenceHttpError::Credential),
+        (None, None) => return Err(InferenceHttpError::MissingCredential),
     };
-    if key.is_empty()
-        || key.len() > MAX_GATEWAY_KEY_BYTES
+    if key.len() > MAX_GATEWAY_KEY_BYTES
         || !key
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && byte != b',')
@@ -602,6 +596,18 @@ pub(crate) fn extract_gateway_key(
         return Err(InferenceHttpError::Credential);
     }
     Ok(key)
+}
+
+fn extract_bearer_token(value: &str) -> Result<Option<&str>, InferenceHttpError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("Bearer") {
+        return Ok(None);
+    }
+    value
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+        .map(|(_, token)| Some(token))
+        .ok_or(InferenceHttpError::Credential)
 }
 
 fn single_header<'a>(
@@ -623,6 +629,7 @@ fn single_header<'a>(
 
 pub(crate) enum InferenceHttpError {
     Unavailable,
+    MissingCredential,
     Credential,
     AmbiguousCredential,
     TooLarge,
@@ -666,6 +673,7 @@ impl InferenceHttpError {
         use ResolutionError as R;
         match self {
             Self::Unavailable => ("admission", "unavailable"),
+            Self::MissingCredential => ("authentication", "missing_credential"),
             Self::Credential => ("authentication", "invalid_credential"),
             Self::AmbiguousCredential => ("authentication", "ambiguous_credential"),
             Self::TooLarge => ("request", "body_too_large"),
@@ -711,6 +719,12 @@ impl InferenceHttpError {
 
     pub(crate) fn classify(&self) -> Classification {
         match self {
+            Self::MissingCredential => (
+                StatusCode::UNAUTHORIZED,
+                "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
+                "authentication_error",
+                "missing_api_key",
+            ),
             Self::Credential => (
                 StatusCode::UNAUTHORIZED,
                 "Invalid gateway credential",
@@ -772,6 +786,7 @@ impl InferenceHttpError {
     pub(crate) fn origin(&self) -> (ErrorOrigin, &'static str) {
         match self {
             Self::Unavailable => (ErrorOrigin::Gateway, "unavailable"),
+            Self::MissingCredential => (ErrorOrigin::Client, "missing_credential"),
             Self::Credential => (ErrorOrigin::Client, "invalid_credential"),
             Self::AmbiguousCredential => (ErrorOrigin::Client, "ambiguous_credential"),
             Self::TooLarge => (ErrorOrigin::Client, "body_too_large"),
