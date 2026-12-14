@@ -588,6 +588,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const [starterPreview, setStarterPreview] = useState(NO_STARTER_PREVIEW);
   const [isConversationHistoryOpen, setIsConversationHistoryOpen] =
     useState(false);
+  const [activeHistoryItemId, setActiveHistoryItemId] = useState<string | null>(
+    null,
+  );
   // Same conversations the launcher counts, narrowed to the ones behind this
   // trigger: the list is the only place to act on them.
   const historyAttentionCount = [...activityByConversationId.values()].filter(
@@ -778,6 +781,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             placement="bottom-end"
             width="wide"
             maxHeight={320}
+            activeItemId={activeHistoryItemId}
+            onActiveItemChange={setActiveHistoryItemId}
             open={isConversationHistoryOpen}
             onOpenChange={(nextOpen) => {
               setIsConversationHistoryOpen(nextOpen);

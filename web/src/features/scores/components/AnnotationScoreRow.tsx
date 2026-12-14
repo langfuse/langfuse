@@ -191,6 +191,9 @@ export function AnnotationScoreRow({
     null,
   );
   const [scoreActionsOpen, setScoreActionsOpen] = useState(false);
+  const [activeScoreActionId, setActiveScoreActionId] = useState<string | null>(
+    null,
+  );
   const locked = editsDisabled && !isScoreUnsaved(score.id);
   const hasScoreValue = Boolean(
     score.id || isPresent(score.value) || score.stringValue || score.comment,
@@ -551,6 +554,8 @@ export function AnnotationScoreRow({
               placement="bottom-end"
               open={isActive && scoreActionsOpen}
               onOpenChange={setScoreActionsOpen}
+              activeItemId={activeScoreActionId}
+              onActiveItemChange={setActiveScoreActionId}
               title={
                 targetOptions.length > 0
                   ? `Applies to: ${target.label}`
