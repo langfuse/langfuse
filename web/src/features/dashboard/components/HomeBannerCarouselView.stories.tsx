@@ -7,7 +7,7 @@ const meta = preview.meta({
   component: HomeBannerCarouselView,
   args: {
     topicsHref: "/project/demo-project/topics",
-    onSlideClick: fn(),
+    onBeforeSlideOpen: fn(),
   },
 });
 

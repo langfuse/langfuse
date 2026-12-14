@@ -55,9 +55,9 @@ export function InAppAgentPromptComposer({
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint,
     buildPrompt,
-    begin: () => openAssistant(source),
+    onBeforeSend: () => openAssistant(source),
     submit,
-    onStarted: () => {
+    onAfterStart: () => {
       onSubmitted();
     },
   });

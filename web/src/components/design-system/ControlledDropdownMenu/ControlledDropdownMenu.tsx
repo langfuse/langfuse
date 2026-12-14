@@ -341,7 +341,7 @@ function ControlledDropdownMenu(
      * for none. A submenu keeps its own.
      */
     activeItemId: string | null;
-    /** Called with the item the user moved the highlight to. */
+    /** Called when the user moves the highlight to another item. */
     onActiveItemChange: (itemId: string | null) => void;
   },
 ) {
@@ -456,7 +456,10 @@ function DropdownMenuNode({
     Boolean(headerAction),
   );
   const setActiveIndex = (index: number | null) => {
-    onActiveItemChange(itemIdAt(index));
+    const itemId = itemIdAt(index);
+    if (itemId !== activeItemId) {
+      onActiveItemChange(itemId);
+    }
   };
   const parentId = useFloatingParentNodeId();
   const nodeId = useFloatingNodeId();

@@ -59,7 +59,7 @@ export function HaloHome() {
                 topicsHref={
                   canViewTopics ? `/project/${projectId}/topics` : undefined
                 }
-                onSlideClick={(slide) => {
+                onBeforeSlideOpen={(slide) => {
                   capture("in_app_agent:home_banner_click", { slide });
                 }}
               />

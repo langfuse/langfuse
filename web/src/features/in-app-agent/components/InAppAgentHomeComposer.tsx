@@ -38,7 +38,7 @@ export function InAppAgentHomeComposer() {
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint: "home_composer",
     submit,
-    onStarted: (sentRequest) => {
+    onAfterStart: (sentRequest) => {
       const picked = pickedStarterRef.current;
       pickedStarterRef.current = null;
 

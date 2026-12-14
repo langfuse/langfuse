@@ -11,27 +11,27 @@ export const IN_APP_AGENT_REQUEST_MAX_LENGTH = 2000;
 export function useNewConversationRequest({
   entryPoint,
   buildPrompt,
-  begin,
+  onBeforeSend,
   submit,
-  onStarted,
+  onAfterStart,
 }: {
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   /** Wraps the typed request into the prompt that is sent. */
   buildPrompt?: (request: string) => string;
   /** Runs before sending; false holds the request back. */
-  begin?: () => boolean;
+  onBeforeSend?: () => boolean;
   submit: (
     content: string,
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
-  onStarted?: (sentRequest: string) => void;
+  onAfterStart?: (sentRequest: string) => void;
 }) {
   const [request, setRequest] = useState("");
 
   const send = async () => {
     const sentRequest = request.trim();
 
-    if (!sentRequest || (begin && !begin())) {
+    if (!sentRequest || (onBeforeSend && !onBeforeSend())) {
       return;
     }
 
@@ -42,7 +42,7 @@ export function useNewConversationRequest({
 
     if (started) {
       setRequest("");
-      onStarted?.(sentRequest);
+      onAfterStart?.(sentRequest);
     }
   };
 

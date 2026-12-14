@@ -40,12 +40,21 @@ export function InAppAgentHomeComposerView({
   const askFieldId = useId();
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
-  const [activeStarterId, setActiveStarterId] = useState<string | null>(null);
+  const [activeStarter, setActiveStarter] = useState<{
+    context: InAppAgentQuickActionContext;
+    id: string;
+  } | null>(null);
   const [openStarterContext, setOpenStarterContext] =
     useState<InAppAgentQuickActionContext | null>(null);
+  // Only the open menu's highlight counts, so a closed menu leaves no preview.
+  const previewedStarterId =
+    activeStarter?.context === openStarterContext
+      ? activeStarter?.id
+      : undefined;
   const promptPreview = request
     ? undefined
-    : HOME_STARTERS.find((starter) => starter.id === activeStarterId)?.prompt;
+    : HOME_STARTERS.find((starter) => starter.id === previewedStarterId)
+        ?.prompt;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -136,8 +145,19 @@ export function InAppAgentHomeComposerView({
                     );
                   }
                 }}
-                activeItemId={activeStarterId}
-                onActiveItemChange={setActiveStarterId}
+                activeItemId={
+                  activeStarter?.context === context ? activeStarter.id : null
+                }
+                onActiveItemChange={(itemId) => {
+                  // A menu that just closed still reports "none"; that must
+                  // not clear the highlight of the menu open now.
+                  setActiveStarter((current) => {
+                    if (itemId !== null) {
+                      return { context, id: itemId };
+                    }
+                    return current?.context === context ? null : current;
+                  });
+                }}
                 items={starters.map((starter, position) => ({
                   type: "item" as const,
                   id: starter.id,

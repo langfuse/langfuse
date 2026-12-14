@@ -9,13 +9,13 @@ describe("useNewConversationRequest", () => {
       .fn<() => Promise<boolean>>()
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
-    const onStarted = vi.fn();
+    const onAfterStart = vi.fn();
     const { result } = renderHook(() =>
       useNewConversationRequest({
         entryPoint: "home_composer",
-        begin: () => true,
+        onBeforeSend: () => true,
         submit,
-        onStarted,
+        onAfterStart,
       }),
     );
 
@@ -25,11 +25,11 @@ describe("useNewConversationRequest", () => {
     await act(() => result.current.send());
 
     expect(result.current.request).toBe(" Why did latency spike? ");
-    expect(onStarted).not.toHaveBeenCalled();
+    expect(onAfterStart).not.toHaveBeenCalled();
 
     await act(() => result.current.send());
 
     expect(result.current.request).toBe("");
-    expect(onStarted).toHaveBeenCalledWith("Why did latency spike?");
+    expect(onAfterStart).toHaveBeenCalledWith("Why did latency spike?");
   });
 });

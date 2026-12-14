@@ -134,12 +134,12 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
 export function HomeBannerCarouselView({
   topicsHref,
   initialSlide = "coding_agents",
-  onSlideClick,
+  onBeforeSlideOpen,
 }: {
   /** The project's Topics page. Without it the Topics slide is left out. */
   topicsHref?: string;
   initialSlide?: HomeBannerSlide;
-  onSlideClick: (slide: HomeBannerSlide) => void;
+  onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
 }) {
   const slides: HomeBannerSlide[] = topicsHref
     ? ["coding_agents", "topics"]
@@ -156,13 +156,13 @@ export function HomeBannerCarouselView({
         <TopicsSlide
           href={topicsHref}
           onClick={() => {
-            onSlideClick("topics");
+            onBeforeSlideOpen("topics");
           }}
         />
       ) : (
         <CodingAgentsSlide
           onClick={() => {
-            onSlideClick("coding_agents");
+            onBeforeSlideOpen("coding_agents");
           }}
         />
       )}
