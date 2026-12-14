@@ -9,6 +9,7 @@ export const MAX_EXCERPT_LEN = 250;
 export const MAX_REASON_LEN = 1200;
 export const MAX_PRIOR_RUNS = 15;
 export const SUPPRESSED_MARKER = "[notify-slack-failure:suppressed]";
+export const NOTIFIED_MARKER = "[notify-slack-failure:notified]";
 
 const VALID_SEVERITIES = new Set(["PROD", "STAGING", "CI"]);
 
@@ -462,10 +463,14 @@ export async function checkBurstDuplicate({
         if (!priorSelfJob || priorSelfJob.conclusion !== "success") {
           continue;
         }
-        // Skip runs whose notify job was itself suppressed so the cooldown window is
-        // measured from the last run that actually posted to Slack, not a sliding chain.
+        // Only anchor the cooldown on a prior run whose notify job positively logged
+        // NOTIFIED_MARKER (fail open on empty/unavailable logs or suppressed runs so
+        // missing logs never create a sliding suppression window).
         const priorSelfLog = await api.getJobLogs(repository, priorSelfJob.id);
-        if (priorSelfLog.includes(SUPPRESSED_MARKER)) {
+        if (
+          !priorSelfLog.includes(NOTIFIED_MARKER) ||
+          priorSelfLog.includes(SUPPRESSED_MARKER)
+        ) {
           continue;
         }
       }
@@ -753,6 +758,8 @@ async function main() {
     console.log(
       `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert — matches recent failed run (${priorRef}) within the ${result.effectiveDedupeWindow}m cooldown window.`,
     );
+  } else {
+    console.log(NOTIFIED_MARKER);
   }
 
   const outputPath = process.env.GITHUB_OUTPUT;

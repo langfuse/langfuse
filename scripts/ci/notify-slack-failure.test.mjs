@@ -12,6 +12,7 @@ const execFile = promisify(execFileCb);
 
 import {
   DEFAULT_DEDUPE_WINDOW_MINUTES,
+  NOTIFIED_MARKER,
   SUPPRESSED_MARKER,
   createGitHubApi,
   extractJobExcerpt,
@@ -335,6 +336,7 @@ test("prepareNotification suppresses repeated identical outage bursts within coo
       2001: IRON_BANK_LOG_RUN_2,
       1991: IRON_BANK_LOG_RUN_1,
       1992: IRON_BANK_LOG_RUN_1,
+      1994: NOTIFIED_MARKER,
     },
   });
 
@@ -386,6 +388,7 @@ test("burst dedup does not suppress on new errors, passing run in between, expir
       logsByJob: {
         2001: "##[error]AssertionError in billing.test.ts",
         1991: "##[error]AssertionError in auth.test.ts",
+        1992: NOTIFIED_MARKER,
       },
     }),
     repository: "langfuse/langfuse",
@@ -430,6 +433,7 @@ test("burst dedup does not suppress on new errors, passing run in between, expir
       logsByJob: {
         2021: IRON_BANK_LOG_RUN_2,
         1991: IRON_BANK_LOG_RUN_1,
+        1992: NOTIFIED_MARKER,
       },
     }),
     repository: "langfuse/langfuse",
@@ -464,7 +468,11 @@ test("burst dedup does not suppress on new errors, passing run in between, expir
           { id: 1992, name: "notify-ci-failure", conclusion: "success" },
         ],
       },
-      logsByJob: { 2001: IRON_BANK_LOG_RUN_2, 1991: IRON_BANK_LOG_RUN_1 },
+      logsByJob: {
+        2001: IRON_BANK_LOG_RUN_2,
+        1991: IRON_BANK_LOG_RUN_1,
+        1992: NOTIFIED_MARKER,
+      },
     }),
     repository: "langfuse/langfuse",
     runId: "200",
@@ -511,7 +519,9 @@ test("burst dedup does not suppress on new errors, passing run in between, expir
       logsByJob: {
         2001: IRON_BANK_LOG_RUN_2,
         2051: IRON_BANK_LOG_RUN_1,
+        2052: NOTIFIED_MARKER,
         1991: IRON_BANK_LOG_RUN_1,
+        1992: NOTIFIED_MARKER,
       },
     }),
     repository: "langfuse/langfuse",
@@ -544,7 +554,11 @@ test("burst dedup does not suppress on new errors, passing run in between, expir
           { id: 1992, name: "notify-slack-on-failure", conclusion: "success" },
         ],
       },
-      logsByJob: { 2001: IRON_BANK_LOG_RUN_2, 1991: IRON_BANK_LOG_RUN_1 },
+      logsByJob: {
+        2001: IRON_BANK_LOG_RUN_2,
+        1991: IRON_BANK_LOG_RUN_1,
+        1992: NOTIFIED_MARKER,
+      },
     }),
     repository: "langfuse/langfuse",
     runId: "200",
@@ -655,7 +669,7 @@ test("burst dedup measures cooldown from the last alerted run, ignoring prior su
         1951: IRON_BANK_LOG_RUN_1,
         1952: `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert`,
         1901: IRON_BANK_LOG_RUN_1,
-        1902: "Posted Slack notification",
+        1902: NOTIFIED_MARKER,
       },
     }),
     repository: "langfuse/langfuse",
@@ -708,7 +722,7 @@ test("burst dedup measures cooldown from the last alerted run, ignoring prior su
         1951: IRON_BANK_LOG_RUN_1,
         1952: `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert`,
         1901: IRON_BANK_LOG_RUN_1,
-        1902: "Posted Slack notification",
+        1902: NOTIFIED_MARKER,
       },
     }),
     repository: "langfuse/langfuse",
@@ -723,6 +737,45 @@ test("burst dedup measures cooldown from the last alerted run, ignoring prior su
   assert.equal(withinCooldown.shouldNotify, false);
   assert.equal(withinCooldown.deduped, true);
   assert.equal(withinCooldown.matchedRunId, 190);
+
+  // If the prior notify-job log is empty/unavailable (e.g. logs API error), fail open and alert.
+  const emptyPriorSelfLog = await prepareNotification({
+    api: makeMockApi({
+      currentRun: { id: 200, workflow_id: 42, head_branch: "main" },
+      workflowRuns: [
+        {
+          id: 195,
+          status: "completed",
+          conclusion: "failure",
+          updated_at: "2026-12-07T10:55:00Z",
+        },
+      ],
+      jobsByRun: {
+        200: [
+          makeFailedJob(2001, "test-docker-build (web)", "Login to Iron Bank"),
+        ],
+        195: [
+          makeFailedJob(1951, "test-docker-build (web)", "Login to Iron Bank"),
+          { id: 1952, name: "notify-ci-failure", conclusion: "success" },
+        ],
+      },
+      logsByJob: {
+        2001: IRON_BANK_LOG_RUN_2,
+        1951: IRON_BANK_LOG_RUN_1,
+        1952: "",
+      },
+    }),
+    repository: "langfuse/langfuse",
+    runId: "200",
+    sha: "sha3",
+    actor: "alice",
+    selfJob: "notify-ci-failure",
+    message: "❌ CI failed on main",
+    severity: "CI",
+    now,
+  });
+  assert.equal(emptyPriorSelfLog.shouldNotify, true);
+  assert.equal(emptyPriorSelfLog.deduped, false);
 });
 
 test("CLI writes GITHUB_OUTPUT variables end-to-end against GitHub API", async () => {
@@ -779,7 +832,7 @@ test("CLI writes GITHUB_OUTPUT variables end-to-end against GitHub API", async (
   const outputPath = join(dir, "github-output.txt");
 
   try {
-    await execFile(
+    const { stdout } = await execFile(
       process.execPath,
       [join(repoRoot, "scripts/ci/notify-slack-failure.mjs")],
       {
@@ -801,6 +854,7 @@ test("CLI writes GITHUB_OUTPUT variables end-to-end against GitHub API", async (
         },
       },
     );
+    assert.ok(stdout.includes(NOTIFIED_MARKER));
     const out = readFileSync(outputPath, "utf8");
     assert.match(out, /message<<EOF_[0-9a-f]+\n\[CI\] ❌ CI failed on main\n/);
     assert.match(
