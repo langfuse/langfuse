@@ -61,6 +61,8 @@ export type TopicRefitMapMetrics = {
     driftSuccessors: number;
     retired: number;
   };
+  /** Topics of this refit's own fit, before the claim rule; with topicCount it shows granularity lag. */
+  freshTopicCount: number;
   topicCount: number;
   largestTopicShare: number;
   collapsed: boolean;
@@ -312,6 +314,11 @@ export class TopicMetrics {
     recordDistribution("langfuse.topics.refit_topic_count", input.topicCount, {
       claim_applied: claimApplied,
     });
+    recordDistribution(
+      "langfuse.topics.refit_fresh_topic_count",
+      input.freshTopicCount,
+      { claim_applied: claimApplied },
+    );
     recordDistribution(
       "langfuse.topics.refit_largest_topic_share",
       input.largestTopicShare,
