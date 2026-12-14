@@ -2,11 +2,11 @@ import {
   DataCard,
   type DataCardActions,
 } from "@/src/components/design-system/DataCard/DataCard";
-import { type FilterState } from "@langfuse/shared";
+import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
 
-import { type ViewVersion } from "@langfuse/shared/query";
-import { homeModelCostQuery } from "@/src/features/dashboard/lib/homeCardQueries";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
+import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import DocPopup from "@/src/components/layouts/doc-popup";
 
@@ -32,11 +32,26 @@ export const ModelCostTableCard = ({
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) => {
-  const modelCostQuery = homeModelCostQuery({
-    metricsVersion,
-    globalFilterState,
-    fromTimestamp,
-    toTimestamp,
+  const modelCostQuery = dashboardQuery(metricsVersion, "observations", {
+    dimensions: [{ field: "providedModelName" }],
+    metrics: [
+      { measure: "totalCost", aggregation: "sum" },
+      { measure: "totalTokens", aggregation: "sum" },
+    ],
+    filters: [
+      ...mapLegacyUiTableFilterToView("observations", globalFilterState),
+      {
+        column: "type",
+        operator: "any of",
+        value: getGenerationLikeTypes(),
+        type: "stringOptions",
+      },
+    ],
+    timeDimension: null,
+    fromTimestamp: fromTimestamp.toISOString(),
+    toTimestamp: toTimestamp.toISOString(),
+    orderBy: [{ field: "sum_totalCost", direction: "desc" }],
+    chartConfig: { type: "table", row_limit: 20 },
   });
 
   const metrics = useScheduledDashboardExecuteQuery(

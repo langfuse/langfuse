@@ -5,13 +5,11 @@ import { type ViewVersion } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
-import {
-  HOME_CARD_ROW_LIMIT,
-  homeTotalTracesQuery,
-  homeTraceFields,
-  homeTracesByNameQuery,
-} from "@/src/features/dashboard/lib/homeCardQueries";
+import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+// Cap on bars fetched and rendered; the top list scrolls within the tile when
+// they don't all fit.
+const MAX_BARS = 20;
 
 export const TracesBarListCard = ({
   actions,
@@ -35,17 +33,22 @@ export const TracesBarListCard = ({
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) => {
-  const { name: traceNameField, count: countField } =
-    homeTraceFields(metricsVersion);
-  const scope = {
-    metricsVersion,
-    globalFilterState,
-    fromTimestamp,
-    toTimestamp,
-  };
+  const isV2 = metricsVersion === "v2";
+  const traceNameField = isV2 ? "traceName" : "name";
+  const countField = isV2 ? "uniq_traceId" : "count_count";
 
   // Total traces query using executeQuery
-  const totalTracesQuery = homeTotalTracesQuery(scope);
+  const totalTracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: null,
+    },
+  });
 
   const totalTraces = useScheduledDashboardExecuteQuery(
     {
@@ -64,9 +67,20 @@ export const TracesBarListCard = ({
     },
   );
 
-  // Traces grouped by name query using executeQuery. The top list scrolls
-  // within the tile when the fetched bars don't all fit.
-  const tracesQuery = homeTracesByNameQuery(scope);
+  // Traces grouped by name query using executeQuery
+  const tracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    groupedByName: true,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: [{ field: countField, direction: "desc" }],
+      chartConfig: { type: "table", row_limit: MAX_BARS },
+    },
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
@@ -124,7 +138,7 @@ export const TracesBarListCard = ({
           description: "Total traces tracked",
         }}
         data={transformedTraces}
-        rowLimit={HOME_CARD_ROW_LIMIT}
+        rowLimit={MAX_BARS}
         label="Traces"
         unit="traces"
         metricFormatter={(value) => formatMetric(value, { style: "full" })}
