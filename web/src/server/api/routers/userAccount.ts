@@ -305,8 +305,8 @@ export const userAccountRouter = createTRPCRouter({
         };
       }
 
-      // dual mode. On Cloud the date-based rollout applies (handled below) —
-      // users auto-enabled by the rollout are locked on and cannot toggle off.
+      // dual mode. On Cloud only users with access to a cutoff-exempt project
+      // may toggle off — non-exempt users can only recover a missing opt-in.
       // Self-hosted deployments are opt-in, but only once they have also set
       // ALLOW_PREVIEW_OPT_IN=true; otherwise feature paths still gated on that
       // flag would fall back to legacy tables while the core UI reads events,

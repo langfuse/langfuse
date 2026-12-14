@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   canToggleV4,
@@ -20,6 +20,21 @@ describe("hasV4CutoffExemptProject", () => {
 });
 
 describe("canToggleV4", () => {
+  const originalRegion = process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+
+  beforeEach(() => {
+    // Force a non-DEV cloud region so the DEV short-circuit does not apply.
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
+  });
+
+  afterEach(() => {
+    if (originalRegion === undefined) {
+      delete process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    } else {
+      process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+    }
+  });
+
   const toggleAllowed = (
     isLangfuseCloud: boolean,
     v4WriteMode: "legacy" | "dual" | "events_only",
@@ -40,6 +55,18 @@ describe("canToggleV4", () => {
       false,
     );
     expect(toggleAllowed(true, "dual", { hasExemptProject: true })).toBe(true);
+  });
+
+  it("always allows toggling in DEV region on dual mode, while keeping legacy and events_only off", () => {
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+
+    expect(toggleAllowed(true, "dual", { hasExemptProject: false })).toBe(true);
+    expect(toggleAllowed(true, "events_only", { hasExemptProject: true })).toBe(
+      false,
+    );
+    expect(toggleAllowed(true, "legacy", { hasExemptProject: true })).toBe(
+      false,
+    );
   });
 
   it("blocks toggling on Cloud events_only and legacy even for exempt users", () => {

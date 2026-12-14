@@ -32,6 +32,10 @@ export function canToggleV4({
     return false;
   }
 
+  if (process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "DEV") {
+    return true;
+  }
+
   return isLangfuseCloud ? hasExemptProject : true;
 }
 

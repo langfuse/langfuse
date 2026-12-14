@@ -273,6 +273,8 @@ describe("userAccountRouter.delete", () => {
 });
 
 describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
+  const originalProcessCloudRegion =
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const originalEnv = {
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
     LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
@@ -284,6 +286,12 @@ describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
 
   afterEach(() => {
     Object.assign(env, originalEnv);
+    if (originalProcessCloudRegion === undefined) {
+      delete process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    } else {
+      process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION =
+        originalProcessCloudRegion;
+    }
   });
 
   it("gates Cloud toggle and migration UI on LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS and allows one-way recovery", async () => {
@@ -295,6 +303,7 @@ describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
       role: Role.OWNER,
     });
 
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     Object.assign(env, {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "US",
       LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
@@ -377,6 +386,7 @@ describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
     const sessionCallback = await getSessionCallback();
     const loginAt = (await getSessionLoginAt(email, prisma)).getTime();
 
+    delete process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
     Object.assign(env, {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
       LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
