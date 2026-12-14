@@ -19,6 +19,9 @@ import {
   StorageIntegrationAuthType,
 } from "@langfuse/shared";
 import { isSameStorageDestination } from "@/src/features/automations/destinationUrl";
+import { env } from "@/src/env.mjs";
+
+const TEST_UPLOAD_TIMEOUT_MS = 10_000;
 
 /** The destination and credentials to test, before or after they are saved. */
 type BlobStorageTestUploadConfig = {
@@ -56,7 +59,7 @@ export type BlobStorageTestUploadResult =
       reason: BlobStorageTestUploadFaultReason;
       error: unknown;
     }
-  // Anything else (DNS, provider 5xx, cross-account role): the same
+  // Anything else (DNS, timeout, provider 5xx, cross-account role): the same
   // config may work on retry.
   | { outcome: "transient"; error: unknown };
 
@@ -71,6 +74,13 @@ type StorageService = ReturnType<typeof StorageServiceFactory.getInstance>;
 type StorageServiceCredentials = Parameters<
   typeof StorageServiceFactory.getInstance
 >[0]["credentials"];
+
+class BlobStorageTestUploadTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Test upload timed out after ${timeoutMs / 1000} seconds`);
+    this.name = "BlobStorageTestUploadTimeoutError";
+  }
+}
 
 // Which providers can read each other's stored secret. S3 and S3-compatible
 // share the access key shape; an Azure account key and a GCS JSON key do not.
@@ -90,6 +100,12 @@ export function secretFamily(type: BlobStorageIntegrationType) {
     }
   }
 }
+
+// Without keys the S3 client signs with the deployment's own identity and
+// sends that to the configured endpoint, so only self-hosted S3 may go keyless.
+export const canUseHostCredentials = (type: BlobStorageIntegrationType) =>
+  !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
+  type === BlobStorageIntegrationType.S3;
 
 const isGcsConfig = (config: BlobStorageTestUploadConfig) =>
   config.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
@@ -167,6 +183,15 @@ function resolveCredentials({
     // No key means the deployment's default credentials, which only
     // allowlisted buckets get.
     if (!secretAccessKey) assertGcsBlobStorageBucketAllowed(config.bucketName);
+    // The GCS client treats a non-JSON string as a key *file path*; a customer
+    // secret must never be read as one.
+    if (secretAccessKey && !secretAccessKey.trim().startsWith("{")) {
+      // Named so classifyCustomerFault reports a credentials fault.
+      throw Object.assign(
+        new Error("GCS credentials must be a service account JSON key"),
+        { name: "InvalidGcsServiceAccountKey" },
+      );
+    }
     return { credentials: undefined, gcsServiceAccountKey: secretAccessKey };
   }
 
@@ -187,9 +212,13 @@ function resolveCredentials({
     };
   }
 
-  return {
-    credentials: storageKeys(config.accessKeyId || undefined, secretAccessKey),
-  };
+  const keys = storageKeys(config.accessKeyId || undefined, secretAccessKey);
+  if (!keys && !canUseHostCredentials(config.type)) {
+    throw new InvalidRequestError(
+      "Access Key ID and Secret Access Key are required",
+    );
+  }
+  return { credentials: keys };
 }
 
 function createTestStorageService(
@@ -245,7 +274,7 @@ This file can be safely deleted.`,
   return { testFileName: testFile.fileName, signedUrl };
 }
 
-// A missing delete permission must not fail validation.
+// A missing delete permission or a slow delete must not fail validation.
 async function deleteTestFileBestEffort(
   storageService: StorageService,
   testFileName: string,
@@ -279,8 +308,24 @@ async function checkAndUpload(params: TestUploadParams) {
     config: params.config,
     signs,
   });
-  await deleteTestFileBestEffort(storageService, uploaded.testFileName);
-  return uploaded;
+  return { storageService, ...uploaded };
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new BlobStorageTestUploadTimeoutError(timeoutMs)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // StorageService wraps provider and credential-provider errors in
@@ -315,17 +360,28 @@ function classifyTestUploadError(
 
 /**
  * Uploads a test file with the given config, after the endpoint and
- * bucket-host SSRF checks, then deletes it. Never throws: failures come back
- * classified as customer fault or transient.
+ * bucket-host SSRF checks, then deletes it in the background. Never throws:
+ * failures come back classified as customer fault or transient. The timeout
+ * covers the checks and the upload, not the delete.
  */
 export async function runBlobStorageTestUpload(
-  params: TestUploadParams,
+  params: TestUploadParams & { timeoutMs?: number },
 ): Promise<BlobStorageTestUploadResult> {
+  const upload = checkAndUpload({
+    ...params,
+    config: normalizeConfig(params.config),
+  });
+  // Cleanup follows the upload whenever it lands, even after a timeout.
+  upload.then(
+    ({ storageService, testFileName }) =>
+      deleteTestFileBestEffort(storageService, testFileName),
+    () => {},
+  );
   try {
-    const { testFileName, signedUrl } = await checkAndUpload({
-      ...params,
-      config: normalizeConfig(params.config),
-    });
+    const { testFileName, signedUrl } = await withTimeout(
+      upload,
+      params.timeoutMs ?? TEST_UPLOAD_TIMEOUT_MS,
+    );
     return { outcome: "success", testFileName, signedUrl };
   } catch (error) {
     return classifyTestUploadError(error);
