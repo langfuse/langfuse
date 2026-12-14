@@ -79,7 +79,7 @@ export function InAppAgentHomeComposerView({
               {promptPreview ? (
                 <p
                   aria-hidden
-                  className="text-foreground-tertiary pointer-events-none absolute inset-0 line-clamp-2 text-base"
+                  className="text-foreground-tertiary pointer-events-none absolute inset-x-0 top-0 line-clamp-2 text-base"
                 >
                   {promptPreview}
                 </p>

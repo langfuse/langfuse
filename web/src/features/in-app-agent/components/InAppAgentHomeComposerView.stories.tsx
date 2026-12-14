@@ -66,10 +66,12 @@ export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
       name: "Question for Langfuse",
     });
     const prompt =
-      "Explain how model costs changed. Break the change down by model and trace name, and flag the biggest drivers.";
+      "Review the current filtered view for unusual latency, cost, or quality patterns, explain likely causes, and suggest what to investigate next.";
 
     await userEvent.click(canvas.getByRole("button", { name: "Observe" }));
-    const starter = await body.findByRole("menuitem", { name: "Cost changes" });
+    const starter = await body.findByRole("menuitem", {
+      name: "Investigate unusual patterns",
+    });
 
     await userEvent.hover(starter);
     await waitFor(() => expect(canvas.getByText(prompt)).toBeVisible());
@@ -77,8 +79,8 @@ export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
 
     await userEvent.click(starter);
     await expect(args.onStarterPick).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "home-cost-changes", prompt }),
-      { context: "observability", position: 3 },
+      expect.objectContaining({ id: "investigate-unusual-patterns", prompt }),
+      { context: "observability", position: 2 },
     );
   },
 });
