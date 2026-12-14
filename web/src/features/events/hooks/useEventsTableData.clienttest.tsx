@@ -13,7 +13,7 @@ vi.mock("@/src/features/notifications/showSuccessToast", () => ({
   showSuccessToast: vi.fn(),
 }));
 
-let eventsAllQueryFn: () => Promise<unknown> = () =>
+let eventsAllQueryFn: (input: unknown) => Promise<unknown> = () =>
   new Promise<never>(() => {});
 
 vi.mock("@/src/utils/api", async () => {
@@ -29,7 +29,7 @@ vi.mock("@/src/utils/api", async () => {
         queryKey: [name, input],
         queryFn: () =>
           name === "events.all"
-            ? eventsAllQueryFn()
+            ? eventsAllQueryFn(input)
             : new Promise<never>(() => {}),
         ...options,
       }),
@@ -195,6 +195,81 @@ it("silences global error toasts on events.all, surfaces error status for 422 an
     expect(result.current.observations.status).toBe("success");
   });
   expect(result.current.observations.rows).toEqual([{ id: "obs-1" }]);
+
+  unmount();
+  client.clear();
+});
+
+it("surfaces app-root fallback failures as error state and recovers on refetch", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const rootFilter = [
+    {
+      column: "isRootObservation",
+      type: "boolean" as const,
+      operator: "=" as const,
+      value: true,
+    },
+  ];
+  const scope: TableDataScope = {
+    projectId: "project-a",
+    filter: rootFilter,
+    timeRange: { range: "last1Day" },
+  };
+
+  let fallbackAttempts = 0;
+  eventsAllQueryFn = (input) => {
+    const filter = (input as { filter?: unknown[] }).filter ?? [];
+    if (filter.length > 0) {
+      return Promise.resolve({ observations: [], hasMore: false });
+    }
+    fallbackAttempts += 1;
+    if (fallbackAttempts === 1) {
+      return Promise.reject(
+        Object.assign(new Error("Internal error"), {
+          data: { httpStatus: 500 },
+        }),
+      );
+    }
+    return Promise.resolve({
+      observations: [{ id: "non-root-1" }],
+      hasMore: false,
+    });
+  };
+
+  const { result, unmount } = renderHook(
+    () =>
+      useEventsTableData({
+        projectId: scope.projectId,
+        filterState: scope.filter,
+        tableDataScope: scope,
+        paginationState: { page: 1, limit: 50 },
+        orderByState: null,
+        selectedRows: {},
+        selectAll: false,
+        setSelectedRows: () => {},
+        appRootFallbackEnabled: true,
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+
+  await waitFor(() => {
+    expect(result.current.observations.status).toBe("error");
+  });
+  expect(result.current.errorHttpStatus).toBe(500);
+
+  await act(async () => {
+    result.current.refetch();
+  });
+  await waitFor(() => {
+    expect(result.current.observations.status).toBe("success");
+  });
+  expect(result.current.observations.rows).toEqual([{ id: "non-root-1" }]);
 
   unmount();
   client.clear();

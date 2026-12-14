@@ -142,10 +142,9 @@ export function useEventsTableData({
       silentAllErrors: true,
     },
   });
-  const activeObservations =
-    shouldRunAppRootFallback && !appRootFallbackQuery.isError
-      ? appRootFallbackQuery
-      : observations;
+  const activeObservations = shouldRunAppRootFallback
+    ? appRootFallbackQuery
+    : observations;
   const usedAppRootFallback =
     shouldRunAppRootFallback &&
     appRootFallbackQuery.isSuccess &&

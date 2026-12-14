@@ -817,7 +817,7 @@ export function DataTable<TData extends object, TValue>({
                 errorMessage={errorMessage}
                 errorDescription={errorDescription}
                 onRetry={onRetry}
-                isRetrying={Boolean(isFetching)}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -848,7 +848,7 @@ export function DataTable<TData extends object, TValue>({
                 errorMessage={errorMessage}
                 errorDescription={errorDescription}
                 onRetry={onRetry}
-                isRetrying={Boolean(isFetching)}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}

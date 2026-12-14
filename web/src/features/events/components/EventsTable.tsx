@@ -2550,11 +2550,21 @@ export default function ObservationsEventsTable({
                 peekView={peekConfig}
                 isFetching={isFetching}
                 errorMessage={errorMessage}
-                errorDescription={
-                  errorHttpStatus === 422
-                    ? observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
-                    : undefined
-                }
+                errorDescription={(() => {
+                  if (errorHttpStatus === 422) {
+                    return (
+                      observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
+                    );
+                  }
+                  if (
+                    errorHttpStatus &&
+                    errorHttpStatus >= 400 &&
+                    errorHttpStatus < 500
+                  ) {
+                    return observationsError?.message || undefined;
+                  }
+                  return undefined;
+                })()}
                 onRetry={refetchObservations}
                 data={(() => {
                   if (observations.status === "loading" || isViewLoading) {

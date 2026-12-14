@@ -679,6 +679,18 @@ export const Empty = meta.story({
   },
 });
 
+function ErrorStateStory(props: DataTableDemoProps) {
+  const [isRetrying, setIsRetrying] = useState(Boolean(props.isFetching));
+  const handleRetry = useCallback(() => {
+    setIsRetrying(true);
+    props.onRetry?.();
+  }, [props]);
+
+  return (
+    <DataTableDemo {...props} isFetching={isRetrying} onRetry={handleRetry} />
+  );
+}
+
 export const Error = meta.story({
   args: {
     data: {
@@ -686,12 +698,32 @@ export const Error = meta.story({
       isError: true,
     },
     errorMessage: "Couldn't load traces",
+    errorDescription: "Please narrow your request.",
     onRetry: fn(),
+    peekView: {
+      itemType: "TRACE",
+      closePeek: fn(),
+      tableName: "story-error-state",
+      isV4: true,
+    },
     pagination: {
       totalCount: null,
       onChange: fn(),
       state: { pageIndex: 0, pageSize: 10 },
     },
+  },
+  render: (args) => <ErrorStateStory {...args} />,
+  play: async ({ args, canvas, canvasElement }) => {
+    const status = canvas.getByRole("status");
+    expect(status).toHaveTextContent("Couldn't load traces");
+    expect(status).toHaveTextContent("Please narrow your request.");
+    expect(canvasElement.querySelectorAll(".bg-skeleton")).toHaveLength(0);
+
+    const retryButton = canvas.getByRole("button", { name: "Retry" });
+    expect(retryButton).toBeEnabled();
+    await fireEvent.click(retryButton);
+    expect(args.onRetry).toHaveBeenCalledOnce();
+    expect(canvas.getByRole("button", { name: "Retry" })).toBeDisabled();
   },
 });
 
