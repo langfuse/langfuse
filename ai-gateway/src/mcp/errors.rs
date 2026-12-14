@@ -17,13 +17,9 @@ use crate::{
     transport,
 };
 
-use super::protocol::{
-    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
-};
+use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER};
 
-// MCP 2026-07-28 forbids allocating new codes in -32000..-32019 and reserves -32020..-32099
-// for spec-defined errors; non-tool methods use standard JSON-RPC Internal Error (-32603).
-const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
@@ -175,7 +171,7 @@ pub(super) fn buffered_mcp_response(
 }
 
 pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &str) -> Response {
-    json_mcp_response(
+    let mut response = json_mcp_response(
         status,
         json!({
             "error": {
@@ -183,14 +179,18 @@ pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &
                 "message": message,
             }
         }),
-    )
+    );
+    if status == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(MCP_WWW_AUTHENTICATE_BEARER),
+        );
+    }
+    response
 }
 
 pub(super) fn upstream_credential_error_response(
     server: &McpServerTarget,
-    request_id: &Value,
-    method: &str,
-    supports_url_elicitation: bool,
     reason: CredentialErrorReason,
     correlation: &RequestCorrelation,
 ) -> Response {
@@ -200,10 +200,11 @@ pub(super) fn upstream_credential_error_response(
         McpAuthType::None => "none",
     };
     let setup_url = server.setup_url();
-    let (origin, code, message) = match reason {
+    let (origin, status, code, message) = match reason {
         CredentialErrorReason::Missing => match server.credential_status() {
             McpCredentialStatus::MissingUserIdentity => (
                 ErrorOrigin::Client,
+                StatusCode::FORBIDDEN,
                 "mcp_user_gateway_key_required",
                 format_credential_hint(
                     &format!(
@@ -215,6 +216,7 @@ pub(super) fn upstream_credential_error_response(
             ),
             McpCredentialStatus::MissingSharedCredential => (
                 ErrorOrigin::Client,
+                StatusCode::UNAUTHORIZED,
                 "mcp_upstream_credential_required",
                 format_credential_hint(
                     &format!(
@@ -226,6 +228,7 @@ pub(super) fn upstream_credential_error_response(
             ),
             McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => (
                 ErrorOrigin::Client,
+                StatusCode::UNAUTHORIZED,
                 "mcp_upstream_credential_required",
                 format_credential_hint(
                     &format!(
@@ -249,6 +252,7 @@ pub(super) fn upstream_credential_error_response(
             };
             (
                 ErrorOrigin::Provider,
+                StatusCode::UNAUTHORIZED,
                 "mcp_upstream_credential_invalid",
                 format_credential_hint(&base, setup_url),
             )
@@ -256,51 +260,25 @@ pub(super) fn upstream_credential_error_response(
     };
 
     correlation.observation().record_error(origin, code);
-    let data = json!({
-        "code": code,
-        "server": server.name(),
-        "authScope": auth_scope,
-        "setupUrl": setup_url,
-    });
-    let status = match (reason, server.credential_status()) {
-        (CredentialErrorReason::Missing, McpCredentialStatus::MissingUserIdentity) => {
-            StatusCode::FORBIDDEN
-        }
-        _ => StatusCode::UNAUTHORIZED,
-    };
-    if status == StatusCode::UNAUTHORIZED
-        && method == "tools/call"
-        && supports_url_elicitation
-        && let Some(url) = setup_url
-    {
-        return json_mcp_response(
-            StatusCode::OK,
-            url_elicitation_result(request_id, url, &message),
+    let mut response = json_mcp_response(
+        status,
+        json!({
+            "error": {
+                "code": code,
+                "message": message,
+                "server": server.name(),
+                "authScope": auth_scope,
+                "setupUrl": setup_url,
+            }
+        }),
+    );
+    if status == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(MCP_WWW_AUTHENTICATE_BEARER),
         );
     }
-    json_mcp_response(
-        status,
-        jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, &message, Some(data)),
-    )
-}
-
-fn url_elicitation_result(request_id: &Value, url: &str, message: &str) -> Value {
-    jsonrpc_result(
-        request_id,
-        &json!({
-            "resultType": "input_required",
-            "inputRequests": {
-                "auth": {
-                    "method": "elicitation/create",
-                    "params": {
-                        "mode": "url",
-                        "url": url,
-                        "message": message,
-                    },
-                },
-            },
-        }),
-    )
+    response
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

@@ -17,7 +17,6 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
-const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
@@ -78,7 +77,6 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
-    pub(crate) supports_url_elicitation: bool,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -238,27 +236,15 @@ pub(crate) fn parse_mcp_request(
     )?;
 
     let trace_headers = effective_trace_headers(headers, params_meta);
-    let supports_url_elicitation = client_supports_url_elicitation(params_meta);
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
         method,
         target_name,
-        supports_url_elicitation,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
     })
-}
-
-fn client_supports_url_elicitation(params_meta: Option<&Map<String, Value>>) -> bool {
-    params_meta
-        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
-        .and_then(Value::as_object)
-        .and_then(|caps| caps.get("elicitation"))
-        .and_then(Value::as_object)
-        .and_then(|elicitation| elicitation.get("url"))
-        .is_some_and(Value::is_object)
 }
 
 fn validate_protocol_and_metadata_headers(

@@ -1063,20 +1063,21 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     .await
     .unwrap();
     assert_eq!(rejected_res.status(), StatusCode::UNAUTHORIZED);
-    assert!(
+    assert_eq!(
         rejected_res
             .headers()
             .get(header::WWW_AUTHENTICATE)
-            .is_none()
+            .and_then(|v| v.to_str().ok()),
+        Some(r#"Bearer realm="langfuse-ai-gateway""#)
     );
     let rejected_body = read_json(rejected_res).await;
-    assert_eq!(rejected_body["id"], 12);
-    assert_eq!(rejected_body["error"]["code"], -32603);
     assert_eq!(
-        rejected_body["error"]["data"]["code"],
+        rejected_body["error"]["code"],
         "mcp_upstream_credential_invalid"
     );
-    assert_eq!(rejected_body["error"]["data"]["setupUrl"], setup_url);
+    assert_eq!(rejected_body["error"]["server"], "docs");
+    assert_eq!(rejected_body["error"]["authScope"], "user");
+    assert_eq!(rejected_body["error"]["setupUrl"], setup_url);
     assert!(
         rejected_body["error"]["message"]
             .as_str()
@@ -1162,18 +1163,19 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     .await
     .unwrap();
     assert_eq!(discover_res.status(), StatusCode::UNAUTHORIZED);
-    assert!(
+    assert_eq!(
         discover_res
             .headers()
             .get(header::WWW_AUTHENTICATE)
-            .is_none()
+            .and_then(|v| v.to_str().ok()),
+        Some(r#"Bearer realm="langfuse-ai-gateway""#)
     );
     let discover = read_json(discover_res).await;
-    assert_eq!(discover["error"]["code"], -32603);
     assert_eq!(
-        discover["error"]["data"]["code"],
+        discover["error"]["code"],
         "mcp_upstream_credential_required"
     );
+    assert_eq!(discover["error"]["setupUrl"], setup_url);
     assert!(
         discover["error"]["message"]
             .as_str()
@@ -1181,27 +1183,24 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
             .contains(setup_url)
     );
 
-    let elicit_req = json!({
-        "jsonrpc": "2.0",
-        "id": 23,
-        "method": "tools/call",
-        "params": {
-            "name": "list_issues",
-            "arguments": {},
-            "_meta": {
-                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                "io.modelcontextprotocol/clientCapabilities": { "elicitation": { "url": {} } }
-            }
-        }
-    });
-    let elicited_res = send("lg_member_key", elicit_req).await.unwrap();
-    assert_eq!(elicited_res.status(), StatusCode::OK);
-    let elicited = read_json(elicited_res).await;
-    assert_eq!(elicited["result"]["resultType"], "input_required");
-    let auth_req = &elicited["result"]["inputRequests"]["auth"];
-    assert_eq!(auth_req["method"], "elicitation/create");
-    assert_eq!(auth_req["params"]["mode"], "url");
-    assert_eq!(auth_req["params"]["url"], setup_url);
+    let tool_call_res = send(
+        "lg_member_key",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 23,
+            "method": "tools/call",
+            "params": { "name": "list_issues", "arguments": {} }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tool_call_res.status(), StatusCode::UNAUTHORIZED);
+    let tool_call = read_json(tool_call_res).await;
+    assert_eq!(
+        tool_call["error"]["code"],
+        "mcp_upstream_credential_required"
+    );
+    assert_eq!(tool_call["error"]["setupUrl"], setup_url);
 
     let prompt_res = send(
         "lg_org_key",
@@ -1210,12 +1209,9 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     .await
     .unwrap();
     assert_eq!(prompt_res.status(), StatusCode::FORBIDDEN);
+    assert!(prompt_res.headers().get(header::WWW_AUTHENTICATE).is_none());
     let prompt = read_json(prompt_res).await;
-    assert_eq!(prompt["error"]["code"], -32603);
-    assert_eq!(
-        prompt["error"]["data"]["code"],
-        "mcp_user_gateway_key_required"
-    );
+    assert_eq!(prompt["error"]["code"], "mcp_user_gateway_key_required");
     let notif = send(
         "lg_member_key",
         json!({"jsonrpc": "2.0", "method": "notifications/cancelled"}),

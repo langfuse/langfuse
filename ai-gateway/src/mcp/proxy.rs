@@ -170,15 +170,7 @@ fn missing_credential_response(
     if parsed.is_notification() {
         return accepted_response();
     }
-    let request_id = parsed.id.as_ref().unwrap_or(&Value::Null);
-    upstream_credential_error_response(
-        server,
-        request_id,
-        &parsed.method,
-        parsed.supports_url_elicitation,
-        CredentialErrorReason::Missing,
-        correlation,
-    )
+    upstream_credential_error_response(server, CredentialErrorReason::Missing, correlation)
 }
 
 async fn evaluate_capabilities_on_cpu(
@@ -218,26 +210,15 @@ async fn forward_mcp_request(
         }
     };
 
-    let (
-        telemetry_session,
-        upstream_headers,
-        is_notification,
-        supports_url_elicitation,
-        request_id,
-        method,
-    ) = {
+    let (telemetry_session, upstream_headers, is_notification, method) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
         let upstream_headers = build_upstream_headers(incoming_headers, &parsed, resolved.server());
         let is_notification = parsed.is_notification();
-        let supports_url_elicitation = parsed.supports_url_elicitation;
-        let request_id = parsed.id.unwrap_or(Value::Null);
         (
             telemetry_session,
             upstream_headers,
             is_notification,
-            supports_url_elicitation,
-            request_id,
             parsed.method,
         )
     };
@@ -267,10 +248,7 @@ async fn forward_mcp_request(
     if let Some(early_response) = handle_upstream_short_circuit(
         upstream_response.status(),
         resolved.server(),
-        &request_id,
-        &method,
         is_notification,
-        supports_url_elicitation,
         correlation,
     ) {
         let (status, level, error_message, response) = early_response;
@@ -304,10 +282,7 @@ async fn forward_mcp_request(
 fn handle_upstream_short_circuit(
     status: StatusCode,
     server: &McpServerTarget,
-    request_id: &Value,
-    method: &str,
     is_notification: bool,
-    supports_url_elicitation: bool,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
@@ -330,9 +305,6 @@ fn handle_upstream_short_circuit(
         } else {
             upstream_credential_error_response(
                 server,
-                request_id,
-                method,
-                supports_url_elicitation,
                 CredentialErrorReason::UpstreamRejected,
                 correlation,
             )

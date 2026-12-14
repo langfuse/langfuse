@@ -470,5 +470,19 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(userBResult.tools).toEqual([]);
     expect(userBResult.error).toContain("Connect tab");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // If User A's key is later rejected with HTTP 401, clear cached tools instead of showing stale ones.
+    fetchMock.mockResolvedValueOnce(
+      new Response("unauthorized", { status: 401 }),
+    );
+    const revokedResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+      forceRefresh: true,
+    });
+    expect(revokedResult.tools).toEqual([]);
+    expect(revokedResult.syncedAt).toBeNull();
+    expect(revokedResult.error).toContain("HTTP 401");
   });
 });

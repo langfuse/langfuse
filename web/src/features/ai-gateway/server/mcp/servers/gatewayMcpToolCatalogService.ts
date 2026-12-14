@@ -228,6 +228,17 @@ export class GatewayMcpToolCatalogService {
         serverId: server.id,
         error,
       });
+      if (error instanceof McpToolDiscoveryError && error.isAuthError) {
+        await invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
+          userId: cacheUserId,
+          redis: this.redis,
+        });
+        return {
+          tools: [],
+          syncedAt: null,
+          error: formatDiscoveryError(error),
+        };
+      }
       return {
         tools: cached?.tools ?? [],
         syncedAt: cached?.syncedAt ?? null,
@@ -343,6 +354,7 @@ export class GatewayMcpToolCatalogService {
         if (response.status === 401 && authHeader) {
           throw new McpToolDiscoveryError(
             "Upstream MCP server rejected the configured API key (HTTP 401)",
+            { isAuthError: true },
           );
         }
         throw new McpToolDiscoveryError(
@@ -473,9 +485,12 @@ function buildAuthFingerprint(server: {
 }
 
 class McpToolDiscoveryError extends Error {
-  constructor(message: string) {
+  readonly isAuthError: boolean;
+
+  constructor(message: string, options?: { isAuthError?: boolean }) {
     super(message);
     this.name = "McpToolDiscoveryError";
+    this.isAuthError = options?.isAuthError ?? false;
   }
 }
 
