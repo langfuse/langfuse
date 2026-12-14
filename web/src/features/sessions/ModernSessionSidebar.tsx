@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary */
 import React, { useCallback, useMemo, useRef } from "react";
