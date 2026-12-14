@@ -99,7 +99,7 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       kind: "image",
       src: `${AGENT_LOGOS}/langdock.svg`,
       fill: "inset",
-      isDarkInk: false,
+      isDarkInk: true,
     },
     install: { blocks: [] },
     keysTarget: { kind: "form" },
