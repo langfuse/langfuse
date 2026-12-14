@@ -318,14 +318,6 @@ type DropdownMenuProps = {
   /** Marks an internal-only menu with the Internal badge in the header. */
   internal?: boolean;
   description?: string;
-  /**
-   * The highlighted item: the one under the pointer or keyboard focus, null
-   * for none. Pass it to own it, with `onActiveItemChange` to follow the
-   * user; left out, the menu keeps it. A submenu keeps its own.
-   */
-  activeItemId?: string | null;
-  /** Called when the highlighted item changes, whoever owns it. */
-  onActiveItemChange?: (itemId: string | null) => void;
 };
 
 // The header action has no id, so it is reported under this one.
@@ -333,12 +325,20 @@ const HEADER_ACTION_ITEM_ID = "dropdown-menu-header-action";
 
 /**
  * Prefer the uncontrolled `DropdownMenu`. Use this component only when the
- * caller needs to own the menu's open state.
+ * caller needs to own the menu's state: whether it is open and which item is
+ * highlighted.
  */
 function ControlledDropdownMenu(
   props: DropdownMenuProps & {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /**
+     * The highlighted item: the one under the pointer or keyboard focus, null
+     * for none. A submenu keeps its own.
+     */
+    activeItemId: string | null;
+    /** Called with the item the user moved the highlight to. */
+    onActiveItemChange: (itemId: string | null) => void;
   },
 ) {
   const parentId = useFloatingParentNodeId();
@@ -402,9 +402,6 @@ function DropdownMenuNode({
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
   const HeaderActionIcon = headerAction?.icon;
-  const [ownActiveIndex, setOwnActiveIndex] = React.useState<number | null>(
-    null,
-  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const bodyItems = React.useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
@@ -449,22 +446,13 @@ function DropdownMenuNode({
     }
     return visibleItems[index]?.id ?? null;
   };
-  const isActiveItemOwnedByCaller = activeItemId !== undefined;
-  const activeIndex = isActiveItemOwnedByCaller
-    ? findActiveIndex(activeItemId, visibleItems, Boolean(headerAction))
-    : ownActiveIndex;
+  const activeIndex = findActiveIndex(
+    activeItemId,
+    visibleItems,
+    Boolean(headerAction),
+  );
   const setActiveIndex = (index: number | null) => {
-    const itemId = itemIdAt(index);
-    const currentItemId = isActiveItemOwnedByCaller
-      ? activeItemId
-      : itemIdAt(ownActiveIndex);
-
-    if (!isActiveItemOwnedByCaller) {
-      setOwnActiveIndex(index);
-    }
-    if (itemId !== currentItemId) {
-      onActiveItemChange?.(itemId);
-    }
+    onActiveItemChange(itemIdAt(index));
   };
   const parentId = useFloatingParentNodeId();
   const nodeId = useFloatingNodeId();
@@ -1166,11 +1154,16 @@ function DropdownSubmenu(
   >,
 ) {
   const [open, onOpenChange] = React.useState(false);
+  const [activeItemId, onActiveItemChange] = React.useState<string | null>(
+    null,
+  );
   return (
     <ControlledDropdownMenu
       {...props}
       open={open}
       onOpenChange={onOpenChange}
+      activeItemId={activeItemId}
+      onActiveItemChange={onActiveItemChange}
     />
   );
 }

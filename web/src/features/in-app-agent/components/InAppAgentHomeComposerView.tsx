@@ -4,7 +4,7 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { IN_APP_AGENT_REQUEST_MAX_LENGTH } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import {
@@ -41,6 +41,8 @@ export function InAppAgentHomeComposerView({
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
   const [activeStarterId, setActiveStarterId] = useState<string | null>(null);
+  const [openStarterContext, setOpenStarterContext] =
+    useState<InAppAgentQuickActionContext | null>(null);
   const promptPreview = request
     ? undefined
     : HOME_STARTERS.find((starter) => starter.id === activeStarterId)?.prompt;
@@ -120,9 +122,20 @@ export function InAppAgentHomeComposerView({
             const label = IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS[context];
 
             return (
-              <DropdownMenu
+              <ControlledDropdownMenu
                 key={context}
                 ariaLabel={`${label} starters`}
+                open={openStarterContext === context}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setOpenStarterContext(context);
+                  } else {
+                    // Another menu may have opened already; only close this one.
+                    setOpenStarterContext((current) =>
+                      current === context ? null : current,
+                    );
+                  }
+                }}
                 activeItemId={activeStarterId}
                 onActiveItemChange={setActiveStarterId}
                 items={starters.map((starter, position) => ({
@@ -143,7 +156,7 @@ export function InAppAgentHomeComposerView({
                     {...getTriggerProps()}
                   />
                 )}
-              </DropdownMenu>
+              </ControlledDropdownMenu>
             );
           })}
         </div>

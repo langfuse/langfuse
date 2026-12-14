@@ -1,9 +1,12 @@
 import { PlusIcon, Settings } from "@langfuse/icons";
-import { type ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
+import { ControlledDropdownMenu } from "../ControlledDropdownMenu/ControlledDropdownMenu";
 import { DropdownMenu } from "./DropdownMenu";
+
+const onActiveItemChange = fn();
 
 const items: ComponentProps<typeof DropdownMenu>["items"] = [
   {
@@ -635,14 +638,31 @@ export const TestClearsTheSearch = meta.story({
 export const TestCallerOwnsTheActiveItem = meta.story({
   name: "(Test) The caller owns the active item",
   args: {
-    activeItemId: "help",
-    onActiveItemChange: fn(),
     items: [
       { type: "item", id: "report", title: "Create report", onClick: fn() },
       { type: "item", id: "help", title: "Help", onClick: fn() },
     ],
   },
-  play: async ({ args, canvasElement }) => {
+  render: function Render(args) {
+    const [open, setOpen] = useState(false);
+    return (
+      <ControlledDropdownMenu
+        {...args}
+        open={open}
+        onOpenChange={setOpen}
+        activeItemId="help"
+        onActiveItemChange={onActiveItemChange}
+      >
+        {({ getTriggerProps }) => (
+          <button type="button" {...getTriggerProps()}>
+            Open menu
+          </button>
+        )}
+      </ControlledDropdownMenu>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    onActiveItemChange.mockClear();
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
@@ -654,14 +674,14 @@ export const TestCallerOwnsTheActiveItem = meta.story({
     // The caller is asked, and the highlight stays where the caller has it.
     await userEvent.hover(report);
     await waitFor(() =>
-      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("report"),
+      expect(onActiveItemChange).toHaveBeenLastCalledWith("report"),
     );
     await expect(help).toHaveAttribute("data-active");
     await expect(report).not.toHaveAttribute("data-active");
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
-      expect(args.onActiveItemChange).toHaveBeenLastCalledWith(null),
+      expect(onActiveItemChange).toHaveBeenLastCalledWith(null),
     );
   },
 });
