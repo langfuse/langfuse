@@ -141,7 +141,10 @@ export function GatewayMcpServerDetailPage() {
       id: serverId ?? "",
     },
     {
-      enabled: isServerQueryEnabled && canManageCredentials,
+      enabled:
+        isServerQueryEnabled &&
+        canManageCredentials &&
+        activeTab === GATEWAY_MCP_DETAIL_TABS.credentials,
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
@@ -225,7 +228,6 @@ export function GatewayMcpServerDetailPage() {
     (toolsQuery.data.tools.length > 0 || toolsQuery.data.error === null)
       ? toolsQuery.data.tools.length
       : undefined;
-  const credentialsCount = userCredentialsQuery.data?.credentials.length;
   const tabsProps = buildDetailTabs(
     organizationId,
     server.id,
@@ -233,7 +235,6 @@ export function GatewayMcpServerDetailPage() {
     toolsCount,
     canConnect,
     canManageCredentials,
-    credentialsCount,
   );
   const canRefreshTools =
     access.canManageGateway ||
@@ -482,7 +483,6 @@ function buildDetailTabs(
   toolsCount: number | undefined,
   canConnect: boolean,
   canManageCredentials: boolean,
-  credentialsCount: number | undefined,
 ): PageTabsProps {
   const href = buildGatewayMcpServerPath(organizationId, serverId);
   return {
@@ -509,7 +509,6 @@ function buildDetailTabs(
             {
               value: GATEWAY_MCP_DETAIL_TABS.credentials,
               label: "User credentials",
-              count: credentialsCount,
               href,
               querySelector: () => ({
                 tab: GATEWAY_MCP_DETAIL_TABS.credentials,
