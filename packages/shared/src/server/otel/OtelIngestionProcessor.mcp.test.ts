@@ -148,8 +148,7 @@ describe("OtelIngestionProcessor MCP semantic conventions", () => {
     expect(directEvents[0].sessionId).toBe("conv-sess");
   });
 
-  it("does not populate trace-level sessionId for a child MCP span with mcp.session.id", async () => {
-    const processor = createProcessor();
+  it("does not populate sessionId from mcp.session.id on child MCP spans in direct or legacy paths", async () => {
     const childBatch = buildMcpToolSpanBatch({
       parentSpanId: Buffer.from("fedcba9876543210", "hex"),
       spanAttributes: [
@@ -157,10 +156,38 @@ describe("OtelIngestionProcessor MCP semantic conventions", () => {
       ],
     });
 
-    const legacyEvents = await processor.processToIngestionEvents(childBatch);
+    const directEvents = createProcessor().processToEvent(childBatch);
+    expect(directEvents).toHaveLength(1);
+    expect(directEvents[0].sessionId).toBeUndefined();
+    expect(directEvents[0].metadata).toMatchObject({
+      attributes: expect.objectContaining({
+        "mcp.session.id": "mcp-child-sess",
+      }),
+    });
+
+    const legacyEvents =
+      await createProcessor().processToIngestionEvents(childBatch);
     const trace = legacyEvents.find((e) => e.type === "trace-create");
     expect(trace?.body.sessionId).toBeUndefined();
     expect(legacyEvents.find((e) => e.type === "tool-create")).toBeDefined();
+
+    const childWithTraceUpdateBatch = buildMcpToolSpanBatch({
+      parentSpanId: Buffer.from("fedcba9876543210", "hex"),
+      spanAttributes: [
+        { key: "mcp.session.id", value: { stringValue: "mcp-child-sess" } },
+        {
+          key: "langfuse.trace.tags",
+          value: { arrayValue: { values: [{ stringValue: "mcp" }] } },
+        },
+      ],
+    });
+    const legacyUpdatedEvents = await createProcessor().processToIngestionEvents(
+      childWithTraceUpdateBatch,
+    );
+    const updatedTrace = legacyUpdatedEvents.find(
+      (e) => e.type === "trace-create",
+    );
+    expect(updatedTrace?.body.sessionId).toBeUndefined();
   });
 
   it("falls back to error.type for statusMessage on MCP tool_error spans without overwriting explicit status messages", async () => {
