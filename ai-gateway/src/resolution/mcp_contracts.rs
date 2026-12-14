@@ -10,30 +10,6 @@ use super::{
     },
 };
 
-const RESERVED_MCP_AUTH_HEADERS: &[&str] = &[
-    "accept",
-    "accept-encoding",
-    "baggage",
-    "connection",
-    "content-length",
-    "content-type",
-    "host",
-    "keep-alive",
-    "mcp-method",
-    "mcp-name",
-    "mcp-protocol-version",
-    "mcp-session-id",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "proxy-connection",
-    "te", // codespell:ignore
-    "traceparent",
-    "tracestate",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum McpCapability {
@@ -85,14 +61,6 @@ impl McpAuthHeader {
 
     pub(crate) fn to_header_pair(&self) -> Option<(HeaderName, HeaderValue)> {
         let name = HeaderName::from_bytes(self.name.as_bytes()).ok()?;
-        let lower = name.as_str();
-        if RESERVED_MCP_AUTH_HEADERS.contains(&lower)
-            || lower.starts_with("proxy-")
-            || lower.starts_with("mcp-param-")
-            || lower.starts_with("langfuse-")
-        {
-            return None;
-        }
         let secret = self.value.expose_secret();
         if secret.trim().is_empty() {
             return None;
