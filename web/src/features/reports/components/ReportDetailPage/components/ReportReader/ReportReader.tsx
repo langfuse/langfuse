@@ -61,7 +61,7 @@ export function ReportReader({
       <ReportRevisionHistorySheet
         reportPath={reportPath}
         search={search}
-        revision={state.report.number}
+        revision={revision}
         history={state.history}
         documentId={state.pendingDocumentId ?? state.document?.id}
       />
