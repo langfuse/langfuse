@@ -6,6 +6,7 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { type LayerName } from "@/src/context/LayerContext/layers";
 import { useMediaQuery } from "react-responsive";
 import { cva } from "class-variance-authority";
@@ -34,6 +35,12 @@ type DrawerContentProps = React.ComponentPropsWithoutRef<
   height?: "default" | "md";
   blockTextSelection?: boolean;
   portalLayer?: LayerName;
+  /**
+   * Renders the content's popovers inside the drawer, so its focus trap leaves
+   * focus on them. Dialogs opened from the drawer render outside it and need
+   * their own popover layer.
+   */
+  hostPopovers?: boolean;
 };
 
 // https://tailwindcss.com/docs/responsive-design
@@ -159,11 +166,14 @@ const DrawerContent = React.forwardRef<
       height,
       position,
       portalLayer,
+      hostPopovers = false,
       ...props
     },
     ref,
   ) => {
     const { blockTextSelection, direction } = useDrawerContext();
+    const [popoverContainer, setPopoverContainer] =
+      React.useState<HTMLDivElement | null>(null);
 
     return (
       <DrawerPortal layer={portalLayer}>
@@ -181,7 +191,22 @@ const DrawerContent = React.forwardRef<
           <DrawerDescription className="sr-only">
             {props.title ?? ""}
           </DrawerDescription>
-          {children}
+          {hostPopovers ? (
+            <>
+              <PopoverLayerProvider container={popoverContainer}>
+                {children}
+              </PopoverLayerProvider>
+              {/* Pressing a popover must not drag the drawer. */}
+              <div
+                className="absolute isolate"
+                data-layer="popover"
+                data-vaul-no-drag
+                ref={setPopoverContainer}
+              />
+            </>
+          ) : (
+            children
+          )}
         </DrawerPrimitive.Content>
       </DrawerPortal>
     );

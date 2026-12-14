@@ -352,6 +352,15 @@ export const TestDisabledAction = meta.story({
 
     await userEvent.click(body.getByRole("button", { name: "Edit" }));
     await expect(onDisabledAction).not.toHaveBeenCalled();
+
+    const onHostKeyDown = fn((event: KeyboardEvent) => event.defaultPrevented);
+    canvasElement.ownerDocument.addEventListener("keydown", onHostKeyDown, {
+      once: true,
+    });
+    menuItem.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(onHostKeyDown).toHaveReturnedWith(true);
+    await expect(onDisabledAction).not.toHaveBeenCalled();
   },
 });
 
