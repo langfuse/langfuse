@@ -103,8 +103,11 @@ export function useInAppAgentLayoutMode() {
           { shallow: true },
         )
         .then(
-          () => {
-            if (fullPageEntryRef.current === "leaving") {
+          (landed) => {
+            if (!landed) {
+              // A later navigation cancelled the push: no entry to pop.
+              fullPageEntryRef.current = null;
+            } else if (fullPageEntryRef.current === "leaving") {
               fullPageEntryRef.current = null;
               router.back();
             } else if (fullPageEntryRef.current === "pushing") {

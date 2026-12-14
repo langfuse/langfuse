@@ -170,6 +170,35 @@ describe("useInAppAgentLayoutMode", () => {
     expect(router.entries).toEqual([{ projectId: "project-1" }]);
   });
 
+  it("does not go Back when another navigation cancelled the marker", async () => {
+    // Next resolves a push to false when a later navigation cancels it.
+    let cancelMarker = () => {};
+    router.value.push = () =>
+      new Promise((resolve) => {
+        cancelMarker = () => {
+          router.entries.push({ projectId: "project-1", peek: "t" });
+          router.sync();
+          resolve(false);
+        };
+      });
+    const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
+
+    act(() => {
+      result.current.setLayoutMode("full");
+    });
+    act(() => {
+      result.current.setLayoutMode("dock-right");
+    });
+    await act(async () => {
+      cancelMarker();
+    });
+    rerender();
+    expect(router.entries).toEqual([
+      { projectId: "project-1" },
+      { projectId: "project-1", peek: "t" },
+    ]);
+  });
+
   it("does not bring full page back on a reload", async () => {
     // A reload keeps the URL and drops everything else.
     navigate([
