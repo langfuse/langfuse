@@ -301,14 +301,14 @@ fn only_total_counters_that_may_have_been_written_long_enough_ago_are_restored()
 }
 
 #[test]
-fn provider_failed_streams_skip_no_usage_but_keep_zero_cost_for_retained_usage() {
+fn provider_failed_streams_report_provider_failed_unless_cancelled_or_with_usage() {
     let mut facts = xai_chat_completion(json!({}));
     facts.inference.usage_details = None;
     facts.inference.provider_status = Some("failed".into());
-    assert_eq!(uncharged_reason(&facts, None), None);
+    assert_eq!(uncharged_reason(&facts, None), Some("provider_failed"));
 
     facts.outcome = RelayOutcome::Cancelled;
-    assert_eq!(uncharged_reason(&facts, None), None);
+    assert_eq!(uncharged_reason(&facts, None), Some("cancelled"));
 
     facts.outcome = RelayOutcome::Eof;
     let unpriced_usage = GenerationCost {
