@@ -1,4 +1,4 @@
-import { type prisma } from "@langfuse/shared/src/db";
+import { type prisma, type ReportRevision } from "@langfuse/shared/src/db";
 import { LangfuseConflictError, LangfuseNotFoundError } from "@langfuse/shared";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import { visibleDocuments } from "../../fns/visibleDocuments";
@@ -11,6 +11,25 @@ type ReportViewRef = {
   documentId?: string;
   revision?: number;
 };
+
+export async function readReportHistory(
+  db: typeof prisma,
+  input: Pick<ReportViewRef, "projectId" | "reportId" | "ownerId">,
+) {
+  const revisions = await db.$queryRaw<
+    Pick<ReportRevision, "number" | "editedAt" | "layout">[]
+  >`
+    SELECT r.number, r.edited_at AS "editedAt", r.layout
+    FROM report_revisions r
+    JOIN reports n ON n.id = r.report_id
+    WHERE n.id = ${input.reportId} AND n.project_id = ${input.projectId} AND n.owner_id = ${input.ownerId}
+    ORDER BY r.number DESC
+  `;
+  return revisions.map(({ layout, ...revision }) => ({
+    ...revision,
+    documentIds: visibleDocuments(ReportLayoutSchema.parse(layout)),
+  }));
+}
 
 async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   const report = await db.report.findFirst({

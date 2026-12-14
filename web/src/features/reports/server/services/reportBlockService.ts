@@ -2,7 +2,7 @@ import {
   homeScoreInput,
   homeScoreRows,
 } from "@/src/features/dashboard-blocks/multi-query/homeScoreAggregate";
-import { getScoreAggregateV2 } from "@/src/features/dashboard/server/dashboard-router";
+import { getScoreAggregateV2 } from "@/src/features/dashboard/server/getScoreAggregateV2";
 import { planReportChart } from "../../fns/planReportChart";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { getObservationsV2FromEventsTableForPublicApi } from "@langfuse/shared/src/server";

@@ -4,31 +4,30 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
   PayloadTooLargeError,
+  type Plan,
 } from "@langfuse/shared";
-import { type ReportRevision } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { auditedQuery } from "@/src/features/audit-logs/server/auditedQuery";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
-import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
-import {
-  ReportDocumentIdSchema,
-  ReportLayoutSchema,
-  ReportVersionSchema,
-} from "../../schema";
+import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 import { readLatestDraft, validateReport } from "../services/reportService";
 import {
   queryReportChart,
   queryReportTable,
 } from "../services/reportBlockService";
 
-import { readReport, readReportBlock } from "../services/reportReadService";
+import {
+  readReport,
+  readReportBlock,
+  readReportHistory,
+} from "../services/reportReadService";
 
 const projectInput = z.object({ projectId: z.string() });
 const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
@@ -86,6 +85,26 @@ const blockInput = viewInput.extend({
   readPath: z.enum(["v3", "v4"]).optional(),
 });
 
+function requireLiveReportAccess(v4BetaEnabled: boolean | undefined) {
+  if (
+    v4BetaEnabled !== true ||
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
+  ) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED" });
+  }
+}
+
+function getProjectPlan(
+  organizations: { plan: Plan; projects: { id: string }[] }[],
+  projectId: string,
+) {
+  return (
+    organizations.find(({ projects }) =>
+      projects.some(({ id }) => id === projectId),
+    )?.plan ?? null
+  );
+}
+
 export const reportRouter = createTRPCRouter({
   list: read.query(({ ctx, input }) =>
     ctx.prisma.report.findMany({
@@ -104,21 +123,11 @@ export const reportRouter = createTRPCRouter({
     .query(({ ctx, input }) =>
       readReport(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
     ),
-  history: read.input(ref).query(async ({ ctx, input }) => {
-    const revisions = await ctx.prisma.$queryRaw<
-      Pick<ReportRevision, "number" | "editedAt" | "layout">[]
-    >`
-      SELECT r.number, r.edited_at AS "editedAt", r.layout
-      FROM report_revisions r
-      JOIN reports n ON n.id = r.report_id
-      WHERE n.id = ${input.reportId} AND n.project_id = ${input.projectId} AND n.owner_id = ${ctx.session.user.id}
-      ORDER BY r.number DESC
-      `;
-    return revisions.map(({ layout, ...revision }) => ({
-      ...revision,
-      documentIds: visibleDocuments(ReportLayoutSchema.parse(layout)),
-    }));
-  }),
+  history: read
+    .input(ref)
+    .query(({ ctx, input }) =>
+      readReportHistory(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
+    ),
   draft: read.input(ref).query(async ({ ctx, input }) => {
     const { documents, ...draft } = await readLatestDraft({
       ...input,
@@ -143,20 +152,17 @@ export const reportRouter = createTRPCRouter({
       projectId: input.projectId,
       scope: "metrics:read",
     });
-    if (
-      ctx.session.user.v4BetaEnabled !== true ||
-      env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
-    )
-      throw new TRPCError({ code: "PRECONDITION_FAILED" });
+    requireLiveReportAccess(ctx.session.user.v4BetaEnabled);
     const block = await readReportBlock(ctx.prisma, {
       ...input,
       ownerId: ctx.session.user.id,
     });
     if (block.schema !== "chart@1") throw new TRPCError({ code: "NOT_FOUND" });
-    const org = ctx.session.user.organizations.find(({ projects }) =>
-      projects.some(({ id }) => id === input.projectId),
+    return queryReportChart(
+      input.projectId,
+      block,
+      getProjectPlan(ctx.session.user.organizations, input.projectId),
     );
-    return queryReportChart(input.projectId, block, org?.plan ?? null);
   }),
   liveTable: auditedQuery(
     read.input(blockInput),
@@ -167,11 +173,7 @@ export const reportRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "traces:read",
       });
-      if (
-        ctx.session.user.v4BetaEnabled !== true ||
-        env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
-      )
-        throw new TRPCError({ code: "PRECONDITION_FAILED" });
+      requireLiveReportAccess(ctx.session.user.v4BetaEnabled);
       const block = await readReportBlock(ctx.prisma, {
         ...input,
         ownerId: ctx.session.user.id,
@@ -179,14 +181,11 @@ export const reportRouter = createTRPCRouter({
       if (block.schema !== "table@1" || !("source" in block.props))
         throw new TRPCError({ code: "NOT_FOUND" });
       const { source, columns } = block.props;
-      const org = ctx.session.user.organizations.find(({ projects }) =>
-        projects.some(({ id }) => id === input.projectId),
-      );
       return queryReportTable({
         projectId: input.projectId,
         source,
         columns,
-        plan: org?.plan ?? null,
+        plan: getProjectPlan(ctx.session.user.organizations, input.projectId),
         audit,
       });
     },
