@@ -900,6 +900,25 @@ jobs:
         run: |
           curl --retry 10 --retry-delay 2 --retry-all-errors --silent --show-error --fail \
             "${{ matrix.health_url }}"
+      # The image is built without media upload env vars, so the baked CSP
+      # lacks them; the web server must add the exact origins at startup.
+      - name: Check runtime media upload origins in the CSP
+        if: matrix.component == 'web'
+        run: |
+          cat > /tmp/media-upload-csp.yml <<'EOF'
+          services:
+            langfuse-web:
+              environment:
+                LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: https://s3.csp-check.example.com:9443/ignored-path
+                LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: media
+          EOF
+          docker compose -f "$DOCKER_COMPOSE_FILE" -f /tmp/media-upload-csp.yml \
+            up -d --no-deps --wait --wait-timeout 180 langfuse-web
+          csp="$(curl --retry 10 --retry-delay 2 --retry-all-errors --silent --show-error --fail \
+            --dump-header - --output /dev/null http://localhost:3000/auth/sign-in \
+            | tr -d '\r' | grep -i '^content-security-policy:')"
+          echo "$csp"
+          grep -q "connect-src [^;]* https://s3.csp-check.example.com:9443 https://media.s3.csp-check.example.com:9443;" <<<"$csp"
       - name: Capture docker diagnostics on failure
         if: failure()
         run: |

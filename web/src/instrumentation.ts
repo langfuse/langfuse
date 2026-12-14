@@ -69,6 +69,18 @@ export async function register() {
 
   if (isNodeRuntime) {
     const { env } = await import("./env.mjs");
+    // `next dev` builds the next.config headers from the live env, so only
+    // built servers need the runtime media upload origins added to their CSP.
+    if (process.env.NODE_ENV === "production") {
+      const { installMediaUploadCspPatch } =
+        await import("./features/media/server/installMediaUploadCspPatch");
+      installMediaUploadCspPatch({
+        routesManifestPath: `${process.cwd()}/.next/routes-manifest.json`,
+        endpoint: env.LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT,
+        bucket: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
+        forcePathStyle: env.LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE,
+      });
+    }
     if (env.LANGFUSE_OTEL_INGESTION_WORKER_SHADOW_ENABLED === "true") {
       const { preloadOtelIngestionWorkerShadow } =
         await import("./server/otel/otelIngestionWorkerShadow");

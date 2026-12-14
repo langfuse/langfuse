@@ -6,6 +6,7 @@ await import("./src/env.mjs");
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { env } from "./src/env.mjs";
 import { renamedRouteRedirects } from "./redirects.mjs";
+import { getMediaUploadConnectSources } from "./src/features/media/server/getMediaUploadConnectSources.mjs";
 
 /**
  * CSP headers
@@ -13,20 +14,17 @@ import { renamedRouteRedirects } from "./redirects.mjs";
  */
 // Dataset attachments PUT media directly to presigned storage URLs, so
 // connect-src must allow AWS S3, Azure Blob Storage, GCS, and the configured
-// S3-compatible endpoint. The endpoint env var is only present at runtime in
-// official Docker images, so static wildcards cover the common providers and
-// the local Docker Compose MinIO endpoint too.
-const mediaUploadConnectSrc = (() => {
-  const endpoint = env.LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT;
-  if (!endpoint) return "";
-  try {
-    const url = new URL(endpoint);
-    const port = url.port ? `:${url.port}` : "";
-    return `${url.origin} ${url.protocol}//*.${url.hostname}${port} `;
-  } catch {
-    return "";
-  }
-})();
+// S3-compatible endpoint. Static wildcards cover the common providers and the
+// local Docker Compose MinIO endpoint. Official Docker images are built without
+// the endpoint env vars; installMediaUploadCspPatch (instrumentation.ts) adds
+// the same origins to this baked policy when the server starts.
+const mediaUploadConnectSrc = getMediaUploadConnectSources({
+  endpoint: env.LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT,
+  bucket: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
+  forcePathStyle: env.LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE,
+})
+  .map((source) => `${source} `)
+  .join("");
 const localStorageConnectSrc =
   env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === undefined
     ? "http://localhost:* "
