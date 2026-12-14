@@ -352,6 +352,11 @@ async function generateWithConnection<T>(
     output: result.output,
     usage,
     providedCostDetails: suppliedCosts(body),
+    reasoned:
+      Boolean(usage.reasoningTokens) ||
+      result.finalStep.content.some(
+        (part) => part.type === "reasoning" && part.text.length > 0,
+      ),
   };
 }
 
@@ -706,6 +711,8 @@ type TopicTextResult = {
     cacheWriteTokens?: number;
     reasoningTokens?: number;
   };
+  /** Whether the response showed reasoning tokens or reasoning text. */
+  reasoned?: boolean;
 };
 
 type TopicTextParams<T> = {

@@ -222,7 +222,10 @@ describe("prepareTopicsModelSettings", () => {
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
-  it("stores the lowest reasoning effort an OpenAI-compatible model accepts", async () => {
+  it.each([
+    ["rejects", { reject: true, reasoned: false }],
+    ["accepts but still reasons with", { reject: false, reasoned: true }],
+  ])("stores low when the model %s reasoning effort none", async (_, none) => {
     mocks.candidates.mockResolvedValue({
       LlmApiKeys: [
         {
@@ -234,14 +237,18 @@ describe("prepareTopicsModelSettings", () => {
       organization: { organizationLlmApiKeys: [] },
     });
     mocks.generateText.mockImplementation(async ({ model }) => {
-      if (model.modelParams.reasoning_effort === "none")
+      const isNone = model.modelParams.reasoning_effort === "none";
+      if (isNone && none.reject)
         throw new APICallError({
           message: "reasoning_effort none is not supported",
           url: "https://api.eu.mistral.ai/v1/chat/completions",
           requestBodyValues: {},
           statusCode: 400,
         });
-      return { output: { summary: "Sign in", status: "applicable" } };
+      return {
+        output: { summary: "Sign in", status: "applicable" },
+        reasoned: isNone && none.reasoned,
+      };
     });
 
     await saveTopicsModelSettings("project", {

@@ -885,6 +885,7 @@ describe("generateTopicText", () => {
     });
 
     expect(result.output).toEqual({ summary: "Account access" });
+    expect(result.reasoned).toBe(true);
   });
 
   it("retains SDK usage when no output is generated", async () => {

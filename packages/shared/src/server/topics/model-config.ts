@@ -713,7 +713,8 @@ const TEST_SCHEMAS = {
 
 /**
  * Without a known reasoning setting, tries none, then low when the provider
- * rejects it, then no setting, and returns what worked ({} for no setting).
+ * rejects none or ignores it and still reasons, then no setting, and returns
+ * what worked ({} for no setting).
  * Returns undefined for models Topics already knows; throws when every try fails.
  */
 async function findTopicModelParams(
@@ -739,6 +740,7 @@ async function findTopicModelParams(
         timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
       });
       schema.parse(result.output);
+      if (effort === "none" && result.reasoned) continue;
       return efforts ? modelParams : undefined;
     } catch (error) {
       const status = getLLMErrorInfo(error)?.statusCode;
