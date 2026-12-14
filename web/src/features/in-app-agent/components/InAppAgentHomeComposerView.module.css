@@ -1,0 +1,18 @@
+/* The send button's indigo tint; none of the values has a token. */
+.send {
+  background: #ededf5;
+  color: #4b4dc0;
+}
+
+.send:enabled:hover {
+  background: #e2e2ef;
+}
+
+:global(.dark) .send {
+  background: rgba(139, 140, 245, 0.16);
+  color: #8b8cf5;
+}
+
+:global(.dark) .send:enabled:hover {
+  background: rgba(139, 140, 245, 0.24);
+}

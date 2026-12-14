@@ -14,6 +14,8 @@ import {
   type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
 
+import styles from "./InAppAgentHomeComposerView.module.css";
+
 const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
   ({ starters }) => starters,
 );
@@ -57,21 +59,21 @@ export function InAppAgentHomeComposerView({
   return (
     <section
       aria-labelledby="home-ask-title"
-      className="flex w-full flex-col gap-3"
+      className="flex w-full flex-col gap-7"
     >
-      <h2 id="home-ask-title" className="text-center text-2xl">
+      <h2 id="home-ask-title" className="text-center text-3xl">
         What do you want to know?
       </h2>
-      <div className="bg-muted dark:bg-tertiary flex flex-col rounded-[18px] border p-1.5 shadow-xs">
-        <div className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex flex-col gap-2 rounded-[13px] border px-4 pt-4 pb-3 focus-within:ring-3">
-          <div className="relative">
+      <div className="bg-muted dark:bg-tertiary flex flex-col rounded-[18px] p-1.5 shadow-xs">
+        <div className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex items-end gap-3 rounded-[13px] border px-4 py-3 focus-within:ring-3">
+          <div className="relative min-w-0 flex-1">
             {/* A previewed prompt can be longer than the field, and a
                 placeholder cannot be cut off cleanly, so the preview is its
                 own clamped text. */}
             {promptPreview ? (
               <p
                 aria-hidden
-                className="text-foreground-tertiary pointer-events-none absolute inset-0 line-clamp-3 text-base"
+                className="text-foreground-tertiary pointer-events-none absolute inset-0 line-clamp-2 text-base"
               >
                 {promptPreview}
               </p>
@@ -91,21 +93,19 @@ export function InAppAgentHomeComposerView({
                 onRequestChange(event.target.value);
               }}
               onKeyDown={handleKeyDown}
-              className="ph-no-capture placeholder:text-foreground-tertiary block h-16 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
+              className="ph-no-capture placeholder:text-foreground-tertiary block h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
             />
           </div>
-          <div className="flex justify-end">
-            {/* Looks the same while disabled; an empty question is not sent. */}
-            <button
-              type="button"
-              aria-label="Ask Halo (⌘ ↵)"
-              disabled={!request.trim()}
-              onClick={onAsk}
-              className="bg-link/10 text-link enabled:hover:bg-link/15 focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10 inline-flex size-8.5 items-center justify-center rounded-[9px] transition-colors focus-visible:ring-3 focus-visible:inset-ring focus-visible:outline-hidden"
-            >
-              <CornerDownLeft aria-hidden />
-            </button>
-          </div>
+          {/* Looks the same while disabled; an empty question is not sent. */}
+          <button
+            type="button"
+            aria-label="Ask Halo (⌘ ↵)"
+            disabled={!request.trim()}
+            onClick={onAsk}
+            className={`${styles.send} focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10 inline-flex size-8.5 shrink-0 items-center justify-center rounded-[9px] transition-colors focus-visible:ring-3 focus-visible:inset-ring focus-visible:outline-hidden`}
+          >
+            <CornerDownLeft aria-hidden />
+          </button>
         </div>
         <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-1.5 pb-0.5">
           {IN_APP_AGENT_HOME_STARTER_GROUPS.map(({ context, starters }) => {

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import {
   treemapTileClasses,
   unassignedTileClasses,
@@ -74,7 +73,7 @@ function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
           Use Langfuse with coding agents
         </span>
         <span className="text-muted-foreground text-xs">
-          Connect the MCP server or CLI so your agent can query your traces.
+          Connect the MCP server or CLI so your agent can query traces.
         </span>
       </span>
       <span
@@ -106,10 +105,7 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
   return (
     <BannerLink href={href} onClick={onClick}>
       <span className={TEXT_COLUMN_CLASS_NAME}>
-        <span className="flex items-baseline gap-2 text-sm font-bold">
-          Topics
-          <FeatureReleaseStatus status="beta" />
-        </span>
+        <span className="text-sm font-bold">Topics</span>
         <span className="text-muted-foreground text-xs">
           Group traces into clusters to discover patterns in your data.
         </span>
