@@ -213,7 +213,6 @@ function streamEvalPage(
     usage_details: Record<string, number>;
     provided_cost_details: Record<string, number>;
     cost_details: Record<string, number>;
-    tool_definitions: Record<string, unknown>;
     tool_calls: unknown[];
     tool_call_names: string[];
     input: unknown;
