@@ -163,13 +163,6 @@ describe("MonitorNoDataSchema", () => {
   });
 });
 
-describe("MonitorSchema", () => {
-  it("parses a minimally valid Monitor", () => {
-    const result = MonitorSchema.safeParse(validMonitorBase);
-    expect(result.success).toBe(true);
-  });
-});
-
 describe("MonitorSchema.triggerIds", () => {
   it("defaults to [] when omitted", () => {
     const result = MonitorSchema.safeParse(validMonitorBase);
