@@ -33,7 +33,7 @@ import {
 } from "../clickhouse/client";
 import { instrumentAsync, recordDistribution } from "../instrumentation";
 import { logger } from "../logger";
-import { tracingOnboardingReadsEvents } from "../v4Cutoff";
+import { tracingOnboardingReadsLegacyTraces } from "../v4Cutoff";
 import {
   AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
@@ -1663,22 +1663,20 @@ function hasAnyFromEventsTableQuery(kind: HasAnyEventsKind) {
 }
 
 /**
- * Routing wrapper for the tracing onboarding gate ("has this project ingested
- * any tracing data yet?").
- *
- * Reads the events table when `tracingOnboardingReadsEvents` says so (events-only
- * writes, or non-exempt Cloud projects in dual mode) and the legacy traces table
- * otherwise. The events path caches a positive answer in the project's
+ * The tracing onboarding gate: has this project ingested any tracing data yet?
+ * Reads the events table and caches a positive answer in the project's
  * `hasTraces` flag, so steady-state checks skip ClickHouse.
  */
 export const hasAnyTracingData = async (projectId: string) => {
-  const readsEvents = tracingOnboardingReadsEvents({
-    writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-    cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-    exemptProjectIds: env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
-    projectId,
-  });
-  if (!readsEvents) {
+  // v3: delete this branch with the legacy tables.
+  if (
+    tracingOnboardingReadsLegacyTraces({
+      writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+      cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      exemptProjectIds: env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+      projectId,
+    })
+  ) {
     return hasAnyTrace(projectId);
   }
 

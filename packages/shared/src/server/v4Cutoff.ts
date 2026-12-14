@@ -16,17 +16,18 @@ export function isV4CutoffActive(params: {
 }
 
 /**
- * tracingOnboardingReadsEvents decides whether the tracing onboarding check reads
- * the events table instead of the legacy traces table. In dual mode, non-exempt
- * Langfuse Cloud projects read events because their v4 UI does too.
+ * tracingOnboardingReadsLegacyTraces is the v3 branch of the tracing onboarding
+ * check: legacy mode, self-hosted dual mode, and exempt Cloud projects read the
+ * legacy traces table. Everyone else reads events. Delete it together with the
+ * legacy tables.
  */
-export function tracingOnboardingReadsEvents(params: {
+export function tracingOnboardingReadsLegacyTraces(params: {
   writeMode: "legacy" | "dual" | "events_only";
   cloudRegion: string | undefined;
   exemptProjectIds: readonly string[];
   projectId: string;
 }): boolean {
-  if (params.writeMode === "events_only") return true;
-  if (params.writeMode === "legacy") return false;
-  return isV4CutoffActive({ ...params, enabled: "true" });
+  if (params.writeMode === "events_only") return false;
+  if (params.writeMode === "legacy") return true;
+  return !isV4CutoffActive({ ...params, enabled: "true" });
 }
