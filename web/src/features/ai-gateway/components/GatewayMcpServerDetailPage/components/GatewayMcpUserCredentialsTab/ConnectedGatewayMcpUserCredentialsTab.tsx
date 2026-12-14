@@ -1,7 +1,14 @@
+import { useState } from "react";
+import { useStore } from "zustand";
+
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
+import type { AsyncTableData } from "@/src/components/design-system/table/Table";
+import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import { GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import {
   api,
   reportNonTrpcError,
@@ -12,26 +19,70 @@ import {
   type GatewayMcpUserCredentialRevokeTarget,
 } from "./GatewayMcpUserCredentialsTab";
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50];
+const DEFAULT_PAGE_SIZE = 20;
+
 export type ConnectedGatewayMcpUserCredentialsTabProps = {
   organizationId: string;
   serverId: string;
-  isLoading: boolean;
-  credentials: readonly GatewayMcpUserCredentialRow[];
-  queryError: string | null;
 };
 
 export function ConnectedGatewayMcpUserCredentialsTab({
   organizationId,
   serverId,
-  isLoading,
-  credentials,
-  queryError,
 }: ConnectedGatewayMcpUserCredentialsTabProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [pagination, setPagination] = useState<PaginationBarState>({
+    pageIndex: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
+  const [selectionStore] = useState(createTableSelectionStore);
+
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
+  const query = api.aiGateway.mcp.listUserCredentials.useQuery(
+    {
+      orgId: organizationId,
+      id: serverId,
+      searchQuery: searchQuery.trim() || undefined,
+      page: pagination.pageIndex,
+      limit: pagination.pageSize,
+    },
+    {
+      retry: false,
+      meta: { silentHttpCodes: [404] },
+    },
+  );
   const revokeMutation = api.aiGateway.mcp.revokeUserCredentials.useMutation({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
   });
+
+  const rows = query.data?.credentials;
+  const totalCount = query.data?.totalCount ?? null;
+  const rowSelection = useStore(selectionStore, (state) => state.rowSelection);
+  const selectedRows = (rows ?? []).filter((row) =>
+    Boolean(rowSelection[row.id]),
+  );
+
+  const { selectActionColumn } =
+    TableSelectionManager<GatewayMcpUserCredentialRow>({
+      projectId: "",
+      tableName: "gateway-mcp-user-credentials",
+      setSelectedRows: selectionStore.getState().actions.setRowSelection,
+      setSelectAll: selectionStore.getState().actions.setSelectAll,
+      selectionStore,
+    });
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
+    selectionStore.getState().actions.clearSelection();
+  };
+
+  const handlePaginationChange = (next: PaginationBarState) => {
+    setPagination(next);
+    selectionStore.getState().actions.clearSelection();
+  };
 
   const handleConfirmRevoke = async (
     target: GatewayMcpUserCredentialRevokeTarget,
@@ -54,9 +105,21 @@ export function ConnectedGatewayMcpUserCredentialsTab({
         });
         anySucceeded = true;
       }
+      selectionStore.getState().actions.clearSelection();
+      if (totalCount !== null) {
+        const remaining = Math.max(0, totalCount - target.userIds.length);
+        const maxPage = Math.max(
+          0,
+          Math.ceil(remaining / pagination.pageSize) - 1,
+        );
+        if (pagination.pageIndex > maxPage) {
+          setPagination((current) => ({ ...current, pageIndex: maxPage }));
+        }
+      }
       await invalidateMcpServers({ updatedServerId: serverId });
     } catch (error) {
       if (anySucceeded) {
+        selectionStore.getState().actions.clearSelection();
         await invalidateMcpServers({ updatedServerId: serverId });
       }
       reportNonTrpcError(error, "ai-gateway-mcp-credentials");
@@ -67,6 +130,8 @@ export function ConnectedGatewayMcpUserCredentialsTab({
   const handleDismissError = () => {
     if (revokeMutation.status !== "idle") revokeMutation.reset();
   };
+
+  const tableData = toAsyncTableData(query);
 
   return (
     <ConfirmationDialogController<GatewayMcpUserCredentialRevokeTarget>
@@ -94,13 +159,50 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     >
       {({ openDialog }) => (
         <GatewayMcpUserCredentialsTab
-          isLoading={isLoading}
-          credentials={credentials}
-          error={queryError}
+          data={tableData}
+          search={{ value: searchQuery, onChange: handleSearchChange }}
+          pagination={{
+            mode: "offset",
+            totalCount,
+            state: pagination,
+            onChange: handlePaginationChange,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+          }}
+          selectColumn={{ ...selectActionColumn, enableResizing: false }}
+          selectedCount={selectedRows.length}
           isRevoking={revokeMutation.isPending}
-          onRequestRevoke={openDialog}
+          onRequestRevokeRow={(row) =>
+            openDialog({
+              userIds: [row.userId],
+              label: row.user.name ?? row.user.email ?? "this user",
+            })
+          }
+          onRequestBulkRevoke={() =>
+            openDialog({
+              userIds: selectedRows.map((row) => row.userId),
+              label: `${selectedRows.length} users`,
+            })
+          }
         />
       )}
     </ConfirmationDialogController>
   );
+}
+
+function toAsyncTableData(query: {
+  isError: boolean;
+  error: { message: string } | null;
+  isPending: boolean;
+  data?: { credentials: GatewayMcpUserCredentialRow[] };
+}): AsyncTableData<GatewayMcpUserCredentialRow[]> {
+  if (query.isError) {
+    return {
+      status: "error",
+      error: query.error?.message ?? "Could not load user credentials.",
+    };
+  }
+  if (query.isPending || !query.data) {
+    return { status: "loading" };
+  }
+  return { status: "success", data: query.data.credentials };
 }

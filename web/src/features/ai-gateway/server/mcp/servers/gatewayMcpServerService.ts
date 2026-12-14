@@ -16,8 +16,6 @@ import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { getGatewayMcpAuthHeaderNameError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderNameError";
-import { getGatewayMcpAuthHeaderPrefixError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderPrefixError";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
@@ -25,10 +23,12 @@ import {
   invalidateGatewayMcpServerCache,
   invalidateGatewayMcpUserCredentialCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import type {
-  GatewayMcpAuthType,
-  GatewayMcpCapability,
-  GatewayMcpServerRow,
+import {
+  GatewayMcpAuthHeaderNameSchema,
+  GatewayMcpAuthHeaderPrefixSchema,
+  type GatewayMcpAuthType,
+  type GatewayMcpCapability,
+  type GatewayMcpServerRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -630,24 +630,25 @@ function validateServerName(rawName: string): string {
 }
 
 function validateAuthHeaderName(rawName: string | null | undefined): string {
-  const trimmed = rawName?.trim() ?? "";
-  const error = getGatewayMcpAuthHeaderNameError(trimmed);
-  if (error) {
-    throw new InvalidRequestError(error);
+  const parsed = GatewayMcpAuthHeaderNameSchema.safeParse(rawName ?? "");
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid header name.",
+    );
   }
-  return trimmed;
+  return parsed.data;
 }
 
 function validateAuthHeaderPrefix(
   rawPrefix: string | null | undefined,
 ): string | null {
-  const trimmed = rawPrefix?.trim() ?? "";
-  if (!trimmed) return null;
-  const error = getGatewayMcpAuthHeaderPrefixError(trimmed);
-  if (error) {
-    throw new InvalidRequestError(error);
+  const parsed = GatewayMcpAuthHeaderPrefixSchema.safeParse(rawPrefix ?? "");
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid header prefix.",
+    );
   }
-  return trimmed;
+  return parsed.data || null;
 }
 
 async function validateMcpServerUrl(rawUrl: string): Promise<string> {

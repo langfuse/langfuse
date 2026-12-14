@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { GatewayMcpAuthHeaderValueSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -123,9 +124,7 @@ export function GatewayMcpUserCredentialSection({
               />
             </div>
           </div>
-          {fieldError ? (
-            <p className="text-destructive text-xs">{fieldError}</p>
-          ) : null}
+          <FormError message={fieldError} />
         </form>
       )}
 
@@ -135,7 +134,7 @@ export function GatewayMcpUserCredentialSection({
 }
 
 function formatMaskedCredentialInput(displaySecretKey: string | null): string {
-  const suffix = displaySecretKey?.replace(/^·+/, "") ?? "";
+  const suffix = displaySecretKey?.replace(/^[·.]+/, "") ?? "";
   return suffix
     ? `${MASKED_CREDENTIAL_BULLETS}${suffix}`
     : MASKED_CREDENTIAL_BULLETS;

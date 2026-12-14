@@ -6,12 +6,11 @@ import {
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { getGatewayMcpAuthHeaderNameError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderNameError";
-import { getGatewayMcpAuthHeaderPrefixError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderPrefixError";
-import { getGatewayMcpAuthHeaderValueError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderValueError";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
-import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import {
+  GatewayMcpAuthHeaderNameSchema,
+  GatewayMcpAuthHeaderPrefixSchema,
+  GatewayMcpAuthHeaderValueSchema,
   type GatewayMcpAuthType,
   GatewayMcpAuthTypeSchema,
   GatewayMcpCapabilitySchema,
@@ -52,38 +51,28 @@ export function useGatewayMcpServerForm({
   });
 
   const watchedValues = form.watch();
-  const watchedName = watchedValues.name;
-  const watchedUrl = watchedValues.url;
-  const watchedAuthType = watchedValues.authType;
-  const watchedAuthHeaderName = watchedValues.authHeaderName;
-  const watchedAuthHeaderPrefix = watchedValues.authHeaderPrefix;
-  const watchedAuthHeaderValue = watchedValues.authHeaderValue;
-
   const isUrlOriginChanged = hasUrlOriginChanged(
     existingServer?.url,
-    watchedUrl,
+    watchedValues.url,
   );
   const requiresSharedApiKey = doesRequireSharedApiKey({
-    authType: watchedAuthType,
+    authType: watchedValues.authType,
     existingServer,
     isUrlOriginChanged,
   });
   const willClearUserCredentials =
     existingServer?.authType === "API_KEY_USER" &&
-    (watchedAuthType !== "API_KEY_USER" || isUrlOriginChanged);
+    (watchedValues.authType !== "API_KEY_USER" || isUrlOriginChanged);
 
-  const endpointUrl = buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName);
-  const isFormValid = schema.safeParse(watchedValues).success;
-  const submitDisabledReason = getSubmitDisabledReason({
-    name: watchedName.trim(),
-    url: watchedUrl.trim(),
-    authType: watchedAuthType,
-    authHeaderName: watchedAuthHeaderName.trim(),
-    authHeaderPrefix: watchedAuthHeaderPrefix.trim(),
-    authHeaderValue: watchedAuthHeaderValue.trim(),
-    requiresSharedApiKey,
-    isFormValid,
-  });
+  const endpointUrl = buildGatewayMcpEndpointUrl(
+    gatewayBaseUrl,
+    watchedValues.name,
+  );
+  const parsed = schema.safeParse(watchedValues);
+  const submitDisabledReason = parsed.success
+    ? undefined
+    : (parsed.error.issues[0]?.message ??
+      "Fix the highlighted fields to continue.");
 
   return {
     form,
@@ -151,54 +140,50 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
     .superRefine((values, ctx) => {
       if (values.authType === "NONE") return;
 
-      const headerNameError = getGatewayMcpAuthHeaderNameError(
-        values.authHeaderName,
+      addSchemaIssues(
+        GatewayMcpAuthHeaderNameSchema.safeParse(values.authHeaderName),
+        "authHeaderName",
+        ctx,
       );
-      if (headerNameError) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["authHeaderName"],
-          message: headerNameError,
-        });
-      }
-
-      const headerPrefixError = getGatewayMcpAuthHeaderPrefixError(
-        values.authHeaderPrefix,
+      addSchemaIssues(
+        GatewayMcpAuthHeaderPrefixSchema.safeParse(values.authHeaderPrefix),
+        "authHeaderPrefix",
+        ctx,
       );
-      if (headerPrefixError) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["authHeaderPrefix"],
-          message: headerPrefixError,
-        });
-      }
 
       if (values.authType !== "API_KEY_SHARED") return;
 
-      const isOriginChanged = hasUrlOriginChanged(
-        existingServer?.url,
-        values.url,
-      );
       const needsKey = doesRequireSharedApiKey({
         authType: values.authType,
         existingServer,
-        isUrlOriginChanged: isOriginChanged,
+        isUrlOriginChanged: hasUrlOriginChanged(
+          existingServer?.url,
+          values.url,
+        ),
       });
-      const trimmedValue = values.authHeaderValue.trim();
-
-      if (needsKey || trimmedValue.length > 0) {
-        const valueError = getGatewayMcpAuthHeaderValueError(
-          values.authHeaderValue,
+      if (needsKey || values.authHeaderValue.trim().length > 0) {
+        addSchemaIssues(
+          GatewayMcpAuthHeaderValueSchema.safeParse(values.authHeaderValue),
+          "authHeaderValue",
+          ctx,
         );
-        if (valueError) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["authHeaderValue"],
-            message: valueError,
-          });
-        }
       }
     });
+}
+
+function addSchemaIssues(
+  result: z.ZodSafeParseResult<unknown>,
+  field: string,
+  ctx: z.RefinementCtx,
+) {
+  if (result.success) return;
+  for (const issue of result.error.issues) {
+    ctx.addIssue({
+      code: "custom",
+      path: [field],
+      message: issue.message,
+    });
+  }
 }
 
 function hasUrlOriginChanged(
@@ -223,39 +208,4 @@ function doesRequireSharedApiKey(params: {
   if (params.existingServer.authType !== "API_KEY_SHARED") return true;
   if (!params.existingServer.hasSharedCredential) return true;
   return params.isUrlOriginChanged;
-}
-
-function getSubmitDisabledReason(params: {
-  name: string;
-  url: string;
-  authType: GatewayMcpAuthType;
-  authHeaderName: string;
-  authHeaderPrefix: string;
-  authHeaderValue: string;
-  requiresSharedApiKey: boolean;
-  isFormValid: boolean;
-}): string | undefined {
-  const nameError = getGatewayMcpServerNameError(params.name);
-  if (nameError) return nameError;
-  if (!params.url) return "Enter a server URL.";
-  if (params.authType !== "NONE") {
-    const headerNameError = getGatewayMcpAuthHeaderNameError(
-      params.authHeaderName,
-    );
-    if (headerNameError) return headerNameError;
-    const headerPrefixError = getGatewayMcpAuthHeaderPrefixError(
-      params.authHeaderPrefix,
-    );
-    if (headerPrefixError) return headerPrefixError;
-  }
-  if (params.authType === "API_KEY_SHARED") {
-    if (params.requiresSharedApiKey || params.authHeaderValue.length > 0) {
-      const valueError = getGatewayMcpAuthHeaderValueError(
-        params.authHeaderValue,
-      );
-      if (valueError) return valueError;
-    }
-  }
-  if (!params.isFormValid) return "Fix the highlighted fields to continue.";
-  return undefined;
 }

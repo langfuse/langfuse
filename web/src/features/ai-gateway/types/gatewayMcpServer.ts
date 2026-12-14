@@ -8,10 +8,37 @@ import {
   GATEWAY_MCP_CAPABILITIES,
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { getGatewayMcpAuthHeaderNameError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderNameError";
-import { getGatewayMcpAuthHeaderPrefixError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderPrefixError";
-import { getGatewayMcpAuthHeaderValueError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderValueError";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
+
+const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const VISIBLE_ASCII_TOKEN_PATTERN = /^[\x21-\x7E]+$/;
+const PRINTABLE_ASCII_PATTERN = /^[\x20-\x7E]+$/;
+
+const RESERVED_MCP_AUTH_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "baggage",
+  "connection",
+  "content-length",
+  "content-type",
+  "host",
+  "keep-alive",
+  "mcp-method",
+  "mcp-name",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te", // codespell:ignore
+  "traceparent",
+  "tracestate",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+const RESERVED_MCP_AUTH_HEADER_PREFIXES = ["proxy-", "mcp-param-", "langfuse-"];
 
 export const GatewayMcpCapabilitySchema = z.enum(GATEWAY_MCP_CAPABILITIES);
 export type GatewayMcpCapability = z.infer<typeof GatewayMcpCapabilitySchema>;
@@ -39,14 +66,26 @@ export const GatewayMcpServerUrlSchema = z.url().trim().max(2048);
 export const GatewayMcpAuthHeaderNameSchema = z
   .string()
   .trim()
-  .min(1)
-  .max(GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH)
+  .min(1, "Enter a header name.")
+  .max(
+    GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH,
+    `Header name can be at most ${GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    HTTP_HEADER_NAME_PATTERN,
+    "Enter a valid HTTP header name (for example, Authorization or X-API-Key).",
+  )
   .superRefine((name, ctx) => {
-    const error = getGatewayMcpAuthHeaderNameError(name);
-    if (error) {
+    const lower = name.toLowerCase();
+    if (
+      RESERVED_MCP_AUTH_HEADERS.has(lower) ||
+      RESERVED_MCP_AUTH_HEADER_PREFIXES.some((prefix) =>
+        lower.startsWith(prefix),
+      )
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: error,
+        message: `Header "${name}" is reserved by the gateway and cannot be used for authentication.`,
       });
     }
   });
@@ -54,31 +93,27 @@ export const GatewayMcpAuthHeaderNameSchema = z
 export const GatewayMcpAuthHeaderPrefixSchema = z
   .string()
   .trim()
-  .max(GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH)
-  .superRefine((prefix, ctx) => {
-    const error = getGatewayMcpAuthHeaderPrefixError(prefix);
-    if (error) {
-      ctx.addIssue({
-        code: "custom",
-        message: error,
-      });
-    }
-  });
+  .max(
+    GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH,
+    `Header prefix can be at most ${GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH} characters.`,
+  )
+  .refine(
+    (prefix) => prefix.length === 0 || VISIBLE_ASCII_TOKEN_PATTERN.test(prefix),
+    "Header prefix must be a single token with printable ASCII characters (for example, Bearer).",
+  );
 
 export const GatewayMcpAuthHeaderValueSchema = z
   .string()
   .trim()
-  .min(1)
-  .max(GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH)
-  .superRefine((value, ctx) => {
-    const error = getGatewayMcpAuthHeaderValueError(value);
-    if (error) {
-      ctx.addIssue({
-        code: "custom",
-        message: error,
-      });
-    }
-  });
+  .min(1, "Enter an API key.")
+  .max(
+    GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH,
+    `API key can be at most ${GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    PRINTABLE_ASCII_PATTERN,
+    "API key must contain only printable ASCII characters with no line breaks.",
+  );
 
 export type GatewayMcpServerRow = {
   id: string;

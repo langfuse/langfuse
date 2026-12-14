@@ -138,21 +138,6 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
-  const userCredentialsQuery = api.aiGateway.mcp.listUserCredentials.useQuery(
-    {
-      orgId: organizationId ?? "",
-      id: serverId ?? "",
-    },
-    {
-      enabled:
-        isServerQueryEnabled &&
-        canManageCredentials &&
-        activeTab === GATEWAY_MCP_DETAIL_TABS.credentials,
-      retry: false,
-      meta: { silentHttpCodes: [404] },
-    },
-  );
-
   const userCredentialControl = useGatewayMcpUserCredentialControl({
     organizationId: organizationId ?? "",
     server: serverQuery.data?.server ?? null,
@@ -372,17 +357,6 @@ export function GatewayMcpServerDetailPage() {
         <ConnectedGatewayMcpUserCredentialsTab
           organizationId={organizationId}
           serverId={server.id}
-          isLoading={
-            userCredentialsQuery.isPending ||
-            (userCredentialsQuery.isFetching && !userCredentialsQuery.data)
-          }
-          credentials={userCredentialsQuery.data?.credentials ?? []}
-          queryError={
-            userCredentialsQuery.isError
-              ? (userCredentialsQuery.error?.message ??
-                "Could not load user credentials.")
-              : null
-          }
         />
       ) : null}
 

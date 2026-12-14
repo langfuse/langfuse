@@ -335,29 +335,55 @@ export class GatewayMcpServerRepository {
   async listUserCredentials(params: {
     organizationId: string;
     serverId: string;
+    searchQuery?: string;
+    page: number;
+    limit: number;
   }) {
-    return this.prisma.gatewayMcpUserCredential.findMany({
-      where: {
-        organizationId: params.organizationId,
-        serverId: params.serverId,
-      },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        userId: true,
-        displaySecretKey: true,
-        createdAt: true,
-        updatedAt: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            image: true,
+    const trimmedSearch = params.searchQuery?.trim();
+    const escapedSearch = trimmedSearch
+      ? escapeSqlLikePattern(trimmedSearch)
+      : undefined;
+    const where: Prisma.GatewayMcpUserCredentialWhereInput = {
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      ...(escapedSearch
+        ? {
+            user: {
+              OR: [
+                { name: { contains: escapedSearch, mode: "insensitive" } },
+                { email: { contains: escapedSearch, mode: "insensitive" } },
+              ],
+            },
+          }
+        : {}),
+    };
+
+    const [credentials, totalCount] = await Promise.all([
+      this.prisma.gatewayMcpUserCredential.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        skip: params.page * params.limit,
+        take: params.limit,
+        select: {
+          id: true,
+          userId: true,
+          displaySecretKey: true,
+          createdAt: true,
+          updatedAt: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              image: true,
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.gatewayMcpUserCredential.count({ where }),
+    ]);
+
+    return { credentials, totalCount };
   }
 
   async deleteUserCredentials(params: {

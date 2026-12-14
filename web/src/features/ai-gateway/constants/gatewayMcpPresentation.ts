@@ -5,56 +5,6 @@ import type {
 
 export const GATEWAY_MCP_PROTOCOL_VERSION = "2026-07-28";
 
-export type GatewayMcpAuthMethod = "NONE" | "API_KEY";
-
-export type GatewayMcpCredentialScope = "SHARED" | "USER";
-
-export type GatewayMcpAuthHeaderPreset = "bearer" | "custom";
-
-export const GATEWAY_MCP_AUTH_METHOD_OPTIONS: ReadonlyArray<{
-  value: GatewayMcpAuthMethod;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "NONE",
-    label: "Public",
-    description: "Public server, no credentials sent.",
-  },
-  {
-    value: "API_KEY",
-    label: "API key",
-    description: "Send a static token or custom header to the upstream server.",
-  },
-];
-
-export const GATEWAY_MCP_CREDENTIAL_SCOPE_OPTIONS: ReadonlyArray<{
-  value: GatewayMcpCredentialScope;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "SHARED",
-    label: "Shared by organization",
-    description:
-      "An admin enters one API key that the gateway injects for all users.",
-  },
-  {
-    value: "USER",
-    label: "Per user",
-    description:
-      "Each user enters their own API key in Connect before calling this server.",
-  },
-];
-
-export const GATEWAY_MCP_AUTH_HEADER_PRESET_OPTIONS: ReadonlyArray<{
-  value: GatewayMcpAuthHeaderPreset;
-  label: string;
-}> = [
-  { value: "bearer", label: "Bearer token" },
-  { value: "custom", label: "Custom header" },
-];
-
 export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
   NONE: "Public",
   API_KEY_SHARED: "Shared API key",

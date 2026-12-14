@@ -1,8 +1,18 @@
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
+import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { GatewayMcpUserCredentialsTab } from "./GatewayMcpUserCredentialsTab";
+
+const selectColumn: LangfuseColumnDef<GatewayMcpUserCredentialRow> = {
+  id: "select",
+  accessorKey: "id",
+  header: "",
+  size: 40,
+  enableResizing: false,
+  cell: () => null,
+};
 
 const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
   {
@@ -14,7 +24,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       email: "abdallah@example.com",
       image: null,
     },
-    displaySecretKey: "··a4F2",
+    displaySecretKey: "...a4F2",
     createdAt: new Date("2026-11-12T10:00:00Z"),
     updatedAt: new Date("2026-11-12T10:00:00Z"),
   },
@@ -27,7 +37,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       email: "akio@example.com",
       image: null,
     },
-    displaySecretKey: "··Qe91",
+    displaySecretKey: "...Qe91",
     createdAt: new Date("2026-11-12T14:30:00Z"),
     updatedAt: new Date("2026-11-12T14:30:00Z"),
   },
@@ -40,7 +50,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       email: "annabell@example.com",
       image: null,
     },
-    displaySecretKey: "··7bLx",
+    displaySecretKey: "...7bLx",
     createdAt: new Date("2026-11-13T09:15:00Z"),
     updatedAt: new Date("2026-11-13T09:15:00Z"),
   },
@@ -49,11 +59,20 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
 const meta = preview.meta({
   component: GatewayMcpUserCredentialsTab,
   args: {
-    isLoading: false,
-    credentials: SAMPLE_CREDENTIALS,
-    error: null,
+    data: { status: "success" as const, data: SAMPLE_CREDENTIALS },
+    search: { value: "", onChange: fn() },
+    selectColumn,
+    selectedCount: 0,
+    pagination: {
+      mode: "offset" as const,
+      totalCount: SAMPLE_CREDENTIALS.length,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [10, 20, 50],
+    },
     isRevoking: false,
-    onRequestRevoke: fn(),
+    onRequestRevokeRow: fn(),
+    onRequestBulkRevoke: fn(),
   },
 });
 
@@ -61,20 +80,28 @@ export const Populated = meta.story({});
 
 export const Empty = meta.story({
   args: {
-    credentials: [],
+    data: { status: "success" as const, data: [] },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: 0,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [10, 20, 50],
+    },
   },
 });
 
 export const Loading = meta.story({
   args: {
-    isLoading: true,
-    credentials: [],
+    data: { status: "loading" as const },
   },
 });
 
 export const WithError = meta.story({
   args: {
-    credentials: [],
-    error: "Could not load user credentials.",
+    data: {
+      status: "error" as const,
+      error: "Could not load user credentials.",
+    },
   },
 });

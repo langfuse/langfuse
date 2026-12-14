@@ -248,16 +248,28 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(ownerDetail.server.hasUserCredential).toBe(false);
     expect(JSON.stringify(memberDetail.server)).not.toContain(memberSecret);
 
-    // Admin can list and revoke stored user credentials (masked hint only); members are forbidden (403).
+    // Admin can list (paginated & searchable) and revoke stored user credentials (masked hint only); members are forbidden (403).
     const listedCredentials =
       await ownerCaller.aiGateway.mcp.listUserCredentials({
         orgId,
         id: userServer.id,
+        page: 0,
+        limit: 10,
       });
+    expect(listedCredentials.totalCount).toBe(1);
     expect(listedCredentials.credentials).toHaveLength(1);
     expect(listedCredentials.credentials[0]?.userId).toBe(member.id);
-    expect(listedCredentials.credentials[0]?.displaySecretKey).toBe("··-key");
+    expect(listedCredentials.credentials[0]?.displaySecretKey).toBe("...-key");
     expect(JSON.stringify(listedCredentials)).not.toContain(memberSecret);
+
+    const emptyPage = await ownerCaller.aiGateway.mcp.listUserCredentials({
+      orgId,
+      id: userServer.id,
+      page: 1,
+      limit: 10,
+    });
+    expect(emptyPage.totalCount).toBe(1);
+    expect(emptyPage.credentials).toHaveLength(0);
 
     const memberListErr = await memberCaller.aiGateway.mcp
       .listUserCredentials({ orgId, id: userServer.id })

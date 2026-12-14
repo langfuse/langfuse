@@ -2,9 +2,11 @@ import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { describe, expect, it } from "vitest";
 
-import { getGatewayMcpAuthHeaderNameError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderNameError";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
-import { GatewayMcpServerNameSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import {
+  GatewayMcpAuthHeaderNameSchema,
+  GatewayMcpServerNameSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -29,19 +31,29 @@ describe("GatewayMcpServerNameSchema", () => {
   });
 });
 
-describe("getGatewayMcpAuthHeaderNameError", () => {
+describe("GatewayMcpAuthHeaderNameSchema", () => {
   it("allows Authorization and custom API key headers while blocking reserved headers", () => {
-    expect(getGatewayMcpAuthHeaderNameError("Authorization")).toBeNull();
-    expect(getGatewayMcpAuthHeaderNameError("X-API-Key")).toBeNull();
-    expect(getGatewayMcpAuthHeaderNameError("Host")).not.toBeNull();
     expect(
-      getGatewayMcpAuthHeaderNameError("MCP-Protocol-Version"),
-    ).not.toBeNull();
-    expect(getGatewayMcpAuthHeaderNameError("Mcp-Param-Foo")).not.toBeNull();
+      GatewayMcpAuthHeaderNameSchema.safeParse("Authorization").success,
+    ).toBe(true);
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("X-API-Key").success).toBe(
+      true,
+    );
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("Host").success).toBe(
+      false,
+    );
     expect(
-      getGatewayMcpAuthHeaderNameError("Langfuse-Gateway-Key"),
-    ).not.toBeNull();
-    expect(getGatewayMcpAuthHeaderNameError("Bad Header")).not.toBeNull();
+      GatewayMcpAuthHeaderNameSchema.safeParse("MCP-Protocol-Version").success,
+    ).toBe(false);
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("Mcp-Param-Foo").success,
+    ).toBe(false);
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("Langfuse-Gateway-Key").success,
+    ).toBe(false);
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("Bad Header").success).toBe(
+      false,
+    );
   });
 });
 

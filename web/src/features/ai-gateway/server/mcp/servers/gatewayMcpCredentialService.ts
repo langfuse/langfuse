@@ -2,16 +2,19 @@ import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { logger } from "@langfuse/shared/src/server";
+import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
-import { formatGatewayMcpAuthHeaderValue } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/formatGatewayMcpAuthHeaderValue";
-import { formatGatewayMcpCredentialHint } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/formatGatewayMcpCredentialHint";
-import { getGatewayMcpAuthHeaderValueError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderValueError";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import {
+  GatewayMcpAuthHeaderValueSchema,
+  type GatewayMcpUserCredentialRow,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
+
+const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
 
 export type DecryptedMcpAuthHeader = {
   name: string;
@@ -26,7 +29,7 @@ export class GatewayMcpCredentialService {
   }
 
   encryptCredential(secretValue: string): string {
-    return encrypt(validateSecretValue(secretValue));
+    return encrypt(parseSecretValue(secretValue));
   }
 
   decryptHeader(params: {
@@ -42,13 +45,14 @@ export class GatewayMcpCredentialService {
       logger.error("Failed to decrypt MCP credential", error);
       return null;
     }
-    if (!rawSecret.trim()) return null;
+    const trimmedSecret = rawSecret.trim();
+    if (!trimmedSecret) return null;
+    const trimmedPrefix = params.headerPrefix?.trim() ?? "";
     return {
       name: params.headerName,
-      value: formatGatewayMcpAuthHeaderValue({
-        prefix: params.headerPrefix,
-        secretValue: rawSecret,
-      }),
+      value: trimmedPrefix
+        ? `${trimmedPrefix} ${trimmedSecret}`
+        : trimmedSecret,
     };
   }
 
@@ -71,8 +75,12 @@ export class GatewayMcpCredentialService {
       );
     }
 
-    const encryptedCredential = this.encryptCredential(params.apiKey);
-    const displaySecretKey = formatGatewayMcpCredentialHint(params.apiKey);
+    const validSecret = parseSecretValue(params.apiKey);
+    const encryptedCredential = encrypt(validSecret);
+    const displaySecretKey =
+      validSecret.length < MIN_KEY_LENGTH_FOR_SUFFIX
+        ? "..."
+        : redactApiKey(validSecret);
     const userId = params.session.user.id;
     const saved = await this.repo.upsertUserCredential({
       organizationId: params.organizationId,
@@ -161,7 +169,13 @@ export class GatewayMcpCredentialService {
   async listUserCredentials(params: {
     organizationId: string;
     serverId: string;
-  }): Promise<{ credentials: GatewayMcpUserCredentialRow[] }> {
+    searchQuery?: string;
+    page: number;
+    limit: number;
+  }): Promise<{
+    credentials: GatewayMcpUserCredentialRow[];
+    totalCount: number;
+  }> {
     const server = await this.repo.findById({
       organizationId: params.organizationId,
       id: params.serverId,
@@ -170,14 +184,17 @@ export class GatewayMcpCredentialService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
     if (server.authType !== "API_KEY_USER") {
-      return { credentials: [] };
+      return { credentials: [], totalCount: 0 };
     }
-    const rows = await this.repo.listUserCredentials({
+    const { credentials, totalCount } = await this.repo.listUserCredentials({
       organizationId: params.organizationId,
       serverId: server.id,
+      searchQuery: params.searchQuery,
+      page: params.page,
+      limit: params.limit,
     });
     return {
-      credentials: rows.map((row) => ({
+      credentials: credentials.map((row) => ({
         id: row.id,
         userId: row.userId,
         user: {
@@ -190,6 +207,7 @@ export class GatewayMcpCredentialService {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
+      totalCount,
     };
   }
 
@@ -266,11 +284,12 @@ export class GatewayMcpCredentialService {
   }
 }
 
-function validateSecretValue(rawValue: string): string {
-  const trimmed = rawValue.trim();
-  const error = getGatewayMcpAuthHeaderValueError(trimmed);
-  if (error) {
-    throw new InvalidRequestError(error);
+function parseSecretValue(rawValue: string): string {
+  const parsed = GatewayMcpAuthHeaderValueSchema.safeParse(rawValue);
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid API key.",
+    );
   }
-  return trimmed;
+  return parsed.data;
 }
