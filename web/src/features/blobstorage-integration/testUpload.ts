@@ -101,6 +101,12 @@ export function secretFamily(type: BlobStorageIntegrationType) {
   }
 }
 
+// Without keys the S3 client signs with the deployment's own identity and
+// sends that to the configured endpoint, so only self-hosted S3 may go keyless.
+export const canUseHostCredentials = (type: BlobStorageIntegrationType) =>
+  !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
+  type === BlobStorageIntegrationType.S3;
+
 const isGcsConfig = (config: BlobStorageTestUploadConfig) =>
   config.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
 
@@ -207,13 +213,7 @@ function resolveCredentials({
   }
 
   const keys = storageKeys(config.accessKeyId || undefined, secretAccessKey);
-  // Without keys the S3 client signs with the deployment's own identity and
-  // sends that to the configured endpoint. Only self-hosted S3 may do that,
-  // the same rule the save path applies.
-  const canUseHostCredentials =
-    !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
-    config.type === BlobStorageIntegrationType.S3;
-  if (!keys && !canUseHostCredentials) {
+  if (!keys && !canUseHostCredentials(config.type)) {
     throw new InvalidRequestError(
       "Access Key ID and Secret Access Key are required",
     );
