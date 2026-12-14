@@ -44,7 +44,7 @@ export function HaloHome() {
 
   return (
     <Page headerProps={{ title: "Home", hideTitleRow: true }}>
-      <div className="bg-surface-sunken h-full overflow-y-auto">
+      <div className="bg-background h-full overflow-y-auto">
         <div className="relative flex min-h-full flex-col">
           <div
             aria-hidden

@@ -3,17 +3,12 @@
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
-import {
-  treemapTileClasses,
-  unassignedTileClasses,
-} from "@/src/features/topics/topic-map-colors";
-
 import styles from "./HomeBannerCarouselView.module.css";
 
 type HomeBannerSlide = "coding_agents" | "topics";
 
-const AGENTIC_ACCESS_DOCS_HREF =
-  "https://langfuse.com/docs/observability/features/agentic-access";
+const MCP_SERVER_DOCS_HREF =
+  "https://langfuse.com/docs/api-and-data-platform/features/mcp-server";
 // The command in the terminal illustration, one entry per line.
 const TERMINAL_COMMAND_LINES = [
   "$ npx langfuse-cli api",
@@ -22,19 +17,12 @@ const TERMINAL_COMMAND_LINES = [
 
 const TEXT_COLUMN_CLASS_NAME =
   "flex min-w-0 flex-1 flex-col justify-center gap-0.5 pr-5 min-[420px]:pr-0";
-// Sits on the card's bottom edge; too wide to keep next to the text on a phone.
-const ILLUSTRATION_CLASS_NAME = `mr-6 hidden h-16 w-37.5 shrink-0 self-end overflow-hidden rounded-t-lg ${styles.illustration}`;
-const TILE_CLASS_NAME = "absolute rounded-[3px]";
-const TILE_LABEL_CLASS_NAME = "absolute h-0.75 rounded-xs";
-
-const tileHue = (rank: number) => ({
-  big: treemapTileClasses(rank, true).tile,
-  small: treemapTileClasses(rank, false).tile,
-  label: treemapTileClasses(rank, true).active,
-});
-const VIOLET = tileHue(0);
-const BLUE = tileHue(1);
-const AMBER = tileHue(2);
+// The frame both illustrations sit in, on the card's bottom edge. Too wide to
+// keep next to the text on a phone.
+const ART_CLASS_NAME =
+  "bg-card relative mr-6 hidden h-16 w-37.5 shrink-0 self-end rounded-t-lg border border-b-0 px-1 pt-1 min-[420px]:block";
+const TILE_CLASS_NAME = "absolute";
+const TRAFFIC_LIGHT_CLASS_NAME = "size-1.5 rounded-full";
 
 /** One slide's card. All of it is the link. */
 function BannerLink({
@@ -54,7 +42,7 @@ function BannerLink({
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noopener" : undefined}
       onClick={onClick}
-      className="bg-muted dark:bg-tertiary text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
+      className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {children}
     </Link>
@@ -63,7 +51,7 @@ function BannerLink({
 
 function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
   return (
-    <BannerLink href={AGENTIC_ACCESS_DOCS_HREF} opensInNewTab onClick={onClick}>
+    <BannerLink href={MCP_SERVER_DOCS_HREF} opensInNewTab onClick={onClick}>
       <span className={TEXT_COLUMN_CLASS_NAME}>
         <span className="text-sm font-bold">
           Use Langfuse with coding agents
@@ -72,25 +60,30 @@ function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
           Connect the MCP server or CLI so your agent can query traces.
         </span>
       </span>
-      <span
-        aria-hidden
-        className={`${ILLUSTRATION_CLASS_NAME} ${styles.terminal} flex-col gap-1.5 px-2.5 py-2 min-[420px]:flex`}
-      >
-        <span className="flex gap-1.25">
-          <span className={`size-1.75 rounded-full ${styles.trafficClose}`} />
-          <span
-            className={`size-1.75 rounded-full ${styles.trafficMinimize}`}
-          />
-          <span className={`size-1.75 rounded-full ${styles.trafficZoom}`} />
-        </span>
-        <span className="font-mono">
-          {TERMINAL_COMMAND_LINES[0]}
-          <br />
-          &nbsp;&nbsp;{TERMINAL_COMMAND_LINES[1]}
-          <span className={styles.terminalCheck}> ✓</span>
-          <span
-            className={`ml-1 inline-block h-3 w-1.5 ${styles.terminalCursor}`}
-          />
+      <span aria-hidden className={ART_CLASS_NAME}>
+        <span
+          className={`flex h-full flex-col gap-1.5 rounded-t-[5px] px-2 py-1.75 ${styles.terminal}`}
+        >
+          <span className="flex gap-1">
+            <span
+              className={`${TRAFFIC_LIGHT_CLASS_NAME} ${styles.trafficClose}`}
+            />
+            <span
+              className={`${TRAFFIC_LIGHT_CLASS_NAME} ${styles.trafficMinimize}`}
+            />
+            <span
+              className={`${TRAFFIC_LIGHT_CLASS_NAME} ${styles.trafficZoom}`}
+            />
+          </span>
+          <span className="font-mono">
+            {TERMINAL_COMMAND_LINES[0]}
+            <br />
+            &nbsp;&nbsp;{TERMINAL_COMMAND_LINES[1]}
+            <span className={styles.terminalCheck}> ✓</span>
+            <span
+              className={`ml-1 inline-block h-2.75 w-1.25 ${styles.terminalCursor}`}
+            />
+          </span>
         </span>
       </span>
     </BannerLink>
@@ -101,50 +94,34 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
   return (
     <BannerLink href={href} onClick={onClick}>
       <span className={TEXT_COLUMN_CLASS_NAME}>
-        <span className="text-sm font-bold">Topics</span>
+        <span className="text-sm font-bold">Introducing Topics</span>
         <span className="text-muted-foreground text-xs">
           Group traces into clusters to discover patterns in your data.
         </span>
       </span>
-      <span
-        aria-hidden
-        className={`${ILLUSTRATION_CLASS_NAME} bg-card relative border border-b-0 min-[420px]:block`}
-      >
+      {/* The tiles fill the same area as the terminal: 4px inside the frame,
+          down to its bottom edge. */}
+      <span aria-hidden className={ART_CLASS_NAME}>
         <span
-          className={`${TILE_CLASS_NAME} top-2 left-2 h-14 w-14.5 ${VIOLET.big}`}
-        >
-          <span
-            className={`${TILE_LABEL_CLASS_NAME} top-1.5 left-1.5 w-6.5 ${VIOLET.label}`}
-          />
-          <span
-            className={`${TILE_LABEL_CLASS_NAME} top-3 left-1.5 w-4 ${VIOLET.label}`}
-          />
-        </span>
-        <span
-          className={`${TILE_CLASS_NAME} top-2 left-17 h-8 w-9.5 ${BLUE.big}`}
-        >
-          <span
-            className={`${TILE_LABEL_CLASS_NAME} top-1.25 left-1.25 w-4.5 ${BLUE.label}`}
-          />
-        </span>
-        <span
-          className={`${TILE_CLASS_NAME} top-2 left-27 h-8 w-8.5 ${AMBER.big}`}
-        >
-          <span
-            className={`${TILE_LABEL_CLASS_NAME} top-1.25 left-1.25 w-3.5 ${AMBER.label}`}
-          />
-        </span>
-        <span
-          className={`${TILE_CLASS_NAME} top-10.5 left-17 h-5.5 w-6 ${VIOLET.small}`}
+          className={`${TILE_CLASS_NAME} top-1 bottom-0 left-1 w-15.5 rounded-tl-[5px] rounded-tr-[3px] ${styles.tileVioletBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10.5 left-23.5 h-5.5 w-5 ${BLUE.small}`}
+          className={`${TILE_CLASS_NAME} top-1 left-17.25 h-8.25 w-10.5 rounded-[3px] ${styles.tileBlueBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10.5 left-29 h-5.5 w-3.5 ${AMBER.small}`}
+          className={`${TILE_CLASS_NAME} top-1 left-28.5 h-8.25 w-7.5 rounded-[3px] rounded-tr-[5px] ${styles.tileAmberBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10.5 left-33 h-5.5 w-2.5 ${unassignedTileClasses.tile}`}
+          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-17.25 w-6.5 rounded-t-[3px] ${styles.tileVioletSmall}`}
+        />
+        <span
+          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-24.5 w-5.5 rounded-t-[3px] ${styles.tileBlueSmall}`}
+        />
+        <span
+          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-30.75 w-3 rounded-t-[3px] ${styles.tileAmberSmall}`}
+        />
+        <span
+          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-34.5 w-1.5 rounded-t-[3px] ${styles.tileRest}`}
         />
       </span>
     </BannerLink>
@@ -175,7 +152,7 @@ export function HomeBannerCarouselView({
     : "coding_agents";
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className="flex flex-col items-center gap-4">
       {activeSlide === "topics" && topicsHref ? (
         <TopicsSlide
           href={topicsHref}
