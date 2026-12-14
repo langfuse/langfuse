@@ -1495,6 +1495,22 @@ async fn org_key_on_user_server_never_elicits_and_returns_mcp_errors() {
         prompt["error"]["data"]["code"],
         "mcp_user_gateway_key_required"
     );
+
+    // Disabled capabilities still return synthetic responses before credential gating.
+    let disabled_list = read_json(
+        send(json!({"jsonrpc": "2.0", "id": 26, "method": "resources/list"}))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(disabled_list["result"]["resources"], json!([]));
+    let disabled_read = read_json(
+        send(json!({"jsonrpc": "2.0", "id": 27, "method": "resources/read", "params": {"uri": "file:///a"}}))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(disabled_read["error"]["code"], -32601);
 }
 
 #[tokio::test]

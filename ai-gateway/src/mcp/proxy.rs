@@ -107,7 +107,7 @@ pub(crate) async fn handle_mcp_post(
         Ok(result) => result,
         Err(error) => return resolution_error_response(error, correlation),
     };
-    let mut parsed = match parsed_result {
+    let parsed = match parsed_result {
         Ok(parsed) => parsed,
         Err(rejection) => return json_mcp_response(rejection.status, rejection.body),
     };
@@ -127,11 +127,7 @@ pub(crate) async fn handle_mcp_post(
 
     correlation.record_mcp_resolution(&resolved);
 
-    if resolved.server().credential_status() != McpCredentialStatus::Ready {
-        return missing_credential_response(inference, &resolved, &mut parsed, correlation);
-    }
-
-    let (parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
+    let (mut parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
         inference,
         parsed,
         resolved.server(),
@@ -149,6 +145,10 @@ pub(crate) async fn handle_mcp_post(
         CapabilityDecision::Synthetic(body) => return json_mcp_response(StatusCode::OK, body),
         CapabilityDecision::DropNotification => return accepted_response(),
     };
+
+    if resolved.server().credential_status() != McpCredentialStatus::Ready {
+        return missing_credential_response(inference, &resolved, &mut parsed, correlation);
+    }
 
     forward_mcp_request(
         inference,
