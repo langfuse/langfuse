@@ -353,6 +353,39 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
+    fn recognizes_snake_case_skill_tools() {
+        let attrs = json!({SKILLS_AVAILABLE_ATTRIBUTE: [{"name": "alpha"}]});
+        for (name, input, expected) in [
+            ("load_skill", json!({"name": "alpha"}), Some("SKILL.md")),
+            (
+                "read_file",
+                json!({"file_path": "/skills/alpha/guide.md"}),
+                Some("guide.md"),
+            ),
+            (
+                "read_file",
+                json!({"file_path": "/workspace/alpha/guide.md"}),
+                None,
+            ),
+        ] {
+            let (_, loaded) = extract_skills(
+                attrs.as_object().unwrap(),
+                &JsonObject::new(),
+                "TOOL",
+                name,
+                Some(&input),
+                Some(&Value::Bool(true)),
+                false,
+            );
+            let resources = loaded
+                .iter()
+                .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+                .collect::<Vec<_>>();
+            assert_eq!(resources, expected.map(|path| ("alpha", path)).as_slice());
+        }
+    }
+
+    #[test]
     fn command_resource_input_limit_is_preserved() {
         let available = vec![SkillAvailableInput {
             name: "alpha".into(),
