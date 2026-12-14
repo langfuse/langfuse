@@ -51,7 +51,6 @@ export function buildOpenCodeInstructions(
     steps: [
       {
         title: "Export the gateway key",
-        description: "After changing the key, run opencode service restart.",
         language: "sh",
         code: ` export LANGFUSE_GATEWAY_KEY="${GATEWAY_KEY_PLACEHOLDER}"`,
       },
@@ -61,6 +60,13 @@ export function buildOpenCodeInstructions(
           "Add this to ~/.config/opencode/opencode.json. Remove stored OpenCode account connections for these providers first; they take precedence.",
         language: "json",
         code: JSON.stringify(config, null, 2),
+      },
+      {
+        title: "Restart the OpenCode service",
+        description:
+          "OpenCode's background service keeps the environment variables from when it started. Run this after exporting or changing the key:",
+        language: "sh",
+        code: "opencode service restart",
       },
       {
         title: "Start OpenCode",

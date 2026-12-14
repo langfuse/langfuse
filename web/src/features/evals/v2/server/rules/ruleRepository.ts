@@ -7,7 +7,6 @@ import {
   coerceLegacyEmptyMetadataFilters,
   EvalTargetObject,
   EvalTemplateType,
-  TopicsTargetObject,
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -49,7 +48,7 @@ export function visibleRuleWhere(visibility?: RuleVisibility) {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
     ...(visibility?.includeTraceTranscriptRules
       ? {}
-      : { targetObject: { not: TopicsTargetObject } }),
+      : { targetObject: { not: EvalTargetObject.TRACE_TRANSCRIPT } }),
   } satisfies Prisma.EvaluationRuleWhereInput;
 }
 
@@ -96,7 +95,7 @@ function ruleWhere(params: {
   projectId: string;
   search?: string;
   enabled?: boolean;
-  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+  targetObjects?: EvalTargetObject[];
   filter?: FilterState;
   visibility?: RuleVisibility;
 }): Prisma.EvaluationRuleWhereInput {
@@ -163,7 +162,7 @@ function ruleWhere(params: {
 }
 
 export type ListRulesPageInput = Omit<ListRulesInput, "targetObjects"> & {
-  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+  targetObjects?: EvalTargetObject[];
 };
 
 export async function listRules(params: {
@@ -402,7 +401,9 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
   projectId: string;
   filter: FilterState;
   sampling: number;
-  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+  targetObject?:
+    | typeof EvalTargetObject.EVENT
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   visibility?: RuleVisibility;
 }) {
   const rules = await params.prisma.evaluationRule.findMany({
@@ -464,7 +465,7 @@ export function createRule(params: {
 export function updateRule(params: {
   prisma: RulePrisma;
   input: Omit<UpdateRuleInput, "targetObject">;
-  targetObject?: EvalTargetObject | typeof TopicsTargetObject;
+  targetObject?: EvalTargetObject;
   filter?: Prisma.InputJsonValue;
   visibility?: RuleVisibility;
 }) {

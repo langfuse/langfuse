@@ -1,6 +1,6 @@
 import {
+  EvalTargetObject,
   isTraceTranscriptEvalType,
-  TopicsTargetObject,
   type EvalTemplateType,
 } from "@langfuse/shared";
 
@@ -38,13 +38,14 @@ export function useEvaluatorInitialTargetObject({
     assignments.data.length > 0 &&
     assignments.data.every(
       (assignment) =>
-        assignment.evaluationRule.targetObject === TopicsTargetObject,
+        assignment.evaluationRule.targetObject ===
+        EvalTargetObject.TRACE_TRANSCRIPT,
     );
 
   return {
     isPending: enabled && assignments.isPending,
     initialTargetObject: linkedOnlyToTraceRules
-      ? TopicsTargetObject
+      ? EvalTargetObject.TRACE_TRANSCRIPT
       : undefined,
   };
 }

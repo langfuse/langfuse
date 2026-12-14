@@ -679,23 +679,68 @@ export const Empty = meta.story({
   },
 });
 
-// KNOWN GAP (research inventory G1): data.isError is never rendered by DataTable.
-// On a query error, data.data is undefined, so the body falls into the
-// `!data.data` branch and renders skeleton rows FOREVER — the error message is
-// discarded and the user sees an infinite loading state. This story exposes that
-// bug; the fix is to add a real error UI branch to TableBodyComponent.
+function ErrorStateStory(props: DataTableDemoProps) {
+  const [isRetrying, setIsRetrying] = useState(Boolean(props.isFetching));
+  const handleRetry = useCallback(() => {
+    setIsRetrying(true);
+    props.onRetry?.();
+  }, [props]);
+
+  return (
+    <DataTableDemo {...props} isFetching={isRetrying} onRetry={handleRetry} />
+  );
+}
+
 export const Error = meta.story({
   args: {
     data: {
       isLoading: false,
       isError: true,
-      error: "Failed to load traces: upstream query timed out (504).",
+    },
+    errorMessage: "Couldn't load traces",
+    onRetry: fn(),
+    pagination: {
+      totalCount: null,
+      onChange: fn(),
+      state: { pageIndex: 0, pageSize: 10 },
+    },
+  },
+});
+
+export const ErrorRetryTest = meta.story({
+  name: "(Test) Error State Retry",
+  args: {
+    data: {
+      isLoading: false,
+      isError: true,
+    },
+    errorMessage: "Couldn't load traces",
+    errorDescription: "Please narrow your request.",
+    onRetry: fn(),
+    peekView: {
+      itemType: "TRACE",
+      closePeek: fn(),
+      tableName: "story-error-state",
+      isV4: true,
     },
     pagination: {
       totalCount: null,
       onChange: fn(),
       state: { pageIndex: 0, pageSize: 10 },
     },
+  },
+  render: (args) => <ErrorStateStory {...args} />,
+  play: async ({ args, canvas, canvasElement }) => {
+    const status = canvas.getByRole("status");
+    expect(status).toHaveTextContent("Couldn't load traces");
+    expect(status).toHaveTextContent("Please narrow your request.");
+    expect(canvasElement.querySelectorAll(".bg-skeleton")).toHaveLength(0);
+
+    const retryButton = canvas.getByRole("button", { name: "Retry" });
+    expect(retryButton).toBeEnabled();
+    await fireEvent.click(retryButton);
+    expect(args.onRetry).toHaveBeenCalledOnce();
+    expect(canvas.getByRole("button", { name: "Retry" })).toBeDisabled();
   },
 });
 

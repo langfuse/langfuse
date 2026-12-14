@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   LangfuseInternalTraceEnvironment,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Prisma } from "@langfuse/shared/src/db";
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
@@ -63,7 +63,7 @@ const facetRule: EvalRules["traceTranscriptRules"][number] = {
   id: "facet-rule",
   ruleId: "facet-rule",
   projectId,
-  targetObject: TopicsTargetObject,
+  targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
   status: "ACTIVE",
   sampling: new Prisma.Decimal(1),
   filter: [

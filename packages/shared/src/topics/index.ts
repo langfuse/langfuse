@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { singleFilterList } from "../interfaces/filters";
-import { TopicsTargetObject } from "../features/evals/types";
+import { EvalTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
 import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
@@ -248,7 +248,7 @@ export function topicRuleFilterError(
   filter: z.infer<typeof singleFilterList>,
 ): string | null {
   const { issues } = validateEvaluatorFiltersForTarget({
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     filter,
   });
   return issues[0]?.message ?? null;

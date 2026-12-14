@@ -82,17 +82,23 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import {
   carryClaimedTopics,
   type ClaimBase,
+  type ClaimCarryCounts,
   type ClaimTopicState,
   evaluateClaimBase,
   isCollapsedFit,
   matchTopicContinuity,
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
-import { TopicMetrics } from "./metrics";
+import {
+  TopicMetrics,
+  type TopicClaimSkipReason,
+  type TopicRefitMapMetrics,
+} from "./metrics";
 
 /** Where a fit's run and assignments belong. */
 type FitScope = Pick<
@@ -265,6 +271,60 @@ function recordFitProfile(
       ? { "langfuse.topics.clustering.cpu_model": profile.cpuModel }
       : {}),
     "langfuse.topics.clustering.cores": profile.cores,
+  });
+}
+
+function evaluateClaimCarry(
+  projectId: string,
+  perLabel: boolean,
+  previous: TopicRun | null,
+  compatiblePrevious: boolean,
+): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
+  const globalEnabled = env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true";
+  const allowlist = sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS;
+  if (!globalEnabled && !allowlist.includes(projectId)) {
+    return {
+      applied: false,
+      reason: allowlist.length > 0 ? "not_allowlisted" : "flag_off",
+    };
+  }
+  // The claim rule tracks one global fit; per-label maps continue by membership.
+  if (perLabel) return { applied: false, reason: "per_label" };
+  if (previous === null)
+    return { applied: false, reason: "no_previous_topics" };
+  if (!compatiblePrevious) return { applied: false, reason: "incompatible" };
+  if (previous.topics.length === 0)
+    return { applied: false, reason: "no_previous_topics" };
+  // A small-sample map is replaced by the next standard fit, not carried.
+  if (previous.config.provisional)
+    return { applied: false, reason: "provisional" };
+  if (previous.config.exploratory)
+    return { applied: false, reason: "exploratory" };
+  // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
+  if (previous.config.collapsed !== false)
+    return { applied: false, reason: "collapsed" };
+  return { applied: true };
+}
+
+function largestTopicShare(groups: readonly { count: number }[]): number {
+  let largest = 0;
+  let assigned = 0;
+  for (const group of groups) {
+    assigned += group.count;
+    if (group.count > largest) largest = group.count;
+  }
+  return assigned > 0 ? largest / assigned : 0;
+}
+
+function recordRefitMapMetrics(
+  metrics: TopicMetrics,
+  input: TopicRefitMapMetrics,
+): void {
+  metrics.refitMap(input);
+  getCurrentSpan()?.setAttributes({
+    "langfuse.topics.refit.topic_count": input.topicCount,
+    "langfuse.topics.refit.largest_topic_share": input.largestTopicShare,
+    "langfuse.topics.refit.collapsed": input.collapsed,
   });
 }
 
@@ -475,18 +535,14 @@ async function clusterFacet(
     const compatiblePrevious =
       previous !== null &&
       compatibleMap(scope.embeddingConfig, facet, previous);
+    const eligibility = evaluateClaimCarry(
+      scope.projectId,
+      perLabel,
+      previous,
+      compatiblePrevious,
+    );
     const claimDecision =
-      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
-      // The claim rule tracks one global fit; per-label maps continue by membership.
-      !perLabel &&
-      previous !== null &&
-      compatiblePrevious &&
-      previous.topics.length > 0 &&
-      // A small-sample map is replaced by the next standard fit, not carried.
-      !previous.config.provisional &&
-      !previous.config.exploratory &&
-      // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
-      previous.config.collapsed === false
+      eligibility.applied && previous !== null
         ? evaluateClaimBase({
             previousRunId: previous.id,
             previousConfig: previous.config,
@@ -494,7 +550,11 @@ async function clusterFacet(
             numericVersion: numericConfig.numericVersion,
           })
         : null;
-    const claimPrevious = claimDecision?.carry === true;
+    const claim: ReturnType<typeof evaluateClaimCarry> =
+      claimDecision && !claimDecision.carry
+        ? { applied: false, reason: claimDecision.reason }
+        : eligibility;
+    const claimPrevious = claim.applied;
     const claimBase: ClaimBase = claimDecision?.carry
       ? claimDecision.base
       : {
@@ -502,11 +562,9 @@ async function clusterFacet(
           runId: run.id,
           numericVersion: numericConfig.numericVersion,
         };
+    // Per-label maps have no single fit to judge, so they are never carried.
+    const runCollapsed = !claimPrevious && collapsed;
     if (previous !== null && claimDecision && !claimDecision.carry) {
-      getCurrentSpan()?.setAttribute(
-        "langfuse.topics.claim.rebase_reason",
-        claimDecision.reason,
-      );
       logger.info("Topics claim rule rebased map", {
         projectId: scope.projectId,
         ruleId: scope.ruleId,
@@ -522,13 +580,20 @@ async function clusterFacet(
         numericVersion: numericConfig.numericVersion,
       });
     }
+    if (scope.ruleId !== null) {
+      getCurrentSpan()?.setAttributes({
+        "langfuse.topics.claim.applied": claim.applied,
+        ...(!claim.applied
+          ? { "langfuse.topics.claim.reason": claim.reason }
+          : {}),
+      });
+    }
     // The published map is collapsed only when it is this fit's; a carried map never is.
     run = {
       ...run,
       config: {
         ...run.config,
-        // Per-label maps have no single fit to judge, so they are never carried.
-        collapsed: !claimPrevious && collapsed,
+        collapsed: runCollapsed,
         ...(!perLabel && { claimBase }),
       },
     };
@@ -548,6 +613,13 @@ async function clusterFacet(
         status: "completed",
         finishedAt: new Date().toISOString(),
       });
+      if (scope.ruleId !== null)
+        recordRefitMapMetrics(metrics, {
+          claim,
+          topicCount: 0,
+          largestTopicShare: 0,
+          collapsed: runCollapsed === true,
+        });
       progress.outcome = "no_topics";
       return;
     }
@@ -567,6 +639,7 @@ async function clusterFacet(
       labels: prototype.labels,
       metadata: { ...topicMetadata },
     }));
+    let claimCounts: ClaimCarryCounts | undefined;
     if (claimPrevious && previous) {
       const carried = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),
@@ -582,6 +655,15 @@ async function clusterFacet(
         ...candidate,
         labels: [],
       }));
+      claimCounts = carried.counts;
+      if (scope.ruleId !== null) {
+        getCurrentSpan()?.setAttributes({
+          "langfuse.topics.claim.carried": claimCounts.carried,
+          "langfuse.topics.claim.added": claimCounts.added,
+          "langfuse.topics.claim.drift_successors": claimCounts.driftSuccessors,
+          "langfuse.topics.claim.retired": claimCounts.retired,
+        });
+      }
       // The next refit continues each carried topic's misses and peak share.
       run = { ...run, config: { ...run.config, claimState: carried.state } };
     } else if (previous) {
@@ -944,6 +1026,14 @@ async function clusterFacet(
           .join(" ") || null,
       finishedAt: new Date().toISOString(),
     });
+    if (scope.ruleId !== null)
+      recordRefitMapMetrics(metrics, {
+        claim,
+        claimCounts,
+        topicCount: run.topics.length,
+        largestTopicShare: largestTopicShare(evidence),
+        collapsed: runCollapsed === true,
+      });
     progress.outcome = "published";
     progress.error = run.error;
   } catch (error) {
