@@ -1175,6 +1175,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 {approvalMode && onApprovalModeChange ? (
                   <InAppAgentApprovalModeMenu
                     mode={approvalMode}
+                    isRunWorking={canStopRun && pendingToolCalls.length === 0}
                     onModeChange={onApprovalModeChange}
                   />
                 ) : null}

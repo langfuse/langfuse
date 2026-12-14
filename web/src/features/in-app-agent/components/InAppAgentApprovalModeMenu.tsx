@@ -1,9 +1,8 @@
 "use client";
 
 import { FastForward, Hand } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import type { InAppAgentApprovalMode } from "@langfuse/shared/in-app-agent";
 
 const APPROVAL_MODES = {
@@ -22,15 +21,21 @@ const APPROVAL_MODES = {
   },
 } as const;
 
+/**
+ * A run reads the mode when it starts, so while Halo is working the other mode
+ * cannot be picked; switching works again once the run finishes or stops to
+ * ask for approval.
+ */
 export function InAppAgentApprovalModeMenu({
   mode,
+  isRunWorking = false,
   onModeChange,
 }: {
   mode: InAppAgentApprovalMode;
+  isRunWorking?: boolean;
   onModeChange: (mode: InAppAgentApprovalMode) => void;
 }) {
   const current = APPROVAL_MODES[mode];
-  const CurrentIcon = current.icon;
 
   return (
     <DropdownMenu
@@ -43,6 +48,10 @@ export function InAppAgentApprovalModeMenu({
         description: APPROVAL_MODES[option].description,
         icon: APPROVAL_MODES[option].icon,
         selected: option === mode,
+        disabled:
+          isRunWorking && option !== mode
+            ? { reason: "You can switch once Halo finishes this step" }
+            : undefined,
         onClick: () => {
           onModeChange(option);
         },
@@ -51,17 +60,11 @@ export function InAppAgentApprovalModeMenu({
       {({ getTriggerProps }) => (
         <Button
           {...getTriggerProps()}
-          type="button"
-          size="sm"
+          text={current.shortTitle}
+          icon={current.icon}
           variant="ghost"
-          className="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
-          title={current.title}
-          aria-label={`Approval mode: ${current.shortTitle}`}
-        >
-          <CurrentIcon size="sm" aria-hidden="true" />
-          {current.shortTitle}
-          <DropdownIndicator nudge />
-        </Button>
+          size="sm"
+        />
       )}
     </DropdownMenu>
   );
