@@ -133,7 +133,8 @@ fn mcp_resolve_payload(
         "attribution": {
             "organization_id": "org-1",
             "project_id": "proj-1",
-            "api_key_id": "key-1",
+            "key_id": "key-1",
+            "user_groups": [{"id": "grp-eng", "name": "Engineering"}],
         },
         "ingestion_mode": ingestion_mode,
         "ingestion": ingestion,
@@ -662,6 +663,11 @@ async fn usage_mode_redacts_tool_error_text_and_attributes_key_owner() {
         span_string_attr(span, "user.id"),
         Some("owner@langfuse.com")
     );
+    let metadata: Value = serde_json::from_str(
+        span_string_attr(span, "langfuse.observation.metadata").expect("metadata attr"),
+    )
+    .unwrap();
+    assert_eq!(metadata["langfuse.gateway.groups.grp-eng"], "Engineering");
 }
 
 #[tokio::test]

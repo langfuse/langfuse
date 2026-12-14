@@ -5,7 +5,7 @@ use super::{
     context::GenerationContext,
     mapping::{USER_ID_ATTRIBUTE, attribute, reserved_metadata},
 };
-use crate::resolution::IngestionMode;
+use crate::resolution::{GatewayAttribution, IngestionMode, MetadataValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpObservationKind {
@@ -45,13 +45,7 @@ pub(crate) struct McpCallFacts {
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
     pub(crate) observation_kind: McpObservationKind,
-    pub(crate) organization_id: String,
-    pub(crate) api_key_id: String,
-    pub(crate) key_name: Option<String>,
-    pub(crate) key_owner_user_id: Option<String>,
-    pub(crate) key_owner_name: Option<String>,
-    pub(crate) key_owner_email: Option<String>,
-    pub(crate) key_metadata: Map<String, Value>,
+    pub(crate) attribution: GatewayAttribution,
     pub(crate) request_id: String,
     pub(crate) ingestion_mode: IngestionMode,
     pub(crate) start_time_unix_ms: u64,
@@ -64,13 +58,13 @@ pub(crate) struct McpCallFacts {
 }
 
 fn mcp_user_id_source<'a>(
-    facts: &'a McpCallFacts,
+    attribution: &'a GatewayAttribution,
     context: &GenerationContext,
 ) -> Option<(&'static str, Option<&'a str>)> {
-    if let Some(owner) = facts.key_owner_user_id.as_deref() {
+    if let Some(owner) = attribution.user_id() {
         return Some((
             "api_key_owner",
-            Some(facts.key_owner_email.as_deref().unwrap_or(owner)),
+            Some(attribution.user_email().unwrap_or(owner)),
         ));
     }
     if context.attributes.contains_key(USER_ID_ATTRIBUTE) {
@@ -79,9 +73,8 @@ fn mcp_user_id_source<'a>(
     if context.parent_span_id.is_some() {
         return None;
     }
-    facts
-        .key_name
-        .as_deref()
+    attribution
+        .key_name()
         .map(|name| ("api_key_name", Some(name)))
 }
 
@@ -109,7 +102,7 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
                 .map_or_else(|| value.to_string(), str::to_owned),
         )
     }));
-    if let Some((_, Some(user_id))) = mcp_user_id_source(&facts, context) {
+    if let Some((_, Some(user_id))) = mcp_user_id_source(&facts.attribution, context) {
         attributes.retain(|attribute| attribute["key"] != USER_ID_ATTRIBUTE);
         attributes.push(attribute(USER_ID_ATTRIBUTE, user_id));
     }
@@ -184,34 +177,48 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
         .filter(|(key, _)| !reserved_metadata(key))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    for (key, value) in &facts.key_metadata {
+    let attribution = &facts.attribution;
+    for (key, value) in attribution.key_metadata() {
+        let json_value = match value {
+            MetadataValue::String(text) => Value::String(text.clone()),
+            MetadataValue::Number(number) => Value::Number(number.clone()),
+            MetadataValue::Bool(flag) => Value::Bool(*flag),
+        };
         metadata.insert(
             format!("langfuse.gateway.api_key.metadata.{key}"),
-            value.clone(),
+            json_value,
         );
     }
     metadata.insert(
         "langfuse.gateway.organization.id".into(),
-        json!(facts.organization_id),
+        json!(attribution.organization_id().as_str()),
     );
     metadata.insert(
         "langfuse.gateway.api_key.id".into(),
-        json!(facts.api_key_id),
+        json!(attribution.key_id()),
     );
-    if let Some(key_name) = &facts.key_name {
+    if let Some(key_name) = attribution.key_name() {
         metadata.insert("langfuse.gateway.api_key.name".into(), json!(key_name));
     }
-    if let Some(owner_id) = &facts.key_owner_user_id {
+    if let Some(owner_id) = attribution.user_id() {
         metadata.insert(
             "langfuse.gateway.api_key.owner.user_id".into(),
             json!(owner_id),
         );
     }
-    if let Some(owner_name) = &facts.key_owner_name {
+    if let Some(owner_name) = attribution.user_name() {
         metadata.insert(
             "langfuse.gateway.api_key.owner.name".into(),
             json!(owner_name),
         );
+    }
+    for group in attribution.user_groups() {
+        if !group.id().is_empty() {
+            metadata.insert(
+                format!("langfuse.gateway.groups.{}", group.id()),
+                json!(group.name()),
+            );
+        }
     }
     metadata.insert(
         "langfuse.gateway.request.id".into(),
@@ -249,7 +256,7 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
             json!(user_agent),
         );
     }
-    if let Some((source, _)) = mcp_user_id_source(facts, context) {
+    if let Some((source, _)) = mcp_user_id_source(attribution, context) {
         metadata.insert("langfuse.gateway.user_id_source".into(), json!(source));
     }
     metadata

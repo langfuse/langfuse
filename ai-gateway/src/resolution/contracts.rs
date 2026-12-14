@@ -388,7 +388,7 @@ impl From<&str> for ProjectId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct UserGroup {
     id: String,
     name: String,
@@ -403,8 +403,10 @@ impl UserGroup {
     }
 }
 
-#[derive(Deserialize)]
-pub struct RequestAttribution {
+/// Shared gateway attribution stamped on both inference and MCP resolve
+/// responses and propagated onto OTLP spans.
+#[derive(Clone, Deserialize)]
+pub struct GatewayAttribution {
     organization_id: OrganizationId,
     /// Absent only in [`IngestionMode::None`], which needs no ingestion project.
     project_id: Option<ProjectId>,
@@ -424,11 +426,11 @@ pub struct RequestAttribution {
     /// orgs without groups, and Web versions that predate the field.
     #[serde(default)]
     user_groups: Vec<UserGroup>,
+    #[serde(default)]
     key_metadata: BTreeMap<String, MetadataValue>,
-    provider_connection_id: String,
 }
 
-impl RequestAttribution {
+impl GatewayAttribution {
     pub fn organization_id(&self) -> &OrganizationId {
         &self.organization_id
     }
@@ -439,7 +441,7 @@ impl RequestAttribution {
         &self.key_id
     }
     pub fn user_id(&self) -> Option<&str> {
-        self.user_id.as_deref()
+        non_blank(self.user_id.as_deref())
     }
     pub fn key_name(&self) -> Option<&str> {
         non_blank(self.key_name.as_deref())
@@ -455,6 +457,51 @@ impl RequestAttribution {
     }
     pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
         &self.key_metadata
+    }
+
+    pub(super) fn has_valid_identifiers(&self) -> bool {
+        ![self.organization_id.as_str(), self.key_id.as_str()]
+            .into_iter()
+            .chain(self.project_id.as_ref().map(ProjectId::as_str))
+            .chain(self.user_id.as_deref())
+            .any(|value| value.trim().is_empty())
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RequestAttribution {
+    #[serde(flatten)]
+    gateway: GatewayAttribution,
+    provider_connection_id: String,
+}
+
+impl RequestAttribution {
+    pub fn organization_id(&self) -> &OrganizationId {
+        self.gateway.organization_id()
+    }
+    pub fn project_id(&self) -> Option<&ProjectId> {
+        self.gateway.project_id()
+    }
+    pub fn key_id(&self) -> &str {
+        self.gateway.key_id()
+    }
+    pub fn user_id(&self) -> Option<&str> {
+        self.gateway.user_id()
+    }
+    pub fn key_name(&self) -> Option<&str> {
+        self.gateway.key_name()
+    }
+    pub fn user_name(&self) -> Option<&str> {
+        self.gateway.user_name()
+    }
+    pub fn user_email(&self) -> Option<&str> {
+        self.gateway.user_email()
+    }
+    pub fn user_groups(&self) -> &[UserGroup] {
+        self.gateway.user_groups()
+    }
+    pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
+        self.gateway.key_metadata()
     }
     pub fn provider_connection_id(&self) -> &str {
         &self.provider_connection_id
@@ -848,10 +895,7 @@ impl ResolvedRequestContext {
         if self.0.ingestion_mode == IngestionMode::None {
             return None;
         }
-        Some((
-            self.0.attribution.project_id.as_ref()?,
-            self.0.ingestion.as_ref()?,
-        ))
+        Some((self.0.attribution.project_id()?, self.0.ingestion.as_ref()?))
     }
 }
 
@@ -920,8 +964,8 @@ fn valid_ingestion(
     valid_ingestion_for_tenant(
         ingestion,
         ingestion_mode,
-        &attribution.organization_id,
-        attribution.project_id.as_ref(),
+        attribution.organization_id(),
+        attribution.project_id(),
         now,
     )
 }
@@ -1013,15 +1057,8 @@ pub(super) fn decode(
         .iter()
         .chain(&wire.response_guardrails)
         .all(crate::guardrails::Guardrail::is_valid_from_resolve)
-        || [
-            attribution.organization_id.as_str(),
-            attribution.key_id.as_str(),
-            attribution.provider_connection_id.as_str(),
-        ]
-        .into_iter()
-        .chain(attribution.project_id.as_ref().map(ProjectId::as_str))
-        .chain(attribution.user_id.as_deref())
-        .any(|value| value.trim().is_empty())
+        || !attribution.gateway.has_valid_identifiers()
+        || attribution.provider_connection_id.trim().is_empty()
     {
         return Err(ResolutionError::InvalidResponse);
     }

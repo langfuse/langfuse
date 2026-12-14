@@ -1,12 +1,10 @@
-use std::collections::BTreeMap;
-
 use serde::Deserialize;
 
 use super::{
     ResolutionError,
     contracts::{
-        IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, non_blank,
-        string_enum, valid_ingestion_for_tenant,
+        GatewayAttribution, IngestionGrant, IngestionMode, ProjectId, string_enum,
+        valid_ingestion_for_tenant,
     },
 };
 
@@ -74,61 +72,10 @@ impl McpServerTarget {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct McpAttribution {
-    organization_id: OrganizationId,
-    project_id: Option<ProjectId>,
-    api_key_id: String,
-    #[serde(default)]
-    key_name: Option<String>,
-    #[serde(default)]
-    user_id: Option<String>,
-    #[serde(default)]
-    user_name: Option<String>,
-    #[serde(default)]
-    user_email: Option<String>,
-    #[serde(default)]
-    key_metadata: BTreeMap<String, MetadataValue>,
-}
-
-impl McpAttribution {
-    pub(crate) fn organization_id(&self) -> &OrganizationId {
-        &self.organization_id
-    }
-
-    pub(crate) fn project_id(&self) -> Option<&ProjectId> {
-        self.project_id.as_ref()
-    }
-
-    pub(crate) fn api_key_id(&self) -> &str {
-        &self.api_key_id
-    }
-
-    pub(crate) fn key_name(&self) -> Option<&str> {
-        non_blank(self.key_name.as_deref())
-    }
-
-    pub(crate) fn user_id(&self) -> Option<&str> {
-        non_blank(self.user_id.as_deref())
-    }
-
-    pub(crate) fn user_name(&self) -> Option<&str> {
-        non_blank(self.user_name.as_deref())
-    }
-
-    pub(crate) fn user_email(&self) -> Option<&str> {
-        non_blank(self.user_email.as_deref())
-    }
-
-    pub(crate) fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
-        &self.key_metadata
-    }
-}
-
-#[derive(Deserialize)]
 struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
-    attribution: McpAttribution,
+    attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
@@ -136,7 +83,7 @@ struct WireMcpResolutionResponse {
 
 pub(crate) struct McpResolvedContext {
     server: McpServerTarget,
-    attribution: McpAttribution,
+    attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
 }
@@ -146,7 +93,7 @@ impl McpResolvedContext {
         &self.server
     }
 
-    pub(crate) fn attribution(&self) -> &McpAttribution {
+    pub(crate) fn attribution(&self) -> &GatewayAttribution {
         &self.attribution
     }
 
@@ -158,10 +105,7 @@ impl McpResolvedContext {
         if self.ingestion_mode == IngestionMode::None {
             return None;
         }
-        Some((
-            self.attribution.project_id.as_ref()?,
-            self.ingestion.as_ref()?,
-        ))
+        Some((self.attribution.project_id()?, self.ingestion.as_ref()?))
     }
 }
 
@@ -182,19 +126,12 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         || wire.server.id.trim().is_empty()
         || wire.server.name.trim().is_empty()
         || !valid_mcp_server_url(&wire.server.url)
-        || [
-            wire.attribution.organization_id.as_str(),
-            wire.attribution.api_key_id.as_str(),
-        ]
-        .into_iter()
-        .chain(wire.attribution.project_id.as_ref().map(ProjectId::as_str))
-        .chain(wire.attribution.user_id.as_deref())
-        .any(|value| value.trim().is_empty())
+        || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
             wire.ingestion_mode,
-            &wire.attribution.organization_id,
-            wire.attribution.project_id.as_ref(),
+            wire.attribution.organization_id(),
+            wire.attribution.project_id(),
             now,
         )
     {

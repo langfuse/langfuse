@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GatewayResolveBaseAttributionSchema } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   type CachedMcpServer,
@@ -30,19 +31,7 @@ export const GatewayMcpResolveResponseSchema = z.object({
     auth_type: z.literal("none"),
     disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
   }),
-  attribution: z.object({
-    organization_id: z.string(),
-    project_id: z.string().nullable(),
-    api_key_id: z.string(),
-    key_name: z.string().nullable(),
-    user_id: z.string().nullable(),
-    user_name: z.string().nullable(),
-    user_email: z.string().nullable(),
-    key_metadata: z.record(
-      z.string(),
-      z.union([z.string(), z.number(), z.boolean()]),
-    ),
-  }),
+  attribution: GatewayResolveBaseAttributionSchema,
   ingestion_mode: z.enum(["none", "usage", "full"]),
   ingestion: z
     .object({
@@ -141,12 +130,13 @@ export class GatewayMcpResolveService {
       },
       attribution: {
         organization_id: context.organizationId,
-        project_id: context.ingestionProjectId,
-        api_key_id: context.apiKeyId,
-        key_name: context.apiKeyName,
+        project_id: ingestionProjectId,
+        key_id: context.apiKeyId,
         user_id: context.userId,
+        key_name: context.apiKeyName,
         user_name: context.userName,
         user_email: context.userEmail,
+        user_groups: context.userGroups,
         key_metadata: context.keyMetadata,
       },
       ingestion_mode:

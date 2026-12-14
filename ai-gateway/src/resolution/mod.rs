@@ -8,8 +8,9 @@ mod vertex;
 
 pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
-    ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
-    ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext, UserGroup,
+    ApiFormat, GatewayAttribution, IngestionGrant, IngestionMode, MetadataValue, OrganizationId,
+    ProjectId, Provider, ProviderConnection, ProviderCredential, RequestAttribution,
+    ResolvedRequestContext, UserGroup,
 };
 pub(crate) use contracts::{
     ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,

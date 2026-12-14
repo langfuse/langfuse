@@ -416,24 +416,27 @@ const GatewayResolveStepsSchema = z
   .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
 export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
 
+export const GatewayResolveBaseAttributionSchema = z
+  .object({
+    organization_id: z.string(),
+    // Null only in "none" mode, which needs no ingestion project.
+    project_id: z.string().nullable(),
+    key_id: z.string(),
+    // The bound user is the key's owner. Null for keys created before
+    // keys were bound to users.
+    user_id: z.string().nullable(),
+    key_name: z.string().nullable(),
+    user_name: z.string().nullable(),
+    user_email: z.string().nullable(),
+    user_groups: GatewayResolveUserGroupsSchema,
+    key_metadata: GatewayMetadataSchema,
+  })
+  .strict();
+
 const gatewayResolveResponseBaseFields = {
-  attribution: z
-    .object({
-      organization_id: z.string(),
-      // Null only in "none" mode, which needs no ingestion project.
-      project_id: z.string().nullable(),
-      key_id: z.string(),
-      // The bound user is the key's owner. Null for keys created before
-      // keys were bound to users.
-      user_id: z.string().nullable(),
-      key_name: z.string().nullable(),
-      user_name: z.string().nullable(),
-      user_email: z.string().nullable(),
-      user_groups: GatewayResolveUserGroupsSchema,
-      key_metadata: GatewayMetadataSchema,
-      provider_connection_id: z.string(),
-    })
-    .strict(),
+  attribution: GatewayResolveBaseAttributionSchema.extend({
+    provider_connection_id: z.string(),
+  }).strict(),
   ingestion_mode: z.enum(["none", "usage", "full"]),
   // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
   ingestion: z
