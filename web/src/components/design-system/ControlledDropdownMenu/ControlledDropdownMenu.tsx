@@ -319,12 +319,17 @@ type DropdownMenuProps = {
   internal?: boolean;
   description?: string;
   /**
-   * Reports the item under the pointer or keyboard focus, once per change;
-   * null when there is none, as after the menu closes. Items inside a submenu
-   * are not reported.
+   * The highlighted item: the one under the pointer or keyboard focus, null
+   * for none. Pass it to own it, with `onActiveItemChange` to follow the
+   * user; left out, the menu keeps it. A submenu keeps its own.
    */
+  activeItemId?: string | null;
+  /** Called when the highlighted item changes, whoever owns it. */
   onActiveItemChange?: (itemId: string | null) => void;
 };
+
+// The header action has no id, so it is reported under this one.
+const HEADER_ACTION_ITEM_ID = "dropdown-menu-header-action";
 
 /**
  * Prefer the uncontrolled `DropdownMenu`. Use this component only when the
@@ -360,6 +365,19 @@ function ControlledDropdownMenu(
   );
 }
 
+function findActiveIndex(
+  itemId: string | null,
+  visibleItems: DropdownMenuItemDefinition[],
+  hasHeaderAction: boolean,
+) {
+  if (itemId === null) return null;
+  if (itemId === HEADER_ACTION_ITEM_ID) {
+    return hasHeaderAction ? visibleItems.length : null;
+  }
+  const index = visibleItems.findIndex((item) => item.id === itemId);
+  return index === -1 ? null : index;
+}
+
 function DropdownMenuNode({
   ariaLabel,
   noCapture,
@@ -377,31 +395,77 @@ function DropdownMenuNode({
   placement = "bottom-start",
   search,
   title,
+  activeItemId,
   onActiveItemChange,
   onOpenChange,
   open: isOpen,
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
   const HeaderActionIcon = headerAction?.icon;
-  const [activeIndex, setActiveIndexState] = React.useState<number | null>(
+  const [ownActiveIndex, setOwnActiveIndex] = React.useState<number | null>(
     null,
   );
   const [searchQuery, setSearchQuery] = React.useState("");
-  const visibleItemsRef = React.useRef<DropdownMenuItemDefinition[]>([]);
-  const reportedItemIdRef = React.useRef<string | null>(null);
-  const setActiveIndex = React.useCallback(
-    (index: number | null) => {
-      setActiveIndexState(index);
+  const bodyItems = React.useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+    if (!search || !normalizedQuery) return withoutStraySeparators(items);
+    const hasDefaultMatch = items.some((item) => {
+      if (item.type === "separator" || item.type === "loading") return false;
+      if (
+        item.type !== "entity" &&
+        item.searchBehavior &&
+        item.searchBehavior !== "default"
+      )
+        return false;
+      return item.title.toLocaleLowerCase().includes(normalizedQuery);
+    });
 
-      const itemId =
-        index === null ? null : (visibleItemsRef.current[index]?.id ?? null);
-      if (itemId !== reportedItemIdRef.current) {
-        reportedItemIdRef.current = itemId;
-        onActiveItemChange?.(itemId);
+    const filtered = items.filter((item) => {
+      if (item.type === "separator") return true;
+      if (item.type === "loading") return true;
+      if (item.type === "entity")
+        return item.title.toLocaleLowerCase().includes(normalizedQuery);
+      if (item.searchBehavior === "hide") return false;
+      if (item.searchBehavior === "always-show") return true;
+      if (item.searchBehavior === "show-when-no-results") {
+        return !hasDefaultMatch;
       }
-    },
-    [onActiveItemChange],
+      return item.title.toLocaleLowerCase().includes(normalizedQuery);
+    });
+    return withoutStraySeparators(filtered);
+  }, [items, search, searchQuery]);
+  const footerStart = bodyItems.length;
+  const visibleItems = React.useMemo(
+    () => [...bodyItems, ...(footerItems ?? [])],
+    [bodyItems, footerItems],
   );
+  // Registered after the items so ArrowUp from the first item wraps to the
+  // header action, which sits above them.
+  const headerActionIndex = visibleItems.length;
+  const itemIdAt = (index: number | null) => {
+    if (index === null) return null;
+    if (headerAction && index === headerActionIndex) {
+      return HEADER_ACTION_ITEM_ID;
+    }
+    return visibleItems[index]?.id ?? null;
+  };
+  const isActiveItemOwnedByCaller = activeItemId !== undefined;
+  const activeIndex = isActiveItemOwnedByCaller
+    ? findActiveIndex(activeItemId, visibleItems, Boolean(headerAction))
+    : ownActiveIndex;
+  const setActiveIndex = (index: number | null) => {
+    const itemId = itemIdAt(index);
+    const currentItemId = isActiveItemOwnedByCaller
+      ? activeItemId
+      : itemIdAt(ownActiveIndex);
+
+    if (!isActiveItemOwnedByCaller) {
+      setOwnActiveIndex(index);
+    }
+    if (itemId !== currentItemId) {
+      onActiveItemChange?.(itemId);
+    }
+  };
   const parentId = useFloatingParentNodeId();
   const nodeId = useFloatingNodeId();
   const tree = useFloatingTree();
@@ -487,43 +551,6 @@ function DropdownMenuNode({
     [click, hover, dismiss, role, listNavigation, typeahead],
   );
   const getTriggerRef = useStableTriggerRef(refs.setReference);
-  const bodyItems = React.useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
-    if (!search || !normalizedQuery) return withoutStraySeparators(items);
-    const hasDefaultMatch = items.some((item) => {
-      if (item.type === "separator" || item.type === "loading") return false;
-      if (
-        item.type !== "entity" &&
-        item.searchBehavior &&
-        item.searchBehavior !== "default"
-      )
-        return false;
-      return item.title.toLocaleLowerCase().includes(normalizedQuery);
-    });
-
-    const filtered = items.filter((item) => {
-      if (item.type === "separator") return true;
-      if (item.type === "loading") return true;
-      if (item.type === "entity")
-        return item.title.toLocaleLowerCase().includes(normalizedQuery);
-      if (item.searchBehavior === "hide") return false;
-      if (item.searchBehavior === "always-show") return true;
-      if (item.searchBehavior === "show-when-no-results") {
-        return !hasDefaultMatch;
-      }
-      return item.title.toLocaleLowerCase().includes(normalizedQuery);
-    });
-    return withoutStraySeparators(filtered);
-  }, [items, search, searchQuery]);
-  const footerStart = bodyItems.length;
-  const visibleItems = React.useMemo(
-    () => [...bodyItems, ...(footerItems ?? [])],
-    [bodyItems, footerItems],
-  );
-  visibleItemsRef.current = visibleItems;
-  // Registered after the items so ArrowUp from the first item wraps to the
-  // header action, which sits above them.
-  const headerActionIndex = visibleItems.length;
   const setHeaderActionRef = React.useCallback(
     (element: HTMLElement | null) => {
       listRef.current[headerActionIndex] = element;

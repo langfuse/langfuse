@@ -14,6 +14,10 @@ import {
   type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
 
+const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
+  ({ starters }) => starters,
+);
+
 /** Home's Ask section: the question box in a tray, with the starter menus under it. */
 export function InAppAgentHomeComposerView({
   request,
@@ -32,10 +36,12 @@ export function InAppAgentHomeComposerView({
     picked: { context: InAppAgentQuickActionContext; position: number },
   ) => void;
 }) {
-  // Prompt of the starter under the pointer or keyboard focus. It stands in
-  // for the placeholder, so it only shows while the field is empty.
-  const [previewedPrompt, setPreviewedPrompt] = useState<string | null>(null);
-  const promptPreview = request ? null : previewedPrompt;
+  // The starter under the pointer or keyboard focus. Its prompt stands in for
+  // the placeholder, so it only shows while the field is empty.
+  const [activeStarterId, setActiveStarterId] = useState<string | null>(null);
+  const promptPreview = request
+    ? undefined
+    : HOME_STARTERS.find((starter) => starter.id === activeStarterId)?.prompt;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -109,12 +115,8 @@ export function InAppAgentHomeComposerView({
               <DropdownMenu
                 key={context}
                 ariaLabel={`${label} starters`}
-                onActiveItemChange={(starterId) => {
-                  setPreviewedPrompt(
-                    starters.find((starter) => starter.id === starterId)
-                      ?.prompt ?? null,
-                  );
-                }}
+                activeItemId={activeStarterId}
+                onActiveItemChange={setActiveStarterId}
                 items={starters.map((starter, position) => ({
                   type: "item" as const,
                   id: starter.id,

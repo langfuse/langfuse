@@ -632,9 +632,10 @@ export const TestClearsTheSearch = meta.story({
   },
 });
 
-export const TestReportsTheActiveItem = meta.story({
-  name: "(Test) Reports the active item",
+export const TestCallerOwnsTheActiveItem = meta.story({
+  name: "(Test) The caller owns the active item",
   args: {
+    activeItemId: "help",
     onActiveItemChange: fn(),
     items: [
       { type: "item", id: "report", title: "Create report", onClick: fn() },
@@ -644,34 +645,21 @@ export const TestReportsTheActiveItem = meta.story({
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("button", { name: "Open menu" });
 
-    await userEvent.click(trigger);
-    await userEvent.hover(
-      await body.findByRole("menuitem", { name: "Create report" }),
-    );
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const report = await body.findByRole("menuitem", { name: "Create report" });
+    const help = body.getByRole("menuitem", { name: "Help" });
+    await expect(help).toHaveAttribute("data-active");
+
+    // The caller is asked, and the highlight stays where the caller has it.
+    await userEvent.hover(report);
     await waitFor(() =>
       expect(args.onActiveItemChange).toHaveBeenLastCalledWith("report"),
     );
-
-    await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() =>
-      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("help"),
-    );
+    await expect(help).toHaveAttribute("data-active");
+    await expect(report).not.toHaveAttribute("data-active");
 
     await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(args.onActiveItemChange).toHaveBeenLastCalledWith(null),
-    );
-
-    await userEvent.click(trigger);
-    await body.findByRole("menu", { name: "Actions" });
-    await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() =>
-      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("report"),
-    );
-
-    await userEvent.click(canvasElement.ownerDocument.body);
     await waitFor(() =>
       expect(args.onActiveItemChange).toHaveBeenLastCalledWith(null),
     );
