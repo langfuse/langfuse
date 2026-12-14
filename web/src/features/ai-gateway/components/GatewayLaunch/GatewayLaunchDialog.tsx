@@ -20,7 +20,7 @@ const copy = {
     points: [
       "See spend and enforce budgets",
       "Approve models centrally, revoke keys instantly",
-      "Keep agents running and debug fast",
+      "Switch providers automatically when a model is down",
       "Run analytics and evals on your traces",
     ],
     features: [
