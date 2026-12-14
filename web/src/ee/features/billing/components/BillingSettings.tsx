@@ -71,8 +71,8 @@ export const BillingSettings = () => {
 
   if (!hasAccess) {
     return (
-      <Banner title="You don't have access to billing for this organization">
-        Ask an owner.
+      <Banner title="Billing is managed by the organization owners">
+        Reach out to an owner if you need to view or change the plan.
       </Banner>
     );
   }
