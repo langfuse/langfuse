@@ -1781,6 +1781,40 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, rebases a carried map whose fresh fit finds far more topics, then carries again", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+
+      // Same rows, but the fresh fit splits the second group: 6 topics against the map's 2.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => {
+          if (vector[0] > 0.5) return 0;
+          if (vector[1] > 0.5)
+            return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+          return -1;
+        }),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("lagging");
+      const rebased = structuredClone([...state.runs.values()].at(-1)!);
+      expect(rebased.topics).toHaveLength(6);
+      expect(rebased.config.claimState).toBeUndefined();
+      expect(rebased.config.claimBase).toMatchObject({ runId: rebased.id });
+
+      await refitContinuing("caught-up");
+      const carried = [...state.runs.values()].at(-1)!;
+      expect(carried.topics).toEqual(rebased.topics);
+      expect(carried.config.claimState).toBeDefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
   it("with the claim rule, rebases a legacy carried map without claimBase once and stores a base", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
     try {

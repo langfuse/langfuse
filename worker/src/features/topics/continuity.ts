@@ -561,6 +561,9 @@ export function isCollapsedFit(labels: readonly number[]) {
 }
 
 const CLAIM_REBASE_GROWTH_FACTOR = 2;
+// A carried map well under the fresh fit's topics froze coarser than its data, e.g. a small map that collapsed.
+const CLAIM_REBASE_TOPIC_RATIO = 0.6;
+const CLAIM_REBASE_MIN_TOPIC_GAP = 3;
 
 /** The fresh fit a carried map's granularity and numeric pipeline rest on. */
 export type ClaimBase = {
@@ -573,7 +576,8 @@ export type ClaimRebaseReason =
   | "cohort_growth"
   | "numeric_version_changed"
   | "missing_base"
-  | "invalid_claim_base";
+  | "invalid_claim_base"
+  | "granularity_lag";
 
 function readClaimBase(value: unknown): ClaimBase | null {
   if (!value || typeof value !== "object") return null;
@@ -597,6 +601,8 @@ export function evaluateClaimBase(input: {
   previousConfig: Record<string, unknown>;
   fittedRows: number;
   numericVersion: string;
+  previousTopics: number;
+  freshTopics: number;
 }):
   | { carry: true; base: ClaimBase }
   | {
@@ -604,7 +610,14 @@ export function evaluateClaimBase(input: {
       reason: ClaimRebaseReason;
       previousBase: ClaimBase | null;
     } {
-  const { previousRunId, previousConfig, fittedRows, numericVersion } = input;
+  const {
+    previousRunId,
+    previousConfig,
+    fittedRows,
+    numericVersion,
+    previousTopics,
+    freshTopics,
+  } = input;
   let base: ClaimBase | null;
   if (previousConfig.claimBase === undefined) {
     // Carried maps saved before claimBase existed have an unknown base and rebase once.
@@ -635,5 +648,10 @@ export function evaluateClaimBase(input: {
     };
   if (fittedRows >= CLAIM_REBASE_GROWTH_FACTOR * base.cohort)
     return { carry: false, reason: "cohort_growth", previousBase: base };
+  if (
+    previousTopics < CLAIM_REBASE_TOPIC_RATIO * freshTopics &&
+    freshTopics - previousTopics >= CLAIM_REBASE_MIN_TOPIC_GAP
+  )
+    return { carry: false, reason: "granularity_lag", previousBase: base };
   return { carry: true, base };
 }
