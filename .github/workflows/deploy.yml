@@ -162,11 +162,26 @@ jobs:
 
   notify-slack-on-failure:
     needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
-    if: failure()
+    # Only alert on push deploys (main / production) and manual dispatches targeting main or production.
+    if: >-
+      failure() && (
+        github.event_name != 'workflow_dispatch' ||
+        (
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production') &&
+          (
+            inputs.ref == '' ||
+            inputs.ref == 'main' ||
+            inputs.ref == 'refs/heads/main' ||
+            inputs.ref == 'production' ||
+            inputs.ref == 'refs/heads/production'
+          )
+        )
+      )
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,5 +189,6 @@ jobs:
       - name: Notify Slack
         uses: ./.github/actions/notify-slack-failure
         with:
-          message: "❌ Deploy failed on ${{ github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          message: "❌ Deploy failed on ${{ github.event_name == 'workflow_dispatch' && format('{0} / {1}', inputs.ref || github.ref_name, inputs.environment) || github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          severity: ${{ ((github.event_name == 'workflow_dispatch' && startsWith(inputs.environment, 'prod-')) || (github.event_name != 'workflow_dispatch' && github.ref == 'refs/heads/production')) && 'PROD' || 'STAGING' }}
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
