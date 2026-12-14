@@ -82,6 +82,7 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import {
   carryClaimedTopics,
@@ -278,7 +279,7 @@ function evaluateClaimCarry(
   compatiblePrevious: boolean,
 ): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
   const globalEnabled = env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true";
-  const allowlist = env.LANGFUSE_TOPICS_CLAIM_CARRY_PROJECT_IDS;
+  const allowlist = sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS;
   if (!globalEnabled && !allowlist.includes(projectId)) {
     return {
       applied: false,

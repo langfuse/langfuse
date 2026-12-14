@@ -20,6 +20,7 @@ import {
   topicExecutionInputSchema,
   topicFacetLabels,
 } from "@langfuse/shared/topics";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
@@ -1587,9 +1588,11 @@ describe("Topics execution", () => {
     }
   });
 
-  it("with the global claim flag off, carries topics for an allowlisted project and fits fresh for others", async () => {
+  it("with the global claim flag off, carries topics for an experimental project and fits fresh for others", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
-    env.LANGFUSE_TOPICS_CLAIM_CARRY_PROJECT_IDS = ["project-allowlisted"];
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [
+      "project-allowlisted",
+    ];
     try {
       for (const projectId of ["project-allowlisted", "project-other"]) {
         seedSummaries(100, undefined, [facet], projectId);
@@ -1626,7 +1629,7 @@ describe("Topics execution", () => {
       expect(otherRefit.config.claimState).toBeUndefined();
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
-      env.LANGFUSE_TOPICS_CLAIM_CARRY_PROJECT_IDS = [];
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
     }
   });
 
