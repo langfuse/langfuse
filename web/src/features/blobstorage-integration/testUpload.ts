@@ -75,7 +75,7 @@ type StorageServiceCredentials = Parameters<
   typeof StorageServiceFactory.getInstance
 >[0]["credentials"];
 
-class BlobStorageTestUploadTimeoutError extends Error {
+export class BlobStorageTestUploadTimeoutError extends Error {
   constructor(timeoutMs: number) {
     super(`Test upload timed out after ${timeoutMs / 1000} seconds`);
     this.name = "BlobStorageTestUploadTimeoutError";
