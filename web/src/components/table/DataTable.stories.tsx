@@ -52,7 +52,6 @@ import {
 } from "@/src/components/ObservationLevelTag";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
 import {
   Copy,
@@ -455,12 +454,16 @@ function buildTraceColumns(
       header: "Action",
       size: 70,
       isFixedPosition: true,
-      renderMenu: () => (
-        <DropdownMenuItem className="text-destructive">
-          <Trash size="base" __rawClassName="mr-2" />
-          Delete trace
-        </DropdownMenuItem>
-      ),
+      getMenuItems: () => [
+        {
+          type: "item",
+          id: "delete",
+          title: "Delete trace",
+          icon: Trash,
+          variant: "destructive",
+          onClick: () => {},
+        },
+      ],
     }),
   ];
 }

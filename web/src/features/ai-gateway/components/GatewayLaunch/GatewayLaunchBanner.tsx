@@ -6,7 +6,10 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Button } from "@/src/components/ui/button";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
-import { GatewayLaunchDialog } from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchDialog";
+import {
+  GatewayLaunchDialog,
+  type GatewayLaunchDialogProps,
+} from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchDialog";
 import {
   type GatewayLaunchState,
   type GatewayLaunchTarget,
@@ -20,14 +23,18 @@ function ctaLabel(state: GatewayLaunchState) {
   return "Set up";
 }
 
+export type GatewayLaunchBannerProps = {
+  target: GatewayLaunchTarget;
+  userId: string;
+  requestSetup?: GatewayLaunchDialogProps["requestSetup"];
+};
+
 /** Organizations-page banner; the page renders it only when there is a target. */
 export function GatewayLaunchBanner({
   target,
   userId,
-}: {
-  target: GatewayLaunchTarget;
-  userId: string;
-}) {
+  requestSetup,
+}: GatewayLaunchBannerProps) {
   const [open, setOpen] = useState(false);
   const capture = usePostHogClientCapture();
   const { state, setupOptions } = target;
@@ -95,6 +102,7 @@ export function GatewayLaunchBanner({
         state={state}
         open={open}
         onOpenChange={setOpen}
+        requestSetup={requestSetup}
       />
     </>
   );

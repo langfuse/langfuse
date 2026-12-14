@@ -1,5 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import {
   api,
@@ -29,6 +29,8 @@ interface UseEventsTraceDataProps {
   traceId: string;
   timestamp?: Date;
   enabled?: boolean;
+  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  silenceNotFound?: boolean;
 }
 
 interface UseEventsTraceDataResult {
@@ -40,6 +42,7 @@ interface UseEventsTraceDataResult {
       })
     | undefined;
   isLoading: boolean;
+  isFetching: boolean;
   error: unknown;
   /**
    * The observation cap this trace was loaded under, set ONLY when the trace hit
@@ -49,6 +52,7 @@ interface UseEventsTraceDataResult {
   truncatedAtObservations: number | undefined;
   /** `data` is the previously loaded trace, kept on screen while this one loads. */
   isPlaceholderData: boolean;
+  refetch: () => void;
 }
 
 /**
@@ -65,7 +69,8 @@ interface UseEventsTraceDataResult {
 export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
-  const { projectId, traceId, enabled = true } = props;
+  const { projectId, traceId, enabled = true, silenceNotFound = false } = props;
+  const notFoundMeta = silenceNotFound ? { silentHttpCodes: [404] } : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(
@@ -79,6 +84,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000, // 1 minute
       placeholderData: keepPreviousData,
+      meta: notFoundMeta,
     },
   );
 
@@ -144,8 +150,10 @@ export function useEventsTraceData(
     { traceId, projectId, timestamp: props.timestamp },
     {
       enabled: enabled && !!traceId,
+      retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
+      meta: notFoundMeta,
     },
   );
 
@@ -195,7 +203,8 @@ export function useEventsTraceData(
   // After a trace switch the two queries resolve independently, so the previous
   // trace stays whole (observations, I/O, scores) until both carry the new one.
   const isPlaceholderData =
-    eventsQuery.isPlaceholderData || scoresQuery.isPlaceholderData;
+    !eventsQuery.isError &&
+    (eventsQuery.isPlaceholderData || scoresQuery.isPlaceholderData);
   const live = useMemo(
     () => ({
       data: transformed ?? undefined,
@@ -207,11 +216,21 @@ export function useEventsTraceData(
   );
   const shown = useLatched(live, isPlaceholderData);
 
+  const { refetch: refetchEvents } = eventsQuery;
+  const { refetch: refetchScores } = scoresQuery;
+  const refetch = useCallback(() => {
+    refetchEvents();
+    refetchScores();
+  }, [refetchEvents, refetchScores]);
+
   return {
     data: shown.data,
-    isLoading: eventsQuery.isLoading || scoresQuery.isLoading,
-    error: eventsQuery.error || scoresQuery.error,
+    isLoading:
+      eventsQuery.isLoading || (!eventsQuery.isError && scoresQuery.isLoading),
+    isFetching: eventsQuery.isFetching,
+    error: eventsQuery.error,
     truncatedAtObservations: shown.truncatedAtObservations,
     isPlaceholderData,
+    refetch,
   };
 }

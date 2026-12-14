@@ -272,6 +272,7 @@ export const MonitorSchema = z.object({
     mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO,
   }),
   renotify: MonitorRenotifySchema.default({ mode: "OFF" }),
+  notifyOnRecovery: z.boolean().default(true),
 
   // MonitorAlert Config
   name: z

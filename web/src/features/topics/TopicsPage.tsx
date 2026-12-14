@@ -1,6 +1,10 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
-import { useEffect, useState } from "react";
+import {
+  partitionTopicTraceFilters,
+  pickedTopicId,
+} from "./topic-trace-filters";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
@@ -91,6 +95,16 @@ import {
   type UsePreviewTopics,
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import {
+  prepareTopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import {
+  prepareTopicGroups,
+  type TopicGroupControls,
+  useTopicGroupView,
+} from "./topic-groups";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
 import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
@@ -549,6 +563,60 @@ function TopicsWorkspaceContent({
   );
   const { selectedFacetId } = traceFilters;
   const capture = useTopicsCapture();
+  const groupFacet = shownResults.data?.facets.find(
+    (facet) => facet.facetId === selectedFacetId,
+  );
+  const facetGroups = useMemo(() => {
+    // During a rolling deploy an older server sends no groups.
+    if (!groupFacet?.groups?.length)
+      return { groups: [], unassigned: undefined };
+    const { topics } = prepareTopicDisplay(groupFacet, "treemap");
+    return {
+      groups: prepareTopicGroups(groupFacet, topics),
+      unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
+    };
+  }, [groupFacet]);
+  const groupView = useTopicGroupView({
+    projectId,
+    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    groups: facetGroups.groups,
+  });
+  const groupKind = (groupId: string) =>
+    facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
+  const groupControls: TopicGroupControls = {
+    ...groupView,
+    openGroup: (groupId) => {
+      if (groupId)
+        capture("topics:group_opened", {
+          view: resultsView,
+          groupKind: groupKind(groupId),
+        });
+      groupView.openGroup(groupId);
+      // A topic picked in the scatter's search bar must not outlive a group switch.
+      const { activeFacetFilters, otherFacetFilters, traceFieldFilters } =
+        partitionTopicTraceFilters(
+          traceFilters.filters,
+          groupFacet,
+          shownResults.data?.facets,
+        );
+      if (
+        groupFacet &&
+        pickedTopicId(activeFacetFilters, groupFacet, traceFilters.searchQuery)
+      )
+        traceFilters.setFilters([...otherFacetFilters, ...traceFieldFilters]);
+    },
+    setGroupShown: (groupId, shown) => {
+      capture("topics:group_visibility_changed", {
+        shown,
+        groupKind: groupKind(groupId),
+      });
+      groupView.setGroupShown(groupId, shown);
+    },
+    setLayout: (layout) => {
+      capture("topics:group_layout_changed", { layout });
+      groupView.setLayout(layout);
+    },
+  };
   const openExecution = (id: string) => {
     router.push(
       {
@@ -665,6 +733,19 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        const viewOptions =
+          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+            <TopicGroupsMenu
+              groups={facetGroups.groups}
+              total={groupFacet.counts.total}
+              controls={groupControls}
+              unassigned={facetGroups.unassigned}
+              showLayout={resultsView === "treemap"}
+            />
+          ) : (
+            unassignedSwitch
+          );
         const viewControls = (
           <>
             {headerFacetId && (
@@ -846,7 +927,7 @@ function TopicsWorkspaceContent({
                   <div className="flex items-center gap-3">
                     {mapPicker}
                     {!hasStrip && viewControls}
-                    {!hasStrip && unassignedSwitch}
+                    {!hasStrip && viewOptions}
                   </div>
                 ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
@@ -862,7 +943,7 @@ function TopicsWorkspaceContent({
                   now={now}
                   mapShown={mapShown}
                   controls={viewControls}
-                  options={unassignedSwitch}
+                  options={viewOptions}
                 />
               )}
               <div
@@ -890,7 +971,7 @@ function TopicsWorkspaceContent({
                     analysis={selectedAnalysis}
                     onViewRun={() => openExecution(selectedAnalysis.id)}
                     controls={viewControls}
-                    options={unassignedSwitch}
+                    options={viewOptions}
                   />
                 )}
                 <TopicSetupNotice
@@ -1029,7 +1110,16 @@ function TopicsWorkspaceContent({
                           view={resultsView}
                           traceFilters={traceFilters}
                           tracePanelRef={setTracePanel}
-                          showUnassigned={showUnassigned}
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          showUnassigned={
+                            (facetGroups.groups.length > 0 && !isHandheld) ||
+                            showUnassigned
+                          }
+                          groupControls={
+                            facetGroups.groups.length > 0
+                              ? groupControls
+                              : undefined
+                          }
                           mapActions={actions}
                         />
                       </div>

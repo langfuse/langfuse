@@ -1,5 +1,5 @@
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
 } from "@langfuse/shared";
 
@@ -76,7 +76,9 @@ export function managedTemplateToEvaluatorSetupDraft(
     name: template.name,
     description: template.description,
     definition: managedTemplateDefinition(template.evaluator, defaultsToTraces),
-    ...(defaultsToTraces ? { targetObject: TopicsTargetObject } : {}),
+    ...(defaultsToTraces
+      ? { targetObject: EvalTargetObject.TRACE_TRANSCRIPT }
+      : {}),
     ...(sourceCodeDrafts ? { sourceCodeDrafts } : {}),
   };
 }

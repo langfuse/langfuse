@@ -33,6 +33,7 @@ import {
   ifElse,
   isNull,
   literal,
+  literalInt,
   mapKeys,
   firstMetadataValue,
   ifNull,
@@ -393,7 +394,7 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
         (name) =>
           eb.fn<string>("substring", [
             name,
-            literal(AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1),
+            literalInt(AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1),
           ]),
         [
           arrayFilter(

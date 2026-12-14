@@ -90,7 +90,6 @@ import {
   LevelCountsDisplay,
   type LevelCount,
 } from "@/src/components/LevelCountsDisplay";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import {
   type UseSidebarFilterStateOptions,
   useSidebarFilterState,
@@ -1285,18 +1284,22 @@ function TracesTableInternal({
             header: "Action",
             size: 70,
             isFixedPosition: true,
-            renderMenu: (traceId) =>
-              typeof traceId === "string" ? (
-                <DropdownMenuItem
-                  disabled={
-                    !hasTraceDeleteAccess || !hasTraceDeletionEntitlement
-                  }
-                  onSelect={() => openDeleteTraceDialog(traceId)}
-                >
-                  <Trash2 size="base" color="default" __rawClassName="mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              ) : null,
+            getMenuItems: (traceId) =>
+              typeof traceId === "string"
+                ? [
+                    {
+                      type: "item",
+                      id: "delete",
+                      title: "Delete",
+                      icon: Trash2,
+                      disabled:
+                        !hasTraceDeleteAccess || !hasTraceDeletionEntitlement
+                          ? { reason: "Trace deletion is unavailable." }
+                          : undefined,
+                      onClick: () => openDeleteTraceDialog(traceId),
+                    },
+                  ]
+                : [],
           }),
         ]),
   ];

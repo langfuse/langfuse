@@ -9,6 +9,12 @@ import {
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
+/** Counts and dimensionless numbers share an axis without changing formula units. */
+export const chartUnitGroup = (unit: string | undefined) =>
+  unit === undefined || unit === "integer" || unit === "number"
+    ? "number"
+    : unit;
+
 /** Two decimals at most. A value that would read as 0 keeps two significant digits. */
 function roundFormulaValue(value: number) {
   const rounded = Math.round(value * 100) / 100 + 0;

@@ -563,6 +563,7 @@ const buildStatusToggleUpdate = (monitor: Monitor): UpdateMonitor => ({
   warningThreshold: monitor.warningThreshold,
   noData: monitor.noData,
   renotify: monitor.renotify,
+  notifyOnRecovery: monitor.notifyOnRecovery,
   name: monitor.name,
   tags: monitor.tags,
   triggerIds: monitor.triggerIds,

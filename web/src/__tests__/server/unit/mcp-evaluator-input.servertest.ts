@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
 } from "@langfuse/shared";
 import {
@@ -155,7 +155,7 @@ describe("MCP evaluator input", () => {
       toMcpEvaluationRule({
         id: "rule-1",
         name: "Support routing",
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         enabled: true,
         sampling: 1,
         filter: [],

@@ -21,6 +21,7 @@ import {
   DashboardService,
   resolveCuratedDashboard,
   DashboardDefinitionSchema,
+  agentScopeConditions,
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { clampQueryToDataAccess } from "@/src/features/dashboard/server/clampQueryToDataAccess";
@@ -504,7 +505,7 @@ export const dashboardRouter = createTRPCRouter({
             : input.query,
           input.version,
           input.version === "v2",
-          { agentScope: input.agentScope },
+          { extraEventsConditions: agentScopeConditions(input.agentScope) },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {

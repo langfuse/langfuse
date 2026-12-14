@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -37,7 +37,7 @@ describe("useEvaluatorPromptSample", () => {
     );
     expect(result.current).toBe(observationSample);
 
-    store.getState().actions.setTargetObject(TopicsTargetObject);
+    store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     rerender();
     expect(result.current).toBe(traceSample);
   });

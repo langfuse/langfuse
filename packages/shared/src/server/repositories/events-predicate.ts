@@ -128,10 +128,12 @@ const PREDICATE_PARAM_PREFIX = "evpred_";
 const SEARCH_PARAM_PREFIX = "evsearch_";
 
 /**
- * A builder typed like the one of `selectFrom("events as e")`, for the
- * bridge, which hands each conjunct to its own `where`.
+ * A builder typed like the one of `selectFrom("events as e")`, detached from
+ * any query. The bridge hands each conjunct it builds to its own `where`;
+ * a caller builds `extraEventsConditions` with it, inside a function.
+ * Those conditions must be `e.`-qualified and contain no subqueries.
  */
-const eventsExpressionBuilder = (): EventsExpressionBuilder =>
+export const eventsExpressionBuilder = (): EventsExpressionBuilder =>
   expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
 
 /** A condition's SQL text, binds, and whether it must read `events_full`. */
@@ -147,17 +149,23 @@ const eventsConditionQuery = () =>
 
 /**
  * `predicate` as SQL over events read as `e` in `projectId`, for the raw-SQL
- * builders: the project condition the tenancy pass injects, then the
- * `FilterList` text for a conjunction of conditions, or `true` for an empty
- * one. Never empty, so callers splice `AND ${sql}`.
- * `requiresEventsFull` is the routing pass's verdict.
- * Placeholders are named `evpred_<n>`.
+ * builders. The SQL, in order:
+ * - the project condition the tenancy pass injects;
+ * - the `FilterList` text of the predicate's conjuncts;
+ * - `extraEventsConditions`, built over `e` by the caller.
+ *
+ * With neither, `true`: never empty, so callers splice `AND ${sql}`. Placeholders are named
+ * `evpred_<n>`; `requiresEventsFull` is the routing pass's verdict.
  */
 export function compileEventsPredicate(
   predicate: Predicate,
   projectId: string,
+  extraEventsConditions: readonly Condition[] = [],
 ): CompiledEventsCondition {
-  const parts = lowerNode(eventsExpressionBuilder(), predicate);
+  const parts = [
+    ...lowerNode(eventsExpressionBuilder(), predicate),
+    ...extraEventsConditions,
+  ];
   // One `where` per conjunct chains them with AND and no enclosing
   // parentheses, like `FilterList`. An empty conjunction still needs a WHERE
   // for `compileClickhouseCondition` to add the project scoping to.
