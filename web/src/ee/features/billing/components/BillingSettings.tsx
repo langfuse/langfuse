@@ -71,9 +71,8 @@ export const BillingSettings = () => {
 
   if (!hasAccess) {
     return (
-      <Banner title="Access denied">
-        You do not have permission to view the billing settings of this
-        organization.
+      <Banner title="You don't have access to billing for this organization">
+        Ask an owner or admin.
       </Banner>
     );
   }
