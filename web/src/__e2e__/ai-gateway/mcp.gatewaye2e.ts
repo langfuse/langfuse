@@ -30,6 +30,8 @@ const MCP_2026_META = {
 describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   const suite = setUpGatewayE2e(undefined, {
     gatewayEnv: {
+      // Unset cloud region on the spawned gateway so the loopback whitelist applies to the local mock MCP upstream.
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
       LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: [
         ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS
           ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS]
@@ -42,8 +44,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   const originalWhitelistedIps = [
     ...sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS,
   ];
+  const originalSharedCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
 
   beforeAll(() => {
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     if (
       !sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.includes("127.0.0.1")
     ) {
@@ -52,6 +56,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   });
 
   afterAll(() => {
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedCloudRegion;
     sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.splice(
       0,
       sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS.length,
