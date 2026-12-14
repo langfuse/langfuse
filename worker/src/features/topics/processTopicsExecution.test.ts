@@ -20,6 +20,7 @@ import {
   topicExecutionInputSchema,
   topicFacetLabels,
 } from "@langfuse/shared/topics";
+import { createRequire } from "node:module";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import { TOPICS_NUMERIC_VERSION } from "./numeric";
@@ -947,7 +948,7 @@ describe("Topics execution", () => {
     }
   });
 
-  it("fits each label on its own only while facet labels are enabled", async () => {
+  it("fits each label on its own only for projects with facet labels on", async () => {
     const labeled: TopicFacetVersion = {
       ...facet,
       outputDefinition: {
@@ -976,7 +977,11 @@ describe("Topics execution", () => {
       true,
     );
 
-    topicFacetLabels.enabled = true;
+    // The gate reads the shared env through the package's CommonJS build.
+    const gateEnv = createRequire(import.meta.url)(
+      "@langfuse/shared/src/env",
+    ).env;
+    gateEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
     try {
       state.numeric.mockClear();
       state.assignments.clear();
@@ -1004,7 +1009,7 @@ describe("Topics execution", () => {
           labelOf(row.traceId!),
         );
     } finally {
-      topicFacetLabels.enabled = false;
+      gateEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
     }
   });
 
