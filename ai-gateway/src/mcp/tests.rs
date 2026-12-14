@@ -1152,7 +1152,6 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         post_json(&client, &endpoint, &body)
             .header(header::AUTHORIZATION, format!("Bearer {key}"))
             .header("mcp-protocol-version", "2026-07-28")
-            .header("mcp-protocol-version", "2026-07-28")
             .send()
     };
 

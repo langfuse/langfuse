@@ -557,36 +557,26 @@ fn single_optional_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
 ) -> Result<Option<&'a str>, ProtocolRejection> {
-    let mut expected: Option<&'a str> = None;
-    for raw in headers.get_all(name) {
-        let value = raw.to_str().map_err(|_| {
-            ProtocolRejection::jsonrpc(
-                StatusCode::BAD_REQUEST,
-                &Value::Null,
-                JSONRPC_INVALID_HEADER_METADATA,
-                "MCP header must be valid ASCII",
-                None,
-            )
-        })?;
-        for part in value.split(',') {
-            let trimmed = part.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            match expected {
-                None => expected = Some(trimmed),
-                Some(prev) if prev == trimmed => {}
-                Some(_) => {
-                    return Err(ProtocolRejection::jsonrpc(
-                        StatusCode::BAD_REQUEST,
-                        &Value::Null,
-                        JSONRPC_INVALID_HEADER_METADATA,
-                        "Conflicting duplicate MCP header is not allowed",
-                        None,
-                    ));
-                }
-            }
-        }
+    let mut values = headers.get_all(name).iter();
+    let Some(first) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_HEADER_METADATA,
+            "Duplicate MCP header is not allowed",
+            None,
+        ));
     }
-    Ok(expected)
+    first.to_str().map(|value| Some(value.trim())).map_err(|_| {
+        ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_HEADER_METADATA,
+            "MCP header must be valid ASCII",
+            None,
+        )
+    })
 }
