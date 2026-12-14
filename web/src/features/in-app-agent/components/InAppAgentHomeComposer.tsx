@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 
 import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
 import { InAppAgentHomeComposerView } from "@/src/features/in-app-agent/components/InAppAgentHomeComposerView";
-import { useRegisterPageAskField } from "@/src/features/in-app-agent/components/InAppAgentPageAskFieldProvider";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useNewConversationRequest } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import type {
@@ -24,8 +23,7 @@ function focusNextFrame(field: HTMLTextAreaElement) {
 
 /** Home's entry to Halo: asking here opens the conversation in full page. */
 export function InAppAgentHomeComposer() {
-  const { isAiFeaturesOff, submit } = useInAppAiAgent();
-  const registerPageAskField = useRegisterPageAskField();
+  const { isAiFeaturesOff, setLayoutMode, setOpen, submit } = useInAppAiAgent();
   const { organization } = useQueryProjectOrOrganization();
   const capture = usePostHogClientCapture();
   const fieldElementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -37,6 +35,13 @@ export function InAppAgentHomeComposer() {
 
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint: "home_composer",
+    // The window opens before the request is sent, so a refused request
+    // shows its reason there.
+    onBeforeSend: () => {
+      setLayoutMode("full");
+      setOpen(true);
+      return true;
+    },
     submit,
     onAfterStart: (sentRequest) => {
       const picked = pickedStarterRef.current;
@@ -53,22 +58,6 @@ export function InAppAgentHomeComposer() {
       }
     },
   });
-
-  const fieldRef = useCallback(
-    (field: HTMLTextAreaElement | null) => {
-      fieldElementRef.current = field;
-      registerPageAskField(
-        field
-          ? {
-              focus: () => {
-                focusNextFrame(field);
-              },
-            }
-          : null,
-      );
-    },
-    [registerPageAskField],
-  );
 
   const sendRequest = () => {
     send().catch(() => undefined);
@@ -101,7 +90,9 @@ export function InAppAgentHomeComposer() {
 
             sendRequest();
           }}
-          askInputRef={fieldRef}
+          askInputRef={(field) => {
+            fieldElementRef.current = field;
+          }}
           onStarterPick={(starter, { context, position }) => {
             pickedStarterRef.current = { starter, context, position };
             setRequest(starter.prompt);

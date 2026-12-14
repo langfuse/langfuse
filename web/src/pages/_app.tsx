@@ -92,7 +92,6 @@ import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawer
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { installStaleChunkReloadListener } from "@/src/features/version-update/reloadOnStaleChunk";
 import { InAppAiAgentProvider } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { InAppAgentPageAskFieldProvider } from "@/src/features/in-app-agent/components/InAppAgentPageAskFieldProvider";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
 import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/CorrectionCacheProvider";
@@ -223,13 +222,11 @@ const MyApp: AppType<{ session: Session | null }> = ({
                             <SupportDrawerProvider>
                               <V4MigrationPanelProvider>
                                 <InAppAiAgentProvider defaultOpen={false}>
-                                  <InAppAgentPageAskFieldProvider>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAgentPageAskFieldProvider>
+                                  {skipAppLayout ? (
+                                    page
+                                  ) : (
+                                    <AppLayout>{page}</AppLayout>
+                                  )}
                                 </InAppAiAgentProvider>
                               </V4MigrationPanelProvider>
                             </SupportDrawerProvider>

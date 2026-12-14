@@ -133,7 +133,6 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
-  setFullPageOnly: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
@@ -197,11 +196,6 @@ type InAppAiAgentContextType = {
   /** Desktop only; a phone always shows the drawer. */
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
-  /**
-   * While set, the window never docks: it is closed or full page. Setting it
-   * closes a window with no conversation.
-   */
-  setFullPageOnly: (fullPageOnly: boolean) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
@@ -330,7 +324,6 @@ function InAppAiAgentProviderInner({
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
-  const [isFullPageOnly, setIsFullPageOnly] = useState(false);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -343,7 +336,6 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
-  const isOpen = open && !(isFullPageOnly && layoutMode !== "full");
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -477,7 +469,7 @@ function InAppAiAgentProviderInner({
     enabled: canUseAssistant,
     // Only what the user can actually see counts as looked at; a selected
     // conversation behind a closed window has not been read.
-    visibleConversationId: isOpen ? selectedConversationId : null,
+    visibleConversationId: open ? selectedConversationId : null,
   });
 
   // What the window titles itself by. Three sources, because no single one
@@ -1138,14 +1130,6 @@ function InAppAiAgentProviderInner({
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
         clearLoadingEvents();
-        // A started run shows its conversation, also when the message was
-        // sent from outside the window.
-        if (isFullPageOnly && layoutMode !== "full") {
-          setLayoutMode("full");
-        }
-        if (!open) {
-          setOpen(true);
-        }
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
             setError(getInAppAgentError(error));
@@ -1169,15 +1153,10 @@ function InAppAiAgentProviderInner({
       error,
       createRunContext,
       getOrCreateBackgroundSession,
-      isFullPageOnly,
       isSelectedConversationHydrating,
       isRunning,
-      layoutMode,
-      open,
       releaseSubmitLock,
       selectedConversationId,
-      setLayoutMode,
-      setOpen,
       setSelectedConversationId,
       unpersistedConversationIds,
     ],
@@ -1299,67 +1278,17 @@ function InAppAiAgentProviderInner({
         attachToConversation(selectedConversationId).catch(() => undefined);
       }
 
-      if (nextOpen && isFullPageOnly && layoutMode !== "full") {
-        setLayoutMode("full");
-      }
-
       setOpen(nextOpen);
     },
     [
       attachToConversation,
-      isFullPageOnly,
-      layoutMode,
       leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
-      setLayoutMode,
       setOpen,
     ],
   );
-
-  const setAgentLayoutMode = useCallback(
-    (nextLayoutMode: InAppAgentLayoutMode) => {
-      // A full-page-only window with no conversation closes instead of
-      // docking on the next page.
-      if (
-        isFullPageOnly &&
-        layoutMode === "full" &&
-        nextLayoutMode !== "full" &&
-        !selectedConversationId
-      ) {
-        setAgentOpen(false);
-        return;
-      }
-
-      setLayoutMode(nextLayoutMode);
-    },
-    [
-      isFullPageOnly,
-      layoutMode,
-      selectedConversationId,
-      setAgentOpen,
-      setLayoutMode,
-    ],
-  );
-
-  const handleFullPageOnlySet = () => {
-    // A window with no conversation has nothing to come back to once it can
-    // no longer dock.
-    if (open && !selectedConversationId && layoutMode !== "full") {
-      setAgentOpen(false);
-    }
-  };
-  const handleFullPageOnlySetRef = useRef(handleFullPageOnlySet);
-  handleFullPageOnlySetRef.current = handleFullPageOnlySet;
-
-  const setFullPageOnly = useCallback((fullPageOnly: boolean) => {
-    setIsFullPageOnly(fullPageOnly);
-
-    if (fullPageOnly) {
-      handleFullPageOnlySetRef.current();
-    }
-  }, []);
 
   const isAiFeaturesOff = Boolean(
     organization && !organization.aiFeaturesEnabled,
@@ -1566,13 +1495,12 @@ function InAppAiAgentProviderInner({
   const value = useMemo<InAppAiAgentContextType>(
     () => ({
       isAvailable: true,
-      open: isOpen,
+      open,
       setOpen: setAgentOpen,
       openAssistant,
       isAiFeaturesOff,
       layoutMode,
-      setLayoutMode: setAgentLayoutMode,
-      setFullPageOnly,
+      setLayoutMode,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1611,12 +1539,11 @@ function InAppAiAgentProviderInner({
       attentionCount,
       alwaysAllowToolCall,
       layoutMode,
-      setAgentLayoutMode,
+      setLayoutMode,
       conversations,
       effectiveError,
       hasMoreConversations,
       isLoadingMoreConversations,
-      isOpen,
       isRunning,
       isSelectedConversationHydrating,
       selectedConversationTitle,
@@ -1626,9 +1553,9 @@ function InAppAiAgentProviderInner({
       loadMoreConversations,
       liveMessageVersion,
       messagesWithUiState,
+      open,
       openAssistant,
       isAiFeaturesOff,
-      setFullPageOnly,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,

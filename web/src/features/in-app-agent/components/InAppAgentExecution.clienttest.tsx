@@ -7,7 +7,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useCallback, useState } from "react";
 import { EventType } from "@ag-ui/core";
 import {
   InAppAgentRunErrorCode,
@@ -17,11 +16,6 @@ import {
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
-import {
-  InAppAgentPageAskFieldProvider,
-  useInAppAgentLauncher,
-  useRegisterPageAskField,
-} from "./InAppAgentPageAskFieldProvider";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
 
@@ -110,22 +104,10 @@ const providerMocks = vi.hoisted(() => {
   };
 });
 
-const routerMocks = vi.hoisted(() => ({
-  query: { projectId: "project-1" } as Record<string, string>,
-}));
-
 vi.mock("next/router", () => ({
   useRouter: () => ({
     asPath: "/project/project-1/traces",
-    pathname: "/project/[projectId]/traces",
-    query: routerMocks.query,
-    push: ({ query }: { query: Record<string, string> }) => {
-      routerMocks.query = query;
-      return Promise.resolve(true);
-    },
-    back: () => {
-      routerMocks.query = { projectId: "project-1" };
-    },
+    query: { projectId: "project-1" },
   }),
 }));
 
@@ -264,88 +246,6 @@ function ConcurrentConversationProbe({
   );
 }
 
-function PageAskFieldProbe() {
-  const { open, setLayoutMode, setOpen } = useInAppAiAgent();
-  const { launch, startNewConversation } = useInAppAgentLauncher();
-  const registerPageAskField = useRegisterPageAskField();
-  const fieldRef = useCallback(
-    (field: HTMLTextAreaElement | null) => {
-      registerPageAskField(
-        field
-          ? {
-              focus: () => {
-                field.focus();
-              },
-            }
-          : null,
-      );
-    },
-    [registerPageAskField],
-  );
-
-  return (
-    <>
-      <textarea aria-label="Page ask field" ref={fieldRef} />
-      <button
-        type="button"
-        onClick={() => {
-          launch("top_nav");
-        }}
-      >
-        Launcher
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          startNewConversation("command_menu");
-        }}
-      >
-        New conversation
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        Open full page
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setLayoutMode("dock-right");
-        }}
-      >
-        Dock to side
-      </button>
-      <p>{open ? "Halo open" : "Halo closed"}</p>
-    </>
-  );
-}
-
-function PageWithOptionalAskField() {
-  const { open } = useInAppAiAgent();
-  const [hasAskField, setHasAskField] = useState(false);
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          setHasAskField((current) => !current);
-        }}
-      >
-        Switch page
-      </button>
-      {hasAskField ? (
-        <PageAskFieldProbe />
-      ) : (
-        <p>{open ? "Halo open" : "Halo closed"}</p>
-      )}
-    </>
-  );
-}
-
 function providerProbe(conversationId: string | null) {
   return (
     <InAppAiAgentProvider defaultOpen>
@@ -405,7 +305,6 @@ describe("in-app agent execution", () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     providerMocks.conversationQuery.data = undefined;
-    routerMocks.query = { projectId: "project-1" };
     window.sessionStorage.clear();
   });
 
@@ -1177,77 +1076,6 @@ describe("in-app agent execution", () => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
     });
   });
-
-  it("puts the cursor in Home's Ask box instead of docking beside it", () => {
-    render(
-      <InAppAiAgentProvider>
-        <InAppAgentPageAskFieldProvider>
-          <PageAskFieldProbe />
-        </InAppAgentPageAskFieldProvider>
-      </InAppAiAgentProvider>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
-
-    expect(
-      screen.getByRole("textbox", { name: "Page ask field" }),
-    ).toHaveFocus();
-    expect(screen.getByText("Halo closed")).toBeVisible();
-  });
-
-  it("starts a new conversation from the page's ask field", () => {
-    render(
-      <InAppAiAgentProvider>
-        <InAppAgentPageAskFieldProvider>
-          <PageAskFieldProbe />
-        </InAppAgentPageAskFieldProvider>
-      </InAppAiAgentProvider>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
-
-    expect(
-      screen.getByRole("textbox", { name: "Page ask field" }),
-    ).toHaveFocus();
-    expect(screen.getByText("Halo closed")).toBeVisible();
-  });
-
-  it("keeps an empty window closed after a page with its own ask field", () => {
-    render(
-      <InAppAiAgentProvider defaultOpen>
-        <InAppAgentPageAskFieldProvider>
-          <PageWithOptionalAskField />
-        </InAppAgentPageAskFieldProvider>
-      </InAppAiAgentProvider>,
-    );
-    expect(screen.getByText("Halo open")).toBeVisible();
-
-    const switchPage = screen.getByRole("button", { name: "Switch page" });
-    fireEvent.click(switchPage);
-    fireEvent.click(switchPage);
-
-    expect(screen.getByText("Halo closed")).toBeVisible();
-  });
-
-  it("closes an empty full-page window docked beside a page's ask field", () => {
-    render(
-      <InAppAiAgentProvider>
-        <InAppAgentPageAskFieldProvider>
-          <PageWithOptionalAskField />
-        </InAppAgentPageAskFieldProvider>
-      </InAppAiAgentProvider>,
-    );
-    const switchPage = screen.getByRole("button", { name: "Switch page" });
-    fireEvent.click(switchPage);
-
-    fireEvent.click(screen.getByRole("button", { name: "Open full page" }));
-    expect(screen.getByText("Halo open")).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: "Dock to side" }));
-    fireEvent.click(switchPage);
-
-    expect(screen.getByText("Halo closed")).toBeVisible();
-  });
 });
 
 describe("in-app agent concurrent conversations", () => {
@@ -1276,7 +1104,6 @@ describe("in-app agent concurrent conversations", () => {
     providerMocks.conversationQuery.data = undefined;
     providerMocks.conversationQuery.error = null;
     providerMocks.conversationQuery.isLoading = false;
-    routerMocks.query = { projectId: "project-1" };
     window.sessionStorage.clear();
     window.localStorage.clear();
   });
