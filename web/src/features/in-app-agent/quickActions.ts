@@ -201,7 +201,9 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
   readonly InAppAgentQuickAction[]
 >;
 
-// Home words its Observe starters for a whole project, not for a filtered view.
+// Home has no view or filters to refer to, so its Observe starters reword the
+// three observability quick actions above for a whole project and add one on
+// cost.
 const HOME_OBSERVE_STARTERS: readonly InAppAgentStarter[] = [
   {
     id: "home-failure-patterns",
@@ -229,25 +231,20 @@ const HOME_OBSERVE_STARTERS: readonly InAppAgentStarter[] = [
   },
 ];
 
-/** Starter groups under Home's Ask box, in display order. */
+/**
+ * Starter groups under Home's Ask box: the quick-action sets of every context,
+ * except for Observe.
+ */
 export const IN_APP_AGENT_HOME_STARTER_GROUPS: ReadonlyArray<{
   context: InAppAgentQuickActionContext;
   starters: readonly InAppAgentStarter[];
-}> = [
-  { context: "observability", starters: HOME_OBSERVE_STARTERS },
-  {
-    context: "prompts",
-    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.prompts,
-  },
-  {
-    context: "evaluation",
-    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.evaluation,
-  },
-  {
-    context: "dashboards",
-    starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT.dashboards,
-  },
-];
+}> = IN_APP_AGENT_QUICK_ACTION_CONTEXTS.map((context) => ({
+  context,
+  starters:
+    context === "observability"
+      ? HOME_OBSERVE_STARTERS
+      : IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT[context],
+}));
 
 const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
   trace: [
