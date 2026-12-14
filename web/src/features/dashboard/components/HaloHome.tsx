@@ -50,7 +50,9 @@ export function HaloHome() {
             aria-hidden
             className={`pointer-events-none absolute inset-0 ${styles.dots}`}
           />
-          <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-16 sm:px-6">
+          {/* More room below than above: the content sits a little above the
+              middle, where it reads as centred. */}
+          <div className="relative flex flex-1 flex-col items-center justify-center px-4 pt-16 pb-32 sm:px-6">
             <div className="flex w-full max-w-190 flex-col gap-18">
               <InAppAgentHomeComposer />
               <HomeBannerCarouselView
