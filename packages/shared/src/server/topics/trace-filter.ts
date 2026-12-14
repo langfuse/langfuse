@@ -10,15 +10,12 @@ import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   limitBy,
   literal,
+  literalInt,
   typedValue,
   withoutDedup,
 } from "../query-ast/extensions";
 import { scopedToEvents } from "../repositories/events-selects";
-import {
-  currentTopicTraceIdsCondition,
-  TRACE_START_SLACK_MS,
-  timeRangeParams,
-} from "./clickhouse";
+import { TRACE_START_SLACK_MS, timeRangeParams } from "./clickhouse";
 import { getPublishedTopicMaps, listTopicFacets } from "./postgres";
 
 // Topic filters follow the table window like score filters; longer or open windows are rejected.
@@ -133,25 +130,6 @@ export async function resolveTopicFilters(
 }
 
 /**
- * Topic filters as raw ClickHouse conditions on the events query, for the
- * string-built reads.
- */
-export async function topicFilterConditions(
-  projectId: string,
-  filter: FilterState,
-) {
-  const resolved = await resolveTopicFilters(projectId, filter);
-  return resolved.map((topic, index) =>
-    topic.kind === "matchNothing"
-      ? { query: "0 = 1", params: {} as Record<string, unknown> }
-      : currentTopicTraceIdsCondition(`topicFilter${index}`, {
-          projectId,
-          ...topic,
-        }),
-  );
-}
-
-/**
  * A resolved topic filter as a condition on the events query: `0 = 1` for
  * `matchNothing`, else `e.trace_id [NOT] IN (…)` over the traces whose
  * current topic in the facet is one of the topic ids. Membership is resolved
@@ -160,7 +138,7 @@ export async function topicFilterConditions(
 export const lowerTopicFilter = scopedToEvents(
   (eb, topic: TopicFilterResolution): Expression<SqlBool> =>
     topic.kind === "matchNothing"
-      ? eb(literal<number>(0), "=", literal<number>(1))
+      ? eb(literalInt(0), "=", literalInt(1))
       : eb(
           "e.trace_id",
           topic.negated ? "not in" : "in",
