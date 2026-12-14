@@ -538,7 +538,7 @@ describe("organization API keys trpc", () => {
     });
   });
 
-  describe("organizationApiKeys.delete", () => {
+  describe("apiKeys.delete on organization keys", () => {
     it("owner can delete API key", async () => {
       // Create a key first
       const apiKeyResult = await ownerCaller.organizationApiKeys.create({
@@ -547,10 +547,7 @@ describe("organization API keys trpc", () => {
       });
 
       // Delete the key
-      await ownerCaller.organizationApiKeys.delete({
-        orgId: organizationId,
-        id: apiKeyResult.id,
-      });
+      await ownerCaller.apiKeys.delete({ id: apiKeyResult.id });
 
       // Verify it's gone
       const apiKeys = await ownerCaller.organizationApiKeys.byOrganizationId({
@@ -603,20 +600,14 @@ describe("organization API keys trpc", () => {
       });
       expect(await cache.get(cacheEntry)).not.toBeNull();
 
-      await ownerCaller.organizationApiKeys.delete({
-        orgId: organizationId,
-        id: gatewayKey.id,
-      });
+      await ownerCaller.apiKeys.delete({ id: gatewayKey.id });
 
       expect(await cache.get(cacheEntry)).toBeNull();
     });
 
     it("returns NOT_FOUND for a missing API key", async () => {
       await expect(
-        ownerCaller.organizationApiKeys.delete({
-          orgId: organizationId,
-          id: randomUUID(),
-        }),
+        ownerCaller.apiKeys.delete({ id: randomUUID() }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
@@ -630,10 +621,7 @@ describe("organization API keys trpc", () => {
       });
 
       await expect(
-        ownerCaller.organizationApiKeys.delete({
-          orgId: organizationId,
-          id: inAppAgentKey.id,
-        }),
+        ownerCaller.apiKeys.delete({ id: inAppAgentKey.id }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       await expect(
@@ -650,10 +638,7 @@ describe("organization API keys trpc", () => {
 
       // Try to delete as member
       await expect(
-        memberCaller.organizationApiKeys.delete({
-          orgId: organizationId,
-          id: apiKeyResult.id,
-        }),
+        memberCaller.apiKeys.delete({ id: apiKeyResult.id }),
       ).rejects.toThrow(TRPCError);
     });
 
@@ -666,10 +651,7 @@ describe("organization API keys trpc", () => {
 
       // Try to delete as admin
       await expect(
-        adminCaller.organizationApiKeys.delete({
-          orgId: organizationId,
-          id: apiKeyResult.id,
-        }),
+        adminCaller.apiKeys.delete({ id: apiKeyResult.id }),
       ).rejects.toThrow(TRPCError);
     });
 
@@ -691,10 +673,7 @@ describe("organization API keys trpc", () => {
         });
       expect(apiKeys.map((key) => key.id)).toContain(existingKey.id);
 
-      await unentitledOwnerCaller.organizationApiKeys.delete({
-        orgId: organizationId,
-        id: existingKey.id,
-      });
+      await unentitledOwnerCaller.apiKeys.delete({ id: existingKey.id });
 
       await expect(
         prisma.apiKey.findUnique({ where: { id: existingKey.id } }),

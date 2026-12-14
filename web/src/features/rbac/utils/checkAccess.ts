@@ -1,4 +1,7 @@
-import { type UnauthorizedError } from "@langfuse/shared";
+import {
+  type LangfuseNotFoundError,
+  type UnauthorizedError,
+} from "@langfuse/shared";
 import {
   OrganizationId,
   ProjectId,
@@ -9,7 +12,7 @@ import {
 
 import { authorize } from "@/src/features/rbac/authorize";
 import {
-  forbiddenError,
+  notFoundError,
   unauthorizedError,
   type AuthorizationContext,
   type Decision,
@@ -17,12 +20,12 @@ import {
 } from "@/src/features/auth/policy/types";
 
 /**
- * checkAccess decides an action on a project or org for a policy context; a missing context (gateway-token auth) is unauthorized and a project outside every org of the principal is forbidden.
+ * checkAccess decides an action on a project or org, hiding one outside the principal's orgs
  * @internal
  */
 export function checkAccess(
   params: CheckAccessParams,
-): Decision | ErrorResult<UnauthorizedError> {
+): Decision | ErrorResult<UnauthorizedError | LangfuseNotFoundError> {
   if (!params.ctx) return unauthorizedError();
   if ("orgId" in params) return checkOrgAccess(params.ctx, params);
   return checkProjectAccess(params.ctx, params);
@@ -33,28 +36,35 @@ export function hasAccess(params: CheckAccessParams): boolean {
   return checkAccess(params).success;
 }
 
-/** assertAccess throws checkAccess's 401 or 403 when it denies the action. */
+/** assertAccess throws when checkAccess denies the action */
 export function assertAccess(params: CheckAccessParams): void {
   const decision = checkAccess(params);
   if (!decision.success) throw decision.error;
 }
 
-/** checkOrgAccess decides an org action in the org's own tenant. */
+/** checkOrgAccess decides an org action, hiding an org outside the principal's orgs */
 function checkOrgAccess(
   ctx: AuthorizationContext,
   { action, orgId }: { action: OrganizationAction; orgId: string },
-): Decision {
+): Decision | ErrorResult<LangfuseNotFoundError> {
+  if (!isMember(ctx, orgId)) return notFoundError();
   const org = OrganizationId(orgId);
   return authorize(ctx, org, action, org);
 }
 
-/** checkProjectAccess decides a project action in the project's tenant, forbidding a project outside the principal's orgs. */
+/** isMember reports whether the principal belongs to the org; admins belong to every org */
+function isMember(ctx: AuthorizationContext, orgId: string): boolean {
+  if (ctx.principal.kind === "admin") return true;
+  return ctx.principal.organizations.some((org) => org.orgId === orgId);
+}
+
+/** checkProjectAccess decides a project action, hiding a project outside the principal's orgs */
 function checkProjectAccess(
   ctx: AuthorizationContext,
   { action, projectId }: { action: ProjectAction; projectId: string },
-): Decision {
+): Decision | ErrorResult<LangfuseNotFoundError> {
   const tenant = getTenant(ctx, projectId);
-  if (!tenant) return forbiddenError();
+  if (!tenant) return notFoundError();
   return authorize(ctx, tenant, action, ProjectId(projectId));
 }
 

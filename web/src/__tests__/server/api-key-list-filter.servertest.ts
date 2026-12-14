@@ -16,6 +16,7 @@ import { handleGetApiKeys as handleGetOrganizationApiKeys } from "@/src/ee/featu
 import { handleDeleteApiKey as handleDeleteOrganizationApiKey } from "@/src/ee/features/admin-api/server/organizations/apiKeys/apiKeyById";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 function createMockResponse() {
   const response = {
@@ -132,7 +133,7 @@ describe("public API key list filters", () => {
       response,
       projectId,
       inAppAgentKey.id,
-      adminContext(),
+      withPrisma(adminContext()),
     );
 
     expect(response.statusCode).toBe(404);

@@ -14,8 +14,6 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -208,34 +206,6 @@ export const organizationApiKeysRouter = createTRPCRouter({
 
       // do not return the api key
       return;
-    }),
-  delete: protectedOrganizationProcedure
-    .input(
-      z.object({
-        orgId: z.string(),
-        id: z.string(),
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      throwIfNoOrganizationAccess({
-        session: ctx.session,
-        organizationId: input.orgId,
-        scope: "organization:CRUD_apiKeys",
-      });
-      const [deleted] = await deleteApiKeys(
-        withPrisma(ctx.session, ctx.prisma),
-        {
-          id: input.id,
-          isInAppAgentKey: false,
-          orgId: input.orgId,
-        },
-      );
-
-      if (!deleted) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
-      return true;
     }),
 });
 

@@ -113,8 +113,11 @@ import {
   AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
+  LangfuseNotFoundError,
 } from "@langfuse/shared";
 import type { QueryType } from "@langfuse/shared/query";
+import { withAuthorizationContext } from "@/src/features/context/withAuthorizationContext";
+import { deleteApiKey } from "@/src/features/apiKey/apiKeyService";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const cleanupOrganizations: string[] = [];
@@ -2394,8 +2397,8 @@ describe("AI gateway control plane", () => {
     ).rejects.toThrow();
 
     await expect(
-      caller.aiGateway.revokeApiKey({ orgId: org.id, id: created.id }),
-    ).resolves.toEqual({ success: true });
+      caller.apiKeys.delete({ id: created.id }),
+    ).resolves.toMatchObject({ id: created.id });
     expect(
       await prisma.gatewayApiKeyAssociation.findUnique({
         where: { apiKeyId: created.id },
@@ -2403,8 +2406,8 @@ describe("AI gateway control plane", () => {
     ).toBeNull();
 
     await expect(
-      caller.aiGateway.revokeApiKey({ orgId: org.id, id: created.id }),
-    ).rejects.toThrow("Gateway key not found");
+      caller.apiKeys.delete({ id: created.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("scopes gateway API keys to their creator for members", async () => {
@@ -2460,11 +2463,11 @@ describe("AI gateway control plane", () => {
     expect(await search(member, "owner key")).toEqual([]);
 
     await expect(
-      member.aiGateway.revokeApiKey({ orgId: owner.org.id, id: ownerKey.id }),
-    ).rejects.toThrow("Gateway key not found");
+      member.apiKeys.delete({ id: ownerKey.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
-      member.aiGateway.revokeApiKey({ orgId: owner.org.id, id: memberKey.id }),
-    ).resolves.toEqual({ success: true });
+      member.apiKeys.delete({ id: memberKey.id }),
+    ).resolves.toMatchObject({ id: memberKey.id });
 
     await expect(
       viewer.aiGateway.listApiKeys({ orgId: owner.org.id }),
@@ -4633,21 +4636,19 @@ describe("AI gateway control plane", () => {
       { resourceType: "apiKey", action: "create" },
     ]);
 
-    await apiKeyService.revoke({
-      organizationId: org.id,
-      apiKeyId: key.id,
-      session,
+    await deleteApiKey({
+      ctx: withAuthorizationContext({ prisma }, session),
+      input: { id: key.id },
     });
     const auditCountAfterSuccess = await prisma.auditLog.count({
       where: { orgId: org.id },
     });
     await expect(
-      apiKeyService.revoke({
-        organizationId: org.id,
-        apiKeyId: key.id,
-        session,
+      deleteApiKey({
+        ctx: withAuthorizationContext({ prisma }, session),
+        input: { id: key.id },
       }),
-    ).rejects.toThrow("Gateway key not found");
+    ).rejects.toThrow(LangfuseNotFoundError);
     expect(await prisma.auditLog.count({ where: { orgId: org.id } })).toBe(
       auditCountAfterSuccess,
     );

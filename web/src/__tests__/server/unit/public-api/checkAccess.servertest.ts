@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ForbiddenError, UnauthorizedError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  LangfuseNotFoundError,
+  UnauthorizedError,
+} from "@langfuse/shared";
 import {
   OrganizationId,
   ProjectId,
@@ -84,14 +88,55 @@ describe("checkAccess", () => {
     ).toEqual({ success: true });
   });
 
-  it("denies a project none of the principal's organizations owns, even under a project wildcard, while an admin still passes", () => {
+  it("names the missing action when the context lacks it in its own tenant", () => {
+    expect(
+      checkAccess(params("prompts:CUD", authContext([allowPrompts]))),
+    ).toMatchObject({
+      success: false,
+      error: { message: expect.stringContaining("prompts:CUD") },
+    });
+  });
+
+  it("hides a project none of the principal's organizations owns, even under a project wildcard, while an admin still passes", () => {
     expect(
       checkAccess(
         params("prompts:read", authContext([allowPrompts]), OTHER_PRJ),
       ),
-    ).toMatchObject({ success: false, error: expect.any(ForbiddenError) });
+    ).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
+    });
     expect(
       checkAccess(params("prompts:read", adminContext(), OTHER_PRJ)),
+    ).toEqual({ success: true });
+  });
+
+  it("hides an organization outside the principal's organizations, while an admin still passes", () => {
+    const orgWide: Policy = {
+      ...allowPrompts,
+      tenantId: OrganizationId("*"),
+      actions: ["organization:CRUD_apiKeys"] as never,
+      resources: [OrganizationId("*")],
+    };
+    expect(
+      checkAccess({
+        ctx: authContext([orgWide]),
+        action: "organization:CRUD_apiKeys",
+        orgId: "org_other",
+      }),
+    ).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
+    });
+    expect(
+      checkAccess({
+        ctx: {
+          principal: { kind: "admin", userId: null },
+          policies: [[orgWide]],
+        },
+        action: "organization:CRUD_apiKeys",
+        orgId: "org_other",
+      }),
     ).toEqual({ success: true });
   });
 
