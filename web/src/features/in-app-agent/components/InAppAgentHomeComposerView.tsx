@@ -5,6 +5,7 @@ import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { IN_APP_AGENT_REQUEST_MAX_LENGTH } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import {
   IN_APP_AGENT_HOME_STARTER_GROUPS,
@@ -105,16 +106,13 @@ export function InAppAgentHomeComposerView({
             </div>
           </div>
           <div className="flex justify-end">
-            {/* Looks the same while disabled; an empty question is not sent. */}
-            <button
-              type="button"
-              aria-label="Ask Halo (⌘ ↵)"
+            <IconButton
+              icon={CornerDownLeft}
+              label="Ask Halo (⌘ ↵)"
+              variant="secondary"
               disabled={!request.trim()}
               onClick={onAsk}
-              className="bg-muted text-foreground enabled:hover:bg-accent dark:bg-tertiary focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10 inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-3 focus-visible:inset-ring focus-visible:outline-hidden"
-            >
-              <CornerDownLeft aria-hidden />
-            </button>
+            />
           </div>
         </label>
         <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-1.5 pb-0.5">
