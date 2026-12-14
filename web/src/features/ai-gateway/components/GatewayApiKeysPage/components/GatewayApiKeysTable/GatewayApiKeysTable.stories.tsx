@@ -193,18 +193,11 @@ export const LastUsedUntracked = meta.story({
 const COLUMN_VISIBILITY_STORAGE_KEY = "gatewayApiKeysColumnVisibility";
 
 const showMetadataColumn = () => {
-  const previous = localStorage.getItem(COLUMN_VISIBILITY_STORAGE_KEY);
   localStorage.setItem(
     COLUMN_VISIBILITY_STORAGE_KEY,
     JSON.stringify({ metadata: true }),
   );
-  return () => {
-    if (previous === null) {
-      localStorage.removeItem(COLUMN_VISIBILITY_STORAGE_KEY);
-    } else {
-      localStorage.setItem(COLUMN_VISIBILITY_STORAGE_KEY, previous);
-    }
-  };
+  return () => localStorage.removeItem(COLUMN_VISIBILITY_STORAGE_KEY);
 };
 
 export const DefaultColumns = meta.story({
