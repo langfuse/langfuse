@@ -57,8 +57,8 @@ export const GATEWAY_MCP_AUTH_HEADER_PRESET_OPTIONS: ReadonlyArray<{
 
 export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
   NONE: "Public",
-  API_KEY_SHARED: "API key (shared)",
-  API_KEY_USER: "API key (per user)",
+  API_KEY_SHARED: "Shared API key",
+  API_KEY_USER: "Per-user API key",
 };
 
 export const GATEWAY_MCP_CAPABILITY_LABELS: Record<
