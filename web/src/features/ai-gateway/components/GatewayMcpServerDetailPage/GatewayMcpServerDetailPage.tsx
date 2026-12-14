@@ -129,7 +129,10 @@ export function GatewayMcpServerDetailPage() {
       id: serverId ?? "",
     },
     {
-      enabled: isServerQueryEnabled && Boolean(serverQuery.data),
+      enabled:
+        isServerQueryEnabled &&
+        Boolean(serverQuery.data) &&
+        activeTab === GATEWAY_MCP_DETAIL_TABS.tools,
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
@@ -223,16 +226,10 @@ export function GatewayMcpServerDetailPage() {
   }
 
   const { server, gatewayBaseUrl } = serverQuery.data;
-  const toolsCount =
-    toolsQuery.data &&
-    (toolsQuery.data.tools.length > 0 || toolsQuery.data.error === null)
-      ? toolsQuery.data.tools.length
-      : undefined;
   const tabsProps = buildDetailTabs(
     organizationId,
     server.id,
     activeTab,
-    toolsCount,
     canConnect,
     canManageCredentials,
   );
@@ -480,7 +477,6 @@ function buildDetailTabs(
   organizationId: string,
   serverId: string,
   activeTab: GatewayMcpDetailTab,
-  toolsCount: number | undefined,
   canConnect: boolean,
   canManageCredentials: boolean,
 ): PageTabsProps {
@@ -491,7 +487,6 @@ function buildDetailTabs(
       {
         value: GATEWAY_MCP_DETAIL_TABS.tools,
         label: "Tools",
-        count: toolsCount,
         href,
       },
       ...(canConnect
