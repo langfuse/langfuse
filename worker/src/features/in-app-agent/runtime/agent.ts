@@ -22,6 +22,7 @@ import type { LangfuseClient } from "@langfuse/client";
 import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
+  IN_APP_AGENT_BATCH_TOOL_NAME,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
@@ -42,6 +43,7 @@ import {
   parseMcpRateLimitError,
   withMcpRateLimitWait,
 } from "./mcpRateLimitWait";
+import { createBatchTool } from "./batchTool";
 import {
   createSandboxTools,
   createQuestionnaireTool,
@@ -58,6 +60,7 @@ import {
 import {
   createInAppAgentMcpRunOverride,
   filterInAppAgentAvailableLangfuseMcpTools,
+  getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
   getInAppAgentRegistryToolName,
   type InAppAgentToolPolicy,
@@ -152,7 +155,7 @@ function formatSandboxContext(sandbox?: InAppAgentSandbox): string {
 The sandbox provides read, write, edit, and bash tools for the current task.
 The sandbox has no egress network connection, so the Langfuse CLI, Langfuse SDKs, and other application-specific CLIs or SDKs cannot act on the user's project or environment from there.
 Use the sandbox to inspect and edit files supplied for this task, write ad-hoc scripts, and efficiently process or prepare data locally.
-You may also process or transform data fetched through MCP tools in the sandbox;
+You may also process or transform data fetched through MCP tools in the sandbox; langfuse_batch saves large results under /workspace/batch, ready for bash and jq.
 When working in the sandbox, assume this layout:
 - "/workspace" is the current working directory for normal file operations and shell commands.
 </sandbox_filesystem>`;
@@ -687,18 +690,20 @@ export async function createAgUiStream(params: {
           currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
-          const oneOffApprovedToolName =
+          const oneOffApprovedToolNames =
             forwardedProps?.command?.resume?.approved === true
-              ? getInAppAgentRegistryToolName(
-                  forwardedProps.command.resume.approvalRequest?.toolName,
+              ? getInAppAgentApprovedMcpToolNames(
+                  forwardedProps.command.resume.approvalRequest,
                 )
-              : undefined;
+              : [];
 
           if (
-            oneOffApprovedToolName &&
             params.options.langfuseMcp.runOverride &&
-            !params.options.langfuseMcp.toolPolicy.autoApproved.has(
-              oneOffApprovedToolName,
+            oneOffApprovedToolNames.some(
+              (toolName) =>
+                !params.options.langfuseMcp.toolPolicy.autoApproved.has(
+                  toolName,
+                ),
             )
           ) {
             const standingAllowedToolNames = getInAppAgentMcpAllowedToolNames(
@@ -1194,25 +1199,45 @@ async function createMastraAdapter(params: {
     const sandboxTools = params.options.sandbox
       ? createSandboxTools(params.options.sandbox)
       : {};
+    const langfuseTools = withModelHiddenMcpResultMeta(
+      withLangfuseMcpRateLimitWait({
+        tools: prefixToolsetTools(
+          "langfuse",
+          filterInAppAgentAvailableLangfuseMcpTools({
+            tools: toolsets.langfuse,
+            policy: params.options.langfuseMcp.toolPolicy,
+          }),
+        ),
+        signal: params.signal,
+        runId: params.input.runId,
+        threadId: params.input.threadId,
+      }),
+    );
+    // The batch tool needs a sandbox for large results. It gets its own
+    // copies because the silent-output wrapper below mutates the tools.
+    const batchTools: Record<
+      string,
+      ReturnType<typeof createBatchTool>
+    > = params.options.sandbox
+      ? {
+          [IN_APP_AGENT_BATCH_TOOL_NAME]: createBatchTool({
+            tools: Object.fromEntries(
+              Object.entries(langfuseTools).map(([name, tool]) => [
+                name,
+                { ...(tool as object) },
+              ]),
+            ),
+            policy: params.options.langfuseMcp.toolPolicy,
+            sandbox: params.options.sandbox,
+          }),
+        }
+      : {};
     const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withModelHiddenMcpResultMeta(
-                withLangfuseMcpRateLimitWait({
-                  tools: prefixToolsetTools(
-                    "langfuse",
-                    filterInAppAgentAvailableLangfuseMcpTools({
-                      tools: toolsets.langfuse,
-                      policy: params.options.langfuseMcp.toolPolicy,
-                    }),
-                  ),
-                  signal: params.signal,
-                  runId: params.input.runId,
-                  threadId: params.input.threadId,
-                }),
-              ),
+              tools: langfuseTools,
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1226,6 +1251,7 @@ async function createMastraAdapter(params: {
               isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
+            ...batchTools,
             ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
