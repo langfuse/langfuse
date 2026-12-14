@@ -700,6 +700,145 @@ async fn model_routes_request_the_matching_control_plane_catalog() {
     assert_eq!(provider.calls(), 0);
 }
 
+async fn post_unauthorized(
+    client: &reqwest::Client,
+    url: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> serde_json::Value {
+    let body = if path.starts_with("/mcp/") {
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
+    } else {
+        r#"{"model":"Production key:test"}"#
+    };
+    let mut req = client
+        .post(format!("{url}{path}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(body);
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    let response = req.send().await.unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::UNAUTHORIZED,
+        "{path} {headers:?}"
+    );
+    serde_json::from_slice(&response.bytes().await.unwrap()).unwrap()
+}
+
+fn header_map(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+    pairs
+        .iter()
+        .map(|(name, value)| {
+            (
+                header::HeaderName::from_static(name),
+                header::HeaderValue::from_static(value),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn missing_credentials_return_distinct_401_across_routes() {
+    const MISSING_MESSAGE: &str =
+        "No gateway credential was sent. Set your Langfuse gateway key as the API key.";
+    const INVALID_MESSAGE: &str = "Invalid gateway credential";
+
+    let web = FakeServer::start(|_| async {
+        Response::builder()
+            .status(StatusCode::UNAUTHORIZED)
+            .body(Body::empty())
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let client = reqwest::Client::new();
+
+    for headers in [
+        &[][..],
+        &[("authorization", "")],
+        &[("authorization", "   ")],
+        &[("authorization", "Bearer")],
+        &[("authorization", "Bearer ")],
+        &[("authorization", "Bearer   ")],
+    ] {
+        let body = post_unauthorized(&client, &gateway.url, "/openai/v1/responses", headers).await;
+        assert_eq!(body["error"]["message"], MISSING_MESSAGE, "{headers:?}");
+        assert_eq!(body["error"]["type"], "authentication_error", "{headers:?}");
+        assert!(body["error"]["param"].is_null(), "{headers:?}");
+        assert_eq!(body["error"]["code"], "missing_api_key", "{headers:?}");
+        assert!(body["request_id"].is_string(), "{headers:?}");
+    }
+
+    for headers in [
+        &[][..],
+        &[("authorization", "")],
+        &[("authorization", "Bearer ")],
+        &[("x-api-key", "")],
+        &[("x-api-key", "   ")],
+        &[("authorization", "Bearer "), ("x-api-key", "")],
+    ] {
+        let body =
+            post_unauthorized(&client, &gateway.url, "/anthropic/v1/messages", headers).await;
+        assert_eq!(body["type"], "error", "{headers:?}");
+        assert_eq!(body["error"]["type"], "authentication_error", "{headers:?}");
+        assert_eq!(body["error"]["message"], MISSING_MESSAGE, "{headers:?}");
+        assert!(body["error"].get("code").is_none(), "{headers:?}");
+        assert!(body["request_id"].is_string(), "{headers:?}");
+
+        let body = post_unauthorized(&client, &gateway.url, "/mcp/docs", headers).await;
+        assert_eq!(body["error"]["code"], "missing_api_key", "{headers:?}");
+        assert_eq!(body["error"]["message"], MISSING_MESSAGE, "{headers:?}");
+    }
+    assert_eq!(web.calls(), 0);
+
+    // Present-but-wrong keys keep the existing invalid-credential message.
+    for (path, headers, expected_code) in [
+        (
+            "/openai/v1/responses",
+            &[("authorization", "Bearer wrong-key")][..],
+            Some("invalid_api_key"),
+        ),
+        (
+            "/anthropic/v1/messages",
+            &[("x-api-key", "wrong-key")][..],
+            None,
+        ),
+        (
+            "/mcp/docs",
+            &[("authorization", "Bearer wrong-key")][..],
+            Some("invalid_api_key"),
+        ),
+    ] {
+        let body = post_unauthorized(&client, &gateway.url, path, headers).await;
+        assert_eq!(body["error"]["message"], INVALID_MESSAGE, "{path}");
+        assert_eq!(body["error"]["code"].as_str(), expected_code, "{path}");
+    }
+    assert_eq!(web.calls(), 3);
+    assert_eq!(provider.calls(), 0);
+
+    // Verify untrimmed whitespace values directly without HTTP/1.1 OWS trimming.
+    for (allow_x_api_key, pairs) in [
+        (false, &[("authorization", "   ")][..]),
+        (false, &[("authorization", "Bearer   ")][..]),
+        (true, &[("x-api-key", "   ")][..]),
+        (
+            true,
+            &[("authorization", "Bearer \t "), ("x-api-key", "  ")][..],
+        ),
+    ] {
+        assert!(matches!(
+            extract_gateway_key(&header_map(pairs), allow_x_api_key),
+            Err(InferenceHttpError::MissingCredential)
+        ));
+    }
+    let headers = header_map(&[("x-api-key", ""), ("authorization", "Bearer valid-key")]);
+    assert_eq!(extract_gateway_key(&headers, true).ok(), Some("valid-key"));
+}
+
 #[tokio::test]
 async fn malformed_credentials_skip_resolution_and_oversized_body_releases_memory() {
     let web = FakeServer::start(|_| async { resolution_response("provider-secret") }).await;
@@ -710,12 +849,12 @@ async fn malformed_credentials_skip_resolution_and_oversized_body_releases_memor
     )
     .with_request_limits(single_request_memory());
     let gateway = Gateway::start(Some(service)).await;
-    for authorization in [
-        None,
-        Some("Basic abc"),
-        Some("Bearer "),
-        Some("Bearer key,other"),
-        Some("Bearer key extra"),
+    for (authorization, expected_code) in [
+        (None, "missing_api_key"),
+        (Some("Basic abc"), "invalid_api_key"),
+        (Some("Bearer "), "missing_api_key"),
+        (Some("Bearer key,other"), "invalid_api_key"),
+        (Some("Bearer key extra"), "invalid_api_key"),
     ] {
         let mut request = gateway.post();
         if let Some(value) = authorization {
@@ -725,7 +864,7 @@ async fn malformed_credentials_skip_resolution_and_oversized_body_releases_memor
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let body: serde_json::Value =
             serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
-        assert_eq!(body["error"]["code"], "invalid_api_key");
+        assert_eq!(body["error"]["code"], expected_code);
     }
     let mut headers = HeaderMap::new();
     headers.append(header::AUTHORIZATION, "Bearer one".parse().unwrap());
@@ -1382,7 +1521,12 @@ async fn anthropic_credential_conflicts_and_failures_use_the_native_error_envelo
             "authentication_error",
             Some("Conflicting gateway credentials in the Authorization and x-api-key headers"),
         ),
-        (&[], StatusCode::UNAUTHORIZED, "authentication_error", None),
+        (
+            &[],
+            StatusCode::UNAUTHORIZED,
+            "authentication_error",
+            Some("No gateway credential was sent. Set your Langfuse gateway key as the API key."),
+        ),
         (
             &[("x-api-key", "bad key")],
             StatusCode::UNAUTHORIZED,
@@ -2934,7 +3078,7 @@ async fn openai_routes_ignore_x_api_key_and_keep_their_envelope() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let body: serde_json::Value =
             serde_json::from_str(&response.text().await.unwrap()).unwrap();
-        assert_eq!(body["error"]["code"], "invalid_api_key");
+        assert_eq!(body["error"]["code"], "missing_api_key");
         assert!(body.get("type").is_none());
     }
     assert_eq!(web.calls(), 0);
