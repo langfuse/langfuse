@@ -34,7 +34,7 @@ export default function DatasetsPage() {
     },
   );
 
-  if (isError || hasAnyDataset === false) {
+  if (hasAnyDataset === false || (isError && hasAnyDataset === undefined)) {
     return (
       <Page
         headerProps={{
