@@ -4,14 +4,14 @@ ALTER TYPE "GatewayMcpAuthType" ADD VALUE IF NOT EXISTS 'API_KEY_USER';
 ALTER TABLE "gateway_mcp_servers"
     ADD COLUMN IF NOT EXISTS "auth_header_name" TEXT,
     ADD COLUMN IF NOT EXISTS "auth_header_prefix" TEXT,
-    ADD COLUMN IF NOT EXISTS "encrypted_auth_headers" JSONB;
+    ADD COLUMN IF NOT EXISTS "encrypted_credential" TEXT;
 
 CREATE TABLE IF NOT EXISTS "gateway_mcp_user_credentials" (
     "id" TEXT NOT NULL,
     "organization_id" TEXT NOT NULL,
     "server_id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
-    "encrypted_auth_headers" JSONB NOT NULL,
+    "encrypted_credential" TEXT NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

@@ -22,7 +22,6 @@ import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/get
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
-  type EncryptedMcpAuthHeaders,
   invalidateGatewayMcpServerCache,
   invalidateGatewayMcpUserCredentialCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -52,7 +51,7 @@ type ResolvedAuthWriteConfig = {
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
-  encryptedAuthHeaders: EncryptedMcpAuthHeaders | null | undefined;
+  encryptedCredential: string | null | undefined;
   clearUserCredentials: boolean;
   authChanged: boolean;
 };
@@ -239,7 +238,7 @@ export class GatewayMcpServerService {
         authType: authConfig.authType,
         authHeaderName: authConfig.authHeaderName,
         authHeaderPrefix: authConfig.authHeaderPrefix,
-        encryptedAuthHeaders: authConfig.encryptedAuthHeaders,
+        encryptedCredential: authConfig.encryptedCredential,
         disabledCapabilities,
         createdBy: params.session.user.id,
       });
@@ -319,7 +318,7 @@ export class GatewayMcpServerService {
         authType: authConfig.authType,
         authHeaderName: authConfig.authHeaderName,
         authHeaderPrefix: authConfig.authHeaderPrefix,
-        encryptedAuthHeaders: authConfig.encryptedAuthHeaders,
+        encryptedCredential: authConfig.encryptedCredential,
         disabledCapabilities,
         clearUserCredentials: authConfig.clearUserCredentials,
       });
@@ -434,7 +433,7 @@ export class GatewayMcpServerService {
     authType: GatewayMcpAuthType;
     authHeaderName: string | null;
     authHeaderPrefix: string | null;
-    encryptedAuthHeaders: EncryptedMcpAuthHeaders | null;
+    encryptedCredential: string | null;
   } {
     switch (params.authType) {
       case "NONE": {
@@ -447,7 +446,7 @@ export class GatewayMcpServerService {
           authType: "NONE",
           authHeaderName: null,
           authHeaderPrefix: null,
-          encryptedAuthHeaders: null,
+          encryptedCredential: null,
         };
       }
       case "API_KEY_SHARED": {
@@ -462,10 +461,9 @@ export class GatewayMcpServerService {
           authType: "API_KEY_SHARED",
           authHeaderName: headerName,
           authHeaderPrefix: headerPrefix,
-          encryptedAuthHeaders: this.credentialService.encryptHeaderValue({
-            headerName,
-            secretValue: params.authHeaderValue,
-          }),
+          encryptedCredential: this.credentialService.encryptCredential(
+            params.authHeaderValue,
+          ),
         };
       }
       case "API_KEY_USER": {
@@ -480,7 +478,7 @@ export class GatewayMcpServerService {
           authType: "API_KEY_USER",
           authHeaderName: headerName,
           authHeaderPrefix: headerPrefix,
-          encryptedAuthHeaders: null,
+          encryptedCredential: null,
         };
       }
       default: {
@@ -512,7 +510,7 @@ export class GatewayMcpServerService {
           authType: "NONE",
           authHeaderName: null,
           authHeaderPrefix: null,
-          encryptedAuthHeaders: null,
+          encryptedCredential: null,
           clearUserCredentials: params.existing.authType === "API_KEY_USER",
           authChanged:
             isAuthTypeChanged ||
@@ -533,16 +531,15 @@ export class GatewayMcpServerService {
             : params.existing.authHeaderPrefix,
         );
 
-        let encryptedAuthHeaders: EncryptedMcpAuthHeaders | undefined;
+        let encryptedCredential: string | undefined;
         if (params.authHeaderValue !== undefined) {
-          encryptedAuthHeaders = this.credentialService.encryptHeaderValue({
-            headerName: nextHeaderName,
-            secretValue: params.authHeaderValue,
-          });
+          encryptedCredential = this.credentialService.encryptCredential(
+            params.authHeaderValue,
+          );
         } else {
           if (
             params.existing.authType !== "API_KEY_SHARED" ||
-            !params.existing.encryptedAuthHeaders
+            !params.existing.encryptedCredential
           ) {
             throw new InvalidRequestError(
               "Enter an API key for shared authentication",
@@ -553,32 +550,19 @@ export class GatewayMcpServerService {
               "A new API key is required when changing the server URL origin",
             );
           }
-          if (nextHeaderName !== params.existing.authHeaderName) {
-            const rekeyed = this.credentialService.rekeyEncryptedHeader({
-              encryptedHeaders: params.existing.encryptedAuthHeaders,
-              currentHeaderName: params.existing.authHeaderName,
-              nextHeaderName,
-            });
-            if (!rekeyed) {
-              throw new InvalidRequestError(
-                "Re-enter the API key to change the header name",
-              );
-            }
-            encryptedAuthHeaders = rekeyed;
-          }
         }
 
         return {
           authType: "API_KEY_SHARED",
           authHeaderName: nextHeaderName,
           authHeaderPrefix: nextHeaderPrefix,
-          encryptedAuthHeaders,
+          encryptedCredential,
           clearUserCredentials: params.existing.authType === "API_KEY_USER",
           authChanged:
             isAuthTypeChanged ||
             nextHeaderName !== params.existing.authHeaderName ||
             nextHeaderPrefix !== params.existing.authHeaderPrefix ||
-            encryptedAuthHeaders !== undefined,
+            encryptedCredential !== undefined,
         };
       }
       case "API_KEY_USER": {
@@ -605,7 +589,7 @@ export class GatewayMcpServerService {
           authType: "API_KEY_USER",
           authHeaderName: nextHeaderName,
           authHeaderPrefix: nextHeaderPrefix,
-          encryptedAuthHeaders: null,
+          encryptedCredential: null,
           clearUserCredentials,
           authChanged:
             isAuthTypeChanged ||

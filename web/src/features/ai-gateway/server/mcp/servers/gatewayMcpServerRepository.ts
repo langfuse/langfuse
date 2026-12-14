@@ -1,8 +1,8 @@
-import {
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpCapability,
   Prisma,
-  type GatewayMcpAuthType,
-  type GatewayMcpCapability,
-  type PrismaClient,
+  PrismaClient,
 } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
@@ -14,7 +14,7 @@ const mcpServerSelectWithCredentials = {
   authType: true,
   authHeaderName: true,
   authHeaderPrefix: true,
-  encryptedAuthHeaders: true,
+  encryptedCredential: true,
   disabledCapabilities: true,
   createdBy: true,
   createdAt: true,
@@ -42,7 +42,7 @@ export type GatewayMcpServerRecord = {
 
 /** Execution-only record that retains encrypted credentials for resolve and tool discovery. */
 export type GatewayMcpServerWithCredentialsRecord = GatewayMcpServerRecord & {
-  encryptedAuthHeaders: Prisma.JsonValue | null;
+  encryptedCredential: string | null;
 };
 
 export class GatewayMcpServerRepository {
@@ -139,7 +139,7 @@ export class GatewayMcpServerRepository {
     authType: GatewayMcpAuthType;
     authHeaderName: string | null;
     authHeaderPrefix: string | null;
-    encryptedAuthHeaders: Prisma.InputJsonValue | null;
+    encryptedCredential: string | null;
     disabledCapabilities: GatewayMcpCapability[];
     createdBy: string | null;
   }): Promise<GatewayMcpServerRecord> {
@@ -151,10 +151,7 @@ export class GatewayMcpServerRepository {
         authType: params.authType,
         authHeaderName: params.authHeaderName,
         authHeaderPrefix: params.authHeaderPrefix,
-        encryptedAuthHeaders:
-          params.encryptedAuthHeaders === null
-            ? Prisma.DbNull
-            : params.encryptedAuthHeaders,
+        encryptedCredential: params.encryptedCredential,
         disabledCapabilities: params.disabledCapabilities,
         createdBy: params.createdBy,
       },
@@ -171,7 +168,7 @@ export class GatewayMcpServerRepository {
     authType?: GatewayMcpAuthType;
     authHeaderName?: string | null;
     authHeaderPrefix?: string | null;
-    encryptedAuthHeaders?: Prisma.InputJsonValue | null;
+    encryptedCredential?: string | null;
     disabledCapabilities?: GatewayMcpCapability[];
     clearUserCredentials?: boolean;
   }): Promise<{
@@ -188,13 +185,8 @@ export class GatewayMcpServerRepository {
       ...(params.authHeaderPrefix !== undefined
         ? { authHeaderPrefix: params.authHeaderPrefix }
         : {}),
-      ...(params.encryptedAuthHeaders !== undefined
-        ? {
-            encryptedAuthHeaders:
-              params.encryptedAuthHeaders === null
-                ? Prisma.DbNull
-                : params.encryptedAuthHeaders,
-          }
+      ...(params.encryptedCredential !== undefined
+        ? { encryptedCredential: params.encryptedCredential }
         : {}),
       ...(params.disabledCapabilities !== undefined
         ? { disabledCapabilities: params.disabledCapabilities }
@@ -270,11 +262,11 @@ export class GatewayMcpServerRepository {
     });
   }
 
-  async findUserCredentialEncryptedHeaders(params: {
+  async findUserEncryptedCredential(params: {
     organizationId: string;
     serverId: string;
     userId: string;
-  }): Promise<Prisma.JsonValue | null> {
+  }): Promise<string | null> {
     const row = await this.prisma.gatewayMcpUserCredential.findUnique({
       where: {
         organizationId_serverId_userId: {
@@ -283,9 +275,9 @@ export class GatewayMcpServerRepository {
           userId: params.userId,
         },
       },
-      select: { encryptedAuthHeaders: true },
+      select: { encryptedCredential: true },
     });
-    return row?.encryptedAuthHeaders ?? null;
+    return row?.encryptedCredential ?? null;
   }
 
   async listUserCredentialServerIds(params: {
@@ -309,7 +301,7 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     serverId: string;
     userId: string;
-    encryptedAuthHeaders: Prisma.InputJsonValue;
+    encryptedCredential: string;
   }): Promise<{ id: string }> {
     return this.prisma.gatewayMcpUserCredential.upsert({
       where: {
@@ -323,10 +315,10 @@ export class GatewayMcpServerRepository {
         organizationId: params.organizationId,
         serverId: params.serverId,
         userId: params.userId,
-        encryptedAuthHeaders: params.encryptedAuthHeaders,
+        encryptedCredential: params.encryptedCredential,
       },
       update: {
-        encryptedAuthHeaders: params.encryptedAuthHeaders,
+        encryptedCredential: params.encryptedCredential,
       },
       select: { id: true },
     });
@@ -357,7 +349,7 @@ function toSafeRecord(row: GatewayMcpServerRawRecord): GatewayMcpServerRecord {
     authType: row.authType,
     authHeaderName: row.authHeaderName,
     authHeaderPrefix: row.authHeaderPrefix,
-    hasSharedCredential: row.encryptedAuthHeaders !== null,
+    hasSharedCredential: row.encryptedCredential !== null,
     disabledCapabilities: row.disabledCapabilities,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
@@ -370,7 +362,7 @@ function toRecordWithCredentials(
 ): GatewayMcpServerWithCredentialsRecord {
   return {
     ...toSafeRecord(row),
-    encryptedAuthHeaders: row.encryptedAuthHeaders,
+    encryptedCredential: row.encryptedCredential,
   };
 }
 

@@ -15,7 +15,6 @@ import {
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   type CachedMcpServer,
-  type EncryptedMcpAuthHeaders,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -205,9 +204,7 @@ export class GatewayMcpResolveService {
       authType: server.authType,
       authHeaderName: server.authHeaderName,
       authHeaderPrefix: server.authHeaderPrefix,
-      encryptedAuthHeaders: this.credentialService.parseStoredEncryptedHeaders(
-        server.encryptedAuthHeaders,
-      ),
+      encryptedCredential: server.encryptedCredential,
       disabledCapabilities: server.disabledCapabilities,
     };
     await this.cache.setMcpServer({
@@ -240,13 +237,11 @@ export class GatewayMcpResolveService {
           server.id,
           GATEWAY_MCP_DETAIL_TABS.settings,
         );
-        const authHeader = server.encryptedAuthHeaders
-          ? this.credentialService.decryptHeader({
-              encryptedHeaders: server.encryptedAuthHeaders,
-              headerName: server.authHeaderName,
-              headerPrefix: server.authHeaderPrefix,
-            })
-          : null;
+        const authHeader = this.credentialService.decryptHeader({
+          encryptedCredential: server.encryptedCredential,
+          headerName: server.authHeaderName,
+          headerPrefix: server.authHeaderPrefix,
+        });
         if (!authHeader) {
           return {
             auth_type: "api_key_shared",
@@ -276,18 +271,16 @@ export class GatewayMcpResolveService {
             setup_url: setupUrl,
           };
         }
-        const encryptedHeaders = await this.resolveUserEncryptedHeaders({
+        const encryptedCredential = await this.resolveUserEncryptedCredential({
           organizationId,
           serverId: server.id,
           userId,
         });
-        const authHeader = encryptedHeaders
-          ? this.credentialService.decryptHeader({
-              encryptedHeaders,
-              headerName: server.authHeaderName,
-              headerPrefix: server.authHeaderPrefix,
-            })
-          : null;
+        const authHeader = this.credentialService.decryptHeader({
+          encryptedCredential,
+          headerName: server.authHeaderName,
+          headerPrefix: server.authHeaderPrefix,
+        });
         if (!authHeader) {
           return {
             auth_type: "api_key_user",
@@ -310,23 +303,23 @@ export class GatewayMcpResolveService {
     }
   }
 
-  private async resolveUserEncryptedHeaders(params: {
+  private async resolveUserEncryptedCredential(params: {
     organizationId: string;
     serverId: string;
     userId: string;
-  }): Promise<EncryptedMcpAuthHeaders | null> {
+  }): Promise<string | null> {
     const cached = await this.cache.getMcpUserCredential(params);
     if (cached.hit) {
-      return cached.encryptedAuthHeaders;
+      return cached.encryptedCredential;
     }
 
-    const raw = await this.repo.findUserCredentialEncryptedHeaders(params);
-    const parsed = this.credentialService.parseStoredEncryptedHeaders(raw);
+    const encryptedCredential =
+      await this.repo.findUserEncryptedCredential(params);
     await this.cache.setMcpUserCredential({
       ...params,
-      encryptedAuthHeaders: parsed,
+      encryptedCredential,
     });
-    return parsed;
+    return encryptedCredential;
   }
 }
 

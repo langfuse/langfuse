@@ -249,7 +249,7 @@ export class GatewayMcpToolCatalogService {
         return { status: "ready", header: null };
       case "API_KEY_SHARED": {
         const header = this.credentialService.decryptHeader({
-          encryptedHeaders: server.encryptedAuthHeaders,
+          encryptedCredential: server.encryptedCredential,
           headerName: server.authHeaderName,
           headerPrefix: server.authHeaderPrefix,
         });

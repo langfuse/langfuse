@@ -48,10 +48,10 @@ const createPrismaInstance = () => {
         encryptedCredential: true,
       },
       gatewayMcpServer: {
-        encryptedAuthHeaders: true,
+        encryptedCredential: true,
       },
       gatewayMcpUserCredential: {
-        encryptedAuthHeaders: true,
+        encryptedCredential: true,
       },
     },
   });

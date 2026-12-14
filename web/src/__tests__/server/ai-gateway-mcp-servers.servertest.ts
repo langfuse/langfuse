@@ -179,11 +179,10 @@ describe("AI Gateway MCP servers tRPC router", () => {
     // Stored encrypted in Postgres (never plaintext).
     const storedShared = await prisma.gatewayMcpServer.findUniqueOrThrow({
       where: { id: sharedServer.id },
-      select: { encryptedAuthHeaders: true },
+      select: { encryptedCredential: true },
     });
-    expect(JSON.stringify(storedShared.encryptedAuthHeaders)).not.toContain(
-      sharedSecret,
-    );
+    expect(storedShared.encryptedCredential).toBeTruthy();
+    expect(storedShared.encryptedCredential).not.toContain(sharedSecret);
 
     // Negative read-path checks for least-privileged VIEWER role on list & getById.
     const viewerList = await viewerCaller.aiGateway.mcp.list({
@@ -196,7 +195,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
       id: sharedServer.id,
     });
     for (const payload of [viewerList.servers[0], viewerDetail.server]) {
-      expect(payload).not.toHaveProperty("encryptedAuthHeaders");
+      expect(payload).not.toHaveProperty("encryptedCredential");
       expect(payload).not.toHaveProperty("authHeaderValue");
       expect(JSON.stringify(payload)).not.toContain(sharedSecret);
     }

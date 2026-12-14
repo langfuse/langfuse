@@ -4,7 +4,7 @@ import type {
   GatewayMcpCapability,
   PrismaClient,
 } from "@langfuse/shared/src/db";
-import { encryptSecretHeaders } from "@langfuse/shared/src/server";
+import { encrypt } from "@langfuse/shared/encryption";
 import type { Redis } from "ioredis";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ const BASE_SERVER: {
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
-  encryptedAuthHeaders: Record<string, { secret: true; value: string }> | null;
+  encryptedCredential: string | null;
   disabledCapabilities: GatewayMcpCapability[];
   createdBy: string | null;
   createdAt: Date;
@@ -34,7 +34,7 @@ const BASE_SERVER: {
   authType: "NONE",
   authHeaderName: null,
   authHeaderPrefix: null,
-  encryptedAuthHeaders: null,
+  encryptedCredential: null,
   disabledCapabilities: [] as GatewayMcpCapability[],
   createdBy: "user-1",
   createdAt: new Date("2026-12-10T00:00:00.000Z"),
@@ -69,10 +69,7 @@ function createFakeRedis() {
 
 function createFakePrisma(
   server: typeof BASE_SERVER | null = BASE_SERVER,
-  userCredentials: Map<
-    string,
-    Record<string, { secret: true; value: string }>
-  > = new Map(),
+  userCredentials: Map<string, string> = new Map(),
 ) {
   let currentServer = server;
   const prisma = {
@@ -91,8 +88,8 @@ function createFakePrisma(
           };
         }) => {
           const { userId } = args.where.organizationId_serverId_userId;
-          const encryptedAuthHeaders = userCredentials.get(userId);
-          return encryptedAuthHeaders ? { encryptedAuthHeaders } : null;
+          const encryptedCredential = userCredentials.get(userId);
+          return encryptedCredential ? { encryptedCredential } : null;
         },
       ),
     },
@@ -434,16 +431,9 @@ describe("GatewayMcpToolCatalogService", () => {
       authType: "API_KEY_USER",
       authHeaderName: "X-API-Key",
       authHeaderPrefix: null,
-      encryptedAuthHeaders: null,
+      encryptedCredential: null,
     };
-    const userCredentials = new Map([
-      [
-        "user-a",
-        encryptSecretHeaders({
-          "X-API-Key": { secret: true, value: "user-a-secret" },
-        }) as Record<string, { secret: true; value: string }>,
-      ],
-    ]);
+    const userCredentials = new Map([["user-a", encrypt("user-a-secret")]]);
     const { prisma } = createFakePrisma(userServer, userCredentials);
     const { redis } = createFakeRedis();
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {

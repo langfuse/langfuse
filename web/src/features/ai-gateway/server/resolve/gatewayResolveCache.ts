@@ -48,20 +48,6 @@ const GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT =
 const GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT =
   "gateway-mcp-user-credential-non-existent";
 
-export const EncryptedMcpAuthHeadersSchema = z.record(
-  z.string().min(1),
-  z
-    .object({
-      secret: z.literal(true),
-      value: z.string().min(1),
-    })
-    .strict(),
-);
-
-export type EncryptedMcpAuthHeaders = z.infer<
-  typeof EncryptedMcpAuthHeadersSchema
->;
-
 const CachedVirtualModelStepSchema = z.object({
   strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
   targets: z.array(
@@ -87,8 +73,8 @@ const CachedMcpServerSchema = z.object({
   authType: GatewayMcpAuthTypeSchema,
   authHeaderName: z.string().nullable(),
   authHeaderPrefix: z.string().nullable(),
-  /** Still encrypted via encryptSecretHeaders; decrypted only when resolving a request. */
-  encryptedAuthHeaders: EncryptedMcpAuthHeadersSchema.nullable(),
+  /** Still encrypted; decrypted only when resolving a request. */
+  encryptedCredential: z.string().nullable(),
   disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
 });
 export type CachedMcpServer = z.infer<typeof CachedMcpServerSchema>;
@@ -170,7 +156,7 @@ const CachedMcpServerCacheEntrySchema = z.union([
 ]);
 
 const CachedMcpUserCredentialCacheEntrySchema = z.union([
-  EncryptedMcpAuthHeadersSchema,
+  z.string().min(1),
   z.literal(GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT),
 ]);
 
@@ -438,8 +424,7 @@ export class GatewayResolveCache {
     serverId: string;
     userId: string;
   }): Promise<
-    | { hit: false }
-    | { hit: true; encryptedAuthHeaders: EncryptedMcpAuthHeaders | null }
+    { hit: false } | { hit: true; encryptedCredential: string | null }
   > {
     if (!this.enabled) return { hit: false };
 
@@ -462,7 +447,7 @@ export class GatewayResolveCache {
       }
       return {
         hit: true,
-        encryptedAuthHeaders:
+        encryptedCredential:
           parsed.data === GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT
             ? null
             : parsed.data,
@@ -480,7 +465,7 @@ export class GatewayResolveCache {
     organizationId: string;
     serverId: string;
     userId: string;
-    encryptedAuthHeaders: EncryptedMcpAuthHeaders | null;
+    encryptedCredential: string | null;
   }) {
     if (!this.enabled) return;
 
@@ -492,7 +477,7 @@ export class GatewayResolveCache {
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
     try {
       // Negative entries stay outside the organization index to keep the set bounded.
-      if (params.encryptedAuthHeaders === null) {
+      if (params.encryptedCredential === null) {
         await this.redis!.set(
           key,
           JSON.stringify(GATEWAY_RESOLVE_MCP_USER_CREDENTIAL_NON_EXISTENT),
@@ -507,7 +492,7 @@ export class GatewayResolveCache {
       await Promise.all([
         this.redis!.set(
           key,
-          JSON.stringify(params.encryptedAuthHeaders),
+          JSON.stringify(params.encryptedCredential),
           "EX",
           configuredTtl,
           "NX",
