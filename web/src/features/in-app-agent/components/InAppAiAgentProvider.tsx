@@ -106,8 +106,7 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer"
-  | "home_continue";
+  | "home_composer";
 
 /** A page's own field for asking, as far as the assistant needs to know it. */
 type InAppAgentInlineAskField = { focus: () => void };

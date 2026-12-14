@@ -249,21 +249,6 @@ export const IN_APP_AGENT_HOME_STARTER_GROUPS: ReadonlyArray<{
   },
 ];
 
-/** Next steps offered on Home's summary cards when they have nothing to show. */
-export const IN_APP_AGENT_HOME_CARD_STARTERS = {
-  missingCosts: {
-    id: "home-missing-costs",
-    label: "Ask why costs are missing",
-    prompt:
-      "My traces in this time range show no model costs. Look at a few recent traces, explain why costs are missing (for example no model name, a model without a model definition, or no usage reported), and tell me how to fix it.",
-  },
-  setUpEvaluator: {
-    id: SET_UP_LLM_JUDGE_EVALUATOR_ACTION.id,
-    label: "Set up an evaluator",
-    prompt: SET_UP_LLM_JUDGE_EVALUATOR_ACTION.prompt,
-  },
-} satisfies Record<string, InAppAgentStarter>;
-
 const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
   trace: [
     {
