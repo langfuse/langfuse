@@ -1,4 +1,5 @@
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -35,14 +36,29 @@ export function ConnectedGatewayMcpUserCredentialsTab({
   const handleConfirmRevoke = async (
     target: GatewayMcpUserCredentialRevokeTarget,
   ) => {
+    let anySucceeded = false;
     try {
-      await revokeMutation.mutateAsync({
-        orgId: organizationId,
-        id: serverId,
-        userIds: target.userIds,
-      });
+      for (
+        let offset = 0;
+        offset < target.userIds.length;
+        offset += GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE
+      ) {
+        const batch = target.userIds.slice(
+          offset,
+          offset + GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE,
+        );
+        await revokeMutation.mutateAsync({
+          orgId: organizationId,
+          id: serverId,
+          userIds: batch,
+        });
+        anySucceeded = true;
+      }
       await invalidateMcpServers({ updatedServerId: serverId });
     } catch (error) {
+      if (anySucceeded) {
+        await invalidateMcpServers({ updatedServerId: serverId });
+      }
       reportNonTrpcError(error, "ai-gateway-mcp-credentials");
       throw error;
     }

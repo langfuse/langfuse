@@ -755,7 +755,7 @@ model GatewayMcpUserCredential {
   createdAt           DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at")
 
-  @@unique([organizationId, serverId, userId])
+  @@unique([organizationId, serverId, userId], map: "gateway_mcp_user_credentials_org_server_user_key")
   @@index([organizationId, userId], map: "gateway_mcp_user_credentials_org_user_idx")
   @@index([serverId], map: "gateway_mcp_user_credentials_server_idx")
   @@map("gateway_mcp_user_credentials")

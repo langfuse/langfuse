@@ -331,17 +331,20 @@ export class GatewayMcpServerService {
       throw error;
     }
 
-    await invalidateGatewayMcpServerCache(params.organizationId, [
-      existing.name,
-      updated.name,
-    ]);
+    // Invalidate per-user credential entries before the server entry so a
+    // concurrent resolve can never pair a cached credential with the updated URL.
     if (clearedUserIds.length > 0) {
       await invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
         updated.id,
+        new URL(existing.url).origin,
         clearedUserIds,
       );
     }
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      existing.name,
+      updated.name,
+    ]);
     if (existing.url !== updated.url || authConfig.authChanged) {
       await invalidateGatewayMcpToolsCache(params.organizationId, updated.id);
       await Promise.all(
@@ -394,16 +397,17 @@ export class GatewayMcpServerService {
       id: params.id,
     });
 
-    await invalidateGatewayMcpServerCache(params.organizationId, [
-      existing.name,
-    ]);
     if (clearedUserIds.length > 0) {
       await invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
         existing.id,
+        new URL(existing.url).origin,
         clearedUserIds,
       );
     }
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      existing.name,
+    ]);
     await invalidateGatewayMcpToolsCache(params.organizationId, existing.id);
     await Promise.all(
       clearedUserIds.map((userId) =>

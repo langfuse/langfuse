@@ -128,14 +128,7 @@ pub(crate) async fn handle_mcp_post(
     correlation.record_mcp_resolution(&resolved);
 
     if resolved.server().credential_status() != McpCredentialStatus::Ready {
-        let request_id = parsed.id.as_ref().unwrap_or(&Value::Null);
-        return upstream_credential_error_response(
-            resolved.server(),
-            request_id,
-            &parsed.method,
-            CredentialErrorReason::Missing,
-            correlation,
-        );
+        return missing_credential_response(resolved.server(), &parsed, correlation);
     }
 
     let (parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
@@ -167,6 +160,24 @@ pub(crate) async fn handle_mcp_post(
         correlation,
     )
     .await
+}
+
+fn missing_credential_response(
+    server: &McpServerTarget,
+    parsed: &ParsedMcpRequest,
+    correlation: &RequestCorrelation,
+) -> Response {
+    if parsed.is_notification() {
+        return accepted_response();
+    }
+    let request_id = parsed.id.as_ref().unwrap_or(&Value::Null);
+    upstream_credential_error_response(
+        server,
+        request_id,
+        &parsed.method,
+        CredentialErrorReason::Missing,
+        correlation,
+    )
 }
 
 async fn evaluate_capabilities_on_cpu(
@@ -302,17 +313,22 @@ fn handle_upstream_short_circuit(
         ));
     }
     if status == StatusCode::UNAUTHORIZED && server.auth_type() != McpAuthType::None {
-        return Some((
-            StatusCode::UNAUTHORIZED.as_u16(),
-            McpObservationLevel::Error,
-            Some("Upstream MCP server rejected configured credentials (HTTP 401)".to_owned()),
+        let response = if is_notification {
+            accepted_response()
+        } else {
             upstream_credential_error_response(
                 server,
                 request_id,
                 method,
                 CredentialErrorReason::UpstreamRejected,
                 correlation,
-            ),
+            )
+        };
+        return Some((
+            StatusCode::UNAUTHORIZED.as_u16(),
+            McpObservationLevel::Error,
+            Some("Upstream MCP server rejected configured credentials (HTTP 401)".to_owned()),
+            response,
         ));
     }
     if is_notification && status == StatusCode::ACCEPTED {

@@ -1214,5 +1214,12 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         prompt["error"]["data"]["code"],
         "mcp_user_gateway_key_required"
     );
+    let notif_res = send(
+        "lg_member_key",
+        json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notif_res.status(), StatusCode::ACCEPTED);
     assert_eq!(*upstream_calls.lock().unwrap(), 0);
 }

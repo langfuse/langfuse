@@ -355,35 +355,28 @@ export class GatewayMcpServerRepository {
     });
   }
 
-  async deleteUserCredential(params: {
-    organizationId: string;
-    serverId: string;
-    userId: string;
-  }): Promise<boolean> {
-    const deleted = await this.prisma.gatewayMcpUserCredential.deleteMany({
-      where: {
-        organizationId: params.organizationId,
-        serverId: params.serverId,
-        userId: params.userId,
-      },
-    });
-    return deleted.count > 0;
-  }
-
   async deleteUserCredentials(params: {
     organizationId: string;
     serverId: string;
     userIds: readonly string[];
-  }): Promise<number> {
-    if (params.userIds.length === 0) return 0;
-    const deleted = await this.prisma.gatewayMcpUserCredential.deleteMany({
-      where: {
-        organizationId: params.organizationId,
-        serverId: params.serverId,
-        userId: { in: [...params.userIds] },
-      },
+  }): Promise<Array<{ id: string; userId: string }>> {
+    if (params.userIds.length === 0) return [];
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.gatewayMcpUserCredential.findMany({
+        where: {
+          organizationId: params.organizationId,
+          serverId: params.serverId,
+          userId: { in: [...params.userIds] },
+        },
+        select: { id: true, userId: true },
+      });
+      if (existing.length > 0) {
+        await tx.gatewayMcpUserCredential.deleteMany({
+          where: { id: { in: existing.map(({ id }) => id) } },
+        });
+      }
+      return existing;
     });
-    return deleted.count;
   }
 }
 

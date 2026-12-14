@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS "gateway_mcp_user_credentials" (
         ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_mcp_user_credentials_organization_id_server_id_user_id_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "gateway_mcp_user_credentials_org_server_user_key"
     ON "gateway_mcp_user_credentials"("organization_id", "server_id", "user_id");
 
 CREATE INDEX IF NOT EXISTS "gateway_mcp_user_credentials_org_user_idx"

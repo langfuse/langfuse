@@ -1,6 +1,9 @@
 import { z } from "zod/v4";
 
-import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import {
+  GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
+  GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   requireGatewayMcpAdmin,
   requireGatewayMcpInvoke,
@@ -174,7 +177,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   revokeUserCredentials: protectedOrganizationProcedure
     .input(
       mcpServerIdInput.extend({
-        userIds: z.array(z.string().min(1)).min(1).max(100),
+        userIds: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE),
       }),
     )
     .mutation(async ({ input, ctx }) => {

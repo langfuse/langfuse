@@ -274,6 +274,7 @@ export class GatewayMcpResolveService {
         const encryptedCredential = await this.resolveUserEncryptedCredential({
           organizationId,
           serverId: server.id,
+          urlOrigin: new URL(server.url).origin,
           userId,
         });
         const authHeader = this.credentialService.decryptHeader({
@@ -306,6 +307,7 @@ export class GatewayMcpResolveService {
   private async resolveUserEncryptedCredential(params: {
     organizationId: string;
     serverId: string;
+    urlOrigin: string;
     userId: string;
   }): Promise<string | null> {
     const cached = await this.cache.getMcpUserCredential(params);
@@ -313,8 +315,11 @@ export class GatewayMcpResolveService {
       return cached.encryptedCredential;
     }
 
-    const encryptedCredential =
-      await this.repo.findUserEncryptedCredential(params);
+    const encryptedCredential = await this.repo.findUserEncryptedCredential({
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      userId: params.userId,
+    });
     await this.cache.setMcpUserCredential({
       ...params,
       encryptedCredential,

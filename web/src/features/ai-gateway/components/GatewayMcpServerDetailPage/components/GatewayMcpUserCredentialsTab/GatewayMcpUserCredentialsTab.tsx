@@ -328,14 +328,14 @@ function buildCredentialColumns({
       const handleClick = () => onRevokeRow(row);
       return (
         <div className="flex justify-end">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
+            text="Revoke"
             disabled={isRevoking}
             onClick={handleClick}
-            className="text-destructive hover:text-destructive/80 cursor-pointer text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Revoke
-          </button>
+          />
         </div>
       );
     },

@@ -86,6 +86,7 @@ export class GatewayMcpCredentialService {
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
         server.id,
+        new URL(server.url).origin,
         [userId],
       ),
       invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
@@ -122,33 +123,34 @@ export class GatewayMcpCredentialService {
     }
 
     const userId = params.session.user.id;
-    const deleted = await this.repo.deleteUserCredential({
+    const deletedRows = await this.repo.deleteUserCredentials({
       organizationId: params.organizationId,
       serverId: server.id,
-      userId,
+      userIds: [userId],
     });
 
     await Promise.all([
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
         server.id,
+        new URL(server.url).origin,
         [userId],
       ),
       invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
         userId,
       }),
     ]);
-    if (deleted) {
+    for (const deleted of deletedRows) {
       await auditLog({
         session: params.session,
         orgId: params.organizationId,
         resourceType: "gatewayMcpUserCredential",
-        resourceId: `${server.id}:${userId}`,
+        resourceId: deleted.id,
         action: "delete",
         before: {
           serverId: server.id,
           serverName: server.name,
-          userId,
+          userId: deleted.userId,
         },
       });
     }
@@ -206,7 +208,7 @@ export class GatewayMcpCredentialService {
     }
 
     const uniqueUserIds = [...new Set(params.userIds)];
-    const revokedCount = await this.repo.deleteUserCredentials({
+    const deletedRows = await this.repo.deleteUserCredentials({
       organizationId: params.organizationId,
       serverId: server.id,
       userIds: uniqueUserIds,
@@ -216,6 +218,7 @@ export class GatewayMcpCredentialService {
       invalidateGatewayMcpUserCredentialCache(
         params.organizationId,
         server.id,
+        new URL(server.url).origin,
         uniqueUserIds,
       ),
       ...uniqueUserIds.map((userId) =>
@@ -225,23 +228,22 @@ export class GatewayMcpCredentialService {
       ),
     ]);
 
-    if (revokedCount > 0) {
+    for (const deleted of deletedRows) {
       await auditLog({
         session: params.session,
         orgId: params.organizationId,
         resourceType: "gatewayMcpUserCredential",
-        resourceId: server.id,
+        resourceId: deleted.id,
         action: "revoke",
         before: {
           serverId: server.id,
           serverName: server.name,
-          revokedUserIds: uniqueUserIds,
-          revokedCount,
+          userId: deleted.userId,
         },
       });
     }
 
-    return { revokedCount };
+    return { revokedCount: deletedRows.length };
   }
 
   async getDecryptedUserHeader(params: {

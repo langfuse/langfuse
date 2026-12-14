@@ -1,11 +1,21 @@
-import { useState, type ChangeEvent, type SyntheticEvent } from "react";
+import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { KeyRound, Trash2 } from "@langfuse/icons";
+import { useForm } from "react-hook-form";
+import { z } from "zod/v4";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
-import { getGatewayMcpAuthHeaderValueError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderValueError";
+import { GatewayMcpAuthHeaderValueSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+
+const userCredentialFormSchema = z.object({
+  apiKey: GatewayMcpAuthHeaderValueSchema,
+});
+
+type UserCredentialFormValues = z.infer<typeof userCredentialFormSchema>;
 
 export type GatewayMcpUserCredentialSectionProps = {
   headerPreview: string;
@@ -26,53 +36,45 @@ export function GatewayMcpUserCredentialSection({
   onSave,
   onDelete,
 }: GatewayMcpUserCredentialSectionProps) {
-  const [apiKey, setApiKey] = useState("");
   const [isReplacing, setIsReplacing] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const form = useForm<UserCredentialFormValues>({
+    resolver: zodResolver(userCredentialFormSchema),
+    defaultValues: { apiKey: "" },
+    mode: "onSubmit",
+  });
 
+  const watchedApiKey = form.watch("apiKey");
   const showForm = !hasCredential || isReplacing;
   const isBusy = isSaving || isDeleting;
-  const displayError = validationError ?? errorMessage;
 
-  const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setApiKey(event.target.value);
-    if (validationError) setValidationError(null);
-  };
-
-  const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const error = getGatewayMcpAuthHeaderValueError(apiKey);
-    if (error) {
-      setValidationError(error);
-      return;
-    }
+  const handleValidSubmit = async (values: UserCredentialFormValues) => {
     try {
-      await onSave(apiKey.trim());
-      setApiKey("");
+      await onSave(values.apiKey.trim());
+      form.reset({ apiKey: "" });
       setIsReplacing(false);
-      setValidationError(null);
     } catch {
       // Mutation error state is surfaced through `errorMessage`.
     }
   };
 
+  const handleSubmit = form.handleSubmit(handleValidSubmit);
+
   const handleStartReplace = () => {
     setIsReplacing(true);
-    setValidationError(null);
+    form.clearErrors();
   };
 
   const handleCancelReplace = () => {
     setIsReplacing(false);
-    setApiKey("");
-    setValidationError(null);
+    form.reset({ apiKey: "" });
   };
 
   const handleRemove = async () => {
-    setValidationError(null);
+    form.clearErrors();
     try {
       await onDelete();
       setIsReplacing(false);
-      setApiKey("");
+      form.reset({ apiKey: "" });
     } catch {
       // Mutation error state is surfaced through `errorMessage`.
     }
@@ -117,17 +119,34 @@ export function GatewayMcpUserCredentialSection({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="ph-no-capture min-w-0 flex-1">
-              <PasswordInput
-                aria-label="Your API key"
-                autoComplete="new-password"
-                placeholder="Enter your API key"
-                value={apiKey}
-                onChange={handleInputChange}
-                disabled={isBusy}
-                error={Boolean(validationError)}
-              />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+            <div className="min-w-0 flex-1">
+              <FormField control={form.control} name="apiKey" label="">
+                {({
+                  id,
+                  inputDescribedById,
+                  error,
+                  value,
+                  onChange,
+                  onBlur,
+                }) => (
+                  <div className="ph-no-capture">
+                    <PasswordInput
+                      id={id}
+                      aria-label="Your API key"
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(error)}
+                      autoComplete="new-password"
+                      placeholder="Enter your API key"
+                      value={value}
+                      onChange={(event) => onChange(event.target.value)}
+                      onBlur={onBlur}
+                      disabled={isBusy}
+                      error={Boolean(error)}
+                    />
+                  </div>
+                )}
+              </FormField>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <Button
@@ -135,7 +154,7 @@ export function GatewayMcpUserCredentialSection({
                 size="sm"
                 text={hasCredential ? "Update key" : "Save API key"}
                 loading={isSaving}
-                disabled={isDeleting || apiKey.trim().length === 0}
+                disabled={isDeleting || watchedApiKey.trim().length === 0}
               />
               {hasCredential ? (
                 <Button
@@ -155,7 +174,7 @@ export function GatewayMcpUserCredentialSection({
         </form>
       )}
 
-      {displayError ? <Banner variant="error">{displayError}</Banner> : null}
+      {errorMessage ? <Banner variant="error">{errorMessage}</Banner> : null}
     </div>
   );
 }
