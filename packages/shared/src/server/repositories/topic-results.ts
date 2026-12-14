@@ -911,6 +911,30 @@ function inScopedRule(
 }
 
 /**
+ * The current version of the row's facet, looked up in `versionByFacet`.
+ * ClickHouse gets the map as two parallel arrays, facet ids and their
+ * versions: `indexOf` finds the facet's position in the ids, the subscript
+ * reads the version at that position.
+ *
+ *     {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, s.facet_id)]
+ *
+ * A facet missing from the map gets index 0 and so version 0; no row reaches
+ * that, as {@link summaryCountsQuery} keeps only `facet_id IN {facetIds}`.
+ */
+function currentFacetVersion(
+  versionByFacet: Map<string, number>,
+  facetId: Expression<string>,
+): Expression<number> {
+  return arrayElement(
+    typedValue<number[]>([...versionByFacet.values()], "Array(UInt32)"),
+    indexOf(
+      typedValue<string[]>([...versionByFacet.keys()], "Array(String)"),
+      facetId,
+    ),
+  );
+}
+
+/**
  * Distinct traces per facet of `versionByFacet` and summary state; `usable`
  * counts complete summaries of the facet's version there. With `scope`, one
  * row per facet and rule:
@@ -929,7 +953,6 @@ function summaryCountsQuery(args: {
 }) {
   const { window, versionByFacet, scope } = args;
   const facetIds = [...versionByFacet.keys()];
-  const versions = [...versionByFacet.values()];
   const state = (
     eb: ExpressionBuilder<{ s: TopicFacetSummariesRow }, "s">,
     value: TopicSummaryState,
@@ -959,13 +982,7 @@ function summaryCountsQuery(args: {
           eb(
             "s.facet_version",
             "=",
-            arrayElement(
-              typedValue<number[]>(versions, "Array(UInt32)"),
-              indexOf(
-                typedValue<string[]>(facetIds, "Array(String)"),
-                eb.ref("s.facet_id"),
-              ),
-            ),
+            currentFacetVersion(versionByFacet, eb.ref("s.facet_id")),
           ),
         ]),
       ).as("usable"),
