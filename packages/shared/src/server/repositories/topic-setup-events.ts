@@ -42,7 +42,7 @@ const topicSetupTracesSql = (
   SELECT trace_id, max(event_ts) AS last_ts
   FROM events_core
   WHERE project_id = {projectId: String}
-    AND start_time >= {now: DateTime64(3, 'UTC')} - INTERVAL ${days} DAY
+    AND start_time >= {now: DateTime64(3)} - INTERVAL ${days} DAY
     AND trace_id != ''
     AND is_deleted = 0
     AND NOT startsWith(environment, {internalEnvironmentPrefix: String})
@@ -50,7 +50,7 @@ const topicSetupTracesSql = (
     ${matching ? `AND trace_id IN (${matching.query})` : ""}
     ${summarized ? `AND trace_id NOT IN (${summarizedTraceIdsSql(days)})` : ""}
   GROUP BY trace_id
-  HAVING last_ts < {now: DateTime64(3, 'UTC')} - toIntervalMillisecond({idleMs: UInt32})`;
+  HAVING last_ts < {now: DateTime64(3)} - toIntervalMillisecond({idleMs: UInt32})`;
 
 const topicSetupParams = (projectId: string, idleMs: number, now: Date) => ({
   projectId,
