@@ -26,6 +26,8 @@ export type FormFieldProps<
     },
   ) => ReactElement;
   description?: ComponentProps<typeof FormFieldLayout>["description"];
+  /** Help text between the label and the control. */
+  sublabel?: string;
   /** Controlled fields read errors from React Hook Form. */
   error?: never;
   label: string;
@@ -46,6 +48,8 @@ type StandaloneFormFieldProps = {
     inputDescribedById: string | undefined;
   }) => ReactElement;
   description?: ComponentProps<typeof FormFieldLayout>["description"];
+  /** Help text between the label and the control. */
+  sublabel?: string;
   label: string;
   registerLabelTooltip?: ComponentProps<
     typeof FormFieldLayout
@@ -72,11 +76,23 @@ export function FormField<
   const controlId = `${id}-control`;
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
-  const { label, registerLabelTooltip, required } = props;
+  const { label, registerLabelTooltip, required, sublabel } = props;
   const description =
     props.description !== undefined && props.description.length > 0
       ? props.description
       : undefined;
+  const sublabelId = sublabel ? `${controlId}-label-sublabel` : undefined;
+
+  const describedBy = (errorMessage: string | undefined) => {
+    const value = [
+      errorMessage ? errorId : undefined,
+      sublabelId,
+      description ? descriptionId : undefined,
+    ]
+      .filter((item) => item !== undefined)
+      .join(" ");
+    return value || undefined;
+  };
 
   if (props.control) {
     const { control, name, children } = props;
@@ -86,12 +102,6 @@ export function FormField<
         name={name}
         render={({ field, fieldState }) => {
           const errorMessage = fieldState.error?.message;
-          const inputDescribedById = [
-            errorMessage ? errorId : undefined,
-            description ? descriptionId : undefined,
-          ]
-            .filter((value) => value !== undefined)
-            .join(" ");
           return (
             <FormFieldLayout
               variant="field"
@@ -99,6 +109,7 @@ export function FormField<
               controlId={controlId}
               description={description}
               descriptionId={descriptionId}
+              sublabel={sublabel}
               errorMessage={errorMessage}
               errorId={errorId}
               registerLabelTooltip={registerLabelTooltip}
@@ -108,7 +119,7 @@ export function FormField<
                 ...field,
                 error: fieldState.error,
                 id: controlId,
-                inputDescribedById: inputDescribedById || undefined,
+                inputDescribedById: describedBy(errorMessage),
               })}
             </FormFieldLayout>
           );
@@ -118,12 +129,6 @@ export function FormField<
   }
 
   const { error } = props;
-  const inputDescribedById = [
-    error ? errorId : undefined,
-    description ? descriptionId : undefined,
-  ]
-    .filter((value) => value !== undefined)
-    .join(" ");
 
   return (
     <FormFieldLayout
@@ -132,6 +137,7 @@ export function FormField<
       controlId={controlId}
       description={description}
       descriptionId={descriptionId}
+      sublabel={sublabel}
       errorMessage={error}
       errorId={errorId}
       announceError
@@ -140,7 +146,7 @@ export function FormField<
     >
       {props.children({
         id: controlId,
-        inputDescribedById: inputDescribedById || undefined,
+        inputDescribedById: describedBy(error),
       })}
     </FormFieldLayout>
   );
