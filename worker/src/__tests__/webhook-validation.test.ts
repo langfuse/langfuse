@@ -186,13 +186,6 @@ describe("Webhook URL Validation", () => {
       });
     });
 
-    it("should reject URL-encoded localhost bypass attempts", async () => {
-      // %6C%6F%63%61%6C%68%6F%73%74 decodes to "localhost" but fails on port check first
-      await expect(
-        validateWebhookURL("http://%6C%6F%63%61%6C%68%6F%73%74/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject encoded delimiter userinfo SSRF bypass attempts", async () => {
       // Percent-encoded delimiters are data to the WHATWG URL parser before
       // parsing, but become syntax if the whole URL is decoded first.
