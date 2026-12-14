@@ -551,7 +551,7 @@ test("createGitHubApi strips Authorization header when following cross-origin lo
     token: "secret-token",
     fetchImpl: async (url, init) => {
       requests.push({ url, headers: init?.headers });
-      if (String(url).includes("api.github.com")) {
+      if (new URL(url).hostname === "api.github.com") {
         return {
           status: 302,
           ok: false,
