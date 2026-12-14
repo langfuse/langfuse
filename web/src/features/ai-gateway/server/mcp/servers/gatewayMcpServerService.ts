@@ -225,6 +225,21 @@ export class GatewayMcpServerService {
       authHeaderValue: params.authHeaderValue,
     });
 
+    if (
+      authConfig.authType === "API_KEY_SHARED" &&
+      authConfig.authHeaderName &&
+      params.authHeaderValue !== undefined
+    ) {
+      await this.credentialService.verifyHeader({
+        url: normalizedUrl,
+        header: this.credentialService.buildHeader({
+          headerName: authConfig.authHeaderName,
+          headerPrefix: authConfig.authHeaderPrefix,
+          secretValue: params.authHeaderValue,
+        }),
+      });
+    }
+
     const existingCount = await this.repo.countByOrganization(
       params.organizationId,
     );
@@ -311,6 +326,32 @@ export class GatewayMcpServerService {
       authHeaderValue: params.authHeaderValue,
       isUrlOriginChanged,
     });
+
+    const targetUrl = normalizedUrl ?? existing.url;
+    if (
+      authConfig.authType === "API_KEY_SHARED" &&
+      authConfig.authHeaderName &&
+      (authConfig.authChanged || targetUrl !== existing.url)
+    ) {
+      const headerToVerify =
+        params.authHeaderValue !== undefined
+          ? this.credentialService.buildHeader({
+              headerName: authConfig.authHeaderName,
+              headerPrefix: authConfig.authHeaderPrefix,
+              secretValue: params.authHeaderValue,
+            })
+          : this.credentialService.decryptHeader({
+              encryptedCredential: existing.encryptedCredential,
+              headerName: authConfig.authHeaderName,
+              headerPrefix: authConfig.authHeaderPrefix,
+            });
+      if (headerToVerify) {
+        await this.credentialService.verifyHeader({
+          url: targetUrl,
+          header: headerToVerify,
+        });
+      }
+    }
 
     let updated: GatewayMcpServerRecord;
     try {

@@ -1,9 +1,14 @@
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
-import { logger } from "@langfuse/shared/src/server";
+import {
+  createSecureLlmFetch,
+  LLMValidationError,
+  logger,
+} from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderValueSchema,
@@ -15,6 +20,7 @@ import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
+const VERIFY_TIMEOUT_MS = 10_000;
 
 export type DecryptedMcpAuthHeader = {
   name: string;
@@ -30,6 +36,82 @@ export class GatewayMcpCredentialService {
 
   encryptCredential(secretValue: string): string {
     return encrypt(parseSecretValue(secretValue));
+  }
+
+  buildHeader(params: {
+    headerName: string;
+    headerPrefix: string | null;
+    secretValue: string;
+  }): DecryptedMcpAuthHeader {
+    const validSecret = parseSecretValue(params.secretValue);
+    const trimmedPrefix = params.headerPrefix?.trim() ?? "";
+    return {
+      name: params.headerName,
+      value: trimmedPrefix ? `${trimmedPrefix} ${validSecret}` : validSecret,
+    };
+  }
+
+  async verifyHeader(params: {
+    url: string;
+    header: DecryptedMcpAuthHeader;
+  }): Promise<void> {
+    const fetchFn = createSecureLlmFetch({
+      logContext: "GatewayMcpCredentialService",
+      additionalSensitiveHeaders: [params.header.name],
+    });
+
+    let response: Response;
+    try {
+      response = await fetchFn(params.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
+          "mcp-method": "tools/list",
+          [params.header.name]: params.header.value,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/list",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion":
+                GATEWAY_MCP_PROTOCOL_VERSION,
+              "io.modelcontextprotocol/clientInfo": {
+                name: "langfuse-ai-gateway",
+                version: "1.0.0",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (error instanceof LLMValidationError) {
+        throw new InvalidRequestError(
+          "Configured MCP server URL is blocked or unreachable.",
+        );
+      }
+      throw new InvalidRequestError(
+        "Could not reach the upstream MCP server to verify this API key. Try again.",
+      );
+    }
+
+    await response.body?.cancel().catch(() => {});
+
+    if (response.status === 401 || response.status === 403) {
+      throw new InvalidRequestError(
+        `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
+      );
+    }
+    if (!response.ok) {
+      throw new InvalidRequestError(
+        `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Check the server URL and key, then try again.`,
+      );
+    }
   }
 
   decryptHeader(params: {
@@ -76,6 +158,14 @@ export class GatewayMcpCredentialService {
     }
 
     const validSecret = parseSecretValue(params.apiKey);
+    await this.verifyHeader({
+      url: server.url,
+      header: this.buildHeader({
+        headerName: server.authHeaderName,
+        headerPrefix: server.authHeaderPrefix,
+        secretValue: validSecret,
+      }),
+    });
     const encryptedCredential = encrypt(validSecret);
     const displaySecretKey =
       validSecret.length < MIN_KEY_LENGTH_FOR_SUFFIX

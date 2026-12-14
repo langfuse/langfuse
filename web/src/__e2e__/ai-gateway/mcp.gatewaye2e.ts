@@ -567,14 +567,31 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(memberPrompts).toContain(memberPromptName);
           expect(memberPrompts).not.toContain(adminPromptName);
 
-          // 4. Invalid/revoked upstream credential hits real /api/public/mcp 401 (with Basic WWW-Authenticate);
-          //    gateway strips upstream challenge and returns HTTP 401 with Bearer challenge + setupUrl.
-          await memberCaller.aiGateway.mcp.setUserCredential({
-            orgId: ORGANIZATION_ID,
-            id: userServer.id,
-            apiKey: Buffer.from("pk-lf-invalid:sk-lf-invalid").toString(
-              "base64",
-            ),
+          // 4. Saving an invalid credential is rejected immediately against real /api/public/mcp.
+          await expect(
+            memberCaller.aiGateway.mcp.setUserCredential({
+              orgId: ORGANIZATION_ID,
+              id: userServer.id,
+              apiKey: Buffer.from("pk-lf-invalid:sk-lf-invalid").toString(
+                "base64",
+              ),
+            }),
+          ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+
+          await expect(
+            suite.admin.caller.aiGateway.mcp.update({
+              orgId: ORGANIZATION_ID,
+              id: sharedServer.id,
+              authHeaderValue: "sk-lf-invalid-shared-e2e-key",
+            }),
+          ).rejects.toThrow(/rejected this API key \(HTTP 401\)/i);
+
+          // 5. Revoking a previously valid upstream credential triggers real /api/public/mcp 401
+          //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 401
+          //    with Bearer challenge + setupUrl.
+          await projectKeyCaller.projectApiKeys.delete({
+            projectId: projectB.id,
+            id: projectBKey.id,
           });
           const rejectedRes = await postMcp(
             userServerName,
@@ -603,11 +620,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             rejectedBody.error?.setupUrl ?? "",
           );
 
-          // 5. Invalid shared key (HTTP 401 from /api/public/mcp) returns HTTP 401 pointing admins to Settings tab.
-          await suite.admin.caller.aiGateway.mcp.update({
-            orgId: ORGANIZATION_ID,
-            id: sharedServer.id,
-            authHeaderValue: "sk-lf-invalid-shared-e2e-key",
+          // 6. Revoking the shared key's upstream project API key returns HTTP 401 pointing admins to Settings tab.
+          await projectKeyCaller.projectApiKeys.delete({
+            projectId: projectA.id,
+            id: projectAKey.id,
           });
           const rejectedSharedRes = await postMcp(
             sharedServerName,
