@@ -96,12 +96,21 @@ function SidebarUserMenuSubContent({
   );
 }
 
+const sidebarUserMenuLabelStyles = {
+  default: "px-2 py-1.5 text-sm font-bold",
+  userHeader: "ph-no-capture p-0 text-sm font-normal",
+  icon: "flex items-center px-2 py-1.5 text-sm font-normal",
+};
+
 function SidebarUserMenuLabel({
-  className,
+  variant,
   children,
-}: ComponentProps<typeof RadixMenuLabel>) {
+}: {
+  variant: keyof typeof sidebarUserMenuLabelStyles;
+  children: ComponentProps<typeof RadixMenuLabel>["children"];
+}) {
   return (
-    <RadixMenuLabel className={cn("px-2 py-1.5 text-sm font-bold", className)}>
+    <RadixMenuLabel className={sidebarUserMenuLabelStyles[variant]}>
       {children}
     </RadixMenuLabel>
   );
@@ -237,7 +246,7 @@ function VersionSubmenu({
       <SidebarUserMenuSubContent sideOffset={submenuSideOffset}>
         {update ? (
           <>
-            <SidebarUserMenuLabel>
+            <SidebarUserMenuLabel variant="default">
               New {update.updateType} version: {update.latestRelease}
             </SidebarUserMenuLabel>
             <SidebarUserMenuSeparator />
@@ -245,7 +254,7 @@ function VersionSubmenu({
         ) : null}
         {!update && state.deployment === "self-hosted" ? (
           <>
-            <SidebarUserMenuLabel>
+            <SidebarUserMenuLabel variant="default">
               This is the latest release
             </SidebarUserMenuLabel>
             <SidebarUserMenuSeparator />
@@ -253,7 +262,7 @@ function VersionSubmenu({
         ) : null}
         {selfHostedPlanLabel && (
           <>
-            <SidebarUserMenuLabel className="flex items-center font-normal">
+            <SidebarUserMenuLabel variant="icon">
               <BadgeCheck size="base" __rawClassName="mr-2" />
               {selfHostedPlanLabel.long}
             </SidebarUserMenuLabel>
@@ -362,7 +371,7 @@ export function SidebarUserMenu({
     <SidebarUserMenuRoot open={open} onOpenChange={onOpenChange}>
       {children({ Trigger: SidebarUserMenuTrigger })}
       <SidebarUserMenuContent onCloseAutoFocus={onCloseAutoFocus} side={side}>
-        <SidebarUserMenuLabel className="ph-no-capture p-0 font-normal">
+        <SidebarUserMenuLabel variant="userHeader">
           <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
             <Avatar
               size="md"
