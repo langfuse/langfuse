@@ -307,11 +307,20 @@ jobs:
             echo "::error::the deploy step did not output the registered task definition ARN"
             exit 1
           fi
-          result="$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition,rolloutState]" \
-            --output text)"
-          read -r actual rollout_state <<<"$result"
-          if [[ "$actual" == "$EXPECTED_TASK_DEFINITION" && "$rollout_state" == "COMPLETED" ]]; then
+          # The stability waiter does not look at rolloutState, so it can still
+          # read IN_PROGRESS for a moment; poll for up to 5 minutes.
+          for attempt in $(seq 1 30); do
+            result="$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+              --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition,rolloutState]" \
+              --output text)"
+            read -r actual rollout_state <<<"$result"
+            [[ "$rollout_state" != "IN_PROGRESS" ]] && break
+            echo "rollout of $actual still IN_PROGRESS (attempt $attempt/30)"
+            sleep 10
+          done
+          # ECS omits rolloutState (text output "None") for services where it
+          # does not track rollouts; the revision check alone decides there.
+          if [[ "$actual" == "$EXPECTED_TASK_DEFINITION" && ( "$rollout_state" == "COMPLETED" || "$rollout_state" == "None" ) ]]; then
             echo "$SERVICE is running $actual (rollout $rollout_state)"
             exit 0
           fi
