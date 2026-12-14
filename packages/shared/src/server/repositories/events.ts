@@ -4088,9 +4088,7 @@ export const getEventsForAnalyticsIntegrations = async function* (
 ) {
   const builder = getClickhouseKysely()
     .selectFrom("events_truncated as e")
-    // Use export field set for most fields (id, traceId, name, type, level, version,
-    // environment, userId, sessionId, tags, release, traceName, totalCost, latency, etc.)
-    .select(eventsRowFieldSelects(eventsFieldSetKeys("export")))
+    .select(eventsRowFieldSelects(eventsFieldSetKeys("analyticsIntegration")))
     // Add analytics-specific computed fields
     .select((eb) => [
       // Token counts from usage/cost details
