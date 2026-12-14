@@ -9,10 +9,8 @@ import {
   rangeFromString,
   TABLE_AGGREGATION_OPTIONS,
 } from "@/src/utils/date-range-utils";
-import {
-  evaluatorExecutionsUrl,
-  evaluatorScoresUrl,
-} from "./evaluatorScoresUrl";
+import { evaluatorExecutionsUrl } from "./evaluatorExecutionsUrl";
+import { evaluatorScoresUrl } from "./evaluatorScoresUrl";
 
 describe("evaluatorScoresUrl", () => {
   it.each([EvalTemplateTypeEnum.CODE, EvalTemplateTypeEnum.DECISION_MODEL])(

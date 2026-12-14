@@ -9,6 +9,7 @@ import {
   count,
   groupArray,
   limitBy,
+  literal,
   mapKeys,
   mapValues,
   uniq,
@@ -271,4 +272,39 @@ export async function queryClickhouseAstTypeAssertions(): Promise<void> {
     .select(["e.span_id as id", "e.start_time"]);
   const rows = await queryClickhouseAst(builder, { projectId: "p" });
   const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
+}
+
+/**
+ * `literal` inlines its value into the SQL text, so it takes only literal
+ * types; a value typed `string`, `number` or `boolean` could be request data.
+ */
+export function literalTypeAssertions(
+  input: string,
+  amount: number,
+  flag: boolean,
+): void {
+  const LEVELS = ["ERROR", "WARNING"] as const;
+  const unit = "day" as "day" | "hour";
+  literal("ERROR");
+  literal(25);
+  literal(true);
+  literal(null);
+  literal(unit);
+  LEVELS.map((level) => literal(level));
+  // @ts-expect-error a `string` could be request data
+  literal(input);
+  // @ts-expect-error a `number` could be request data
+  literal(amount);
+  // @ts-expect-error a `boolean` is no literal type
+  literal(flag);
+  // @ts-expect-error a template string widens to `string`
+  literal(`${input}`);
+  // @ts-expect-error a template literal type holds many values
+  literal(`x${input}` as const);
+  // @ts-expect-error a branded string holds many values
+  literal(input as string & { __brand: "Id" });
+  // @ts-expect-error an intrinsic string type holds many values
+  literal(input.toUpperCase() as Uppercase<string>);
+  // @ts-expect-error one open member makes the whole union open
+  literal(input as "a" | `x${string}`);
 }
