@@ -89,6 +89,7 @@ export type GatewayMcpServerRow = {
   authHeaderPrefix: string | null;
   hasSharedCredential: boolean;
   hasUserCredential: boolean;
+  userCredentialDisplayKey: string | null;
   disabledCapabilities: GatewayMcpCapability[];
   createdBy: string | null;
   createdAt: Date;

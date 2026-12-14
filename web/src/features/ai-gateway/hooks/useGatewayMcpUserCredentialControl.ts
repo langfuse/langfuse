@@ -1,4 +1,3 @@
-import { formatGatewayMcpAuthHeaderPreview } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/formatGatewayMcpAuthHeaderPreview";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -64,11 +63,8 @@ export function useGatewayMcpUserCredentialControl({
   }
 
   return {
-    headerPreview: formatGatewayMcpAuthHeaderPreview({
-      headerName: server.authHeaderName,
-      headerPrefix: server.authHeaderPrefix,
-    }),
     hasCredential: server.hasUserCredential,
+    displaySecretKey: server.userCredentialDisplayKey,
     isSaving: setMutation.isPending,
     isDeleting: deleteMutation.isPending,
     errorMessage,

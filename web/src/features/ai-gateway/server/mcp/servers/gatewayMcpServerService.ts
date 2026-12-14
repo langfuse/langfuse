@@ -95,17 +95,21 @@ export class GatewayMcpServerService {
     const userAuthServerIds = servers
       .filter((server) => server.authType === "API_KEY_USER")
       .map((server) => server.id);
-    const configuredServerIds = params.userId
-      ? await this.repo.listUserCredentialServerIds({
+    const userCredentialHints = params.userId
+      ? await this.repo.listUserCredentialHints({
           organizationId: params.organizationId,
           userId: params.userId,
           serverIds: userAuthServerIds,
         })
-      : new Set<string>();
+      : new Map<string, string | null>();
 
     return {
       servers: servers.map((server) =>
-        toRow(server, configuredServerIds.has(server.id)),
+        toRow(
+          server,
+          userCredentialHints.has(server.id),
+          userCredentialHints.get(server.id) ?? null,
+        ),
       ),
       totalCount,
       organizationCount: organizationCount ?? totalCount,
@@ -128,16 +132,20 @@ export class GatewayMcpServerService {
     if (!existing) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
-    const configuredServerIds =
+    const userCredentialHints =
       existing.authType === "API_KEY_USER" && params.userId
-        ? await this.repo.listUserCredentialServerIds({
+        ? await this.repo.listUserCredentialHints({
             organizationId: params.organizationId,
             userId: params.userId,
             serverIds: [existing.id],
           })
-        : new Set<string>();
+        : new Map<string, string | null>();
     return {
-      server: toRow(existing, configuredServerIds.has(existing.id)),
+      server: toRow(
+        existing,
+        userCredentialHints.has(existing.id),
+        userCredentialHints.get(existing.id) ?? null,
+      ),
       gatewayBaseUrl: this.getGatewayBaseUrl(),
     };
   }
@@ -261,7 +269,7 @@ export class GatewayMcpServerService {
       after: toAuditPayload(created),
     });
 
-    return toRow(created, false);
+    return toRow(created, false, null);
   }
 
   async update(params: {
@@ -365,18 +373,20 @@ export class GatewayMcpServerService {
       after: toAuditPayload(updated),
     });
 
-    const hasUserCredential =
+    const userCredentialHints =
       updated.authType === "API_KEY_USER" && !authConfig.clearUserCredentials
-        ? (
-            await this.repo.listUserCredentialServerIds({
-              organizationId: params.organizationId,
-              userId: params.session.user.id,
-              serverIds: [updated.id],
-            })
-          ).has(updated.id)
-        : false;
+        ? await this.repo.listUserCredentialHints({
+            organizationId: params.organizationId,
+            userId: params.session.user.id,
+            serverIds: [updated.id],
+          })
+        : new Map<string, string | null>();
 
-    return toRow(updated, hasUserCredential);
+    return toRow(
+      updated,
+      userCredentialHints.has(updated.id),
+      userCredentialHints.get(updated.id) ?? null,
+    );
   }
 
   async delete(params: {
@@ -685,6 +695,7 @@ function isUniqueConstraintError(error: unknown): boolean {
 function toRow(
   record: GatewayMcpServerRecord,
   hasUserCredential: boolean,
+  userCredentialDisplayKey: string | null,
 ): GatewayMcpServerRow {
   return {
     id: record.id,
@@ -695,6 +706,7 @@ function toRow(
     authHeaderPrefix: record.authHeaderPrefix,
     hasSharedCredential: record.hasSharedCredential,
     hasUserCredential,
+    userCredentialDisplayKey,
     disabledCapabilities: record.disabledCapabilities,
     createdBy: record.createdBy,
     createdAt: record.createdAt,

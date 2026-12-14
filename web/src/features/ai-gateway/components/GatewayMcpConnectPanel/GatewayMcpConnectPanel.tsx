@@ -49,17 +49,15 @@ export function GatewayMcpConnectPanel({
 
   const gatewayKeyDescription: RichDescription = manageApiKeysHref
     ? [
-        { type: "text", text: "Use an existing personal key as " },
-        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
-        { type: "text", text: ", or " },
-        { type: "link", text: "create a new key", href: manageApiKeysHref },
-        { type: "text", text: "." },
+        { type: "link", text: "Create a new key", href: manageApiKeysHref },
+        { type: "text", text: " or " },
+        {
+          type: "link",
+          text: "use an existing one",
+          href: manageApiKeysHref,
+        },
       ]
-    : [
-        { type: "text", text: "Use a personal gateway key as " },
-        { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
-        { type: "text", text: "." },
-      ];
+    : [{ type: "text", text: "Create a new key or use an existing one." }];
 
   const handleClientChange = (value: string) => {
     const matched = GATEWAY_MCP_CONNECT_CLIENTS.find(
@@ -75,8 +73,7 @@ export function GatewayMcpConnectPanel({
       {userCredential ? (
         <Stepper
           number={1}
-          title="Your API key"
-          description="Required by this MCP server before making requests."
+          title="Add your credentials"
           isCollapsible={false}
           variant="outline"
           size="sm"
@@ -87,7 +84,7 @@ export function GatewayMcpConnectPanel({
 
       <Stepper
         number={1 + stepOffset}
-        title="Gateway key"
+        title="Get a gateway key"
         description={gatewayKeyDescription}
         isCollapsible={false}
         variant="outline"
@@ -127,6 +124,10 @@ export function GatewayMcpConnectPanel({
           ) : null}
         </div>
       </Stepper>
+
+      <p className="text-muted-foreground pt-6 text-xs">
+        Calls are traced in Langfuse and count against your budget.
+      </p>
     </div>
   );
 }

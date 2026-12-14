@@ -280,21 +280,26 @@ export class GatewayMcpServerRepository {
     return row?.encryptedCredential ?? null;
   }
 
-  async listUserCredentialServerIds(params: {
+  async listUserCredentialHints(params: {
     organizationId: string;
     userId: string;
     serverIds: readonly string[];
-  }): Promise<Set<string>> {
-    if (params.serverIds.length === 0) return new Set();
+  }): Promise<Map<string, string | null>> {
+    if (params.serverIds.length === 0) return new Map();
     const rows = await this.prisma.gatewayMcpUserCredential.findMany({
       where: {
         organizationId: params.organizationId,
         userId: params.userId,
         serverId: { in: [...params.serverIds] },
       },
-      select: { serverId: true },
+      select: { serverId: true, displaySecretKey: true },
     });
-    return new Set(rows.map(({ serverId }) => serverId));
+    return new Map(
+      rows.map(({ serverId, displaySecretKey }) => [
+        serverId,
+        displaySecretKey,
+      ]),
+    );
   }
 
   async upsertUserCredential(params: {

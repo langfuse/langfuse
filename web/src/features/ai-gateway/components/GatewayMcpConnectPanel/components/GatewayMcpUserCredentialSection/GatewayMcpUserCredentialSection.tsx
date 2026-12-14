@@ -1,14 +1,14 @@
-import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { KeyRound, Trash2 } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { GatewayMcpAuthHeaderValueSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+
+const MASKED_CREDENTIAL_BULLETS = "••••••••••••••";
 
 const userCredentialFormSchema = z.object({
   apiKey: GatewayMcpAuthHeaderValueSchema,
@@ -17,8 +17,8 @@ const userCredentialFormSchema = z.object({
 type UserCredentialFormValues = z.infer<typeof userCredentialFormSchema>;
 
 export type GatewayMcpUserCredentialSectionProps = {
-  headerPreview: string;
   hasCredential: boolean;
+  displaySecretKey: string | null;
   isSaving: boolean;
   isDeleting: boolean;
   errorMessage: string | null;
@@ -27,15 +27,14 @@ export type GatewayMcpUserCredentialSectionProps = {
 };
 
 export function GatewayMcpUserCredentialSection({
-  headerPreview,
   hasCredential,
+  displaySecretKey,
   isSaving,
   isDeleting,
   errorMessage,
   onSave,
   onDelete,
 }: GatewayMcpUserCredentialSectionProps) {
-  const [isReplacing, setIsReplacing] = useState(false);
   const form = useForm<UserCredentialFormValues>({
     resolver: zodResolver(userCredentialFormSchema),
     defaultValues: { apiKey: "" },
@@ -44,14 +43,12 @@ export function GatewayMcpUserCredentialSection({
 
   const watchedApiKey = form.watch("apiKey");
   const fieldError = form.formState.errors.apiKey?.message ?? null;
-  const showForm = !hasCredential || isReplacing;
   const isBusy = isSaving || isDeleting;
 
   const handleValidSubmit = async (values: UserCredentialFormValues) => {
     try {
       await onSave(values.apiKey.trim());
       form.reset({ apiKey: "" });
-      setIsReplacing(false);
     } catch {
       // Mutation error state is surfaced through `errorMessage`.
     }
@@ -59,21 +56,10 @@ export function GatewayMcpUserCredentialSection({
 
   const handleSubmit = form.handleSubmit(handleValidSubmit);
 
-  const handleStartReplace = () => {
-    setIsReplacing(true);
-    form.clearErrors();
-  };
-
-  const handleCancelReplace = () => {
-    setIsReplacing(false);
-    form.reset({ apiKey: "" });
-  };
-
-  const handleRemove = async () => {
+  const handleRevoke = async () => {
     form.clearErrors();
     try {
       await onDelete();
-      setIsReplacing(false);
       form.reset({ apiKey: "" });
     } catch {
       // Mutation error state is surfaced through `errorMessage`.
@@ -81,39 +67,27 @@ export function GatewayMcpUserCredentialSection({
   };
 
   return (
-    <div className="flex flex-col gap-3 pt-1">
-      <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-        <span>Sent upstream as:</span>
-        <span className="ph-no-capture inline-flex max-w-full min-w-0">
-          <Badge color="filled" size="sm" text={headerPreview} />
-        </span>
-      </div>
-
-      {!showForm ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge color="success" size="sm" text="Configured" />
-          <span className="text-muted-foreground text-xs">
-            Stored encrypted for your user account.
-          </span>
-          <div className="ml-auto flex items-center gap-2">
+    <div className="flex max-w-lg flex-col gap-2 pt-1">
+      {hasCredential ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <Input
+              aria-label="Your API key"
+              value={formatMaskedCredentialInput(displaySecretKey)}
+              readOnly
+              disabled
+              noCapture
+            />
+          </div>
+          <div className="flex shrink-0 items-center">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              icon={KeyRound}
-              text="Replace key"
-              disabled={isBusy}
-              onClick={handleStartReplace}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              icon={Trash2}
-              text="Remove"
+              text="Revoke"
               loading={isDeleting}
-              disabled={isSaving}
-              onClick={handleRemove}
+              disabled={isBusy}
+              onClick={handleRevoke}
             />
           </div>
         </div>
@@ -139,36 +113,30 @@ export function GatewayMcpUserCredentialSection({
                 </div>
               )}
             />
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center">
               <Button
                 type="submit"
                 size="sm"
-                text={hasCredential ? "Update key" : "Save API key"}
+                text="Save"
                 loading={isSaving}
                 disabled={isDeleting || watchedApiKey.trim().length === 0}
               />
-              {hasCredential ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  text="Cancel"
-                  disabled={isBusy}
-                  onClick={handleCancelReplace}
-                />
-              ) : null}
             </div>
           </div>
           {fieldError ? (
             <p className="text-destructive text-xs">{fieldError}</p>
           ) : null}
-          <p className="text-muted-foreground text-xs">
-            Stored encrypted for your user account and never shown again.
-          </p>
         </form>
       )}
 
       {errorMessage ? <Banner variant="error">{errorMessage}</Banner> : null}
     </div>
   );
+}
+
+function formatMaskedCredentialInput(displaySecretKey: string | null): string {
+  const suffix = displaySecretKey?.replace(/^·+/, "") ?? "";
+  return suffix
+    ? `${MASKED_CREDENTIAL_BULLETS}${suffix}`
+    : MASKED_CREDENTIAL_BULLETS;
 }
