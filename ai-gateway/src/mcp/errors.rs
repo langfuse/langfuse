@@ -13,7 +13,9 @@ use crate::{
     http::InferenceHttpError,
     inference::MemoryReservation,
     observability::ErrorOrigin,
-    resolution::{McpAuthType, McpCredentialStatus, McpServerTarget, ResolutionError},
+    resolution::{
+        McpAuthType, McpCapability, McpCredentialStatus, McpServerTarget, ResolutionError,
+    },
     transport,
 };
 
@@ -261,8 +263,82 @@ pub(super) fn upstream_credential_error_response(
         "authScope": auth_scope,
         "setupUrl": setup_url,
     });
-    let body = if method == "tools/call" {
-        jsonrpc_result(
+    let body = build_credential_hint_body(server, request_id, method, &message, data);
+    json_mcp_response(StatusCode::OK, body)
+}
+
+fn build_credential_hint_body(
+    server: &McpServerTarget,
+    request_id: &Value,
+    method: &str,
+    message: &str,
+    data: Value,
+) -> Value {
+    let tools_enabled = !server.is_disabled(McpCapability::Tools);
+    match method {
+        // Returning an error to `server/discover` makes dual-era clients like Claude Code
+        // assume the server is legacy and fall back to `initialize` (which fails with 400).
+        // Answer discovery cleanly with `ttlMs: 0`, `instructions`, and a synthetic
+        // `authenticate` tool on `tools/list` so clients connect and surface the setup URL.
+        "server/discover" => {
+            let capabilities = if tools_enabled {
+                json!({ "tools": {} })
+            } else {
+                json!({})
+            };
+            jsonrpc_result(
+                request_id,
+                &json!({
+                    "resultType": "complete",
+                    "supportedVersions": [MCP_PROTOCOL_VERSION],
+                    "capabilities": capabilities,
+                    "instructions": message,
+                    "_meta": {
+                        "io.modelcontextprotocol/serverInfo": {
+                            "name": server.name(),
+                            "version": "1.0.0",
+                        },
+                        "langfuse.gateway.auth": data,
+                    },
+                    "ttlMs": 0,
+                    "cacheScope": "private",
+                }),
+            )
+        }
+        "tools/list" => {
+            let tools = if tools_enabled {
+                json!([{
+                    "name": "authenticate",
+                    "title": format!("Authenticate with {}", server.name()),
+                    "description": message,
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": false,
+                    },
+                    "annotations": {
+                        "readOnlyHint": true,
+                        "idempotentHint": true,
+                        "openWorldHint": false,
+                    },
+                }])
+            } else {
+                json!([])
+            };
+            jsonrpc_result(
+                request_id,
+                &json!({
+                    "resultType": "complete",
+                    "tools": tools,
+                    "_meta": {
+                        "langfuse.gateway.auth": data,
+                    },
+                    "ttlMs": 0,
+                    "cacheScope": "private",
+                }),
+            )
+        }
+        "tools/call" => jsonrpc_result(
             request_id,
             &json!({
                 "resultType": "complete",
@@ -272,11 +348,9 @@ pub(super) fn upstream_credential_error_response(
                     "langfuse.gateway.auth": data,
                 },
             }),
-        )
-    } else {
-        jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, &message, Some(data))
-    };
-    json_mcp_response(StatusCode::OK, body)
+        ),
+        _ => jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, message, Some(data)),
+    }
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

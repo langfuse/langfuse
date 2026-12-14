@@ -399,8 +399,53 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             `Bearer ${sharedSecret}`,
           );
 
-          // 2. Per-user mode without a saved credential returns a clear JSON-RPC -32603 hint on tools/list and CallToolResult(isError) on tools/call without calling upstream.
+          // 2. Per-user mode without a saved credential answers server/discover & tools/list cleanly (so dual-era clients do not fall back to legacy initialize) and surfaces the setup URL without calling upstream.
           const callsBeforeMissing = receivedAuthHeaders.length;
+          const missingDiscoverRes = await postMcp(
+            userServerName,
+            memberGatewayKey.secretKey,
+            1015,
+            "server/discover",
+          );
+          expect(missingDiscoverRes.status).toBe(200);
+          expect(missingDiscoverRes.headers.get("www-authenticate")).toBeNull();
+          const missingDiscoverBody = (await missingDiscoverRes.json()) as {
+            id?: number;
+            result?: {
+              resultType?: string;
+              supportedVersions?: string[];
+              instructions?: string;
+              ttlMs?: number;
+              cacheScope?: string;
+              _meta?: {
+                "langfuse.gateway.auth"?: {
+                  code?: string;
+                  authScope?: string;
+                  setupUrl?: string;
+                };
+              };
+            };
+          };
+          expect(missingDiscoverBody.id).toBe(1015);
+          expect(missingDiscoverBody.result?.resultType).toBe("complete");
+          expect(missingDiscoverBody.result?.supportedVersions).toEqual([
+            "2026-07-28",
+          ]);
+          expect(missingDiscoverBody.result?.ttlMs).toBe(0);
+          expect(missingDiscoverBody.result?.cacheScope).toBe("private");
+          const discoverAuthMeta =
+            missingDiscoverBody.result?._meta?.["langfuse.gateway.auth"];
+          expect(discoverAuthMeta?.code).toBe(
+            "mcp_upstream_credential_required",
+          );
+          expect(discoverAuthMeta?.authScope).toBe("user");
+          expect(discoverAuthMeta?.setupUrl).toContain(
+            `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
+          );
+          expect(missingDiscoverBody.result?.instructions).toContain(
+            discoverAuthMeta?.setupUrl ?? "",
+          );
+
           const missingRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
@@ -411,27 +456,31 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           expect(missingRes.headers.get("www-authenticate")).toBeNull();
           const missingBody = (await missingRes.json()) as {
             id?: number;
-            error?: {
-              code?: number;
-              message?: string;
-              data?: {
-                code?: string;
-                authScope?: string;
-                setupUrl?: string;
+            result?: {
+              resultType?: string;
+              ttlMs?: number;
+              cacheScope?: string;
+              tools?: Array<{ name?: string; description?: string }>;
+              _meta?: {
+                "langfuse.gateway.auth"?: {
+                  code?: string;
+                  authScope?: string;
+                  setupUrl?: string;
+                };
               };
             };
           };
           expect(missingBody.id).toBe(102);
-          expect(missingBody.error?.code).toBe(-32603);
-          expect(missingBody.error?.data?.code).toBe(
+          expect(missingBody.result?.resultType).toBe("complete");
+          expect(missingBody.result?.ttlMs).toBe(0);
+          expect(missingBody.result?.tools?.[0]?.name).toBe("authenticate");
+          const missingToolsMeta =
+            missingBody.result?._meta?.["langfuse.gateway.auth"];
+          expect(missingToolsMeta?.code).toBe(
             "mcp_upstream_credential_required",
           );
-          expect(missingBody.error?.data?.authScope).toBe("user");
-          expect(missingBody.error?.data?.setupUrl).toContain(
-            `/organization/${ORGANIZATION_ID}/ai-gateway/mcp/${userServer.id}?tab=connect`,
-          );
-          expect(missingBody.error?.message).toContain(
-            missingBody.error?.data?.setupUrl ?? "",
+          expect(missingBody.result?.tools?.[0]?.description).toContain(
+            missingToolsMeta?.setupUrl ?? "",
           );
           expect(receivedAuthHeaders.length).toBe(callsBeforeMissing);
 
@@ -460,16 +509,20 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             userServerName,
             memberGatewayKey.secretKey,
             104,
-            "tools/list",
+            "tools/call",
           );
           const memberStillMissingBody =
             (await memberStillMissingRes.json()) as {
-              error?: { code?: number; data?: { code?: string } };
+              result?: {
+                isError?: boolean;
+                _meta?: { "langfuse.gateway.auth"?: { code?: string } };
+              };
             };
-          expect(memberStillMissingBody.error?.code).toBe(-32603);
-          expect(memberStillMissingBody.error?.data?.code).toBe(
-            "mcp_upstream_credential_required",
-          );
+          expect(memberStillMissingBody.result?.isError).toBe(true);
+          expect(
+            memberStillMissingBody.result?._meta?.["langfuse.gateway.auth"]
+              ?.code,
+          ).toBe("mcp_upstream_credential_required");
 
           // Member saves their own key and succeeds.
           await memberCaller.aiGateway.mcp.setUserCredential({

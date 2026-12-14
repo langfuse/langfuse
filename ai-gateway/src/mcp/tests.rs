@@ -1094,35 +1094,19 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     assert_eq!(seen[1], (None, Some("expired-user-secret".to_owned())));
 }
 
-#[tokio::test]
-async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
-    let upstream_calls = Arc::new(Mutex::new(0usize));
-    let upstream_calls_clone = Arc::clone(&upstream_calls);
-    let upstream = FakeServer::start(move |_req| {
-        let calls = Arc::clone(&upstream_calls_clone);
-        async move {
-            *calls.lock().unwrap() += 1;
-            Response::builder()
-                .status(StatusCode::OK)
-                .body(Body::empty())
-                .unwrap()
-        }
-    })
-    .await;
-
-    let setup_url =
-        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
-    let upstream_url = upstream.url.clone();
-    let web = FakeServer::start(move |req| {
+async fn start_missing_cred_web_server(
+    upstream_url: String,
+    setup_url: &'static str,
+) -> FakeServer {
+    FakeServer::start(move |req| {
         let upstream_url = upstream_url.clone();
         async move {
-            let auth = req
+            let is_org_key = req
                 .headers()
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            let status = if auth == "Bearer lg_org_key" {
+                == Some("Bearer lg_org_key");
+            let status = if is_org_key {
                 "missing_user_identity"
             } else {
                 "missing_user_credential"
@@ -1141,46 +1125,93 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
                 .unwrap()
         }
     })
+    .await
+}
+
+#[tokio::test]
+async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
+    let upstream_calls = Arc::new(Mutex::new(0usize));
+    let calls_ref = Arc::clone(&upstream_calls);
+    let upstream = FakeServer::start(move |_req| {
+        let calls = Arc::clone(&calls_ref);
+        async move {
+            *calls.lock().unwrap() += 1;
+            Response::builder()
+                .status(StatusCode::OK)
+                .body(Body::empty())
+                .unwrap()
+        }
+    })
     .await;
+
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web = start_missing_cred_web_server(upstream.url.clone(), setup_url).await;
 
     let gateway = TestGateway::start(&web.url).await;
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/docs", gateway.url);
+    let send = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
 
-    let missing_user_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 21, "method": "server/discover"}),
+    let discover = read_json(
+        send(
+            "lg_member_key",
+            json!({"jsonrpc": "2.0", "id": 21, "method": "server/discover"}),
+        )
+        .await
+        .unwrap(),
     )
-    .header(header::AUTHORIZATION, "Bearer lg_member_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(missing_user_res.status(), StatusCode::OK);
-    let missing_user_body = read_json(missing_user_res).await;
-    assert_eq!(missing_user_body["id"], 21);
-    assert_eq!(missing_user_body["error"]["code"], -32603);
+    .await;
     assert_eq!(
-        missing_user_body["error"]["data"]["code"],
+        discover["result"]["supportedVersions"],
+        json!(["2026-07-28"])
+    );
+    assert_eq!(discover["result"]["ttlMs"], 0);
+    assert_eq!(
+        discover["result"]["_meta"]["langfuse.gateway.auth"]["code"],
         "mcp_upstream_credential_required"
     );
-    assert_eq!(missing_user_body["error"]["data"]["setupUrl"], setup_url);
+    assert!(
+        discover["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
 
-    let org_key_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 22, "method": "server/discover"}),
+    let tools = read_json(
+        send(
+            "lg_member_key",
+            json!({"jsonrpc": "2.0", "id": 23, "method": "tools/list"}),
+        )
+        .await
+        .unwrap(),
     )
-    .header(header::AUTHORIZATION, "Bearer lg_org_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(org_key_res.status(), StatusCode::OK);
-    let org_key_body = read_json(org_key_res).await;
+    .await;
+    assert_eq!(tools["result"]["tools"][0]["name"], "authenticate");
+    assert!(
+        tools["result"]["tools"][0]["description"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
+
+    let prompt = read_json(
+        send(
+            "lg_org_key",
+            json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(prompt["error"]["code"], -32603);
     assert_eq!(
-        org_key_body["error"]["data"]["code"],
+        prompt["error"]["data"]["code"],
         "mcp_user_gateway_key_required"
     );
     assert_eq!(*upstream_calls.lock().unwrap(), 0);
