@@ -80,6 +80,11 @@ RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
 # itself loads only when the host kernel runs in FIPS mode; with
 # LANGFUSE_REQUIRE_FIPS=true, startup fails unless it is active and an
 # enterprise license is configured.
+#
+# openssl-classic.cnf and openssl-fips-classic.cnf apply the stock DEFAULT and
+# FIPS policies without the PQ groups. They are the opt-out for networks whose
+# TLS-inspecting middleboxes reject a ClientHello split across packets: set
+# OPENSSL_CONF to one of them.
 # Keep in sync with web/Dockerfile.
 RUN test "$(rpm --root /mnt/rootfs -q crypto-policies)" = "$(rpm -q crypto-policies)" && \
     cp -a /mnt/rootfs/etc/crypto-policies /tmp/fips-pq && \
@@ -92,7 +97,15 @@ RUN test "$(rpm --root /mnt/rootfs -q crypto-policies)" = "$(rpm -q crypto-polic
     grep -q '^Groups = .*SecP256r1MLKEM768' /mnt/rootfs/etc/crypto-policies/fips-pq/opensslcnf.config && \
     sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/etc/crypto-policies/fips-pq/opensslcnf.config#' \
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
-    grep -q '/etc/crypto-policies/fips-pq/opensslcnf.config' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/DEFAULT/opensslcnf.txt#' \
+    /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-classic.cnf && \
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/FIPS/opensslcnf.txt#' \
+    /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips-classic.cnf && \
+    grep -q '/etc/crypto-policies/fips-pq/opensslcnf.config' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
+    grep -q '/usr/share/crypto-policies/DEFAULT/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-classic.cnf && \
+    grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips-classic.cnf && \
+    test -f /mnt/rootfs/usr/share/crypto-policies/DEFAULT/opensslcnf.txt && \
+    test -f /mnt/rootfs/usr/share/crypto-policies/FIPS/opensslcnf.txt
 
 # Both images ship the same pinned upstream dumb-init binaries as PID 1.
 RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
