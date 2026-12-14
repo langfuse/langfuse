@@ -11,7 +11,7 @@ import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import { cn } from "@/src/utils/tailwind";
 
 /** Launcher only — the assistant window itself is rendered by
- * InAppAgentWindowHost from the persistent authenticated layout, so it
+ * InAppAgentDockLayout from the persistent authenticated layout, so it
  * survives the per-page remount of this button on navigation.
  *
  * `prominent` is the compact, icon-only launcher for the mobile top bar: a
