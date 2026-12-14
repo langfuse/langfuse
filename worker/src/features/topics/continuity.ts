@@ -304,6 +304,7 @@ export async function carryClaimedTopics(
   previousTopics: readonly TopicDefinition[],
   previousState: Record<string, ClaimTopicState>,
   newVersionId: (topicVersionId: string) => string,
+  namingModel?: string,
 ) {
   const previous = previousTopics.map((topic) => ({
     id: topic.topicVersionId,
@@ -351,6 +352,7 @@ export async function carryClaimedTopics(
           topic,
           successors.get(topic.topicVersionId),
           newVersionId,
+          namingModel,
         ),
       ),
     ...added.map((topic) => ({
@@ -487,12 +489,28 @@ function fitSupport(
     );
 }
 
+/** Whether an unnamed previous topic should retry naming on this refit. */
+export function shouldRetryTopicNaming(
+  topic: Pick<TopicDefinition, "metadata">,
+  namingModel?: string,
+): boolean {
+  if (typeof topic.metadata.namingFailure !== "string") return false;
+  if (topic.metadata.namingRetryExhausted !== true) return true;
+  return (
+    namingModel !== undefined &&
+    typeof topic.metadata.namingModel === "string" &&
+    topic.metadata.namingModel !== namingModel
+  );
+}
+
 /** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
 function continuePreviousTopic(
-  { topicVersionId, topicId, centroid, radius, metadata }: TopicDefinition,
+  topic: TopicDefinition,
   successor: ClaimPrototype | undefined,
   newVersionId: (topicVersionId: string) => string,
+  namingModel?: string,
 ) {
+  const { topicVersionId, topicId, centroid, radius, metadata } = topic;
   if (successor)
     return {
       topicVersionId: successor.id,
@@ -501,16 +519,27 @@ function continuePreviousTopic(
       radius: successor.radius,
       metadata: { continuity: { status: "continued", rule: "claim" } },
     };
-  // A topic whose naming failed is named again, which needs a new version of the same topic.
-  const { namingFailure, ...rest } = metadata;
+  // A topic whose naming failed gets one retry under a new version; once exhausted, keep the placeholder version.
+  if (shouldRetryTopicNaming(topic, namingModel)) {
+    const {
+      namingFailure: _failure,
+      namingRetryExhausted: _exhausted,
+      ...rest
+    } = metadata;
+    return {
+      topicVersionId: newVersionId(topicVersionId),
+      topicId,
+      centroid,
+      radius,
+      metadata: rest,
+    };
+  }
   return {
-    topicVersionId: namingFailure
-      ? newVersionId(topicVersionId)
-      : topicVersionId,
+    topicVersionId,
     topicId,
     centroid,
     radius,
-    metadata: rest,
+    metadata,
   };
 }
 

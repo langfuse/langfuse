@@ -398,6 +398,41 @@ export type PreparedTopicNamingGroup<T = unknown> = {
   rawInputTokens: number;
 };
 
+type TopicNamingEvidenceOptions = {
+  maxMembers?: number;
+  maxContrasts?: number;
+  maxSummaryChars?: number;
+};
+
+/** Limits for retrying a topic whose previous naming call failed: fewer, shorter summaries and no contrasts. */
+const NAMING_RETRY_MAX_MEMBERS = 10;
+const NAMING_RETRY_MAX_SUMMARY_CHARS = 200;
+
+export function retryNamingEvidenceOptions(
+  memberCount: number,
+): TopicNamingEvidenceOptions {
+  return {
+    maxMembers: Math.min(
+      NAMING_RETRY_MAX_MEMBERS,
+      Math.max(1, Math.floor(memberCount / 2)),
+    ),
+    maxContrasts: 0,
+    maxSummaryChars: NAMING_RETRY_MAX_SUMMARY_CHARS,
+  };
+}
+
+function truncateNamingSummary(summary: string, maxChars?: number): string {
+  if (maxChars === undefined || summary.length <= maxChars) return summary;
+  // Avoid splitting a UTF-16 surrogate pair.
+  const end =
+    maxChars > 0 &&
+    summary.charCodeAt(maxChars - 1) >= 0xd800 &&
+    summary.charCodeAt(maxChars - 1) <= 0xdbff
+      ? maxChars - 1
+      : maxChars;
+  return summary.slice(0, end);
+}
+
 const namingInputTokens = (tokens: number) => Math.ceil(tokens * 1.1) + 512;
 
 /** One WASM instance per preparation, with bounded synchronous encoding work. */
@@ -495,9 +530,15 @@ function namingRandom(seed: string) {
 export async function prepareTopicNamingGroup<T extends { summary: string }>(
   group: { members: T[]; contrasts: NamingSummary[] },
   seed: string,
+  options?: TopicNamingEvidenceOptions,
 ): Promise<PreparedTopicNamingGroup<T>> {
   if (group.members.length === 0)
     throw new Error("Naming requires one non-empty effective group.");
+  const maxContrasts = Math.min(3, Math.max(0, options?.maxContrasts ?? 3));
+  const maxMembers =
+    options?.maxMembers === undefined
+      ? undefined
+      : Math.max(1, options.maxMembers);
   const counter = namingTokenCounter();
   try {
     const emptyInput = '{"members":[],"contrasts":[]}';
@@ -509,9 +550,15 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
     const contrasts: EncodedNamingSummary[] = [];
     let contrastTokens = 0;
     let contrastBytes = 0;
-    for (const value of group.contrasts.slice(0, 3)) {
+    for (const value of group.contrasts.slice(0, maxContrasts)) {
       const encoded = await encodeNamingSummary(
-        value,
+        {
+          id: value.id,
+          summary: truncateNamingSummary(
+            value.summary,
+            options?.maxSummaryChars,
+          ),
+        },
         counter,
         NAMING_ANCILLARY_TOKENS - contrastTokens - 1,
         NAMING_ANCILLARY_BYTES - contrastBytes - 1,
@@ -539,7 +586,12 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
     let memberTokens = 0;
     let memberBytes = 0;
     const random = namingRandom(seed);
-    for (let index = 0; index < group.members.length; index++) {
+    for (
+      let index = 0;
+      index < group.members.length &&
+      (maxMembers === undefined || members.length < maxMembers);
+      index++
+    ) {
       const selected =
         index + Math.floor(random() * (group.members.length - index));
       [group.members[index], group.members[selected]] = [
@@ -548,7 +600,13 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
       ];
       const source = group.members[index];
       const encoded = await encodeNamingSummary(
-        { id: `m${index + 1}`, summary: source.summary },
+        {
+          id: `m${index + 1}`,
+          summary: truncateNamingSummary(
+            source.summary,
+            options?.maxSummaryChars,
+          ),
+        },
         counter,
         tokenBudget - memberTokens - 1,
         byteBudget - memberBytes - 1,
