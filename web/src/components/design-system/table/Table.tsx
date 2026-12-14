@@ -4,8 +4,10 @@ import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { type OrderByState } from "@langfuse/shared";
 import {
+  type Column,
   type ColumnDef,
   type ColumnOrderState,
+  type ColumnPinningState,
   type OnChangeFn,
   type VisibilityState,
   flexRender,
@@ -13,7 +15,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, type CSSProperties, useMemo } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -21,6 +23,7 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { useHorizontalScrollEdges } from "@/src/components/design-system/table/hooks/useHorizontalScrollEdges";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
@@ -131,6 +134,7 @@ export function Table<TData extends object>({
         header: "",
         size: actionsColumnSize,
         enableResizing: false,
+        isPinnedRight: true,
         headerClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
         cellClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
         cell: ({ row }) => {
@@ -167,6 +171,13 @@ export function Table<TData extends object>({
     columns,
     primaryAction,
   ]);
+  const columnPinning = useMemo<ColumnPinningState>(
+    () => ({
+      left: getPinnedColumnIds(tableColumns, "left"),
+      right: getPinnedColumnIds(tableColumns, "right"),
+    }),
+    [tableColumns],
+  );
   const table = useReactTable({
     enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
@@ -175,16 +186,19 @@ export function Table<TData extends object>({
     getRowId: (row, index) =>
       "id" in row && typeof row.id === "string" ? row.id : String(index),
     columnResizeMode: "onChange",
-    state: { columnVisibility, columnOrder },
+    state: { columnVisibility, columnOrder, columnPinning },
     onColumnVisibilityChange,
     onColumnOrderChange,
   });
 
   const visibleColumns = table.getVisibleLeafColumns();
+  const scrollEdges = useHorizontalScrollEdges<HTMLDivElement>();
+  const minWidthStyle = getFlexTableMinWidthStyle(visibleColumns);
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
+        ref={scrollEdges.register}
         className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
@@ -192,7 +206,12 @@ export function Table<TData extends object>({
       >
         <table
           aria-label={tableName}
-          className="w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
+          className={clsx(
+            "w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm",
+            minWidthStyle &&
+              "min-w-(--table-min-width) md:min-w-(--table-min-width-md)",
+          )}
+          style={minWidthStyle}
         >
           <thead className="sticky top-0 z-20 [&_tr]:border-b">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -207,6 +226,7 @@ export function Table<TData extends object>({
                     typeof column.header === "string"
                       ? column.header
                       : undefined;
+                  const pinned = getPinnedCellProps(header.column, scrollEdges);
                   let ariaSort: React.AriaAttributes["aria-sort"];
                   if (isSortable) ariaSort = "none";
                   if (isSorted && orderBy.order === "ASC") {
@@ -226,9 +246,13 @@ export function Table<TData extends object>({
                           headerTone === "muted" ? "bg-muted" : "bg-surface",
                           column.headerClassName,
                           column.hideBelowMd && "hidden md:table-cell",
+                          pinned.className,
                         ),
                       )}
-                      style={{ width: header.getSize() }}
+                      style={{
+                        width: column.isFlexWidth ? "auto" : header.getSize(),
+                        ...pinned.style,
+                      }}
                     >
                       <div className="flex min-w-0 items-center select-none">
                         {!header.isPlaceholder && !isSortable && (
@@ -343,6 +367,7 @@ export function Table<TData extends object>({
                 >
                   {visibleColumns.map((column, columnIndex) => {
                     const loadingCell = column.columnDef.loadingCell;
+                    const pinned = getPinnedCellProps(column, scrollEdges);
                     return (
                       <td
                         key={column.id}
@@ -356,8 +381,11 @@ export function Table<TData extends object>({
                             column.columnDef.sensitive && "ph-no-capture",
                             column.columnDef.hideBelowMd &&
                               "hidden md:table-cell",
+                            pinned.className &&
+                              clsx(pinned.className, "bg-surface"),
                           ),
                         )}
+                        style={pinned.style}
                       >
                         <div className="flex min-w-0 items-center">
                           {typeof loadingCell === "function" && loadingCell()}
@@ -431,6 +459,10 @@ export function Table<TData extends object>({
                   >
                     {row.getVisibleCells().map((cell) => {
                       const column = cell.column.columnDef;
+                      const pinned = getPinnedCellProps(
+                        cell.column,
+                        scrollEdges,
+                      );
                       return (
                         <td
                           key={cell.id}
@@ -441,8 +473,18 @@ export function Table<TData extends object>({
                               column.cellClassName,
                               column.sensitive && "ph-no-capture",
                               column.hideBelowMd && "hidden md:table-cell",
+                              // Opaque, so scrolled cells stay hidden beneath.
+                              pinned.className &&
+                                clsx(
+                                  pinned.className,
+                                  "group-hover/row:bg-accent transition-colors",
+                                  selectedRowId === row.id
+                                    ? "bg-muted"
+                                    : "bg-surface",
+                                ),
                             ),
                           )}
+                          style={pinned.style}
                         >
                           <div
                             className={clsx(
@@ -580,4 +622,72 @@ function TableActionsLoadingCell({
       {hasActions ? overflowSkeleton : null}
     </div>
   );
+}
+
+function getPinnedColumnIds<TData>(
+  columns: ColumnDef<TData>[],
+  side: "left" | "right",
+) {
+  return columns.flatMap((column) => {
+    const isPinned =
+      side === "left" ? column.isPinnedLeft : column.isPinnedRight;
+    const id =
+      column.id ??
+      ("accessorKey" in column && typeof column.accessorKey === "string"
+        ? column.accessorKey
+        : undefined);
+    return isPinned && id ? [id] : [];
+  });
+}
+
+/** The outermost pinned column draws a separator only while content scrolls beneath it. */
+function getPinnedCellProps<TData>(
+  column: Column<TData>,
+  scrollEdges: { start: boolean; end: boolean },
+) {
+  const side = column.getIsPinned();
+  if (side === "left") {
+    return {
+      className: clsx(
+        "sticky z-1",
+        scrollEdges.start &&
+          column.getIsLastColumn("left") &&
+          "shadow-[inset_-1px_0_0_var(--color-border)]",
+      ),
+      style: { left: column.getStart("left") },
+    };
+  }
+  if (side === "right") {
+    return {
+      className: clsx(
+        "sticky z-1",
+        scrollEdges.end &&
+          column.getIsFirstColumn("right") &&
+          "shadow-[inset_1px_0_0_var(--color-border)]",
+      ),
+      style: { right: column.getAfter("right") },
+    };
+  }
+  return { className: undefined, style: undefined };
+}
+
+/**
+ * A flex column takes `width: auto`, which collapses to nothing once fixed
+ * columns fill the table. A minimum table width of every column's size keeps
+ * the flex column at its own size and scrolls the table instead. Columns hidden
+ * below md only count from md up.
+ */
+function getFlexTableMinWidthStyle<TData>(columns: Column<TData>[]) {
+  if (!columns.some((column) => column.columnDef.isFlexWidth)) return undefined;
+
+  const sumSizes = (sizedColumns: Column<TData>[]) =>
+    sizedColumns.reduce((total, column) => total + column.getSize(), 0);
+  const style: CSSProperties & {
+    "--table-min-width": string;
+    "--table-min-width-md": string;
+  } = {
+    "--table-min-width": `${sumSizes(columns.filter((column) => !column.columnDef.hideBelowMd))}px`,
+    "--table-min-width-md": `${sumSizes(columns)}px`,
+  };
+  return style;
 }
