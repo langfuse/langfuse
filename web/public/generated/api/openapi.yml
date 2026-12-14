@@ -5155,6 +5155,15 @@ paths:
                     Optional expiration timestamp in ISO 8601 format. Must be in
                     the future. Omit or set to null for a key that does not
                     expire.
+                role:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional permission set for the API key, one of ADMIN,
+                    MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected
+                    unless role selection is enabled on the deployment. Omit or
+                    set to null for the default project API key permissions
+                    (LEGACY_PROJECT_API_KEY).
                 publicKey:
                   type: string
                   nullable: true
@@ -15383,6 +15392,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as ADMIN or
+            LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly
+            one permission set.
       required:
         - id
         - createdAt
@@ -15503,6 +15519,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as APPLICATION or
+            LEGACY_PROJECT_API_KEY. Null if the key does not have exactly one
+            permission set.
       required:
         - id
         - createdAt
@@ -15540,6 +15563,12 @@ components:
           nullable: true
           description: Deprecated alias for name. Contains the same value as name.
           deprecated: true
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key. LEGACY_PROJECT_API_KEY if no
+            role was requested.
       required:
         - id
         - createdAt

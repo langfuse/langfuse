@@ -192,6 +192,16 @@ Model Availability" in `automated-audit.md` for the removal criteria.
 - **Batch** — Not represented; it is a separate asynchronous endpoint.
 - **Floating aliases** — Do not add entries for `-latest` style aliases such as
   `gpt-daybreak-*-latest`. `gpt-5-chat-latest` is an existing exception.
+- **`gpt-6.3-astra`** — OpenAI's current flagship ("reasoning model for complex
+  coding, visual design, and research"), with its own model page and no dated
+  snapshot ID. 1,050,000 context window, 128,000 max output tokens. Standard,
+  Fast mode, and Large Context (>272K) prices are identical to `gpt-6.2-astra`
+  ($8/$0.40(cache read)/$40 Standard; 2x/2x/1.5x Large Context; Fast mode 2x
+  Standard at either context length), but the model's own page publishes no
+  Ultrafast or Flex tier, and `gpt-6.2-astra` is not deprecated by its launch
+  (both remain selectable). Cache writes are 1.25x input (30m default) and
+  2.5x input (12h), consistent with the family's 1.25x/2.5x cache-write
+  convention.
 - **Cyber models** — `gpt-6-cyber` and `gpt-5.6-cyber` have public model pages
   and prices, so they are priced (Standard and Large Context only; neither page
   lists Fast or Flex). Both price cache writes at 1.25x the tier's own input
@@ -322,7 +332,6 @@ need action.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | `gemini-4-argon` shuts down, auto-routing to `gemini-4-carbon` (its price already matches Carbon's). Remove it from `googleAIStudioModels`; keep its pricing entry.                                                                                                              |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
-| 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`. The same batch also shuts down `gpt-5-pro`, `gpt-5-pro-2025-10-06`, `o3-pro`, and `o3-pro-2025-06-10`, which already have pricing entries but are not in `openAIModels`, so no array change is needed for them.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
 | 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |

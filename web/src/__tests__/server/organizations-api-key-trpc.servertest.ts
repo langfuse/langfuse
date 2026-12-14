@@ -147,6 +147,24 @@ describe("organization API keys trpc", () => {
       expect(newKey?.displaySecretKey).toBeDefined();
     });
 
+    it("returns each key's stored role", async () => {
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: OrganizationId(organizationId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        name: "Viewer key",
+      });
+
+      const apiKeys = await ownerCaller.organizationApiKeys.byOrganizationId({
+        orgId: organizationId,
+      });
+
+      expect(apiKeys.find((key) => key.id === viewerKey.id)?.role).toBe(
+        "VIEWER",
+      );
+    });
+
     it("filters in-app agent API keys", async () => {
       const inAppAgentKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),

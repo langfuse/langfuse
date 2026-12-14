@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, type IconComponent } from "@langfuse/icons";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { InputDropdown } from "../InputDropdown/InputDropdown";
-import { type Badge } from "../../../Badge/Badge";
+import { type Badge } from "../../Badge/Badge";
 
 type SelectOption<V> = {
   type?: "option";
@@ -20,7 +20,9 @@ type SelectOption<V> = {
     description?: string;
     badges?: { label: string; value: string }[];
   };
-  badges?: Array<Pick<React.ComponentProps<typeof Badge>, "text" | "title">>;
+  badges?: Array<
+    Pick<React.ComponentProps<typeof Badge>, "text" | "title" | "color">
+  >;
 } & (
   | { disabled?: false; disabledReason?: never }
   | { disabled: true; disabledReason: string }
@@ -84,6 +86,7 @@ export function SelectDropdown<V extends string>({
   emptyMessage = "No options available.",
   noCapture,
   customOption,
+  dropdownWidth = "trigger",
   openState,
   children,
   ref,
@@ -97,6 +100,7 @@ export function SelectDropdown<V extends string>({
   noCapture?: boolean;
   /** A single option after the regular ones, set apart by a separator and without a heading, e.g. "Custom". */
   customOption?: SelectOption<V>;
+  dropdownWidth?: "trigger" | "wide";
   openState: { open: boolean; onOpenChange: (open: boolean) => void };
   children: (
     controls: TriggerControls & { selectedLabel: string | undefined },
@@ -229,7 +233,9 @@ export function SelectDropdown<V extends string>({
         </RegisteredTrigger>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container}>
-        <InputDropdown.Content width="select-trigger">
+        <InputDropdown.Content
+          width={dropdownWidth === "wide" ? "select-wide" : "select-trigger"}
+        >
           <SelectPrimitive.Content
             position="popper"
             sideOffset={4}
