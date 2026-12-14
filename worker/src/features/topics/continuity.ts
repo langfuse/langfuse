@@ -559,3 +559,81 @@ export function isCollapsedFit(labels: readonly number[]) {
     Math.max(...sizes.values()) >= clustered / 2
   );
 }
+
+const CLAIM_REBASE_GROWTH_FACTOR = 2;
+
+/** The fresh fit a carried map's granularity and numeric pipeline rest on. */
+export type ClaimBase = {
+  cohort: number;
+  runId: string;
+  numericVersion: string;
+};
+
+export type ClaimRebaseReason =
+  | "cohort_growth"
+  | "numeric_version_changed"
+  | "missing_base"
+  | "invalid_claim_base";
+
+function readClaimBase(value: unknown): ClaimBase | null {
+  if (!value || typeof value !== "object") return null;
+  const { cohort, runId, numericVersion } = value as Record<string, unknown>;
+  if (
+    typeof cohort !== "number" ||
+    !Number.isFinite(cohort) ||
+    cohort <= 0 ||
+    typeof runId !== "string" ||
+    runId.length === 0 ||
+    typeof numericVersion !== "string" ||
+    numericVersion.length === 0
+  )
+    return null;
+  return { cohort, runId, numericVersion };
+}
+
+/** Decides whether an eligible previous map keeps carrying or rebases to a fresh fit. */
+export function evaluateClaimBase(input: {
+  previousRunId: string;
+  previousConfig: Record<string, unknown>;
+  fittedRows: number;
+  numericVersion: string;
+}):
+  | { carry: true; base: ClaimBase }
+  | {
+      carry: false;
+      reason: ClaimRebaseReason;
+      previousBase: ClaimBase | null;
+    } {
+  const { previousRunId, previousConfig, fittedRows, numericVersion } = input;
+  let base: ClaimBase | null;
+  if (previousConfig.claimBase === undefined) {
+    // Carried maps saved before claimBase existed have an unknown base and rebase once.
+    if (previousConfig.claimState != null)
+      return { carry: false, reason: "missing_base", previousBase: null };
+    const previousNumericVersion = previousConfig.numericVersion;
+    base =
+      typeof previousNumericVersion === "string" &&
+      previousNumericVersion.length > 0 &&
+      Number.isFinite(fittedRows) &&
+      fittedRows > 0
+        ? {
+            cohort: fittedRows,
+            runId: previousRunId,
+            numericVersion: previousNumericVersion,
+          }
+        : null;
+  } else {
+    base = readClaimBase(previousConfig.claimBase);
+  }
+  if (!base)
+    return { carry: false, reason: "invalid_claim_base", previousBase: null };
+  if (base.numericVersion !== numericVersion)
+    return {
+      carry: false,
+      reason: "numeric_version_changed",
+      previousBase: base,
+    };
+  if (fittedRows >= CLAIM_REBASE_GROWTH_FACTOR * base.cohort)
+    return { carry: false, reason: "cohort_growth", previousBase: base };
+  return { carry: true, base };
+}

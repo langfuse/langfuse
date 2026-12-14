@@ -87,8 +87,10 @@ import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import {
   carryClaimedTopics,
+  type ClaimBase,
   type ClaimCarryCounts,
   type ClaimTopicState,
+  evaluateClaimBase,
   isCollapsedFit,
   matchTopicContinuity,
 } from "./continuity";
@@ -303,6 +305,78 @@ function evaluateClaimCarry(
   if (previous.config.collapsed !== false)
     return { applied: false, reason: "collapsed" };
   return { applied: true };
+}
+
+/** Resolves whether a refit carries the previous map or rebases onto a publishable fresh fit. */
+function resolveClaim(input: {
+  scope: FitScope;
+  facet: TopicFacetVersion;
+  runId: string;
+  perLabel: boolean;
+  previous: TopicRun | null;
+  compatiblePrevious: boolean;
+  fittedRows: number;
+  numericVersion: string;
+  publishableFreshFit: boolean;
+}): {
+  claim: ReturnType<typeof evaluateClaimCarry>;
+  claimBase: ClaimBase | undefined;
+} {
+  const {
+    scope,
+    facet,
+    runId,
+    perLabel,
+    previous,
+    compatiblePrevious,
+    fittedRows,
+    numericVersion,
+    publishableFreshFit,
+  } = input;
+  const eligibility = evaluateClaimCarry(
+    scope.projectId,
+    perLabel,
+    previous,
+    compatiblePrevious,
+  );
+  const freshBase: ClaimBase | undefined = perLabel
+    ? undefined
+    : { cohort: fittedRows, runId, numericVersion };
+  if (!eligibility.applied || previous === null)
+    return { claim: eligibility, claimBase: freshBase };
+
+  const decision = evaluateClaimBase({
+    previousRunId: previous.id,
+    previousConfig: previous.config,
+    fittedRows,
+    numericVersion,
+  });
+  if (decision.carry) return { claim: eligibility, claimBase: decision.base };
+  // Never rebase onto an empty or collapsed fit; keep carrying and retry on the next refit.
+  if (!publishableFreshFit)
+    return {
+      claim: { applied: true },
+      claimBase: decision.previousBase ?? undefined,
+    };
+
+  logger.info("Topics claim rule rebased map", {
+    projectId: scope.projectId,
+    ruleId: scope.ruleId,
+    runId,
+    previousRunId: previous.id,
+    facetId: facet.facetId,
+    facetVersion: facet.version,
+    reason: decision.reason,
+    fittedRows,
+    baseCohort: decision.previousBase?.cohort ?? null,
+    baseRunId: decision.previousBase?.runId ?? null,
+    baseNumericVersion: decision.previousBase?.numericVersion ?? null,
+    numericVersion,
+  });
+  return {
+    claim: { applied: false, reason: decision.reason },
+    claimBase: freshBase,
+  };
 }
 
 function largestTopicShare(groups: readonly { count: number }[]): number {
@@ -534,12 +608,17 @@ async function clusterFacet(
     const compatiblePrevious =
       previous !== null &&
       compatibleMap(scope.embeddingConfig, facet, previous);
-    const claim = evaluateClaimCarry(
-      scope.projectId,
+    const { claim, claimBase } = resolveClaim({
+      scope,
+      facet,
+      runId: run.id,
       perLabel,
       previous,
       compatiblePrevious,
-    );
+      fittedRows: summaries.length,
+      numericVersion: numericConfig.numericVersion,
+      publishableFreshFit: prototypes.length > 0 && collapsed !== true,
+    });
     const claimPrevious = claim.applied;
     // Per-label maps have no single fit to judge, so they are never carried.
     const runCollapsed = !claimPrevious && collapsed;
@@ -557,6 +636,7 @@ async function clusterFacet(
       config: {
         ...run.config,
         collapsed: runCollapsed,
+        ...(claimBase ? { claimBase } : {}),
       },
     };
     if (prototypes.length === 0 && !claimPrevious) {

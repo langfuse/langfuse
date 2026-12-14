@@ -3,6 +3,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
+import type { ClaimRebaseReason } from "./continuity";
 import { TopicsProviderUnavailable } from "./provider-error";
 
 type TopicStage =
@@ -49,7 +50,8 @@ export type TopicClaimSkipReason =
   | "provisional"
   | "exploratory"
   | "collapsed"
-  | "no_previous_topics";
+  | "no_previous_topics"
+  | ClaimRebaseReason;
 
 export type TopicRefitMapMetrics = {
   claim: { applied: true } | { applied: false; reason: TopicClaimSkipReason };
