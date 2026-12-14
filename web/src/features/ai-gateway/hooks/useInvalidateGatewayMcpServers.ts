@@ -31,6 +31,7 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
 
       await Promise.all([
         utils.aiGateway.mcp.list.invalidate({ orgId: organizationId }),
+        utils.aiGateway.mcp.listMatching.invalidate({ orgId: organizationId }),
         ...(options?.updatedServerId
           ? [
               utils.aiGateway.mcp.getById.invalidate({

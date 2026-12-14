@@ -34,6 +34,7 @@ export type GatewayMcpPageProps = {
 export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
   const {
     canManageGateway,
+    showApiKeys,
     isIngestionConfigured,
     isRecording,
     isSetupStatusPending,
@@ -130,6 +131,7 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
           <ConnectedGatewayMcpServersTable
             organizationId={organizationId}
             canManage={canManageGateway}
+            canConnect={showApiKeys}
             table={table}
           />
         </div>

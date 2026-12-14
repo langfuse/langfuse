@@ -14,7 +14,7 @@ import { buildGatewayMcpConnectSnippet } from "@/src/features/ai-gateway/fns/bui
 export type GatewayMcpConnectPanelProps = {
   serverName: string;
   endpointUrl: string;
-  manageApiKeysHref: string;
+  manageApiKeysHref?: string;
   showFooterNote?: boolean;
 };
 
@@ -22,8 +22,7 @@ const DEFAULT_CLIENT: GatewayMcpConnectClient = "claude-code";
 
 /**
  * Shared client-connection steps rendered inside both the Connect dialog and
- * the MCP server detail Connect tab. Step numbering is offset-driven so a
- * leading per-user credentials step can be prepended for OAuth / API-key servers.
+ * the MCP server detail Connect tab.
  */
 export function GatewayMcpConnectPanel({
   serverName,
@@ -40,9 +39,6 @@ export function GatewayMcpConnectPanel({
     endpointUrl,
   });
 
-  // Reserved for upcoming per-user credentials step (authType !== "NONE").
-  const stepOffset = 0;
-
   const handleClientChange = (value: string) => {
     const matched = GATEWAY_MCP_CONNECT_CLIENTS.find(
       (client) => client.id === value,
@@ -53,30 +49,40 @@ export function GatewayMcpConnectPanel({
   return (
     <div className="flex flex-col">
       <Stepper
-        number={stepOffset + 1}
+        number={1}
         title="Gateway key"
         isCollapsible={false}
         variant="outline"
         size="sm"
       >
         <p className="text-muted-foreground text-sm">
-          Use an existing key as{" "}
-          <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>, or{" "}
-          <Link
-            href={manageApiKeysHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-foreground/20 inline-flex items-center justify-center gap-1 rounded-md whitespace-nowrap underline transition-colors focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5 focus-visible:ring-3 focus-visible:outline-hidden"
-          >
-            create a new key
-            <SquareArrowOutUpRight color="inherit" aria-hidden />
-          </Link>
-          .
+          {manageApiKeysHref ? (
+            <>
+              Use an existing key as{" "}
+              <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>,
+              or{" "}
+              <Link
+                href={manageApiKeysHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-foreground/20 inline-flex items-center justify-center gap-1 rounded-md whitespace-nowrap underline transition-colors focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5 focus-visible:ring-3 focus-visible:outline-hidden"
+              >
+                create a new key
+                <SquareArrowOutUpRight color="inherit" aria-hidden />
+              </Link>
+              .
+            </>
+          ) : (
+            <>
+              Use a gateway key as{" "}
+              <code className="font-mono text-xs">LANGFUSE_GATEWAY_KEY</code>.
+            </>
+          )}
         </p>
       </Stepper>
 
       <Stepper
-        number={stepOffset + 2}
+        number={2}
         title="Add it to your client"
         isCollapsible={false}
         variant="outline"

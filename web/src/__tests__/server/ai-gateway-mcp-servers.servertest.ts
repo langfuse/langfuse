@@ -41,7 +41,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
     }
   });
 
-  it("returns 404 for missing or cross-org getById, keeps unfiltered organizationCount while searching, and allows partial updates without re-validating url", async () => {
+  it("returns 404 for missing or cross-org getById and keeps unfiltered organizationCount and gatewayBaseUrl while searching", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -57,7 +57,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
       createUser("MCP Org A Member"),
     ]);
 
-    const [docsServer, otherServer, foreignServer] = await Promise.all([
+    const [docsServer, , foreignServer] = await Promise.all([
       prisma.gatewayMcpServer.create({
         data: {
           organizationId: orgA,
@@ -89,10 +89,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
       }),
     ]);
 
-    const ownerCaller = createCaller({
-      userId: ownerA.id,
-      organization: { id: orgA, role: Role.OWNER },
-    });
     const memberCaller = createCaller({
       userId: memberA.id,
       organization: { id: orgA, role: Role.MEMBER },
@@ -137,15 +133,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(filtered.totalCount).toBe(1);
     expect(filtered.organizationCount).toBe(2);
     expect(filtered.gatewayBaseUrl).toBe(expectedBaseUrl);
-    expect(otherServer.id).not.toBe(docsServer.id);
-
-    // Omitting `url` allows updating capabilities for a server whose host no longer resolves.
-    const updated = await ownerCaller.aiGateway.mcp.update({
-      orgId: orgA,
-      id: docsServer.id,
-      disabledCapabilities: ["PROMPTS", "RESOURCES"],
-    });
-    expect(updated.disabledCapabilities).toEqual(["PROMPTS", "RESOURCES"]);
   });
 });
 

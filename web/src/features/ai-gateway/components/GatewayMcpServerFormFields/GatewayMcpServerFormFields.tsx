@@ -38,11 +38,7 @@ export type GatewayMcpServerFormFieldsProps = {
   errorMessage: string | null;
 };
 
-/**
- * Shared numbered collapsible sections for adding and editing an MCP server.
- * Structured so upcoming authentication methods (API key, OAuth) drop cleanly
- * into section 2 without changing the surrounding form.
- */
+/** Shared numbered collapsible sections for adding and editing an MCP server. */
 export function GatewayMcpServerFormFields({
   form,
   endpointUrl,

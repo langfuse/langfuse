@@ -37,7 +37,7 @@ export function GatewayMcpServerDetailPage() {
     typeof router.query.serverId === "string"
       ? router.query.serverId
       : undefined;
-  const activeTab = toDetailTab(router.query.tab);
+  const requestedTab = toDetailTab(router.query.tab);
   const [savedNotice, setSavedNotice] = useState(false);
 
   const access = useGatewaySettingsAccess(organizationId);
@@ -46,12 +46,30 @@ export function GatewayMcpServerDetailPage() {
   );
 
   const shouldRedirectAway = organizationId !== undefined && !access.showMcp;
+  const canConnect = access.showApiKeys;
+  const shouldRedirectOffConnectTab =
+    !shouldRedirectAway &&
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    requestedTab === GATEWAY_MCP_DETAIL_TABS.connect &&
+    !canConnect;
+  const activeTab = shouldRedirectOffConnectTab
+    ? GATEWAY_MCP_DETAIL_TABS.tools
+    : requestedTab;
 
   useEffect(() => {
     if (shouldRedirectAway && organizationId) {
       router.replace(buildGatewayPagePath(organizationId));
+    } else if (shouldRedirectOffConnectTab && organizationId && serverId) {
+      router.replace(buildGatewayMcpServerPath(organizationId, serverId));
     }
-  }, [shouldRedirectAway, organizationId, router]);
+  }, [
+    shouldRedirectAway,
+    shouldRedirectOffConnectTab,
+    organizationId,
+    serverId,
+    router,
+  ]);
 
   const updateMutation = api.aiGateway.mcp.update.useMutation({
     onError: (error) =>
@@ -173,6 +191,7 @@ export function GatewayMcpServerDetailPage() {
     server.id,
     activeTab,
     toolsCount,
+    canConnect,
   );
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
@@ -233,6 +252,7 @@ export function GatewayMcpServerDetailPage() {
     <Page
       headerProps={{
         title: server.name,
+        className: "ph-no-capture",
         breadcrumb: [
           { name: "MCP Gateway", href: listHref },
           { name: server.name },
@@ -354,6 +374,7 @@ function buildDetailTabs(
   serverId: string,
   activeTab: GatewayMcpDetailTab,
   toolsCount: number | undefined,
+  canConnect: boolean,
 ): PageTabsProps {
   const href = buildGatewayMcpServerPath(organizationId, serverId);
   return {
@@ -365,12 +386,16 @@ function buildDetailTabs(
         count: toolsCount,
         href,
       },
-      {
-        value: GATEWAY_MCP_DETAIL_TABS.connect,
-        label: "Connect",
-        href,
-        querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
-      },
+      ...(canConnect
+        ? [
+            {
+              value: GATEWAY_MCP_DETAIL_TABS.connect,
+              label: "Connect",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
+            },
+          ]
+        : []),
       {
         value: GATEWAY_MCP_DETAIL_TABS.settings,
         label: "Settings",

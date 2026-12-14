@@ -26,12 +26,14 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50];
 export type ConnectedGatewayMcpServersTableProps = {
   organizationId: string;
   canManage: boolean;
+  canConnect: boolean;
   table: ReturnType<typeof useGatewayMcpServersTableState>;
 };
 
 export function ConnectedGatewayMcpServersTable({
   organizationId,
   canManage,
+  canConnect,
   table,
 }: ConnectedGatewayMcpServersTableProps) {
   const router = useRouter();
@@ -103,10 +105,11 @@ export function ConnectedGatewayMcpServersTable({
             resolvedGatewayBaseUrl,
             server.name,
           )}
-          manageApiKeysHref={buildGatewayPagePath(
-            organizationId,
-            GATEWAY_PAGE_SLUGS.apiKeys,
-          )}
+          manageApiKeysHref={
+            canConnect
+              ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
+              : undefined
+          }
         />
       )}
     >
@@ -131,6 +134,7 @@ export function ConnectedGatewayMcpServersTable({
           {({ openDialog: openDeleteDialog }) => (
             <GatewayMcpServersTable
               canManage={canManage}
+              canConnect={canConnect}
               data={tableData}
               search={table.search}
               selectColumn={selectColumn}

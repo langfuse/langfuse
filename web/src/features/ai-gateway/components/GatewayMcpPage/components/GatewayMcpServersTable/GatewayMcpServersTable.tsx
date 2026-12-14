@@ -14,6 +14,7 @@ import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewa
 
 export type GatewayMcpServersTableProps = {
   canManage: boolean;
+  canConnect: boolean;
   data: AsyncTableData<GatewayMcpServerRow[]>;
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
@@ -32,6 +33,7 @@ const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
   size: 320,
   minSize: 180,
   enableResizing: false,
+  sensitive: true,
 });
 
 const authColumn = createTableColumn<
@@ -61,6 +63,7 @@ const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
 
 export function GatewayMcpServersTable({
   canManage,
+  canConnect,
   data,
   search,
   pagination,
@@ -82,6 +85,10 @@ export function GatewayMcpServersTable({
       onRowClick={onRowClick}
       primaryAction={(row) => ({
         text: "Connect",
+        disabled: !canConnect,
+        disabledReason: canConnect
+          ? undefined
+          : "You need gateway invoke permission to create a key and connect.",
         onClick: () => onConnectServer(row),
       })}
       actions={

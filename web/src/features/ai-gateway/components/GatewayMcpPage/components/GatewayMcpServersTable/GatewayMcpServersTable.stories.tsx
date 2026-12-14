@@ -51,6 +51,7 @@ const meta = preview.meta({
   component: GatewayMcpServersTable,
   args: {
     canManage: true,
+    canConnect: true,
     data: { status: "success" as const, data: SAMPLE_SERVERS },
     search: { value: "", onChange: fn() },
     selectColumn,
@@ -82,6 +83,13 @@ export const PopulatedAdmin = meta.story({});
 export const PopulatedMember = meta.story({
   args: {
     canManage: false,
+  },
+});
+
+export const PopulatedViewer = meta.story({
+  args: {
+    canManage: false,
+    canConnect: false,
   },
 });
 

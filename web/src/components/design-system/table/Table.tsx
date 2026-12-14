@@ -141,64 +141,19 @@ export function Table<TData extends object>({
             >
               {primary ? <TablePrimaryActionButton action={primary} /> : null}
               {items !== null ? (
-                <div className="flex size-6 items-center justify-end">
-                  {items.length === 0 && actionsDisabledReason ? (
-                    <Tooltip label={actionsDisabledReason}>
-                      {({ getTriggerProps }) => (
-                        <span
-                          {...getTriggerProps()}
-                          className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
-                        >
-                          <IconButton
-                            icon={MoreVertical}
-                            label="Open actions menu"
-                            size="sm"
-                            variant="subtle"
-                            disabled
-                          />
-                        </span>
-                      )}
-                    </Tooltip>
-                  ) : (
-                    <DropdownMenu items={items} placement="bottom-end">
-                      {({ getTriggerProps }) => (
-                        <IconButton
-                          icon={MoreVertical}
-                          label="Open actions menu"
-                          size="sm"
-                          variant="subtle"
-                          {...getTriggerProps()}
-                          disabled={items.length === 0}
-                        />
-                      )}
-                    </DropdownMenu>
-                  )}
-                </div>
+                <TableRowOverflowMenu
+                  items={items}
+                  actionsDisabledReason={actionsDisabledReason}
+                />
               ) : null}
             </div>
           );
         },
-        loadingCell: hasPrimaryAction ? (
-          <div className="ml-auto flex items-center justify-end gap-1">
-            <div className="bg-skeleton h-7 w-16 rounded-md" />
-            {hasActions ? (
-              <div className="flex h-4 w-6 items-center justify-center">
-                <MoreVertical
-                  size="base"
-                  __rawClassName="text-muted-foreground/30 animate-pulse"
-                  aria-hidden="true"
-                />
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="ml-auto flex h-4 w-6 items-center justify-center">
-            <MoreVertical
-              size="base"
-              __rawClassName="text-muted-foreground/30 animate-pulse"
-              aria-hidden="true"
-            />
-          </div>
+        loadingCell: (
+          <TableActionsLoadingCell
+            hasPrimaryAction={hasPrimaryAction}
+            hasActions={hasActions}
+          />
         ),
       },
     ];
@@ -540,4 +495,85 @@ function TablePrimaryActionButton({ action }: { action: TablePrimaryAction }) {
   }
 
   return button;
+}
+
+function TableRowOverflowMenu({
+  items,
+  actionsDisabledReason,
+}: {
+  items: ComponentProps<typeof DropdownMenu>["items"];
+  actionsDisabledReason?: string;
+}) {
+  if (items.length === 0 && actionsDisabledReason) {
+    return (
+      <div className="flex size-6 items-center justify-end">
+        <Tooltip label={actionsDisabledReason}>
+          {({ getTriggerProps }) => (
+            <span
+              {...getTriggerProps()}
+              className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
+            >
+              <IconButton
+                icon={MoreVertical}
+                label="Open actions menu"
+                size="sm"
+                variant="subtle"
+                disabled
+              />
+            </span>
+          )}
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex size-6 items-center justify-end">
+      <DropdownMenu items={items} placement="bottom-end">
+        {({ getTriggerProps }) => (
+          <IconButton
+            icon={MoreVertical}
+            label="Open actions menu"
+            size="sm"
+            variant="subtle"
+            {...getTriggerProps()}
+            disabled={items.length === 0}
+          />
+        )}
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function TableActionsLoadingCell({
+  hasPrimaryAction,
+  hasActions,
+}: {
+  hasPrimaryAction: boolean;
+  hasActions: boolean;
+}) {
+  const overflowSkeleton = (
+    <div className="flex h-4 w-6 items-center justify-center">
+      <MoreVertical
+        size="base"
+        __rawClassName="text-muted-foreground/30 animate-pulse"
+        aria-hidden="true"
+      />
+    </div>
+  );
+
+  if (!hasPrimaryAction) {
+    return (
+      <div className="flex w-full items-center justify-end">
+        {overflowSkeleton}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full items-center justify-end gap-1">
+      <div className="bg-skeleton h-7 w-16 rounded-md" />
+      {hasActions ? overflowSkeleton : null}
+    </div>
+  );
 }
