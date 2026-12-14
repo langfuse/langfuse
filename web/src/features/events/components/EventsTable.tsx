@@ -308,6 +308,8 @@ export type EventsTableProps = {
   isolateTableState?: boolean;
   /** showAllEnvironments skips the default exclusion of internal environments */
   showAllEnvironments?: boolean;
+  /** Inline error heading shown when the table query fails */
+  errorMessage?: string;
 };
 
 // Build the start-time filters for an absolute date range (lower bound
@@ -353,6 +355,7 @@ export default function ObservationsEventsTable({
   enableAppRootDefault = false,
   isolateTableState = false,
   showAllEnvironments = false,
+  errorMessage = "Couldn't load observations",
 }: EventsTableProps) {
   const peekContext = usePeekTableState();
   const hasBatchExportAccess = useHasProjectAccess({
@@ -2546,7 +2549,7 @@ export default function ObservationsEventsTable({
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
-                errorMessage="Couldn't load traces"
+                errorMessage={errorMessage}
                 errorDescription={
                   errorHttpStatus === 422
                     ? observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE

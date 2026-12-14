@@ -704,6 +704,7 @@ export const PromptDetail = ({
                     promptVersion={prompt.version}
                     omittedFilter={["promptName"]}
                     isolateTableState
+                    errorMessage="Couldn't load generations"
                   />
                 ) : (
                   <LegacyGenerations
