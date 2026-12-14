@@ -328,6 +328,16 @@ async function generateWithConnection<T>(
     ...(isOpenAIReasoningModel(params.model)
       ? { providerOptions: { openai: { forceReasoning: true } } }
       : {}),
+    // Otherwise it drops a stored effort for custom Responses API models.
+    ...(params.model.connection.config?.useResponsesApi === true &&
+    !isOpenAIModel(params.model) &&
+    params.model.modelParams?.reasoning_effort
+      ? {
+          providerOptions: {
+            openai: { forceReasoning: true, systemMessageMode: "system" },
+          },
+        }
+      : {}),
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
     maxRetries: params.maxRetries ?? 2,
     timeout: params.timeoutMs ?? TIMEOUT_MS,
@@ -442,7 +452,7 @@ export function topicReasoning(
   /** Compatible endpoints choose their own supported reasoning settings. */
   if (
     model.adapter === LLMAdapter.OpenAI &&
-    model.connection.config?.useResponsesApi !== true
+    (model.connection.config?.useResponsesApi !== true || !isOpenAIModel(model))
   )
     return undefined;
   return "none";
