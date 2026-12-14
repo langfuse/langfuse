@@ -1,8 +1,7 @@
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Table } from "@/src/components/design-system/table/Table";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type {
@@ -11,55 +10,31 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 
 const PARAMETER_COLUMNS: LangfuseColumnDef<GatewayMcpToolParameter>[] = [
-  createTableColumn<GatewayMcpToolParameter, string>({
+  createTextTableColumn<GatewayMcpToolParameter>({
     accessorFn: (row) => row.name,
     id: "parameter",
     header: "Parameter",
     size: 280,
     minSize: 160,
     enableResizing: false,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (_name, { row }) => (
-      <div className="flex min-w-0 flex-col py-1.5">
-        <span className="text-foreground text-sm">{row.original.name}</span>
-        {row.original.description ? (
-          <p className="text-muted-foreground mt-0.5 text-xs whitespace-pre-line">
-            {row.original.description}
-          </p>
-        ) : null}
-      </div>
-    ),
+    tooltip: ({ row }) => row.original.description ?? undefined,
   }),
-  createTableColumn<GatewayMcpToolParameter, string | null>({
-    accessorFn: (row) => row.type,
+  createTextTableColumn<GatewayMcpToolParameter>({
+    accessorFn: (row) => row.type ?? "any",
     id: "type",
     header: "Type",
     size: 140,
     minSize: 100,
     enableResizing: false,
-    loadingCell: <SkeletonText length={10} />,
-    renderCell: (type) => (
-      <span className="text-muted-foreground font-mono text-xs">
-        {type ?? "any"}
-      </span>
-    ),
   }),
-  createTableColumn<GatewayMcpToolParameter, boolean>({
-    accessorFn: (row) => row.required,
+  createBadgeTableColumn<GatewayMcpToolParameter>({
+    accessorFn: (row) => (row.required ? "required" : ""),
     id: "required",
     header: "",
     size: 96,
     minSize: 80,
+    range: "neutral",
     enableResizing: false,
-    headerClassName: "text-right",
-    cellClassName: "text-right",
-    loadingCell: <SkeletonText length={8} />,
-    renderCell: (_required, { row }) =>
-      row.original.required ? (
-        <div className="ml-auto">
-          <Badge color="filled" size="sm" text="required" />
-        </div>
-      ) : null,
   }),
 ];
 
