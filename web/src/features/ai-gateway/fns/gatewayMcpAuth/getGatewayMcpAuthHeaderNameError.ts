@@ -18,7 +18,7 @@ const RESERVED_MCP_AUTH_HEADERS = new Set([
   "proxy-authenticate",
   "proxy-authorization",
   "proxy-connection",
-  "te",
+  "te", // codespell:ignore
   "traceparent",
   "tracestate",
   "trailer",
