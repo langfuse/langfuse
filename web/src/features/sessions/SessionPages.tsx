@@ -619,7 +619,7 @@ export const SessionEventsWorkspace: React.FC<
       return (
         <SessionNotFoundErrorPage
           projectId={projectId}
-          isRetrying={session.isFetching || tracesQuery.isFetching}
+          isRetrying={session.isFetching}
           onRetry={() => {
             session.refetch();
             tracesQuery.refetch();

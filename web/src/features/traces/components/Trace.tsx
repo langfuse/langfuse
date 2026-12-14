@@ -184,13 +184,15 @@ function ConnectedSessionTrace({
       <div className="h-full w-full flex-1">
         <SessionNotFoundErrorPage
           projectId={projectId}
-          isRetrying={session.isFetching || result.isFetching}
+          isRetrying={
+            session.isNotFound ? session.isFetching : result.isFetching
+          }
           onRetry={retrySession}
         />
       </div>
     );
   }
-  if (session.isError || result.isError) {
+  if ((!session.data && session.isError) || (!result.data && result.isError)) {
     return (
       <div className="h-full w-full flex-1">
         <ErrorPage
@@ -198,7 +200,10 @@ function ConnectedSessionTrace({
           message="The session could not be loaded."
           additionalButton={{
             label: "Retry",
-            isLoading: session.isFetching || result.isFetching,
+            isLoading:
+              !session.data && session.isError
+                ? session.isFetching
+                : result.isFetching,
             onClick: retrySession,
           }}
         />

@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   query: {} as Record<string, string>,
   sessionNotFound: false,
+  sessionError: false,
+  sessionHasData: true,
   refetchSession: vi.fn(),
   refetchSessionTraces: vi.fn(),
 }));
@@ -28,10 +30,13 @@ vi.mock("next-auth/react", () => ({
 }));
 vi.mock("@/src/features/sessions/hooks/useSessionDetailData", () => ({
   useEventsSessionDetailData: () => ({
-    data: state.sessionNotFound ? undefined : { id: "session" },
+    data:
+      state.sessionNotFound || !state.sessionHasData
+        ? undefined
+        : { id: "session" },
     isLoading: false,
     isFetching: false,
-    isError: false,
+    isError: state.sessionError,
     isUnauthorized: false,
     isNotFound: state.sessionNotFound,
     refetch: state.refetchSession,
@@ -137,6 +142,8 @@ beforeEach(() => {
   state.unifiedViewEnabled = true;
   state.isV4 = true;
   state.sessionNotFound = false;
+  state.sessionError = false;
+  state.sessionHasData = true;
   vi.clearAllMocks();
   state.query = {
     projectId: "project",
@@ -276,4 +283,28 @@ it("renders the not-found page and refetches both session queries on Retry when 
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(state.refetchSession).toHaveBeenCalledTimes(1);
   expect(state.refetchSessionTraces).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a loaded session mounted when a background refetch of byIdWithScoresFromEvents errors", () => {
+  state.sessionError = true;
+  state.sessionHasData = true;
+  render(
+    <Trace.Session
+      projectId="project"
+      sessionId="session"
+      context="fullscreen"
+      header={{
+        variant: "page",
+        headerProps: {
+          title: "session",
+          itemType: "SESSION",
+          actions: [],
+        },
+      }}
+    />,
+  );
+  expect(screen.queryByText("Failed to load session")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Open observation" }),
+  ).toBeInTheDocument();
 });
