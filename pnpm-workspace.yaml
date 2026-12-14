@@ -168,8 +168,10 @@ overrides:
   # Hono 4.13.18 fixes middleware bypasses, multipart and Content-Type
   # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
   # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
-  # All dependents allow it.
-  hono: 4.13.18
+  # CVE-2026-150300/-150301/-150302: except() alternation bypass, TrieRouter
+  # __proto__ method pollution, and Bun host-less path confusion, fixed in
+  # 4.13.23. All dependents allow it.
+  hono: 4.13.23
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.
