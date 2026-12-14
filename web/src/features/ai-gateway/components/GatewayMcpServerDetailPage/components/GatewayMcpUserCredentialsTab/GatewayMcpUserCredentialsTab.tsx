@@ -202,20 +202,10 @@ function CredentialsTable({
         selectedSet: new Set(selectedUserIds),
         allSelected,
         someSelected,
-        isRevoking,
         onToggleAll,
         onToggleOne,
-        onRevokeRow,
       }),
-    [
-      selectedUserIds,
-      allSelected,
-      someSelected,
-      isRevoking,
-      onToggleAll,
-      onToggleOne,
-      onRevokeRow,
-    ],
+    [selectedUserIds, allSelected, someSelected, onToggleAll, onToggleOne],
   );
 
   return (
@@ -225,6 +215,11 @@ function CredentialsTable({
           tableName="gateway-mcp-user-credentials"
           columns={columns}
           data={data}
+          primaryAction={(row) => ({
+            text: "Revoke",
+            disabled: isRevoking,
+            onClick: () => onRevokeRow(row),
+          })}
           noResultsMessage="No user credentials stored."
         />
       </TableCardContainer>
@@ -236,18 +231,14 @@ function buildCredentialColumns({
   selectedSet,
   allSelected,
   someSelected,
-  isRevoking,
   onToggleAll,
   onToggleOne,
-  onRevokeRow,
 }: {
   selectedSet: ReadonlySet<string>;
   allSelected: boolean;
   someSelected: boolean;
-  isRevoking: boolean;
   onToggleAll: () => void;
   onToggleOne: (userId: string) => void;
-  onRevokeRow: (row: GatewayMcpUserCredentialRow) => void;
 }): ColumnDef<GatewayMcpUserCredentialRow>[] {
   const headerChecked = toHeaderCheckboxState(allSelected, someSelected);
 
@@ -315,38 +306,11 @@ function buildCredentialColumns({
     enableResizing: false,
   });
 
-  const revokeColumn = createTableColumn<GatewayMcpUserCredentialRow, string>({
-    accessorFn: (row) => row.id,
-    id: "revoke",
-    header: "",
-    size: 100,
-    minSize: 90,
-    enableResizing: false,
-    loadingCell: <div className="bg-skeleton ml-auto h-6 w-14 rounded-sm" />,
-    renderCell: (_value, context) => {
-      const row = context.row.original;
-      const handleClick = () => onRevokeRow(row);
-      return (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            text="Revoke"
-            disabled={isRevoking}
-            onClick={handleClick}
-          />
-        </div>
-      );
-    },
-  });
-
   return [
     selectColumn,
     userColumn as ColumnDef<GatewayMcpUserCredentialRow>,
     credentialColumn as ColumnDef<GatewayMcpUserCredentialRow>,
     addedColumn as ColumnDef<GatewayMcpUserCredentialRow>,
-    revokeColumn as ColumnDef<GatewayMcpUserCredentialRow>,
   ];
 }
 
