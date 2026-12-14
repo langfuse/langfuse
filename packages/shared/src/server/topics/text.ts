@@ -328,8 +328,10 @@ async function generateWithConnection<T>(
     ...(isOpenAIReasoningModel(params.model)
       ? { providerOptions: { openai: { forceReasoning: true } } }
       : {}),
-    // Only custom models store an effort, which it drops on the Responses API otherwise.
-    ...(params.model.modelParams?.reasoning_effort
+    // It drops a stored effort on the Responses API otherwise; the compatible
+    // Chat Completions adapter would forward these options into the request body.
+    ...(params.model.connection.config?.useResponsesApi === true &&
+    params.model.modelParams?.reasoning_effort
       ? {
           providerOptions: {
             openai: { forceReasoning: true, systemMessageMode: "system" },

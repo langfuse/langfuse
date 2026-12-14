@@ -941,6 +941,7 @@ describe("generateTopicText", () => {
           baseURL: "https://api.eu.mistral.ai/v1/",
           config: { useResponsesApi: false },
         },
+        modelParams: { reasoning_effort: "low" },
       },
       system: [{ text: "System prompt and facets." }],
       input: "I cannot sign in.",
@@ -950,6 +951,13 @@ describe("generateTopicText", () => {
 
     expect(result.output).toEqual({ summary: "Account access" });
     expect(result.reasoned).toBe(true);
+    // The compatible adapter forwards unknown provider options into the body.
+    const body = (await new Request(
+      ...vi.mocked(globalThis.fetch).mock.calls[0],
+    ).json()) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBe("low");
+    expect(body).not.toHaveProperty("forceReasoning");
+    expect(body).not.toHaveProperty("systemMessageMode");
   });
 
   it("retains SDK usage when no output is generated", async () => {

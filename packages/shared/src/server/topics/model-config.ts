@@ -771,13 +771,15 @@ export async function checkUnsetTopicModelParams(
   if (
     unset.length === 0 ||
     (redis &&
-      !(await redis.set(
-        `topics:model-params-check:${models.projectId}`,
-        "1",
-        "EX",
-        20 * 60 * 60,
-        "NX",
-      )))
+      !(await redis
+        .set(
+          `topics:model-params-check:${models.projectId}`,
+          "1",
+          "EX",
+          20 * 60 * 60,
+          "NX",
+        )
+        .catch(() => null)))
   )
     return checked;
   for (const name of unset) {
