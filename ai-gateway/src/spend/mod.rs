@@ -469,10 +469,10 @@ impl SpendRecording {
 
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
-    /// A provider-reported failure without usage is skipped, matching
-    /// `complete_stream_usage`; retained unpriced usage still reports `zero_cost`,
-    /// and a cancelled execution without usage is reported whatever its HTTP status:
-    /// the provider may still bill a request the caller hung up on.
+    /// A cancelled execution without usage is reported whatever its status: the
+    /// provider may still bill a request the caller hung up on. An in-stream
+    /// provider failure without usage is reported as `provider_failed` rather than
+    /// `no_usage`, while retained unpriced usage still reports `zero_cost`.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
         let Some(reason) = uncharged_reason(facts, cost) else {
             return;
@@ -550,8 +550,10 @@ fn uncharged_reason(facts: &InferenceFacts, cost: Option<&GenerationCost>) -> Op
     match cost {
         Some(cost) if cost.provided => None,
         Some(cost) if cost.has_usage => Some("zero_cost"),
-        _ if facts.inference.provider_status.as_deref() == Some("failed") => None,
         _ if cancelled => Some("cancelled"),
+        _ if facts.inference.provider_status.as_deref() == Some("failed") => {
+            Some("provider_failed")
+        }
         _ => Some("no_usage"),
     }
 }
