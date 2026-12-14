@@ -94,6 +94,42 @@ describe("runBlobStorageTestUpload", () => {
     expect(result.outcome).toBe(outcome);
   });
 
+  it("refuses to fall back to the deployment's own credentials", async () => {
+    const getInstance = fakeStorage();
+
+    const result = await run({
+      config: {
+        ...config,
+        type: BlobStorageIntegrationType.AZURE_BLOB_STORAGE,
+        secretAccessKey: null,
+      },
+    });
+
+    expect(result).toMatchObject({
+      outcome: "customer_fault",
+      reason: "invalid_config",
+    });
+    expect(getInstance).not.toHaveBeenCalled();
+  });
+
+  it("never reads a GCS secret as a key file path", async () => {
+    const getInstance = fakeStorage();
+
+    const result = await run({
+      config: {
+        ...config,
+        type: BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE,
+        secretAccessKey: "/var/run/secrets/gcp/key.json",
+      },
+    });
+
+    expect(result).toMatchObject({
+      outcome: "customer_fault",
+      reason: "credentials",
+    });
+    expect(getInstance).not.toHaveBeenCalled();
+  });
+
   it("reuses the stored secret when the GCS sentinel is sent for S3", async () => {
     const getInstance = fakeStorage();
 
@@ -108,6 +144,25 @@ describe("runBlobStorageTestUpload", () => {
 
     expect(getInstance.mock.calls[0]?.[0].credentials).toMatchObject({
       secretAccessKey: "stored-secret",
+    });
+  });
+
+  it("succeeds when the upload lands but the delete hangs", async () => {
+    fakeStorage({ deleteFiles: () => new Promise<void>(() => {}) });
+
+    const result = await run({ timeoutMs: 20 });
+
+    expect(result.outcome).toBe("success");
+  });
+
+  it("treats a hung upload as transient once the timeout passes", async () => {
+    fakeStorage({ upload: () => new Promise<never>(() => {}) });
+
+    const result = await run({ timeoutMs: 20 });
+
+    expect(result).toMatchObject({
+      outcome: "transient",
+      error: { name: "BlobStorageTestUploadTimeoutError" },
     });
   });
 });
