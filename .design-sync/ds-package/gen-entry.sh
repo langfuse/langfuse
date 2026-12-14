@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Regenerates index.ts: one `export *` per public design-system module
 # (everything under web/src/components/design-system except stories, tests,
-# and internal/), plus the chart constants and the internal ChartLegend
-# (it has its own stories). Run from anywhere.
+# and any internal/ directory), plus the chart constants, the internal
+# ChartLegend (it has its own stories) and the synced components that live
+# under internal/ (SelectDropdown, TextLink). Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")"
 # Icon exports are generated and gitignored; previews need them before bundling.
@@ -67,10 +68,13 @@ JS
   echo 'import "./process-shim.js"; // must stay first - see gen-entry.sh'
   echo 'import "./public-assets.js";'
   (cd "$D" && find . -name '*.tsx' ! -name '*.stories.tsx' ! -name '*.test.tsx' ! -name '*.clienttest.tsx' \
-    ! -path './internal/*' ! -path './charts/ChartLegend.tsx' | LC_ALL=C sort) \
+    ! -path './internal/*' ! -path './*/internal/*' | LC_ALL=C sort) \
     | sed 's|^\./||; s|\.tsx$||' | while read -r p; do echo "export * from \"$D/$p\";"; done
   echo "export * from \"$D/charts/constants\";"
-  echo "export { ChartLegend } from \"$D/internal/charts/ChartLegend\";"
+  echo "export { ChartLegend } from \"$D/charts/internal/ChartLegend\";"
+  # Synced components that upstream moved under an internal/ directory.
+  echo "export * from \"$D/internal/SelectDropdown/SelectDropdown\";"
+  echo "export * from \"$D/table/internal/TextLink/TextLink\";"
   # Shared app components (web/src/components outside design-system) that have
   # stories. Named exports, not `export *`: their modules also export helpers
   # and shadcn primitives whose names clash with DS components. Components a

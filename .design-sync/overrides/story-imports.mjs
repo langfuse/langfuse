@@ -37,6 +37,9 @@
 //    stub takes the whole module down); everything else gets an inert
 //    callable proxy so the canonical CSF idiom - `args: { onClick: fn() }`,
 //    `action('click')` at module scope - evaluates instead of throwing.
+//    `vitest/*` gets the inert stub too: stories import `page` from
+//    `vitest/browser` for play() functions, and the real module throws on
+//    import outside Vitest browser mode.
 // 5. Styles/assets -> LOADERS below (styles ship via _ds_bundle.css/styles.css;
 //    images inline as data URLs so fixtures keep working offline). Exception:
 //    `.module.css` falls through to esbuild's local-css default - class names
@@ -131,7 +134,10 @@ export function storybookStubPlugin() {
     name: "sb-stub",
     setup(b) {
       b.onResolve(
-        { filter: /^(@storybook\/|storybook(\/|$)|msw(\/|$)|@mswjs\/)/ },
+        {
+          filter:
+            /^(@storybook\/|storybook(\/|$)|msw(\/|$)|@mswjs\/|vitest(\/|$))/,
+        },
         (a) => ({ path: a.path, namespace: "sb-stub" }),
       );
       b.onLoad({ filter: /.*/, namespace: "sb-stub" }, (a) => ({

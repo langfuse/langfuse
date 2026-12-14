@@ -42,8 +42,8 @@
     "AreaChart": {
       "cardMode": "column",
       "skip": [
-        "design-components-areachart--highlight-legend",
-        "design-components-areachart--stacked-areas"
+        "design-components-charts-areachart--highlight-legend",
+        "design-components-charts-areachart--stacked-areas"
       ]
     },
     "BarChart": {
@@ -52,7 +52,7 @@
     "GroupedBarChart": {
       "cardMode": "column",
       "skip": [
-        "design-components-groupedbarchart--side-by-side"
+        "design-components-charts-groupedbarchart--side-by-side"
       ]
     },
     "HistogramChart": {
@@ -61,16 +61,16 @@
     "HorizontalBarChart": {
       "cardMode": "column",
       "skip": [
-        "design-components-horizontalbarchart--category-colors",
-        "design-components-horizontalbarchart--long-and-duplicate-labels",
-        "design-components-horizontalbarchart--many-rows",
-        "design-components-horizontalbarchart--side-tooltip"
+        "design-components-charts-horizontalbarchart--category-colors",
+        "design-components-charts-horizontalbarchart--long-and-duplicate-labels",
+        "design-components-charts-horizontalbarchart--many-rows",
+        "design-components-charts-horizontalbarchart--side-tooltip"
       ]
     },
     "LineChart": {
       "cardMode": "column",
       "skip": [
-        "design-components-linechart--many-legend-entries"
+        "design-components-charts-linechart--many-legend-entries"
       ]
     },
     "Metric": {
@@ -79,25 +79,23 @@
     "MultiSelectTagInput": {
       "cardMode": "column",
       "skip": [
-        "design-components-multiselecttaginput--test-selects-option"
+        "design-components-fields-multiselecttaginput--test-selects-option"
       ]
     },
     "SelectInput": {
       "cardMode": "column",
       "skip": [
-        "design-components-selectinput--searchable-with-badges",
-        "design-components-selectinput--empty",
-        "design-components-selectinput--test-forwards-trigger-props",
-        "design-components-selectinput--test-keeps-badged-label-readable",
-        "design-components-selectinput--test-keeps-badged-label-readable-without-search",
-        "design-components-selectinput--test-disabled-option-shows-reason"
+        "design-components-fields-selectinput--searchable-with-badges",
+        "design-components-fields-selectinput--empty",
+        "design-components-fields-selectinput--test-forwards-trigger-props",
+        "design-components-fields-selectinput--test-disabled-option-shows-reason"
       ]
     },
     "StackedBarChart": {
       "cardMode": "column",
       "skip": [
-        "design-components-stackedbarchart--legend-toggle",
-        "design-components-stackedbarchart--single-series-initially-hidden"
+        "design-components-charts-stackedbarchart--legend-toggle",
+        "design-components-charts-stackedbarchart--single-series-initially-hidden"
       ]
     },
     "Tabs": {
@@ -121,7 +119,8 @@
       "skip": [
         "design-components-dialogcontroller--close-veto",
         "design-components-dialogcontroller--fresh-content-on-open",
-        "design-components-dialogcontroller--initial-state"
+        "design-components-dialogcontroller--initial-state",
+        "design-components-dialogcontroller--stacked-dialog-focus"
       ]
     },
     "Dialog": {
@@ -130,7 +129,8 @@
         "design-components-dialog--destructive-autofocus",
         "design-components-dialog--destructive-only-autofocus",
         "design-components-dialog--scrollable-body-keeps-controls-above-footer",
-        "design-components-dialog--disabled-action-with-reason"
+        "design-components-dialog--disabled-action-with-reason",
+        "design-components-dialog--dialog-focus-handoff"
       ]
     },
     "Avatar": {
@@ -165,7 +165,8 @@
         "design-components-dropdownmenu--test-secondary-action-layout",
         "design-components-dropdownmenu--test-trigger-and-items",
         "design-components-dropdownmenu--test-clears-the-search",
-        "design-components-dropdownmenu--test-header-action-keyboard"
+        "design-components-dropdownmenu--test-header-action-keyboard",
+        "design-components-dropdownmenu--test-radio-items"
       ]
     },
     "HoverCard": {
@@ -175,7 +176,8 @@
         "design-components-hovercard--hoverable-content",
         "design-components-hovercard--keyboard-navigation",
         "design-components-hovercard--trigger-ref-and-click-handler",
-        "design-components-hovercard--trigger-ref-cleanup"
+        "design-components-hovercard--trigger-ref-cleanup",
+        "design-components-hovercard--delayed"
       ]
     },
     "HoverCardController": {
@@ -185,10 +187,10 @@
     },
     "PieChart": {
       "skip": [
-        "design-components-piechart--center-text-fits",
-        "design-components-piechart--combined-small-slices",
-        "design-components-piechart--keyboard-focus",
-        "design-components-piechart--oversized-center-text-hidden"
+        "design-components-charts-piechart--center-text-fits",
+        "design-components-charts-piechart--combined-small-slices",
+        "design-components-charts-piechart--keyboard-focus",
+        "design-components-charts-piechart--oversized-center-text-hidden"
       ]
     },
     "Tooltip": {
@@ -200,14 +202,14 @@
     },
     "Input": {
       "skip": [
-        "design-components-input--test-accepts-text"
+        "design-components-fields-input--test-accepts-text"
       ]
     },
     "SearchInput": {
       "skip": [
-        "design-components-searchinput--test-submits-on-enter",
-        "design-components-searchinput--test-opens-dropdown",
-        "design-components-searchinput--test-clears-the-value"
+        "design-components-fields-searchinput--test-submits-on-enter",
+        "design-components-fields-searchinput--test-opens-dropdown",
+        "design-components-fields-searchinput--test-clears-the-value"
       ]
     },
     "SwitchInput": {
@@ -234,10 +236,10 @@
     },
     "MultiSelectInput": {
       "skip": [
-        "design-components-multiselectinput--test-selects-multiple-options",
-        "design-components-multiselectinput--test-hides-select-all-while-searching",
-        "design-components-multiselectinput--test-keeps-wheel-inside-popover",
-        "design-components-multiselectinput--test-keeps-overlapping-labels-distinct"
+        "design-components-fields-multiselectinput--test-selects-multiple-options",
+        "design-components-fields-multiselectinput--test-hides-select-all-while-searching",
+        "design-components-fields-multiselectinput--test-keeps-wheel-inside-popover",
+        "design-components-fields-multiselectinput--test-keeps-overlapping-labels-distinct"
       ]
     },
     "PaginationBar": {
@@ -286,9 +288,7 @@
       "cardMode": "column"
     },
     "MarkdownView": {
-      "skip": [
-        "playground-markdownviewer--header-controls-on-focus"
-      ]
+      "skip": []
     },
     "DataTable": {
       "cardMode": "single",
@@ -307,10 +307,10 @@
     },
     "DateRangeInput": {
       "skip": [
-        "design-components-daterangeinput--test-preset-selection",
-        "design-components-daterangeinput--test-whole-day-selection",
-        "design-components-daterangeinput--test-end-time-outside-rolling-lookback",
-        "design-components-daterangeinput--test-start-time-clamped-to-earliest",
+        "design-components-fields-daterangeinput--test-preset-selection",
+        "design-components-fields-daterangeinput--test-whole-day-selection",
+        "design-components-fields-daterangeinput--test-end-time-outside-rolling-lookback",
+        "design-components-fields-daterangeinput--test-start-time-clamped-to-earliest",
         "features-evaluations-evaluators-evaluatorbackfillsettings-daterangeinput--default",
         "features-evaluations-evaluators-evaluatorbackfillsettings-daterangeinput--bounded",
         "features-evaluations-evaluators-evaluatorbackfillsettings-daterangeinput--disabled"
@@ -333,9 +333,9 @@
         "playground-organizationdropdownmenu--test-search"
       ]
     },
-      "ControlledSelectInput": {
+    "ControlledSelectInput": {
       "skip": [
-          "design-components-controlledselectinput--external-results"
+        "design-components-fields-controlledselectinput--external-results"
       ]
     },
     "TabBar": {
@@ -353,6 +353,53 @@
     },
     "LangfuseWordmark": {
       "cardMode": "column"
+    },
+    "Timeline": {
+      "cardMode": "column"
+    },
+    "Card": {
+      "skip": [
+        "design-components-card--hover-actions"
+      ]
+    },
+    "EmojiPicker": {
+      "skip": [
+        "design-components-emojipicker--test-header-spans-panel",
+        "design-components-emojipicker--test-selects-search-result"
+      ]
+    },
+    "FilterBuilderEditor": {
+      "skip": [
+        "design-components-filterbuildereditor--compact-with-filters",
+        "design-components-filterbuildereditor--numeric-metadata",
+        "design-components-filterbuildereditor--keyboard-operator-selection"
+      ]
+    },
+    "AvatarGroup": {
+      "skip": [
+        "design-components-avatargroup--test-hover-lists-everyone"
+      ]
+    },
+    "ControlledFilterBuilderEditor": {
+      "skip": [
+        "design-components-controlledfilterbuildereditor--multi-value-in-form"
+      ]
+    },
+    "AIAssistedInput": {
+      "skip": [
+        "playground-aiassistedinput--retriggers-generation"
+      ]
+    },
+    "FilterInput": {
+      "skip": [
+        "design-components-fields-filterinput--toolbar-popup"
+      ]
+    },
+    "ErrorBanner": {
+      "cardMode": "column"
+    },
+    "QueryInput": {
+      "cardMode": "column"
     }
   },
   "extraFonts": [
@@ -365,7 +412,8 @@
     "mobile-page-actions-content": "MobilePageActionsContent",
     "MarkdownViewer": "MarkdownView",
     "drawer": "Drawer",
-    "SortableList": null
+    "SortableList": null,
+    "FilterBuilderDropdown": null
   },
   "readmeHeader": ".design-sync/conventions.md",
   "storyImports": {
