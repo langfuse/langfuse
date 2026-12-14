@@ -135,11 +135,12 @@ services:
     restart: always
     depends_on: *langfuse-depends-on
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://$$HOSTNAME:3000/api/public/health"]
+      test: ["CMD-SHELL", "wget -qO- http://$$HOSTNAME:$$PORT${NEXT_PUBLIC_BASE_PATH:-}/api/public/health"]
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 120s
+      # Covers migrations, which run before the server starts. The worker is not started if they take longer.
+      start_period: 1h
     ports:
       - 3000:3000
     environment:
