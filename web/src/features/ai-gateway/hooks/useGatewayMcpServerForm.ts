@@ -51,12 +51,13 @@ export function useGatewayMcpServerForm({
     mode: "onChange",
   });
 
-  const watchedName = form.watch("name");
-  const watchedUrl = form.watch("url");
-  const watchedAuthType = form.watch("authType");
-  const watchedAuthHeaderName = form.watch("authHeaderName");
-  const watchedAuthHeaderPrefix = form.watch("authHeaderPrefix");
-  const watchedAuthHeaderValue = form.watch("authHeaderValue");
+  const watchedValues = form.watch();
+  const watchedName = watchedValues.name;
+  const watchedUrl = watchedValues.url;
+  const watchedAuthType = watchedValues.authType;
+  const watchedAuthHeaderName = watchedValues.authHeaderName;
+  const watchedAuthHeaderPrefix = watchedValues.authHeaderPrefix;
+  const watchedAuthHeaderValue = watchedValues.authHeaderValue;
 
   const isUrlOriginChanged = hasUrlOriginChanged(
     existingServer?.url,
@@ -72,6 +73,7 @@ export function useGatewayMcpServerForm({
     (watchedAuthType !== "API_KEY_USER" || isUrlOriginChanged);
 
   const endpointUrl = buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName);
+  const isFormValid = schema.safeParse(watchedValues).success;
   const submitDisabledReason = getSubmitDisabledReason({
     name: watchedName.trim(),
     url: watchedUrl.trim(),
@@ -80,7 +82,7 @@ export function useGatewayMcpServerForm({
     authHeaderPrefix: watchedAuthHeaderPrefix.trim(),
     authHeaderValue: watchedAuthHeaderValue.trim(),
     requiresSharedApiKey,
-    isFormValid: form.formState.isValid,
+    isFormValid,
   });
 
   return {

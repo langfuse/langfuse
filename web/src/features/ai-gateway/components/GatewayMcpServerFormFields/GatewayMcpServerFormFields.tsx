@@ -150,10 +150,7 @@ export function GatewayMcpServerFormFields({
       method: nextMethod,
       scope: credentialScope,
     });
-    form.setValue("authType", nextAuthType, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
+    form.setValue("authType", nextAuthType, { shouldDirty: true });
     if (nextMethod === "API_KEY" && !watchedHeaderName.trim()) {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
         shouldDirty: true,
@@ -167,7 +164,7 @@ export function GatewayMcpServerFormFields({
     if (nextMethod === "NONE") {
       form.setValue("authHeaderValue", "", { shouldDirty: true });
     }
-    form.trigger();
+    form.clearErrors(["authHeaderName", "authHeaderPrefix", "authHeaderValue"]);
   };
 
   const handleCredentialScopeChange = (value: string) => {
@@ -176,12 +173,12 @@ export function GatewayMcpServerFormFields({
     form.setValue(
       "authType",
       toGatewayMcpAuthType({ method: "API_KEY", scope: nextScope }),
-      { shouldDirty: true, shouldValidate: true },
+      { shouldDirty: true },
     );
     if (nextScope === "USER") {
       form.setValue("authHeaderValue", "", { shouldDirty: true });
     }
-    form.trigger();
+    form.clearErrors(["authHeaderName", "authHeaderPrefix", "authHeaderValue"]);
   };
 
   const handleHeaderPresetChange = (value: string) => {
@@ -191,12 +188,11 @@ export function GatewayMcpServerFormFields({
     if (nextPreset === "bearer") {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
         shouldDirty: true,
-        shouldValidate: true,
       });
       form.setValue(
         "authHeaderPrefix",
         GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
-        { shouldDirty: true, shouldValidate: true },
+        { shouldDirty: true },
       );
     } else if (
       isGatewayMcpBearerHeaderConfig({
@@ -206,14 +202,10 @@ export function GatewayMcpServerFormFields({
     ) {
       form.setValue("authHeaderName", DEFAULT_CUSTOM_HEADER_NAME, {
         shouldDirty: true,
-        shouldValidate: true,
       });
-      form.setValue("authHeaderPrefix", "", {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
+      form.setValue("authHeaderPrefix", "", { shouldDirty: true });
     }
-    form.trigger();
+    form.clearErrors(["authHeaderName", "authHeaderPrefix"]);
   };
 
   return (
