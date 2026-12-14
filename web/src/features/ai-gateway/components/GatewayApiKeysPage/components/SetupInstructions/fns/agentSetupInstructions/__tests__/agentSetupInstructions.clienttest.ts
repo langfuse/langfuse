@@ -61,12 +61,13 @@ describe("agent setup instructions", () => {
     expect(codex?.warning).toBeDefined();
   });
 
-  it("puts the key placeholder into the commands of every terminal setup", () => {
+  it("puts the key placeholder into the commands of every env-based setup", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
-      // Desktop apps take the key in a settings field, not a command.
+      // Desktop apps and OpenCode prompt for the key in their UI or CLI instead of a command.
       if (
         instructions.id === "claude-desktop" ||
-        instructions.id === "copilot-desktop"
+        instructions.id === "copilot-desktop" ||
+        instructions.id === "opencode"
       )
         continue;
       const code = instructions.steps.flatMap((s) => s.code ?? []).join("\n");
