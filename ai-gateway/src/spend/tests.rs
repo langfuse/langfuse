@@ -299,3 +299,29 @@ fn only_total_counters_that_may_have_been_written_long_enough_ago_are_restored()
     ));
     assert!(!Window::may_have_expired(&limit("monthly", None), now));
 }
+
+#[test]
+fn provider_failed_streams_skip_no_usage_but_keep_zero_cost_for_retained_usage() {
+    let mut facts = xai_chat_completion(json!({}));
+    facts.inference.usage_details = None;
+    facts.inference.provider_status = Some("failed".into());
+    assert_eq!(uncharged_reason(&facts, None), None);
+
+    facts.outcome = RelayOutcome::Cancelled;
+    assert_eq!(uncharged_reason(&facts, None), None);
+
+    facts.outcome = RelayOutcome::Eof;
+    let unpriced_usage = GenerationCost {
+        details: UsageCostType::new(),
+        total: None,
+        provided: false,
+        has_usage: true,
+    };
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage)),
+        Some("zero_cost")
+    );
+
+    facts.inference.provider_status = Some("completed".into());
+    assert_eq!(uncharged_reason(&facts, None), Some("no_usage"));
+}
