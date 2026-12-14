@@ -1,3 +1,4 @@
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useState } from "react";
 
 import { CODING_AGENTS } from "../../constants/codingAgents";
@@ -10,14 +11,16 @@ import { keysStepDescription } from "../../fns/keysStepDescription";
 import { KeysStep } from "../KeysStep/KeysStep";
 import { SetupStep } from "../SetupStep/SetupStep";
 
-/** The coding-agent path: pick the agent and install its plugin, then the keys in the plugin's own form. */
+/** The coding-agent path: pick the agent, then connect it using its native form or plugin. */
 export function CodingAgentSteps({
   progress,
   actions,
   ...props
 }: SetupStepsProps) {
   const [isSecretShown, setIsSecretShown] = useState(false);
-  const { name, keysTarget, finish } = CODING_AGENTS[progress.agent];
+  const { agent } = progress;
+  const native = agent === "langdockCode";
+  const { name, keysTarget, finish, docsHref } = CODING_AGENTS[agent];
   // No key is made in this visit, so a plugin that installs with its keys shows its install with a saved key's place.
   const isSavedKeyNeeded = ["existing", "noAccess", "error"].includes(
     props.keys.status,
@@ -29,16 +32,20 @@ export function CodingAgentSteps({
       <SetupStep
         number={1}
         title={
-          isInstalledWithKeys
+          native || isInstalledWithKeys
             ? "Pick your agent"
             : "Pick your agent and install its plugin"
         }
-        description="The plugin traces every session: each prompt, tool call and token."
-        isDone={progress.done.install}
+        description={
+          native
+            ? "Anyone with access to this project can see session messages, reasoning, tool calls and Langdock user IDs."
+            : "The plugin traces every session: each prompt, tool call and token."
+        }
+        isDone={native || progress.done.install}
       >
         <div className="flex flex-col gap-4">
           <AgentChips
-            agent={progress.agent}
+            agent={agent}
             label="Coding agent"
             onPick={actions.onPickAgent}
             more={{
@@ -47,19 +54,28 @@ export function CodingAgentSteps({
                 actions.onAfterManualLinkClick("codingAgents"),
             }}
           />
-          <AgentInstallStep
-            agent={progress.agent}
-            savedKeyTemplate={
-              isSavedKeyNeeded
-                ? {
-                    publicKey: props.projectId,
-                    secretKey: SAVED_SECRET_PLACEHOLDER,
-                    baseUrl: props.baseUrl,
-                  }
-                : null
-            }
-            onAfterCopy={actions.onAfterCopyInstall}
-          />
+          {native ? (
+            <p className="text-muted-foreground text-sm">
+              As a Langdock workspace admin, choose Runs on → Manage
+              environments in Code. Open an environment you can edit and select
+              Turn on tracing.{" "}
+              <InlineButton text="Langdock Code guide" href={docsHref} />
+            </p>
+          ) : (
+            <AgentInstallStep
+              agent={agent}
+              savedKeyTemplate={
+                isSavedKeyNeeded
+                  ? {
+                      publicKey: props.projectId,
+                      secretKey: SAVED_SECRET_PLACEHOLDER,
+                      baseUrl: props.baseUrl,
+                    }
+                  : null
+              }
+              onAfterCopy={actions.onAfterCopyInstall}
+            />
+          )}
         </div>
       </SetupStep>
       <SetupStep
@@ -82,7 +98,7 @@ export function CodingAgentSteps({
           baseUrl={props.baseUrl}
           keyHint={props.keyHint}
           manageKeysHref={props.manageKeysHref}
-          format={{ kind: "agent", agent: progress.agent }}
+          format={native ? { kind: "form" } : { kind: "agent", agent }}
           isSecretShown={isSecretShown}
           onToggleSecret={() => setIsSecretShown(!isSecretShown)}
           onCreateKeys={actions.onCreateKeys}
