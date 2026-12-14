@@ -31,11 +31,11 @@ use super::{
         check_request_capabilities, extract_response_outcome, filter_upstream_json_response,
         needs_response_filtering, parse_mcp_request, validate_http_headers,
     },
-    sse::relay_sse_response,
+    sse::{apply_sse_headers, filter_discover_sse_body, relay_sse_response},
     telemetry::McpTelemetrySession,
 };
 
-pub(super) const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 
 enum ProcessedUpstreamBody {
@@ -259,13 +259,24 @@ async fn forward_mcp_request(
     }
 
     if is_sse_content_type(upstream_response.headers()) {
+        if upstream_response.status().is_success()
+            && needs_response_filtering(&method, resolved.server())
+        {
+            return handle_filtered_discover_sse(
+                upstream_response,
+                resolved.server(),
+                &method,
+                reservation,
+                telemetry_session,
+                correlation,
+                execution_limits,
+            )
+            .await;
+        }
         return relay_sse_response(
             upstream_response,
-            method,
-            resolved.server().clone(),
             reservation,
             telemetry_session,
-            inference.cpu(),
             execution_limits.max_execution_time,
             execution_limits.stall_timeout,
         );
@@ -337,6 +348,60 @@ async fn send_upstream_request(
             "Upstream MCP server timed out",
         )),
     }
+}
+
+async fn handle_filtered_discover_sse(
+    upstream_response: reqwest::Response,
+    server: &McpServerTarget,
+    method: &str,
+    mut reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &RequestCorrelation,
+    execution_limits: crate::config::ExecutionLimits,
+) -> Response {
+    let upstream_status = upstream_response.status();
+    let remaining_budget = execution_limits
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
+    let body_bytes =
+        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let (status, code, message) = error.details();
+                telemetry_session.finish(
+                    Some(status.as_u16()),
+                    McpObservationLevel::Error,
+                    Some(message.to_owned()),
+                    None,
+                );
+                return mcp_http_error(status, code, message, correlation);
+            }
+        };
+    let filtered = filter_discover_sse_body(&body_bytes, method, server);
+    let remaining_after = execution_limits
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
+    let delivery_deadline =
+        tokio::time::Instant::now() + remaining_after.max(execution_limits.stall_timeout);
+    telemetry_session.finish(
+        Some(upstream_status.as_u16()),
+        McpObservationLevel::Default,
+        None,
+        None,
+    );
+    let mut response = buffered_mcp_response(
+        upstream_status,
+        filtered,
+        Some(HeaderValue::from_static("text/event-stream")),
+        None,
+        delivery_deadline,
+        execution_limits.stall_timeout,
+        reservation,
+    );
+    apply_sse_headers(response.headers_mut());
+    response
 }
 
 #[expect(
@@ -607,7 +672,7 @@ fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> He
     headers
 }
 
-pub(super) fn reserve_buffer_capacity(
+fn reserve_buffer_capacity(
     buffer: &mut Vec<u8>,
     total: usize,
     capacity_limit: usize,
