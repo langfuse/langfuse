@@ -11479,16 +11479,16 @@ WHERE (e.project_id = {param1:String})
                 clustering_run_id
             FROM topic_assignments
             WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3)})
-                AND (unit_start_time < {param7:DateTime64(3)})
+                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                 AND (facet_id = {param8:String})
                 AND (trace_id != '')
                 AND (trace_id IN (
                     SELECT trace_id
                     FROM topic_assignments
                     WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3)})
-                        AND (unit_start_time < {param7:DateTime64(3)})
+                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                         AND (facet_id = {param8:String})
                         AND (trace_id != '')
                         AND (clustering_run_id IN ({param9:Array(String)}))
@@ -11672,16 +11672,16 @@ WHERE (e.project_id = {param1:String})
                 clustering_run_id
             FROM topic_assignments
             WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3)})
-                AND (unit_start_time < {param7:DateTime64(3)})
+                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                 AND (facet_id = {param8:String})
                 AND (trace_id != '')
                 AND (trace_id IN (
                     SELECT trace_id
                     FROM topic_assignments
                     WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3)})
-                        AND (unit_start_time < {param7:DateTime64(3)})
+                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                         AND (facet_id = {param8:String})
                         AND (trace_id != '')
                         AND (clustering_run_id IN ({param9:Array(String)}))
@@ -11945,16 +11945,16 @@ WHERE (e.project_id = {param1:String})
                 clustering_run_id
             FROM topic_assignments
             WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3)})
-                AND (unit_start_time < {param7:DateTime64(3)})
+                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                 AND (facet_id = {param8:String})
                 AND (trace_id != '')
                 AND (trace_id IN (
                     SELECT trace_id
                     FROM topic_assignments
                     WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3)})
-                        AND (unit_start_time < {param7:DateTime64(3)})
+                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
+                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
                         AND (facet_id = {param8:String})
                         AND (trace_id != '')
                         AND (clustering_run_id IN ({param9:Array(String)}))
@@ -11987,16 +11987,16 @@ WHERE (e.project_id = {param1:String})
                 clustering_run_id
             FROM topic_assignments
             WHERE (project_id = {param11:String})
-                AND (unit_start_time >= {param12:DateTime64(3)})
-                AND (unit_start_time < {param13:DateTime64(3)})
+                AND (unit_start_time >= {param12:DateTime64(3, 'UTC')})
+                AND (unit_start_time < {param13:DateTime64(3, 'UTC')})
                 AND (facet_id = {param14:String})
                 AND (trace_id != '')
                 AND (trace_id IN (
                     SELECT trace_id
                     FROM topic_assignments
                     WHERE (project_id = {param11:String})
-                        AND (unit_start_time >= {param12:DateTime64(3)})
-                        AND (unit_start_time < {param13:DateTime64(3)})
+                        AND (unit_start_time >= {param12:DateTime64(3, 'UTC')})
+                        AND (unit_start_time < {param13:DateTime64(3, 'UTC')})
                         AND (facet_id = {param14:String})
                         AND (trace_id != '')
                         AND (clustering_run_id IN ({param15:Array(String)}))
