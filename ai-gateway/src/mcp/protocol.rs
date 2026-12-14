@@ -309,78 +309,61 @@ fn validate_protocol_and_metadata_headers(
     Ok(())
 }
 
+enum DisabledAction {
+    EmptyList(&'static str),
+    MethodNotFound,
+    DropNotification,
+}
+
+fn method_capability_gate(method: &str) -> Option<(McpCapability, DisabledAction)> {
+    use DisabledAction::{DropNotification, EmptyList, MethodNotFound};
+    use McpCapability::{Prompts, Resources, Tools};
+
+    match method {
+        "tools/list" => Some((Tools, EmptyList("tools"))),
+        "tools/call" => Some((Tools, MethodNotFound)),
+        "notifications/tools/list_changed" => Some((Tools, DropNotification)),
+        "prompts/list" => Some((Prompts, EmptyList("prompts"))),
+        "prompts/get" => Some((Prompts, MethodNotFound)),
+        "notifications/prompts/list_changed" => Some((Prompts, DropNotification)),
+        "resources/list" => Some((Resources, EmptyList("resources"))),
+        "resources/templates/list" => Some((Resources, EmptyList("resourceTemplates"))),
+        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
+            Some((Resources, MethodNotFound))
+        }
+        "notifications/resources/list_changed" | "notifications/resources/updated" => {
+            Some((Resources, DropNotification))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
     server: &McpServerTarget,
 ) -> CapabilityDecision {
-    let response_id = request.id.as_ref().unwrap_or(&Value::Null);
-    match request.method.as_str() {
-        "tools/list" if server.is_disabled(McpCapability::Tools) => {
-            return CapabilityDecision::Synthetic(jsonrpc_result(
-                response_id,
-                &json!({ "tools": [] }),
-            ));
-        }
-        "tools/call" if server.is_disabled(McpCapability::Tools) => {
-            return CapabilityDecision::Synthetic(jsonrpc_error(
-                response_id,
-                JSONRPC_METHOD_NOT_FOUND,
-                "Method not found: tools capability is disabled for this MCP server",
-                None,
-            ));
-        }
-        "prompts/list" if server.is_disabled(McpCapability::Prompts) => {
-            return CapabilityDecision::Synthetic(jsonrpc_result(
-                response_id,
-                &json!({ "prompts": [] }),
-            ));
-        }
-        "prompts/get" if server.is_disabled(McpCapability::Prompts) => {
-            return CapabilityDecision::Synthetic(jsonrpc_error(
+    if let Some((capability, action)) = method_capability_gate(request.method.as_str())
+        && server.is_disabled(capability)
+    {
+        let response_id = request.id.as_ref().unwrap_or(&Value::Null);
+        return match action {
+            DisabledAction::EmptyList(field) => {
+                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &json!({ field: [] })))
+            }
+            DisabledAction::MethodNotFound => CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,
                 JSONRPC_METHOD_NOT_FOUND,
-                "Method not found: prompts capability is disabled for this MCP server",
+                &format!(
+                    "Method not found: {} capability is disabled for this MCP server",
+                    capability.as_str()
+                ),
                 None,
-            ));
-        }
-        "resources/list" if server.is_disabled(McpCapability::Resources) => {
-            return CapabilityDecision::Synthetic(jsonrpc_result(
-                response_id,
-                &json!({ "resources": [] }),
-            ));
-        }
-        "resources/templates/list" if server.is_disabled(McpCapability::Resources) => {
-            return CapabilityDecision::Synthetic(jsonrpc_result(
-                response_id,
-                &json!({ "resourceTemplates": [] }),
-            ));
-        }
-        "resources/read" | "resources/subscribe" | "resources/unsubscribe"
-            if server.is_disabled(McpCapability::Resources) =>
-        {
-            return CapabilityDecision::Synthetic(jsonrpc_error(
-                response_id,
-                JSONRPC_METHOD_NOT_FOUND,
-                "Method not found: resources capability is disabled for this MCP server",
-                None,
-            ));
-        }
-        "notifications/tools/list_changed" if server.is_disabled(McpCapability::Tools) => {
-            return CapabilityDecision::DropNotification;
-        }
-        "notifications/prompts/list_changed" if server.is_disabled(McpCapability::Prompts) => {
-            return CapabilityDecision::DropNotification;
-        }
-        "notifications/resources/list_changed" | "notifications/resources/updated"
-            if server.is_disabled(McpCapability::Resources) =>
-        {
-            return CapabilityDecision::DropNotification;
-        }
-        _ => {}
+            )),
+            DisabledAction::DropNotification => CapabilityDecision::DropNotification,
+        };
     }
 
-    let raw_body = request.raw_body.take().unwrap_or_default();
-    CapabilityDecision::Forward(raw_body)
+    CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
@@ -403,16 +386,10 @@ pub(crate) fn filter_upstream_json_response(
             .and_then(Value::as_object_mut)
     {
         let mut modified = false;
-        if server.is_disabled(McpCapability::Tools) && capabilities.remove("tools").is_some() {
-            modified = true;
-        }
-        if server.is_disabled(McpCapability::Prompts) && capabilities.remove("prompts").is_some() {
-            modified = true;
-        }
-        if server.is_disabled(McpCapability::Resources)
-            && capabilities.remove("resources").is_some()
-        {
-            modified = true;
+        for cap in McpCapability::ALL {
+            if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
+                modified = true;
+            }
         }
         return modified;
     }
