@@ -18,7 +18,7 @@ const copy = {
     title: "Govern AI usage with Langfuse AI Gateway",
     lead: "Use the gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
     points: [
-      "See spend and set budgets",
+      "See spend and enforce budgets",
       "Approve models centrally, revoke keys instantly",
       "Keep agents running and debug fast",
       "Run analytics and evals on your traces",
