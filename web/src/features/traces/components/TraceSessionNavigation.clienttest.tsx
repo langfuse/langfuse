@@ -12,6 +12,30 @@ const state = vi.hoisted(() => ({
   isV4: true,
   push: vi.fn(),
   query: {} as Record<string, string>,
+  sessionNotFound: false,
+  refetchSession: vi.fn(),
+  refetchSessionTraces: vi.fn(),
+}));
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: {
+      user: {
+        organizations: [{ projects: [{ id: "project" }] }],
+      },
+    },
+  }),
+}));
+vi.mock("@/src/features/sessions/hooks/useSessionDetailData", () => ({
+  useEventsSessionDetailData: () => ({
+    data: state.sessionNotFound ? undefined : { id: "session" },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    isUnauthorized: false,
+    isNotFound: state.sessionNotFound,
+    refetch: state.refetchSession,
+  }),
 }));
 vi.mock("./SessionTracePeek/SessionTracePeekNavigationProvider", () => ({
   useIsSessionTracePeek: () => state.stacked,
@@ -44,6 +68,10 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
 vi.mock("../hooks/useSessionTraceData", () => ({
   useSessionTraceData: () => ({
     data: { traces: [], observations: [], scores: [], corrections: [] },
+    isFetching: false,
+    isError: false,
+    isNotFound: false,
+    refetch: state.refetchSessionTraces,
   }),
 }));
 vi.mock("../hooks/useTraceComments", () => ({
@@ -108,6 +136,7 @@ beforeEach(() => {
   state.stacked = false;
   state.unifiedViewEnabled = true;
   state.isV4 = true;
+  state.sessionNotFound = false;
   vi.clearAllMocks();
   state.query = {
     projectId: "project",
@@ -222,3 +251,29 @@ it.each(["peek", "page"] as const)(
     expect(screen.queryByLabelText("Nested peek")).not.toBeInTheDocument();
   },
 );
+
+it("renders the not-found page and refetches both session queries on Retry when byIdWithScoresFromEvents 404s", () => {
+  state.sessionNotFound = true;
+  render(
+    <Trace.Session
+      projectId="project"
+      sessionId="missing"
+      context="fullscreen"
+      header={{
+        variant: "page",
+        headerProps: {
+          title: "missing",
+          itemType: "SESSION",
+          actions: [],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Session not found")).toBeInTheDocument();
+  expect(
+    screen.getByText("This session doesn't exist or is still being processed."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(state.refetchSession).toHaveBeenCalledTimes(1);
+  expect(state.refetchSessionTraces).toHaveBeenCalledTimes(1);
+});

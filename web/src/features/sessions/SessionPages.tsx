@@ -366,6 +366,7 @@ const LoadedSessionPage: React.FC<{
         isRetrying={session.isFetching}
         onRetry={() => {
           session.refetch();
+          sessionComments.refetch();
         }}
       />
     );
@@ -618,9 +619,10 @@ export const SessionEventsWorkspace: React.FC<
       return (
         <SessionNotFoundErrorPage
           projectId={projectId}
-          isRetrying={session.isFetching}
+          isRetrying={session.isFetching || tracesQuery.isFetching}
           onRetry={() => {
             session.refetch();
+            tracesQuery.refetch();
           }}
         />
       );
@@ -634,6 +636,7 @@ export const SessionEventsWorkspace: React.FC<
             label: "Retry",
             onClick: () => {
               session.refetch();
+              tracesQuery.refetch();
             },
           }}
         />

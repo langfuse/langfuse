@@ -57,6 +57,7 @@ import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
 import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
 import { SessionEventsWorkspace } from "@/src/features/sessions/SessionPages";
 import { SessionNotFoundErrorPage } from "@/src/features/sessions/components/SessionNotFoundErrorPage/SessionNotFoundErrorPage";
+import { useEventsSessionDetailData } from "@/src/features/sessions/hooks/useSessionDetailData";
 import { useSessionTraceData } from "../hooks/useSessionTraceData";
 import { type TraceDataTrace, type TraceScope } from "../types/traceScope";
 import { ErrorPage } from "@/src/components/ErrorPage";
@@ -141,6 +142,7 @@ function ConnectedSessionTrace({
   header: TraceProps["header"];
   context: "peek" | "fullscreen";
 }) {
+  const session = useEventsSessionDetailData({ projectId, sessionId });
   const result = useSessionTraceData({ projectId, sessionId });
   const scope = useMemo<TraceScope>(
     () => ({
@@ -166,30 +168,41 @@ function ConnectedSessionTrace({
   );
   const isMobile = useIsMobile();
   const desktopLayout = DESKTOP_LAYOUTS[context];
-  if (result.isNotFound) {
+  const retrySession = () => {
+    session.refetch();
+    result.refetch();
+  };
+  if (session.isUnauthorized) {
     return (
-      <SessionNotFoundErrorPage
-        projectId={projectId}
-        isRetrying={result.isFetching}
-        onRetry={() => {
-          result.refetch();
-        }}
-      />
+      <div className="h-full w-full flex-1">
+        <ErrorPage message="You do not have access to this session." />
+      </div>
     );
   }
-  if (result.isError) {
+  if (session.isNotFound || result.isNotFound) {
     return (
-      <ErrorPage
-        title="Failed to load session"
-        message="The session could not be loaded."
-        additionalButton={{
-          label: "Retry",
-          isLoading: result.isFetching,
-          onClick: () => {
-            result.refetch();
-          },
-        }}
-      />
+      <div className="h-full w-full flex-1">
+        <SessionNotFoundErrorPage
+          projectId={projectId}
+          isRetrying={session.isFetching || result.isFetching}
+          onRetry={retrySession}
+        />
+      </div>
+    );
+  }
+  if (session.isError || result.isError) {
+    return (
+      <div className="h-full w-full flex-1">
+        <ErrorPage
+          title="Failed to load session"
+          message="The session could not be loaded."
+          additionalButton={{
+            label: "Retry",
+            isLoading: session.isFetching || result.isFetching,
+            onClick: retrySession,
+          }}
+        />
+      </div>
     );
   }
   return (
@@ -199,7 +212,7 @@ function ConnectedSessionTrace({
         isMobile={isMobile}
         expandDetailOnMount={false}
       >
-        {!result.data ? (
+        {!result.data || session.isLoading ? (
           <TraceLoading desktopLayout={desktopLayout} header={header} />
         ) : (
           <TraceDataProvider
