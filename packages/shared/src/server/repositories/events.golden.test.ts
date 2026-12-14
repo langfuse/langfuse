@@ -1396,6 +1396,7 @@ async function captureRowSelection(
     orderBy?: OrderByState;
     searchQuery?: string;
     searchType?: TracingSearchType[];
+    extraEventsConditions?: ReturnType<typeof agentScopeConditions>;
   } = {},
 ) {
   await getObservationsWithModelDataFromEventsTable({
@@ -1685,6 +1686,23 @@ describeGolden("golden: events row-selection planner family", () => {
         key: "first",
       },
     ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The agent scope narrows the events `qualifying_obs` ranks as well as the
+  // outer read.
+  it("planner filter=positionInTrace first agentScope=set", async () => {
+    await captureRowSelection(
+      [
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+      { extraEventsConditions: agentScopeConditions({ name: "Researcher" }) },
+    );
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
