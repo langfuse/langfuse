@@ -79,7 +79,7 @@ export default function ProjectHomePage() {
     );
   }
   if (hasHalo) {
-    return <HaloHome readPath={readPath} />;
+    return <HaloHome />;
   }
   return <HomeDashboard readPath={readPath} />;
 }

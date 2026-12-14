@@ -1,0 +1,32 @@
+/* Raw values of the banner's decorative illustrations; none has a token. */
+.illustration {
+  box-shadow: 0 6px 18px -8px rgba(15, 15, 30, 0.35);
+}
+
+.terminal {
+  background: #1c1c22;
+  color: #c9cad6;
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.trafficClose {
+  background: #ff5f57;
+}
+
+.trafficMinimize {
+  background: #febc2e;
+}
+
+.trafficZoom {
+  background: #28c840;
+}
+
+.terminalCheck {
+  color: #8b8cf5;
+}
+
+.terminalCursor {
+  background: #c9cad6;
+  vertical-align: -2px;
+}
