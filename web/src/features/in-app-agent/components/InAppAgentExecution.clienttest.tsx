@@ -105,10 +105,22 @@ const providerMocks = vi.hoisted(() => {
   };
 });
 
+const routerMocks = vi.hoisted(() => ({
+  query: { projectId: "project-1" } as Record<string, string>,
+}));
+
 vi.mock("next/router", () => ({
   useRouter: () => ({
     asPath: "/project/project-1/traces",
-    query: { projectId: "project-1" },
+    pathname: "/project/[projectId]/traces",
+    query: routerMocks.query,
+    push: ({ query }: { query: Record<string, string> }) => {
+      routerMocks.query = query;
+      return Promise.resolve(true);
+    },
+    back: () => {
+      routerMocks.query = { projectId: "project-1" };
+    },
   }),
 }));
 
@@ -248,8 +260,14 @@ function ConcurrentConversationProbe({
 }
 
 function InlineAskFieldProbe() {
-  const { open, openAssistant, setInlineAskField, startNewConversation } =
-    useInAppAiAgent();
+  const {
+    open,
+    openAssistant,
+    setInlineAskField,
+    setLayoutMode,
+    setOpen,
+    startNewConversation,
+  } = useInAppAiAgent();
   const fieldRef = useCallback(
     (field: HTMLTextAreaElement | null) => {
       setInlineAskField(
@@ -283,6 +301,22 @@ function InlineAskFieldProbe() {
         }}
       >
         New conversation
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Open full page
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setLayoutMode("dock-right");
+        }}
+      >
+        Dock to side
       </button>
       <p>{open ? "Halo open" : "Halo closed"}</p>
     </>
@@ -371,6 +405,7 @@ describe("in-app agent execution", () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     providerMocks.conversationQuery.data = undefined;
+    routerMocks.query = { projectId: "project-1" };
     window.sessionStorage.clear();
   });
 
@@ -1187,6 +1222,24 @@ describe("in-app agent execution", () => {
 
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
+
+  it("closes an empty full-page window docked beside an inline ask field", () => {
+    render(
+      <InAppAiAgentProvider>
+        <PageWithOptionalInlineAskField />
+      </InAppAiAgentProvider>,
+    );
+    const switchPage = screen.getByRole("button", { name: "Switch page" });
+    fireEvent.click(switchPage);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open full page" }));
+    expect(screen.getByText("Halo open")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dock to side" }));
+    fireEvent.click(switchPage);
+
+    expect(screen.getByText("Halo closed")).toBeVisible();
+  });
 });
 
 describe("in-app agent concurrent conversations", () => {
@@ -1215,6 +1268,7 @@ describe("in-app agent concurrent conversations", () => {
     providerMocks.conversationQuery.data = undefined;
     providerMocks.conversationQuery.error = null;
     providerMocks.conversationQuery.isLoading = false;
+    routerMocks.query = { projectId: "project-1" };
     window.sessionStorage.clear();
     window.localStorage.clear();
   });

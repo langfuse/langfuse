@@ -676,6 +676,16 @@ function InAppAiAgentProviderInner({
     hasMoreConversations,
     isLoadingMoreConversations,
   ]);
+  // An inline ask field lists the latest conversations, so a conversation
+  // started in the window is listed when the field comes back into view.
+  const refreshInlineAskFieldConversations = useCallback(() => {
+    Promise.resolve(
+      utils.inAppAgent.listConversations.invalidate({ projectId }, undefined, {
+        cancelRefetch: false,
+      }),
+    ).catch(() => undefined);
+  }, [projectId, utils.inAppAgent.listConversations]);
+
   const invalidateConversations = useCallback(() => {
     Promise.resolve(
       utils.inAppAgent.listConversations.invalidate({ projectId }),
@@ -1325,6 +1335,10 @@ function InAppAiAgentProviderInner({
         // Full page does not outlive the open window.
         leaveFullPage();
 
+        if (hasInlineAskField && layoutMode === "full") {
+          refreshInlineAskFieldConversations();
+        }
+
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
@@ -1345,6 +1359,7 @@ function InAppAiAgentProviderInner({
       layoutMode,
       leaveFullPage,
       open,
+      refreshInlineAskFieldConversations,
       releaseSubmitLock,
       selectedConversationId,
       setLayoutMode,
@@ -1352,22 +1367,54 @@ function InAppAiAgentProviderInner({
     ],
   );
 
-  // A window with no conversation has nothing to come back to once a page's
-  // own ask field has taken its place.
-  const closeEmptyWindow = () => {
+  const setAgentLayoutMode = useCallback(
+    (nextLayoutMode: InAppAgentLayoutMode) => {
+      const returnsToInlineAskField =
+        nextLayoutMode !== "full" && layoutMode === "full" && hasInlineAskField;
+
+      // A window with no conversation closes instead of docking on the next
+      // page.
+      if (returnsToInlineAskField && !selectedConversationId) {
+        setAgentOpen(false);
+        return;
+      }
+
+      if (returnsToInlineAskField) {
+        refreshInlineAskFieldConversations();
+      }
+
+      setLayoutMode(nextLayoutMode);
+    },
+    [
+      hasInlineAskField,
+      layoutMode,
+      refreshInlineAskFieldConversations,
+      selectedConversationId,
+      setAgentOpen,
+      setLayoutMode,
+    ],
+  );
+
+  const handleInlineAskFieldRegistered = () => {
+    // A window with no conversation has nothing to come back to once a page's
+    // own ask field has taken its place.
     if (open && !selectedConversationId && layoutMode !== "full") {
       setAgentOpen(false);
     }
+
+    refreshInlineAskFieldConversations();
   };
-  const closeEmptyWindowRef = useRef(closeEmptyWindow);
-  closeEmptyWindowRef.current = closeEmptyWindow;
+  const handleInlineAskFieldRegisteredRef = useRef(
+    handleInlineAskFieldRegistered,
+  );
+  handleInlineAskFieldRegisteredRef.current = handleInlineAskFieldRegistered;
 
   const setInlineAskField = useCallback(
     (field: InAppAgentInlineAskField | null) => {
       setInlineAskFieldState(field);
 
       if (field) {
-        closeEmptyWindowRef.current();
+        handleInlineAskFieldRegisteredRef.current();
       }
     },
     [],
@@ -1637,7 +1684,7 @@ function InAppAiAgentProviderInner({
       prepareAssistant,
       startNewConversation,
       layoutMode,
-      setLayoutMode,
+      setLayoutMode: setAgentLayoutMode,
       setInlineAskField,
       isRunning,
       isSubmitting,
@@ -1678,7 +1725,7 @@ function InAppAiAgentProviderInner({
       attentionCount,
       alwaysAllowToolCall,
       layoutMode,
-      setLayoutMode,
+      setAgentLayoutMode,
       conversations,
       effectiveError,
       hasMoreConversations,
