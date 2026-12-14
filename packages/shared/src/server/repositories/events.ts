@@ -1034,12 +1034,15 @@ async function getObservationsFromEventsTableInternal<T>(
     selectMetadata,
     toolData = "none",
     renderingProps = DEFAULT_RENDERING_PROPS,
-    limit,
-    offset,
-    orderBy,
     clickhouseConfigs,
     preferredClickhouseService,
   } = opts;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount =
+    opts.select === "count" || opts.select === "count-with-unique-traces";
+  const orderBy = isCount ? null : opts.orderBy;
+  const limit = isCount ? undefined : opts.limit;
+  const offset = isCount ? undefined : opts.offset;
 
   // Extract positionInTrace filter and build baseFilter without it
   const positionFilter = filter.find((f) => f.type === "positionInTrace");
