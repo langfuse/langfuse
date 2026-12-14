@@ -97,9 +97,15 @@ describe("agent setup instructions", () => {
   it("copies markdown with a heading and docs link", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       const markdown = formatAgentSetupMarkdown(instructions);
+      const hasCodePlaceholder = instructions.steps.some((step) =>
+        step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+      );
 
       expect(markdown).toMatch(/^# /);
       expect(markdown).not.toContain("undefined");
+      expect(markdown.includes(GATEWAY_KEY_PLACEHOLDER)).toBe(
+        hasCodePlaceholder,
+      );
       expect(markdown.trimEnd().endsWith(`Docs: ${instructions.docsUrl}`)).toBe(
         true,
       );

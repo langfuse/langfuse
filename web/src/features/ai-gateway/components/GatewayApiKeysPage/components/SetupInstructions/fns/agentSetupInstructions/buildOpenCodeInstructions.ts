@@ -55,7 +55,10 @@ export function buildOpenCodeInstructions(
     steps: [
       {
         title: "Point OpenCode at Langfuse",
-        description: "Add this to ~/.config/opencode/opencode.json.",
+        description:
+          providers.length > 1
+            ? "Add this to ~/.config/opencode/opencode.json. Include only the providers you connect in the next step."
+            : "Add this to ~/.config/opencode/opencode.json.",
         language: "json",
         code: JSON.stringify(config, null, 2),
       },
@@ -77,8 +80,11 @@ function describeAddKeyStep(providers: readonly GatewayApiFamily[]) {
     (provider) => OPENCODE_PROVIDERS[provider],
   );
   const repeat = secondary
-    ? ` Repeat for ${secondary.label} if you use ${secondary.label} models.`
+    ? ` Repeat for ${secondary.label} if you included the ${secondary.id} provider above.`
     : "";
+  const cliAlternative = secondary
+    ? `opencode auth login ${primary.id} --method key (and opencode auth login ${secondary.id} --method key for ${secondary.label})`
+    : `opencode auth login ${primary.id} --method key`;
 
-  return `Start opencode, type /connect, pick ${primary.label}, choose "API key", and paste your gateway key.${repeat} If an account is already connected, select "Add account" first. Or store it from your terminal with opencode auth login ${primary.id} --method key.`;
+  return `Start opencode, type /connect, pick ${primary.label}, choose "API key", and paste your gateway key.${repeat} If an account is already connected, select "Add account" first. Or store it from your terminal with ${cliAlternative}.`;
 }
