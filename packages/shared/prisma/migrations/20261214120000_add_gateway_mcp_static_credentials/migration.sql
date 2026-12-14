@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS "gateway_mcp_user_credentials" (
     "server_id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "encrypted_credential" TEXT NOT NULL,
+    "display_secret_key" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

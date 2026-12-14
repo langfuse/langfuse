@@ -302,6 +302,7 @@ export class GatewayMcpServerRepository {
     serverId: string;
     userId: string;
     encryptedCredential: string;
+    displaySecretKey: string;
   }): Promise<{ id: string }> {
     return this.prisma.gatewayMcpUserCredential.upsert({
       where: {
@@ -316,11 +317,41 @@ export class GatewayMcpServerRepository {
         serverId: params.serverId,
         userId: params.userId,
         encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
       },
       update: {
         encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
       },
       select: { id: true },
+    });
+  }
+
+  async listUserCredentials(params: {
+    organizationId: string;
+    serverId: string;
+  }) {
+    return this.prisma.gatewayMcpUserCredential.findMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        userId: true,
+        displaySecretKey: true,
+        createdAt: true,
+        updatedAt: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+          },
+        },
+      },
     });
   }
 
@@ -337,6 +368,22 @@ export class GatewayMcpServerRepository {
       },
     });
     return deleted.count > 0;
+  }
+
+  async deleteUserCredentials(params: {
+    organizationId: string;
+    serverId: string;
+    userIds: readonly string[];
+  }): Promise<number> {
+    if (params.userIds.length === 0) return 0;
+    const deleted = await this.prisma.gatewayMcpUserCredential.deleteMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: { in: [...params.userIds] },
+      },
+    });
+    return deleted.count;
   }
 }
 

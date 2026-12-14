@@ -248,6 +248,51 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(ownerDetail.server.hasUserCredential).toBe(false);
     expect(JSON.stringify(memberDetail.server)).not.toContain(memberSecret);
 
+    // Admin can list and revoke stored user credentials (masked hint only); members are forbidden (403).
+    const listedCredentials =
+      await ownerCaller.aiGateway.mcp.listUserCredentials({
+        orgId,
+        id: userServer.id,
+      });
+    expect(listedCredentials.credentials).toHaveLength(1);
+    expect(listedCredentials.credentials[0]?.userId).toBe(member.id);
+    expect(listedCredentials.credentials[0]?.displaySecretKey).toBe("··-key");
+    expect(JSON.stringify(listedCredentials)).not.toContain(memberSecret);
+
+    const memberListErr = await memberCaller.aiGateway.mcp
+      .listUserCredentials({ orgId, id: userServer.id })
+      .catch((caught: unknown) => caught);
+    expect(memberListErr).toBeInstanceOf(TRPCError);
+    expect(getHTTPStatusCodeFromError(memberListErr as TRPCError)).toBe(403);
+
+    const memberRevokeErr = await memberCaller.aiGateway.mcp
+      .revokeUserCredentials({
+        orgId,
+        id: userServer.id,
+        userIds: [member.id],
+      })
+      .catch((caught: unknown) => caught);
+    expect(memberRevokeErr).toBeInstanceOf(TRPCError);
+    expect(getHTTPStatusCodeFromError(memberRevokeErr as TRPCError)).toBe(403);
+
+    await ownerCaller.aiGateway.mcp.revokeUserCredentials({
+      orgId,
+      id: userServer.id,
+      userIds: [member.id],
+    });
+    const afterAdminRevoke = await memberCaller.aiGateway.mcp.getById({
+      orgId,
+      id: userServer.id,
+    });
+    expect(afterAdminRevoke.server.hasUserCredential).toBe(false);
+
+    // Re-add credential so we also verify URL origin change clears stored user credentials.
+    await memberCaller.aiGateway.mcp.setUserCredential({
+      orgId,
+      id: userServer.id,
+      apiKey: memberSecret,
+    });
+
     // Changing URL origin on API_KEY_USER deletes stored user credentials.
     await ownerCaller.aiGateway.mcp.update({
       orgId,

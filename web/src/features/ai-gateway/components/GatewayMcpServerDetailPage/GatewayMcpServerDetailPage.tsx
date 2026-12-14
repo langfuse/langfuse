@@ -9,6 +9,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
+import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import {
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
@@ -55,29 +56,6 @@ export function GatewayMcpServerDetailPage() {
 
   const shouldRedirectAway = organizationId !== undefined && !access.showMcp;
   const canConnect = access.showApiKeys;
-  const shouldRedirectOffConnectTab =
-    !shouldRedirectAway &&
-    organizationId !== undefined &&
-    serverId !== undefined &&
-    requestedTab === GATEWAY_MCP_DETAIL_TABS.connect &&
-    !canConnect;
-  const activeTab = shouldRedirectOffConnectTab
-    ? GATEWAY_MCP_DETAIL_TABS.tools
-    : requestedTab;
-
-  useEffect(() => {
-    if (shouldRedirectAway && organizationId) {
-      router.replace(buildGatewayPagePath(organizationId));
-    } else if (shouldRedirectOffConnectTab && organizationId && serverId) {
-      router.replace(buildGatewayMcpServerPath(organizationId, serverId));
-    }
-  }, [
-    shouldRedirectAway,
-    shouldRedirectOffConnectTab,
-    organizationId,
-    serverId,
-    router,
-  ]);
 
   const updateMutation = api.aiGateway.mcp.update.useMutation({
     onError: (error) =>
@@ -109,6 +87,42 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
+  const canManageCredentials =
+    access.canManageGateway &&
+    serverQuery.data?.server.authType === "API_KEY_USER";
+  const shouldRedirectOffConnectTab =
+    !shouldRedirectAway &&
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    requestedTab === GATEWAY_MCP_DETAIL_TABS.connect &&
+    !canConnect;
+  const shouldRedirectOffCredentialsTab =
+    !shouldRedirectAway &&
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    requestedTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
+    (!access.canManageGateway ||
+      (serverQuery.data !== undefined && !canManageCredentials));
+  const shouldRedirectToTools =
+    shouldRedirectOffConnectTab || shouldRedirectOffCredentialsTab;
+  const activeTab = shouldRedirectToTools
+    ? GATEWAY_MCP_DETAIL_TABS.tools
+    : requestedTab;
+
+  useEffect(() => {
+    if (shouldRedirectAway && organizationId) {
+      router.replace(buildGatewayPagePath(organizationId));
+    } else if (shouldRedirectToTools && organizationId && serverId) {
+      router.replace(buildGatewayMcpServerPath(organizationId, serverId));
+    }
+  }, [
+    shouldRedirectAway,
+    shouldRedirectToTools,
+    organizationId,
+    serverId,
+    router,
+  ]);
+
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
     {
       orgId: organizationId ?? "",
@@ -116,6 +130,18 @@ export function GatewayMcpServerDetailPage() {
     },
     {
       enabled: isServerQueryEnabled && Boolean(serverQuery.data),
+      retry: false,
+      meta: { silentHttpCodes: [404] },
+    },
+  );
+
+  const userCredentialsQuery = api.aiGateway.mcp.listUserCredentials.useQuery(
+    {
+      orgId: organizationId ?? "",
+      id: serverId ?? "",
+    },
+    {
+      enabled: isServerQueryEnabled && canManageCredentials,
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
@@ -199,12 +225,15 @@ export function GatewayMcpServerDetailPage() {
     (toolsQuery.data.tools.length > 0 || toolsQuery.data.error === null)
       ? toolsQuery.data.tools.length
       : undefined;
+  const credentialsCount = userCredentialsQuery.data?.credentials.length;
   const tabsProps = buildDetailTabs(
     organizationId,
     server.id,
     activeTab,
     toolsCount,
     canConnect,
+    canManageCredentials,
+    credentialsCount,
   );
   const canRefreshTools =
     access.canManageGateway ||
@@ -340,6 +369,25 @@ export function GatewayMcpServerDetailPage() {
         </div>
       ) : null}
 
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
+      canManageCredentials ? (
+        <ConnectedGatewayMcpUserCredentialsTab
+          organizationId={organizationId}
+          serverId={server.id}
+          isLoading={
+            userCredentialsQuery.isPending ||
+            (userCredentialsQuery.isFetching && !userCredentialsQuery.data)
+          }
+          credentials={userCredentialsQuery.data?.credentials ?? []}
+          queryError={
+            userCredentialsQuery.isError
+              ? (userCredentialsQuery.error?.message ??
+                "Could not load user credentials.")
+              : null
+          }
+        />
+      ) : null}
+
       {activeTab === GATEWAY_MCP_DETAIL_TABS.settings ? (
         <ConfirmationDialogController
           title={`Delete ${server.name}`}
@@ -409,6 +457,9 @@ function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {
   if (tab === GATEWAY_MCP_DETAIL_TABS.connect) {
     return GATEWAY_MCP_DETAIL_TABS.connect;
   }
+  if (tab === GATEWAY_MCP_DETAIL_TABS.credentials) {
+    return GATEWAY_MCP_DETAIL_TABS.credentials;
+  }
   if (tab === GATEWAY_MCP_DETAIL_TABS.settings) {
     return GATEWAY_MCP_DETAIL_TABS.settings;
   }
@@ -430,6 +481,8 @@ function buildDetailTabs(
   activeTab: GatewayMcpDetailTab,
   toolsCount: number | undefined,
   canConnect: boolean,
+  canManageCredentials: boolean,
+  credentialsCount: number | undefined,
 ): PageTabsProps {
   const href = buildGatewayMcpServerPath(organizationId, serverId);
   return {
@@ -448,6 +501,19 @@ function buildDetailTabs(
               label: "Connect",
               href,
               querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
+            },
+          ]
+        : []),
+      ...(canManageCredentials
+        ? [
+            {
+              value: GATEWAY_MCP_DETAIL_TABS.credentials,
+              label: "User credentials",
+              count: credentialsCount,
+              href,
+              querySelector: () => ({
+                tab: GATEWAY_MCP_DETAIL_TABS.credentials,
+              }),
             },
           ]
         : []),

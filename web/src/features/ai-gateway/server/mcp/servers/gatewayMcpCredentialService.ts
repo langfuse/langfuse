@@ -4,8 +4,10 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { logger } from "@langfuse/shared/src/server";
 
 import { formatGatewayMcpAuthHeaderValue } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/formatGatewayMcpAuthHeaderValue";
+import { formatGatewayMcpCredentialHint } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/formatGatewayMcpCredentialHint";
 import { getGatewayMcpAuthHeaderValueError } from "@/src/features/ai-gateway/fns/gatewayMcpAuth/getGatewayMcpAuthHeaderValueError";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
@@ -70,12 +72,14 @@ export class GatewayMcpCredentialService {
     }
 
     const encryptedCredential = this.encryptCredential(params.apiKey);
+    const displaySecretKey = formatGatewayMcpCredentialHint(params.apiKey);
     const userId = params.session.user.id;
     const saved = await this.repo.upsertUserCredential({
       organizationId: params.organizationId,
       serverId: server.id,
       userId,
       encryptedCredential,
+      displaySecretKey,
     });
 
     await Promise.all([
@@ -150,6 +154,94 @@ export class GatewayMcpCredentialService {
     }
 
     return { serverId: server.id, hasUserCredential: false };
+  }
+
+  async listUserCredentials(params: {
+    organizationId: string;
+    serverId: string;
+  }): Promise<{ credentials: GatewayMcpUserCredentialRow[] }> {
+    const server = await this.repo.findById({
+      organizationId: params.organizationId,
+      id: params.serverId,
+    });
+    if (!server) {
+      throw new LangfuseNotFoundError("MCP server not found");
+    }
+    if (server.authType !== "API_KEY_USER") {
+      return { credentials: [] };
+    }
+    const rows = await this.repo.listUserCredentials({
+      organizationId: params.organizationId,
+      serverId: server.id,
+    });
+    return {
+      credentials: rows.map((row) => ({
+        id: row.id,
+        userId: row.userId,
+        user: {
+          id: row.user.id,
+          name: row.user.name,
+          email: row.user.email,
+          image: row.user.image,
+        },
+        displaySecretKey: row.displaySecretKey,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+    };
+  }
+
+  async revokeUserCredentials(params: {
+    organizationId: string;
+    serverId: string;
+    userIds: readonly string[];
+    session: OrgAuthedContext["session"];
+  }): Promise<{ revokedCount: number }> {
+    const server = await this.repo.findById({
+      organizationId: params.organizationId,
+      id: params.serverId,
+    });
+    if (!server) {
+      throw new LangfuseNotFoundError("MCP server not found");
+    }
+
+    const uniqueUserIds = [...new Set(params.userIds)];
+    const revokedCount = await this.repo.deleteUserCredentials({
+      organizationId: params.organizationId,
+      serverId: server.id,
+      userIds: uniqueUserIds,
+    });
+
+    await Promise.all([
+      invalidateGatewayMcpUserCredentialCache(
+        params.organizationId,
+        server.id,
+        uniqueUserIds,
+      ),
+      ...uniqueUserIds.map((userId) =>
+        invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
+          userId,
+        }),
+      ),
+    ]);
+
+    if (revokedCount > 0) {
+      await auditLog({
+        session: params.session,
+        orgId: params.organizationId,
+        resourceType: "gatewayMcpUserCredential",
+        resourceId: server.id,
+        action: "revoke",
+        before: {
+          serverId: server.id,
+          serverName: server.name,
+          revokedUserIds: uniqueUserIds,
+          revokedCount,
+        },
+      });
+    }
+
+    return { revokedCount };
   }
 
   async getDecryptedUserHeader(params: {

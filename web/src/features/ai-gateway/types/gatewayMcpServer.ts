@@ -94,3 +94,17 @@ export type GatewayMcpServerRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+export type GatewayMcpUserCredentialRow = {
+  id: string;
+  userId: string;
+  user: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    image: string | null;
+  };
+  displaySecretKey: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};

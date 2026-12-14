@@ -751,6 +751,7 @@ model GatewayMcpUserCredential {
   userId              String           @map("user_id")
   user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   encryptedCredential String           @map("encrypted_credential")
+  displaySecretKey    String?          @map("display_secret_key")
   createdAt           DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at")
 

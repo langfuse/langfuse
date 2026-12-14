@@ -161,6 +161,32 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       });
     }),
 
+  listUserCredentials: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpCredentialService(ctx.prisma).listUserCredentials({
+        organizationId: input.orgId,
+        serverId: input.id,
+      });
+    }),
+
+  revokeUserCredentials: protectedOrganizationProcedure
+    .input(
+      mcpServerIdInput.extend({
+        userIds: z.array(z.string().min(1)).min(1).max(100),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpCredentialService(ctx.prisma).revokeUserCredentials({
+        organizationId: input.orgId,
+        serverId: input.id,
+        userIds: input.userIds,
+        session: ctx.session,
+      });
+    }),
+
   listTools: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .query(async ({ input, ctx }) => {
