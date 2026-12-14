@@ -62,8 +62,10 @@ export function SearchComposer({
   observed,
   managedEnvironmentPolicy,
   erroredColumns,
+  retryingColumns,
   onActivateAi,
   onRequestColumns,
+  onRetryColumn,
   onQueryPresetPick,
   presetSections,
   fieldReason,
@@ -77,8 +79,10 @@ export function SearchComposer({
   observed: ObservedOptions | undefined;
   managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
   onActivateAi?: () => void;
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
   fieldReason?: (
@@ -325,6 +329,8 @@ export function SearchComposer({
             managedEnvironmentPolicy={managedEnvironmentPolicy}
             canRequestValues={onRequestColumns !== undefined}
             erroredColumns={erroredColumns}
+            retryingColumns={retryingColumns}
+            onRetryColumn={onRetryColumn}
             onClose={() => {
               restoreValuePickerFocusRef.current = true;
               closePopover();

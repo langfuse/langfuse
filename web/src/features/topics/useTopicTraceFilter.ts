@@ -112,7 +112,8 @@ function useTopicTraceSuggestions({
     columns: allColumns ? OPTION_COLUMNS : undefined,
     enabled,
   });
-  const { filterOptions, isFilterOptionsPending, requestColumns } = options;
+  const { filterOptions, isFilterOptionsPending, requestColumns, retryColumn } =
+    options;
   const traceNames = api.topics.setupTraceNames.useQuery(
     { projectId },
     { enabled, retry: false },
@@ -133,6 +134,10 @@ function useTopicTraceSuggestions({
     (fields: readonly string[]) => requestColumns(fields.map(optionColumn)),
     [requestColumns],
   );
+  const retryFieldColumn = useCallback(
+    (field: string) => retryColumn(optionColumn(field)),
+    [retryColumn],
+  );
   // Reported per field ID, so a failed tags load stops loading instead of retrying.
   const erroredColumns = useMemo(
     () =>
@@ -141,7 +146,22 @@ function useTopicTraceSuggestions({
         : options.erroredColumns,
     [options.erroredColumns],
   );
-  return { options, traceNames, observed, requestFieldColumns, erroredColumns };
+  const retryingColumns = useMemo(
+    () =>
+      options.retryingColumns.has("traceTags")
+        ? new Set([...options.retryingColumns, "tags"])
+        : options.retryingColumns,
+    [options.retryingColumns],
+  );
+  return {
+    options,
+    traceNames,
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  };
 }
 
 // Results search suggests values from the last week, like the rule setup's preview.
@@ -157,19 +177,32 @@ export function useTopicResultsTraceSuggestions(projectId: string) {
       value: new Date(Date.now() - SUGGESTION_WINDOW_MS),
     },
   ]);
-  const { observed, requestFieldColumns, erroredColumns } =
-    useTopicTraceSuggestions({
-      projectId,
-      startTimeFilter,
-      enabled: true,
-    });
+  const {
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  } = useTopicTraceSuggestions({
+    projectId,
+    startTimeFilter,
+    enabled: true,
+  });
   return useMemo(
     () => ({
       observed,
       onRequestColumns: requestFieldColumns,
+      onRetryColumn: retryFieldColumn,
       erroredColumns,
+      retryingColumns,
     }),
-    [observed, requestFieldColumns, erroredColumns],
+    [
+      observed,
+      requestFieldColumns,
+      retryFieldColumn,
+      erroredColumns,
+      retryingColumns,
+    ],
   );
 }
 
@@ -263,13 +296,20 @@ export function useTopicTraceFilter({
     [range],
   );
   const [mode, setMode] = useState<EvaluatorFilterExperience>("query");
-  const { options, traceNames, observed, requestFieldColumns, erroredColumns } =
-    useTopicTraceSuggestions({
-      projectId,
-      startTimeFilter,
-      enabled: active,
-      allColumns: mode === "builder",
-    });
+  const {
+    options,
+    traceNames,
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  } = useTopicTraceSuggestions({
+    projectId,
+    startTimeFilter,
+    enabled: active,
+    allColumns: mode === "builder",
+  });
   const { filterOptions } = options;
   const state = useTopicTraceFilterState({
     projectId,
@@ -311,7 +351,9 @@ export function useTopicTraceFilter({
     mode,
     observed,
     erroredColumns,
+    retryingColumns,
     requestColumns: requestFieldColumns,
+    retryColumn: retryFieldColumn,
     builderColumns,
     preview: tracePreview(state.error, preview),
   };
@@ -341,7 +383,9 @@ export type TopicTraceFilterModel = ReturnType<
   mode: EvaluatorFilterExperience;
   observed: ObservedOptions | undefined;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
   requestColumns?: (columns: readonly string[]) => void;
+  retryColumn?: (column: string) => void;
   builderColumns: ColumnDefinition[];
   preview: TopicTracePreview;
 };

@@ -10,9 +10,24 @@ import type { FilterState, TimeFilter } from "@langfuse/shared";
 
 const mocks = vi.hoisted(() => ({
   bulkInputs: [] as any[],
+  bulkOptions: [] as any[],
+  bulkState: {
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  },
   perColumnInputs: [] as any[],
+  perColumnOptions: [] as any[],
   perColumnData: {} as Record<string, Record<string, unknown>>,
-  bulkData: {} as Record<string, unknown>,
+  perColumnState: {} as Record<
+    string,
+    {
+      isError?: boolean;
+      isFetching?: boolean;
+      refetch?: ReturnType<typeof vi.fn>;
+    }
+  >,
+  bulkData: {} as Record<string, unknown> | undefined,
   bulkClient: null as QueryClient | null,
   bulkObserver: null as QueryObserver<Record<string, unknown>> | null,
 }));
@@ -31,6 +46,7 @@ vi.mock("@/src/utils/api", () => ({
           >,
         ) => {
           mocks.bulkInputs.push(input);
+          mocks.bulkOptions.push(options);
           if (mocks.bulkClient) {
             const queryOptions = {
               queryKey: ["events.filterOptions", input],
@@ -38,10 +54,12 @@ vi.mock("@/src/utils/api", () => ({
               ...options,
             };
             if (!mocks.bulkObserver) {
-              mocks.bulkClient.setQueryData(
-                queryOptions.queryKey,
-                mocks.bulkData,
-              );
+              if (mocks.bulkData !== undefined) {
+                mocks.bulkClient.setQueryData(
+                  queryOptions.queryKey,
+                  mocks.bulkData,
+                );
+              }
               mocks.bulkObserver = new QueryObserver(
                 mocks.bulkClient,
                 queryOptions,
@@ -54,10 +72,11 @@ vi.mock("@/src/utils/api", () => ({
           }
           return {
             data: mocks.bulkData,
-            isFetching: false,
+            isFetching: mocks.bulkState.isFetching,
             isPlaceholderData: false,
-            isError: false,
+            isError: mocks.bulkState.isError,
             isPending: false,
+            refetch: mocks.bulkState.refetch,
           };
         },
       },
@@ -68,17 +87,25 @@ vi.mock("@/src/utils/api", () => ({
     ) => {
       const descriptors = build({
         events: {
-          filterOptions: (input: any) => {
+          filterOptions: (input: any, options: any) => {
             mocks.perColumnInputs.push(input);
+            mocks.perColumnOptions.push(options);
             return { input };
           },
         },
       });
-      const results = descriptors.map((descriptor: any) => ({
-        data: mocks.perColumnData[descriptor.input.columns[0]] ?? {},
-        isFetching: false,
-        isError: false,
-      }));
+      const results = descriptors.map((descriptor: any) => {
+        const column = descriptor.input.columns[0];
+        const state = mocks.perColumnState[column];
+        return {
+          data: state?.isError
+            ? undefined
+            : (mocks.perColumnData[column] ?? {}),
+          isFetching: state?.isFetching ?? false,
+          isError: state?.isError ?? false,
+          refetch: state?.refetch ?? vi.fn(),
+        };
+      });
       return opts.combine(results);
     },
   },
@@ -123,8 +150,16 @@ function run(refiningFilter: FilterState) {
 describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
   beforeEach(() => {
     mocks.bulkInputs = [];
+    mocks.bulkOptions = [];
+    mocks.bulkState = {
+      isError: false,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
     mocks.perColumnInputs = [];
+    mocks.perColumnOptions = [];
     mocks.perColumnData = {};
+    mocks.perColumnState = {};
     mocks.bulkData = {};
     mocks.bulkClient = null;
     mocks.bulkObserver = null;
@@ -275,5 +310,50 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.filterOptions).toMatchObject({
       release: releaseOptions,
     });
+  });
+
+  it("silences 422 errors while preserving scope meta and retries errored columns", () => {
+    const userIdRefetch = vi.fn();
+    mocks.bulkData = undefined;
+    mocks.bulkState = {
+      isError: true,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
+    mocks.perColumnState.userId = {
+      isError: true,
+      isFetching: true,
+      refetch: userIdRefetch,
+    };
+
+    const { result } = renderHook(() =>
+      useEventsFilterOptions({
+        projectId: "p",
+        startTimeFilter: [START_TIME],
+        refiningFilter: [],
+        lazy: true,
+      }),
+    );
+
+    act(() => result.current.requestColumns(["userId"]));
+
+    expect(mocks.bulkOptions.at(-1)?.meta).toMatchObject({
+      tableDataScope: expect.objectContaining({ projectId: "p" }),
+      silentHttpCodes: [422],
+    });
+    expect(mocks.perColumnOptions.at(-1)?.meta).toMatchObject({
+      silentHttpCodes: [422],
+    });
+    expect(result.current.erroredColumns.has("userId")).toBe(true);
+    expect(result.current.erroredColumns.has("level")).toBe(true);
+    expect(result.current.retryingColumns.has("userId")).toBe(true);
+    expect(result.current.retryingColumns.has("level")).toBe(false);
+
+    act(() => result.current.retryColumn("userId"));
+    expect(userIdRefetch).toHaveBeenCalledTimes(1);
+    expect(mocks.bulkState.refetch).not.toHaveBeenCalled();
+
+    act(() => result.current.retryColumn("level"));
+    expect(mocks.bulkState.refetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -96,6 +96,8 @@ const isEventFilterOptionColumn = (
   column: string,
 ): column is EventFilterOptionColumn => VALID_FILTER_OPTION_COLUMNS.has(column);
 
+const FILTER_OPTION_SILENT_HTTP_CODES = [422];
+
 // Shared react-query options: filter options change slowly and are never live —
 // fetch once and keep (no refetch on mount/focus/reconnect, infinite stale time),
 // and keep prior values on screen while a key changes (time-range move or filter
@@ -106,12 +108,16 @@ const FILTER_OPTION_QUERY_OPTIONS = {
   refetchOnReconnect: false,
   staleTime: Infinity,
   placeholderData: <T>(prev: T) => prev,
+  meta: {
+    silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
+  },
 } as const;
 
 type LazyFilterOptionResult = {
   data: FilterOptionsData | undefined;
   isFetching: boolean;
   isError: boolean;
+  refetch?: () => Promise<unknown>;
 };
 
 const EMPTY_FILTER_STATE: FilterState = [];
@@ -271,7 +277,10 @@ export function useEventsFilterOptions({
       enabled,
       trpc: { context: { skipBatch: true } },
       ...FILTER_OPTION_QUERY_OPTIONS,
-      meta: countPlaceholderOptions.meta,
+      meta: {
+        ...countPlaceholderOptions.meta,
+        silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
+      },
       // Facets remain visible across scopes; counts also require matching scope.
       placeholderData: (previousData, previousQuery) =>
         countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
@@ -300,9 +309,14 @@ export function useEventsFilterOptions({
       };
       const pendingColumns: string[] = [];
       const erroredColumns: string[] = [];
+      const retryingColumns: string[] = [];
+      const refetchByColumn = new Map<string, () => Promise<unknown>>();
       results.forEach((r, i) => {
         const column = perColumnPlan[i]?.column;
         if (column === undefined) return;
+        if (r.refetch) {
+          refetchByColumn.set(column, r.refetch);
+        }
         // Publish data first: a post-success refetch error keeps placeholderData,
         // so an already-loaded facet retains its values instead of blanking out —
         // symmetric with the (combine-free) eager query.
@@ -315,11 +329,20 @@ export function useEventsFilterOptions({
         // userId approx_top_k timeout) never blocks loading the others.
         if (r.isError) {
           erroredColumns.push(column);
+          if (r.isFetching) {
+            retryingColumns.push(column);
+          }
         } else if (r.isFetching) {
           pendingColumns.push(column);
         }
       });
-      return { data, pendingColumns, erroredColumns };
+      return {
+        data,
+        pendingColumns,
+        erroredColumns,
+        retryingColumns,
+        refetchByColumn,
+      };
     },
     [perColumnPlan],
   );
@@ -450,16 +473,45 @@ export function useEventsFilterOptions({
   // auto-retry) WITHOUT blocking any other column's on-demand load. The eager
   // bulk is read directly (no combine); if it fails, its columns — which are
   // never lazily re-requestable — settle too.
+  const bulkColumnList: readonly string[] =
+    bulkColumns ??
+    (lazy
+      ? EAGER_EVENT_FILTER_OPTION_COLUMNS
+      : ALL_EVENT_FILTER_OPTION_COLUMNS);
   const lazyErroredColumns = lazyResult.erroredColumns;
-  const isEagerError = eagerQuery.isError;
+  const lazyRetryingColumns = lazyResult.retryingColumns;
+  const isEagerError = eagerQuery.isError && !eagerQuery.data;
   const erroredColumns = useMemo<ReadonlySet<string>>(() => {
     const errored = new Set<string>(lazyErroredColumns);
     if (isEagerError) {
-      for (const column of bulkColumns ?? EAGER_EVENT_FILTER_OPTION_COLUMNS)
-        errored.add(column);
+      for (const column of bulkColumnList) errored.add(column);
     }
     return errored;
-  }, [lazyErroredColumns, isEagerError, bulkColumns]);
+  }, [lazyErroredColumns, isEagerError, bulkColumnList]);
+
+  const retryingColumns = useMemo<ReadonlySet<string>>(() => {
+    const retrying = new Set<string>(lazyRetryingColumns);
+    if (isEagerError && isEagerFetching) {
+      for (const column of bulkColumnList) retrying.add(column);
+    }
+    return retrying;
+  }, [lazyRetryingColumns, isEagerError, isEagerFetching, bulkColumnList]);
+
+  const eagerRefetch = eagerQuery.refetch;
+  const lazyRefetchByColumn = lazyResult.refetchByColumn;
+  const retryColumn = useCallback(
+    (column: string) => {
+      const perColumnRefetch = lazyRefetchByColumn.get(column);
+      if (perColumnRefetch) {
+        perColumnRefetch();
+        return;
+      }
+      if (bulkColumnList.includes(column)) {
+        eagerRefetch?.();
+      }
+    },
+    [lazyRefetchByColumn, bulkColumnList, eagerRefetch],
+  );
 
   // Approximate total observation count ("Total ≈ X"). Read from the eager
   // query only — lazy per-column responses omit the count and must not clobber
@@ -487,6 +539,10 @@ export function useEventsFilterOptions({
     /** Columns whose fetch terminally errored (per column). Consumers settle these
      *  to the empty state; other columns keep loading normally. */
     erroredColumns,
+    /** Columns currently refetching after an error. */
+    retryingColumns,
+    /** Retry loading options for one errored column. */
+    retryColumn,
     /** Lazy mode only: columns requested but not yet loaded (per-facet skeletons). */
     loadingColumns,
     /** Lazy mode only: widen the requested column set (no-op otherwise). */

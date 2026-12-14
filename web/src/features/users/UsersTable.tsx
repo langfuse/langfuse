@@ -237,6 +237,8 @@ export function UsersTable({
     filterOptions: v4FacetOptions,
     isFilterOptionsPending: isV4FacetOptionsPending,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -593,7 +595,9 @@ export function UsersTable({
               tableName={usersFilterConfig.tableName}
               observed={observedOptions}
               erroredColumns={erroredColumns}
+              retryingColumns={retryingColumns}
               onRequestColumns={requestColumns}
+              onRetryColumn={retryColumn}
               registry={
                 isV4 ? USERS_FIELD_REGISTRY : LEGACY_USERS_FIELD_REGISTRY
               }

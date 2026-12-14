@@ -774,6 +774,8 @@ export default function ObservationsEventsTable({
     isApproxTotalCountLoading,
     approxTotalCountIsPartialScope,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -2136,6 +2138,7 @@ export default function ObservationsEventsTable({
                       hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
+                      retryingColumns={retryingColumns}
                       fieldReason={
                         chartActive
                           ? (name, filter) =>
@@ -2153,6 +2156,7 @@ export default function ObservationsEventsTable({
                       }
                       onApplyFilters={searchBarApplyFilters}
                       onRequestColumns={requestColumns}
+                      onRetryColumn={retryColumn}
                       aiDataContext={aiDataContext}
                       aiScoreNames={aiScoreNames}
                       // Flush inside the sheet: the section container owns the
@@ -2282,6 +2286,7 @@ export default function ObservationsEventsTable({
                     hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
+                    retryingColumns={retryingColumns}
                     fieldReason={
                       chartActive
                         ? (name, filter) =>
@@ -2295,6 +2300,7 @@ export default function ObservationsEventsTable({
                     }
                     onApplyFilters={searchBarApplyFilters}
                     onRequestColumns={requestColumns}
+                    onRetryColumn={retryColumn}
                     aiDataContext={aiDataContext}
                     aiScoreNames={aiScoreNames}
                     spacing="page"

@@ -425,6 +425,9 @@ export default function ScoresTable({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Infinity,
+    meta: {
+      silentHttpCodes: [422],
+    },
   } as const;
 
   const filterOptionsV3 = api.scores.filterOptions.useQuery(
