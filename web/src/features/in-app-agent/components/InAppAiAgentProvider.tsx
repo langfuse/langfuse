@@ -133,7 +133,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
-  prepareAssistant: () => false,
+  isAiFeaturesOff: false,
   startNewConversation: () => undefined,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -196,23 +196,13 @@ type InAppAiAgentContextType = {
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
   /**
-   * Returns false when the assistant did not open: AI features are off (see
-   * `prepareAssistant`), or the launcher put the cursor in the page's inline
-   * ask field instead.
+   * Returns false when the assistant did not open: AI features are off and
+   * the dialog to turn them on opened instead, or the launcher put the cursor
+   * in the page's inline ask field.
    */
-  openAssistant: (
-    source: InAppAgentEntryPoint,
-    options?: { afterEnable?: () => void },
-  ) => boolean;
-  /**
-   * Counts an entry from `source` without opening the assistant. Returns
-   * false while AI features are off: the dialog to turn them on opens, and
-   * `afterEnable` runs once they are turned on from it.
-   */
-  prepareAssistant: (
-    source: InAppAgentEntryPoint,
-    options?: { afterEnable?: () => void },
-  ) => boolean;
+  openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** The organization has AI features off, so no run can start. */
+  isAiFeaturesOff: boolean;
   /**
    * Starts a conversation with nothing in it yet: in the page's inline ask
    * field when one is mounted outside full page, otherwise in the window.
@@ -358,7 +348,6 @@ function InAppAiAgentProviderInner({
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
-  const afterEnableRef = useRef<(() => void) | null>(null);
   const [inlineAskField, setInlineAskFieldState] =
     useState<InAppAgentInlineAskField | null>(null);
   const [_selectedConversationId, setSelectedConversationId] =
@@ -1423,23 +1412,8 @@ function InAppAiAgentProviderInner({
     organization && !organization.aiFeaturesEnabled,
   );
 
-  const prepareAssistant = useCallback(
-    (source: InAppAgentEntryPoint, options?: { afterEnable?: () => void }) => {
-      capture("in_app_agent:entry_point_click", { source });
-
-      if (isAiFeaturesOff) {
-        afterEnableRef.current = options?.afterEnable ?? null;
-        openEnableDialogRef.current?.(source);
-        return false;
-      }
-
-      return true;
-    },
-    [capture, isAiFeaturesOff],
-  );
-
   const openAssistant = useCallback(
-    (source: InAppAgentEntryPoint, options?: { afterEnable?: () => void }) => {
+    (source: InAppAgentEntryPoint) => {
       // Beside an inline ask field the launcher only moves the cursor there,
       // which is not an entry into the assistant.
       if (
@@ -1452,20 +1426,17 @@ function InAppAiAgentProviderInner({
         return false;
       }
 
-      if (!prepareAssistant(source, options)) {
+      capture("in_app_agent:entry_point_click", { source });
+
+      if (isAiFeaturesOff) {
+        openEnableDialogRef.current?.(source);
         return false;
       }
 
       setAgentOpen(true);
       return true;
     },
-    [
-      inlineAskField,
-      isAiFeaturesOff,
-      layoutMode,
-      prepareAssistant,
-      setAgentOpen,
-    ],
+    [capture, inlineAskField, isAiFeaturesOff, layoutMode, setAgentOpen],
   );
 
   const startNewConversation = useCallback(
@@ -1680,7 +1651,7 @@ function InAppAiAgentProviderInner({
       open: isOpen,
       setOpen: setAgentOpen,
       openAssistant,
-      prepareAssistant,
+      isAiFeaturesOff,
       startNewConversation,
       layoutMode,
       setLayoutMode: setAgentLayoutMode,
@@ -1741,7 +1712,7 @@ function InAppAiAgentProviderInner({
       liveMessageVersion,
       messagesWithUiState,
       openAssistant,
-      prepareAssistant,
+      isAiFeaturesOff,
       startNewConversation,
       setInlineAskField,
       execution,
@@ -1771,10 +1742,7 @@ function InAppAiAgentProviderInner({
         <InAppAgentDisabledDialogController
           organizationId={organization?.id}
           onEnabled={() => {
-            const afterEnable = afterEnableRef.current;
-            afterEnableRef.current = null;
             setAgentOpen(true);
-            afterEnable?.();
           }}
         >
           {({ openDialog }) => {

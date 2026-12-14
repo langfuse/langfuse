@@ -8,6 +8,7 @@ import {
   useRef,
 } from "react";
 
+import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
 import {
   type InAppAgentEntryPoint,
   useInAppAiAgent,
@@ -19,6 +20,7 @@ import type {
   InAppAgentSubmitOptions,
 } from "@/src/features/in-app-agent/quickActions";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 
 /** Where on the page a starter was picked; PostHog only. */
 type StarterOrigin = {
@@ -67,7 +69,8 @@ export function InAppAgentInlineAskProvider({
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   children: ReactNode;
 }) {
-  const { prepareAssistant, setInlineAskField, submit } = useInAppAiAgent();
+  const { isAiFeaturesOff, setInlineAskField, submit } = useInAppAiAgent();
+  const { organization } = useQueryProjectOrOrganization();
   const capture = usePostHogClientCapture();
   const fieldElementRef = useRef<HTMLTextAreaElement | null>(null);
   const pickedStarterRef = useRef<{
@@ -78,9 +81,6 @@ export function InAppAgentInlineAskProvider({
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint,
     submit,
-    // With AI features off the request stays in the field and is sent once
-    // they are turned on from the dialog.
-    begin: (sendHeld) => prepareAssistant(source, { afterEnable: sendHeld }),
     onStarted: (sentRequest) => {
       const picked = pickedStarterRef.current;
       pickedStarterRef.current = null;
@@ -122,21 +122,45 @@ export function InAppAgentInlineAskProvider({
     [setRequest],
   );
 
+  const sendRequest = () => {
+    send().catch(() => undefined);
+  };
+
   return (
-    <FillFromStarterContext.Provider value={fillFromStarter}>
-      <InlineAskFieldContext.Provider
-        value={{
-          request,
-          setRequest,
-          ask: () => {
-            send().catch(() => undefined);
-          },
-          fieldRef,
-        }}
-      >
-        {children}
-      </InlineAskFieldContext.Provider>
-    </FillFromStarterContext.Provider>
+    // With AI features off the request stays in the field and is sent once
+    // they are turned on from the dialog.
+    <InAppAgentDisabledDialogController
+      organizationId={organization?.id}
+      onEnabled={sendRequest}
+    >
+      {({ openDialog }) => (
+        <FillFromStarterContext.Provider value={fillFromStarter}>
+          <InlineAskFieldContext.Provider
+            value={{
+              request,
+              setRequest,
+              ask: () => {
+                if (!request.trim()) {
+                  return;
+                }
+
+                capture("in_app_agent:entry_point_click", { source });
+
+                if (isAiFeaturesOff) {
+                  openDialog(source);
+                  return;
+                }
+
+                sendRequest();
+              },
+              fieldRef,
+            }}
+          >
+            {children}
+          </InlineAskFieldContext.Provider>
+        </FillFromStarterContext.Provider>
+      )}
+    </InAppAgentDisabledDialogController>
   );
 }
 

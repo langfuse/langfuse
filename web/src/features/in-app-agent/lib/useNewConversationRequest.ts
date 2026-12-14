@@ -18,11 +18,8 @@ export function useNewConversationRequest({
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   /** Wraps the typed request into the prompt that is sent. */
   buildPrompt?: (request: string) => string;
-  /**
-   * Runs before sending; false holds the request back. `sendHeld` sends the
-   * held request later without running `begin` again.
-   */
-  begin: (sendHeld: () => void) => boolean;
+  /** Runs before sending; false holds the request back. */
+  begin?: () => boolean;
   submit: (
     content: string,
     options?: InAppAgentSubmitOptions,
@@ -31,7 +28,13 @@ export function useNewConversationRequest({
 }) {
   const [request, setRequest] = useState("");
 
-  const sendNow = async (sentRequest: string) => {
+  const send = async () => {
+    const sentRequest = request.trim();
+
+    if (!sentRequest || (begin && !begin())) {
+      return;
+    }
+
     const started = await submit(
       buildPrompt ? buildPrompt(sentRequest) : sentRequest,
       { newConversation: true, entryPoint },
@@ -40,22 +43,6 @@ export function useNewConversationRequest({
     if (started) {
       setRequest("");
       onStarted?.(sentRequest);
-    }
-  };
-
-  const send = async () => {
-    const sentRequest = request.trim();
-
-    if (!sentRequest) {
-      return;
-    }
-
-    const sendHeld = () => {
-      sendNow(sentRequest).catch(() => undefined);
-    };
-
-    if (begin(sendHeld)) {
-      await sendNow(sentRequest);
     }
   };
 
