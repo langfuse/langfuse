@@ -68,10 +68,13 @@ import {
   createInAppAgentUserContext,
 } from "@/src/features/in-app-agent/context";
 import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickActions";
+import {
+  useInAppAgentLayoutMode,
+  type InAppAgentLayoutMode,
+} from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialog } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialog";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -126,8 +129,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
-  isExpanded: false,
-  setIsExpanded: () => undefined,
+  layoutMode: "dock-right",
+  setLayoutMode: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
@@ -186,8 +189,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
-  isExpanded: boolean;
-  setIsExpanded: Dispatch<SetStateAction<boolean>>;
+  /** Desktop only; a phone always shows the drawer. */
+  layoutMode: InAppAgentLayoutMode;
+  setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
@@ -313,7 +317,9 @@ function InAppAiAgentProviderInner({
   const session = useSession();
   const canUseAssistant = useCanUseInAppAgent();
   const { organization } = useQueryProjectOrOrganization();
-  const openEnableDialogRef = useRef<(() => void) | null>(null);
+  const openEnableDialogRef = useRef<
+    ((entryPoint: InAppAgentEntryPoint) => void) | null
+  >(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -324,7 +330,8 @@ function InAppAiAgentProviderInner({
       `${FEEDBACK_STORAGE_KEY_PREFIX}:${projectId}`,
       {},
     );
-  const [isExpanded, setIsExpanded] = useState(false);
+  const { layoutMode, setLayoutMode, leaveFullPage } =
+    useInAppAgentLayoutMode();
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -347,7 +354,8 @@ function InAppAiAgentProviderInner({
     api.inAppAgent.listConversations.useInfiniteQuery(
       { projectId },
       {
-        enabled: open,
+        // The server rejects the query while AI features are off.
+        enabled: canUseAssistant && open,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -359,6 +367,7 @@ function InAppAiAgentProviderInner({
     {
       // Provisional ids become fetchable after `startRun` acknowledges persistence.
       enabled:
+        canUseAssistant &&
         open &&
         Boolean(_selectedConversationId) &&
         !unpersistedConversationIds.has(_selectedConversationId ?? ""),
@@ -1254,8 +1263,8 @@ function InAppAiAgentProviderInner({
       const nextOpen = evaluateSetStateAction(action, open);
 
       if (!nextOpen) {
-        // Collapse the drawer when closing
-        setIsExpanded(false);
+        // Full page does not outlive the open window.
+        leaveFullPage();
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
@@ -1269,6 +1278,7 @@ function InAppAiAgentProviderInner({
     },
     [
       attachToConversation,
+      leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
@@ -1281,7 +1291,7 @@ function InAppAiAgentProviderInner({
       capture("in_app_agent:entry_point_click", { source });
 
       if (organization && !organization.aiFeaturesEnabled) {
-        openEnableDialogRef.current?.();
+        openEnableDialogRef.current?.(source);
         return false;
       }
 
@@ -1480,8 +1490,8 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
-      isExpanded,
-      setIsExpanded,
+      layoutMode,
+      setLayoutMode,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1519,7 +1529,8 @@ function InAppAiAgentProviderInner({
       answerQuestionnaire,
       attentionCount,
       alwaysAllowToolCall,
-      isExpanded,
+      layoutMode,
+      setLayoutMode,
       conversations,
       effectiveError,
       hasMoreConversations,
@@ -1559,19 +1570,17 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <DialogController
-          renderDialog={({ closeDialog }) => (
-            <InAppAgentDisabledDialog
-              closeDialog={closeDialog}
-              organizationId={organization?.id}
-            />
-          )}
+        <InAppAgentDisabledDialogController
+          organizationId={organization?.id}
+          onEnabled={() => {
+            setAgentOpen(true);
+          }}
         >
           {({ openDialog }) => {
             openEnableDialogRef.current = openDialog;
             return null;
           }}
-        </DialogController>
+        </InAppAgentDisabledDialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );

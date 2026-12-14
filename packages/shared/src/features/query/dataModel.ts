@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { z } from "zod";
 import {
   type ViewVersion,
@@ -57,7 +58,8 @@ export const traceView = {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     userId: {
       sql: "traces.user_id",
@@ -220,7 +222,8 @@ export const eventsTracesView = {
       sql: "events_traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination (union of all observations' tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
       aggregationFunction:
         "arrayDistinct(flatten(groupArray(events_traces.tags)))",
     },
@@ -473,7 +476,8 @@ export const observationsView = {
       alias: "tags",
       type: "string[]",
       relationTable: "traces",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     providedModelName: {
       sql: "observations.provided_model_name",
@@ -573,7 +577,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -582,7 +586,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -603,7 +607,7 @@ export const observationsView = {
       // Calculate average output tokens per second. Denominator uses seconds to align
       // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
       // duration.
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -623,7 +627,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -632,7 +636,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",
@@ -731,7 +735,8 @@ const scoreBaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: "traces",
-    description: "User-defined tags associated with the trace.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   userId: {
     sql: "traces.user_id",
@@ -831,7 +836,8 @@ const scoresV2BaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: SCORE_V2_RELATIONS.traces,
-    description: "User-defined tags.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination (union of that trace's observation tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
@@ -1448,7 +1454,8 @@ export const eventsObservationsView = {
       sql: "events_observations.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the observation's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     release: {
       sql: "nullIf(events_observations.release, '')",
@@ -1670,7 +1677,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -1679,7 +1686,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -1697,7 +1704,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokensPerSecond: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1717,7 +1724,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -1726,7 +1733,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",

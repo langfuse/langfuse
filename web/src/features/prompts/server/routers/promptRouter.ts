@@ -1453,12 +1453,8 @@ export const promptRouter = createTRPCRouter({
         scope: "prompts:read",
       });
 
-      throwIfNoEntitlement({
-        projectId,
-        entitlement: "prompt-protected-labels",
-        sessionUser: ctx.session.user,
-      });
-
+      // Read without the entitlement: labels protected before a downgrade are still enforced,
+      // so the settings page lists them. Adding and removing stay gated.
       const protectedLabels = await ctx.prisma.promptProtectedLabels.findMany({
         where: {
           projectId,

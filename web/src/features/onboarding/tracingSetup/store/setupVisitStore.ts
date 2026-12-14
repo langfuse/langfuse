@@ -13,6 +13,8 @@ type ProjectVisit = {
   keys: ApiKeys | null;
   /** "First trace seen" went out for this project in this visit. */
   isFirstTraceReported: boolean;
+  /** The next-step button was clicked or closed, so the table no longer offers it. */
+  isNextStepDismissed: boolean;
 };
 
 type SetupVisitState = {
@@ -22,6 +24,7 @@ type SetupVisitState = {
     dispatch: (projectId: string, action: TracingSetupAction) => void;
     saveKeys: (projectId: string, keys: ApiKeys) => void;
     markFirstTraceReported: (projectId: string) => void;
+    dismissNextStep: (projectId: string) => void;
   };
 };
 
@@ -30,6 +33,7 @@ const EMPTY_VISIT: ProjectVisit = {
   setup: INITIAL_TRACING_SETUP,
   keys: null,
   isFirstTraceReported: false,
+  isNextStepDismissed: false,
 };
 
 /** What the setup remembers for each project until a reload: in memory only, never written to storage. */
@@ -59,6 +63,8 @@ export const useSetupVisitStore = create<SetupVisitState>()((set) => {
       saveKeys: (projectId, keys) => update(projectId, () => ({ keys })),
       markFirstTraceReported: (projectId) =>
         update(projectId, () => ({ isFirstTraceReported: true })),
+      dismissNextStep: (projectId) =>
+        update(projectId, () => ({ isNextStepDismissed: true })),
     },
   };
 });

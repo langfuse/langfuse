@@ -67,7 +67,14 @@ type RowData = {
   totalCost: string;
 };
 
-export function UsersTable({ isV4 }: { isV4: boolean }) {
+export function UsersTable({
+  isV4,
+  showControlsInPageHeader,
+}: {
+  isV4: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
+}) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
 
@@ -563,10 +570,12 @@ export function UsersTable({ isV4 }: { isV4: boolean }) {
   return (
     <DataTableControlsProvider tableName={usersFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        <TableHeaderControls
-          timeRange={timeRange}
-          setTimeRange={setTimeRange}
-        />
+        {showControlsInPageHeader && (
+          <TableHeaderControls
+            timeRange={timeRange}
+            setTimeRange={setTimeRange}
+          />
+        )}
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar

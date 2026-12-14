@@ -31,8 +31,9 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   instrumentAsync: mockInstrumentAsync,
 }));
 
-vi.mock("@/src/features/auth/policy/contextResolver", () => ({
-  getPoliciesForUser: vi.fn().mockResolvedValue([]),
+vi.mock("@/src/features/rbac/getRolesForPrincipal", () => ({
+  getRolesForPrincipal: vi.fn().mockResolvedValue([]),
+  getGroupRolesForUser: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("@/src/ee/features/multi-tenant-sso/utils", () => ({

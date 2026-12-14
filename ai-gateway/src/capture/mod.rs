@@ -6,7 +6,7 @@ mod openai_decisions;
 mod openai_embeddings;
 mod openai_responses;
 mod response;
-mod sse;
+pub(crate) mod sse;
 
 use std::{
     collections::BTreeMap,
