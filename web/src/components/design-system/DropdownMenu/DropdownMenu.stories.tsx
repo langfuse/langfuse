@@ -631,3 +631,49 @@ export const TestClearsTheSearch = meta.story({
     await expect(search).toHaveFocus();
   },
 });
+
+export const TestReportsTheActiveItem = meta.story({
+  name: "(Test) Reports the active item",
+  args: {
+    onActiveItemChange: fn(),
+    items: [
+      { type: "item", id: "report", title: "Create report", onClick: fn() },
+      { type: "item", id: "help", title: "Help", onClick: fn() },
+    ],
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "Open menu" });
+
+    await userEvent.click(trigger);
+    await userEvent.hover(
+      await body.findByRole("menuitem", { name: "Create report" }),
+    );
+    await waitFor(() =>
+      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("report"),
+    );
+
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() =>
+      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("help"),
+    );
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(args.onActiveItemChange).toHaveBeenLastCalledWith(null),
+    );
+
+    await userEvent.click(trigger);
+    await body.findByRole("menu", { name: "Actions" });
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() =>
+      expect(args.onActiveItemChange).toHaveBeenLastCalledWith("report"),
+    );
+
+    await userEvent.click(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(args.onActiveItemChange).toHaveBeenLastCalledWith(null),
+    );
+  },
+});
