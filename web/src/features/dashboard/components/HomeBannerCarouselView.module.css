@@ -1,4 +1,5 @@
-/* Raw values of the banner's decorative illustrations; none has a token. */
+/* Colours of the banner's decorative illustrations. The raw values have no
+   token. */
 
 /* The treemap's three hues, stronger than the real map so they read at this
    size. Dark mode mixes the highlight tokens at the same two strengths. */

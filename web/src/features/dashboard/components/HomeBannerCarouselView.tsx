@@ -21,7 +21,6 @@ const TEXT_COLUMN_CLASS_NAME =
 // keep next to the text on a phone.
 const ART_CLASS_NAME =
   "bg-card relative mr-6 hidden h-16 w-37.5 shrink-0 self-end rounded-t-lg border border-b-0 px-1 pt-1 min-[420px]:block";
-const TILE_CLASS_NAME = "absolute";
 const TRAFFIC_LIGHT_CLASS_NAME = "size-1.5 rounded-full";
 
 /** One slide's card. All of it is the link. */
@@ -103,25 +102,25 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
           down to its bottom edge. */}
       <span aria-hidden className={ART_CLASS_NAME}>
         <span
-          className={`${TILE_CLASS_NAME} top-1 bottom-0 left-1 w-15.5 rounded-tl-[5px] rounded-tr-[3px] ${styles.tileVioletBig}`}
+          className={`absolute top-1 bottom-0 left-1 w-15.5 rounded-tl-[5px] rounded-tr-[3px] ${styles.tileVioletBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-1 left-17.25 h-8.25 w-10.5 rounded-[3px] ${styles.tileBlueBig}`}
+          className={`absolute top-1 left-17.25 h-8.25 w-10.5 rounded-[3px] ${styles.tileBlueBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-1 left-28.5 h-8.25 w-7.5 rounded-[3px] rounded-tr-[5px] ${styles.tileAmberBig}`}
+          className={`absolute top-1 left-28.5 h-8.25 w-7.5 rounded-[3px] rounded-tr-[5px] ${styles.tileAmberBig}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-17.25 w-6.5 rounded-t-[3px] ${styles.tileVioletSmall}`}
+          className={`absolute top-10 bottom-0 left-17.25 w-6.5 rounded-t-[3px] ${styles.tileVioletSmall}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-24.5 w-5.5 rounded-t-[3px] ${styles.tileBlueSmall}`}
+          className={`absolute top-10 bottom-0 left-24.5 w-5.5 rounded-t-[3px] ${styles.tileBlueSmall}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-30.75 w-3 rounded-t-[3px] ${styles.tileAmberSmall}`}
+          className={`absolute top-10 bottom-0 left-30.75 w-3 rounded-t-[3px] ${styles.tileAmberSmall}`}
         />
         <span
-          className={`${TILE_CLASS_NAME} top-10 bottom-0 left-34.5 w-1.5 rounded-t-[3px] ${styles.tileRest}`}
+          className={`absolute top-10 bottom-0 left-34.5 w-1.5 rounded-t-[3px] ${styles.tileRest}`}
         />
       </span>
     </BannerLink>

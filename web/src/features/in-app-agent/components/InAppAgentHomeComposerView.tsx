@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -36,6 +36,7 @@ export function InAppAgentHomeComposerView({
     picked: { context: InAppAgentQuickActionContext; position: number },
   ) => void;
 }) {
+  const askFieldId = useId();
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
   const [activeStarterId, setActiveStarterId] = useState<string | null>(null);
@@ -65,7 +66,11 @@ export function InAppAgentHomeComposerView({
       {/* The tray shows as a thin rim around the card and as the strip of
           starter menus under it. */}
       <div className="bg-surface-section flex flex-col rounded-2xl p-1 shadow-xs">
-        <div className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex flex-col gap-1 rounded-xl border p-3.5 focus-within:ring-3">
+        {/* A label, so a click anywhere in the card lands in the field. */}
+        <label
+          htmlFor={askFieldId}
+          className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex cursor-text flex-col gap-1 rounded-xl border p-3.5 focus-within:ring-3"
+        >
           <div className="pl-1.5">
             <div className="relative">
               {/* A previewed prompt can be longer than the field, and a
@@ -81,6 +86,7 @@ export function InAppAgentHomeComposerView({
               ) : null}
               <textarea
                 ref={askInputRef}
+                id={askFieldId}
                 aria-label="Question for Langfuse"
                 autoComplete="off"
                 maxLength={IN_APP_AGENT_REQUEST_MAX_LENGTH}
@@ -110,7 +116,7 @@ export function InAppAgentHomeComposerView({
               <CornerDownLeft aria-hidden />
             </button>
           </div>
-        </div>
+        </label>
         <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-1.5 pb-0.5">
           {IN_APP_AGENT_HOME_STARTER_GROUPS.map(({ context, starters }) => {
             const label = IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS[context];
