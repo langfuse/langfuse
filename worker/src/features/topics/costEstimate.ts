@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@langfuse/shared/src/db";

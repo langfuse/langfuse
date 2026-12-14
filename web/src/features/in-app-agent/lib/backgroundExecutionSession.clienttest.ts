@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { EventType } from "@ag-ui/core";
 import type { AgentSubscriber } from "@ag-ui/client";
 import { afterEach, describe, expect, it, vi } from "vitest";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { type ComponentProps, createElement, type ReactNode } from "react";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

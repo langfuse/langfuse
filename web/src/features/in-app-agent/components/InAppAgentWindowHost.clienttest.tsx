@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";

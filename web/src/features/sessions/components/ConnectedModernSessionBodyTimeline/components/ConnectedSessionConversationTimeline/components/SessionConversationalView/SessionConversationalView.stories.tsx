@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions */
 import { orderObservations } from "@langfuse/shared/src/server/transcript/ordering";
 import { assembleTranscript } from "@langfuse/shared/src/server/transcript/transcript";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 // @vitest-environment node
 
 import type { UseFormReturn } from "react-hook-form";

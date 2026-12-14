@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { useState } from "react";
 import { LifeBuoy } from "@langfuse/icons";
 import { expect, within } from "storybook/test";

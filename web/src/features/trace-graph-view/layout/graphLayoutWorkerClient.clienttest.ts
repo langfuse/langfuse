@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { type GraphCanvasData, type GraphNodeData } from "../types";
 import { MAX_MAIN_THREAD_LAYOUT_NODES } from "./elkLayout";
 

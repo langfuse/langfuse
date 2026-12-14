@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import type { GithubProfile } from "next-auth/providers/github";
 import type { UserinfoEndpointHandler } from "next-auth/providers/oauth";
 import {

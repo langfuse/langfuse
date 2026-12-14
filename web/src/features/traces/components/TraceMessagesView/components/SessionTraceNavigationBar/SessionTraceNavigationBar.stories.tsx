@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { expect, userEvent } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";

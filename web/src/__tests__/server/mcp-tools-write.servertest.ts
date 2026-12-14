@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 const queueMocks = vi.hoisted(() => ({
   batchActionQueueAdd: vi.fn(),
 }));

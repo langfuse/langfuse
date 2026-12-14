@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { env, type SharedEnv } from "../../../env";
 import { logger } from "../../logger";
 import {

@@ -1,4 +1,4 @@
-/* oxlint-disable radix -- baseline before rule enablement */
+/* oxlint-disable radix, no-promise-executor-return -- baseline before rule enablement */
 import {
   createHttpHeaderFromRateLimit,
   RATE_LIMIT_REDIS_KEY_PREFIX,

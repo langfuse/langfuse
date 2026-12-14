@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { clsx } from "clsx";
 import React from "react";
 import { KeyRound, Lock, User } from "@langfuse/icons";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { PINCH_ZOOM_RATE } from "@/src/utils/panZoomGestures";
 import { PAGE_SIZE } from "./TopicMobileTraceList";
 import { useState, type ComponentProps } from "react";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import type React from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 

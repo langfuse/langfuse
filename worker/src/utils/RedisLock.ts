@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 import { logger, redis } from "@langfuse/shared/src/server";
 

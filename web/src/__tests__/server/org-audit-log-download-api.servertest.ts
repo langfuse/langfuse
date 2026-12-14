@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /** @vitest-environment node */
 import { randomUUID } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";

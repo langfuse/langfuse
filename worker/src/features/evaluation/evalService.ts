@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 /* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import { randomUUID } from "crypto";

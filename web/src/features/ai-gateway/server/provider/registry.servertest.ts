@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import dns from "node:dns/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as SharedServer from "@langfuse/shared/src/server";

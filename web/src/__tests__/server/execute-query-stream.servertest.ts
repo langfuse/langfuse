@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { EventEmitter } from "node:events";
 import { v4 } from "uuid";
 import { createMocks, type Body } from "node-mocks-http";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { type Readable } from "stream";
 import { env } from "../../env";
 import {

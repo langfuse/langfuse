@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { act, renderHook } from "@testing-library/react";
 import { type FilterState } from "@langfuse/shared";
 import Router from "next/router";

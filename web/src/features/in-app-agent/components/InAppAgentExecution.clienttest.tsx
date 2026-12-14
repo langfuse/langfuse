@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import {
   act,

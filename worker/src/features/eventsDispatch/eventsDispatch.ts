@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { randomUUID } from "node:crypto";
 import pLimit from "p-limit";
 import type { z } from "zod";

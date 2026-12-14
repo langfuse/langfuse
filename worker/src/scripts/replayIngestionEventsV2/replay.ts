@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 
 /* eslint-disable turbo/no-undeclared-env-vars */
 

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { expect, fn, userEvent, within, waitFor } from "storybook/test";
 import preview from "@/.storybook/preview";
 import type { ComponentProps } from "react";

@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { createHash, generateKeyPairSync, getFips } from "crypto";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";

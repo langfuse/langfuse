@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 /**
  * rowModelStore drives the async RowModel seam for the renderer. These tests
  * pin the observable contract the virtualized list depends on: laziness (cost

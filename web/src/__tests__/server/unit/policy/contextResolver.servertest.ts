@@ -1,3 +1,4 @@
+/* oxlint-disable no-promise-executor-return -- baseline before rule enablement */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
