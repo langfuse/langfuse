@@ -107,7 +107,7 @@ const menuItemVariants = cva(
 );
 
 const itemIconTileVariants = cva(
-  "bg-muted group-focus/item:bg-border group-data-[active]/item:bg-border mr-3 flex size-9 shrink-0 items-center justify-center rounded-md",
+  "bg-muted group-focus/item:bg-border group-data-[active]/item:bg-border dark:bg-border dark:group-focus/item:bg-border-contrast dark:group-data-[active]/item:bg-border-contrast mr-3 flex size-9 shrink-0 items-center justify-center rounded-md",
 );
 
 const primaryActionVariants = cva(
