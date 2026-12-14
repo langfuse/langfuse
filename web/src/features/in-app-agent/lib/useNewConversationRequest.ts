@@ -28,11 +28,12 @@ export function useNewConversationRequest({
 }) {
   const [request, setRequest] = useState("");
 
+  /** Resolves to whether the run started. */
   const send = async () => {
     const sentRequest = request.trim();
 
     if (!sentRequest || (onBeforeSend && !onBeforeSend())) {
-      return;
+      return false;
     }
 
     const started = await submit(
@@ -44,6 +45,8 @@ export function useNewConversationRequest({
       setRequest("");
       onAfterStart?.(sentRequest);
     }
+
+    return started;
   };
 
   return { request, setRequest, send };

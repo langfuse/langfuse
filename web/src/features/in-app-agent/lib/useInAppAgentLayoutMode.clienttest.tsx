@@ -117,6 +117,31 @@ describe("useInAppAgentLayoutMode", () => {
     ]);
   });
 
+  it("is full page at once, before the marker reaches the URL", async () => {
+    let landMarker = () => {};
+    router.value.push = (url) =>
+      new Promise((resolve) => {
+        landMarker = () => {
+          router.entries.push(url.query);
+          router.sync();
+          resolve(true);
+        };
+      });
+    const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
+
+    act(() => {
+      result.current.setLayoutMode("full");
+    });
+    expect(result.current.layoutMode).toBe("full");
+    expect(router.entries).toEqual([{ projectId: "project-1" }]);
+
+    await act(async () => {
+      landMarker();
+    });
+    rerender();
+    expect(result.current.layoutMode).toBe("full");
+  });
+
   it("does not bring full page back on a reload", async () => {
     // A reload keeps the URL and drops everything else.
     navigate([

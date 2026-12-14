@@ -9,26 +9,31 @@ const FULL_PAGE_QUERY_VALUE = "full";
 
 /**
  * Full page is a view of one page, not a stored preference. It needs both a
- * request made in this page session and the marker in the URL: a fresh load
- * never restores it, and any navigation to a URL without the marker (nav
- * item, link in an answer, browser Back) leaves it.
+ * request made in this page session and the marker in the URL, or on its way
+ * there: a fresh load never restores it, and any navigation to a URL without
+ * the marker (nav item, link in an answer, browser Back) leaves it.
  */
 export function useInAppAgentLayoutMode() {
   const router = useRouter();
   const [isFullPageRequested, setIsFullPageRequested] = useState(false);
+  // True while the marker is on its way into the URL, so full page shows at
+  // once instead of the docked window first.
+  const [isMarkerPending, setIsMarkerPending] = useState(false);
   // The history entry that entering full page pushed, which leaving pops:
   // "pushing" until the router settles it, then "pushed". Null when entering
   // reused a marker already in the URL.
   const fullPageEntryRef = useRef<"pushing" | "pushed" | null>(null);
   const hasFullPageMarker =
     router.query[FULL_PAGE_QUERY_PARAM] === FULL_PAGE_QUERY_VALUE;
-  const isFullPage = isFullPageRequested && hasFullPageMarker;
+  const hasFullPageEntry = isFullPageRequested && hasFullPageMarker;
+  const isFullPage =
+    hasFullPageEntry || (isFullPageRequested && isMarkerPending);
   const layoutMode: InAppAgentLayoutMode = isFullPage ? "full" : "dock-right";
 
   const leaveFullPage = useCallback(() => {
     setIsFullPageRequested(false);
 
-    if (!isFullPage) {
+    if (!hasFullPageEntry) {
       return;
     }
 
@@ -44,7 +49,7 @@ export function useInAppAgentLayoutMode() {
         shallow: true,
       })
       .catch(() => undefined);
-  }, [isFullPage, router]);
+  }, [hasFullPageEntry, router]);
 
   const setLayoutMode = useCallback(
     (nextLayoutMode: InAppAgentLayoutMode) => {
@@ -69,6 +74,7 @@ export function useInAppAgentLayoutMode() {
       }
 
       fullPageEntryRef.current = "pushing";
+      setIsMarkerPending(true);
       router
         .push(
           {
@@ -86,9 +92,11 @@ export function useInAppAgentLayoutMode() {
             if (fullPageEntryRef.current === "pushing") {
               fullPageEntryRef.current = "pushed";
             }
+            setIsMarkerPending(false);
           },
           () => {
             fullPageEntryRef.current = null;
+            setIsMarkerPending(false);
           },
         );
     },
