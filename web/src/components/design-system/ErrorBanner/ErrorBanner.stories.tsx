@@ -150,3 +150,16 @@ export const DisablesRetryWhileRetrying = meta.story({
     await expect(onRetryingClick).not.toHaveBeenCalled();
   },
 });
+
+export const RendersMessageWhenDescriptionIsEmpty = meta.story({
+  name: "(Test) Renders message when description is empty",
+  args: {
+    description: "",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const status = canvas.getByRole("status");
+
+    await expect(within(status).getByText("Couldn't load data")).toBeVisible();
+  },
+});

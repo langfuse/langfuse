@@ -52,7 +52,7 @@ export function ErrorBanner({
       title={description ? message : undefined}
       actions={actions}
     >
-      {description ?? message}
+      {description || message}
     </Banner>
   );
 }
