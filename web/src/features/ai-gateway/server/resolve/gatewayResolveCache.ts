@@ -1,6 +1,5 @@
 import {
   apiKeyCacheInvalidated,
-  createGatewayMcpUserCredentialCacheKey,
   createGatewayResolveContextCacheKey,
   logger,
   markCacheEntriesInvalidated,
@@ -174,7 +173,11 @@ const CachedMcpServerCacheEntrySchema = z.union([
 const mcpServerCacheKey = (organizationId: string, name: string) =>
   `${CACHE_PREFIX}:mcp:${organizationId}:${name}`;
 
-const mcpUserCredentialCacheKey = createGatewayMcpUserCredentialCacheKey;
+const mcpUserCredentialCacheKey = (
+  organizationId: string,
+  serverName: string,
+  userId: string,
+) => `${CACHE_PREFIX}:mcp-user-cred:${organizationId}:${serverName}:${userId}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by

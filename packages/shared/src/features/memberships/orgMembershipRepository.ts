@@ -4,17 +4,8 @@ import {
   type Role,
 } from "@prisma/client";
 
-import {
-  afterCommit,
-  withTransaction,
-} from "../../server/utils/withTransaction";
-import { createGatewayMcpUserCredentialCacheKey } from "../../server/auth/apiKeyCache";
-import {
-  invalidateCachedUserApiKeys,
-  markCacheEntriesInvalidated,
-} from "../../server/auth/invalidateApiKeys";
-import { logger } from "../../server/logger";
-import { redis } from "../../server/redis/redis";
+import { withTransaction } from "../../server/utils/withTransaction";
+import { invalidateCachedUserApiKeys } from "../../server/auth/invalidateApiKeys";
 import { rethrowIfMembershipExists } from "./rethrowIfMembershipExists";
 import {
   replaceRolesForPrincipal,
@@ -105,29 +96,9 @@ export async function deleteOrgMembership(
     await tx.gatewaySpendLimit.deleteMany({
       where: { organizationId: orgId, userId, scope: "USER" },
     });
-    const mcpCredentials = await tx.gatewayMcpUserCredential.findMany({
+    await tx.gatewayMcpUserCredential.deleteMany({
       where: { organizationId: orgId, userId },
-      select: { id: true, server: { select: { name: true } } },
     });
-    if (mcpCredentials.length > 0) {
-      await tx.gatewayMcpUserCredential.deleteMany({
-        where: { id: { in: mcpCredentials.map((cred) => cred.id) } },
-      });
-      const mcpCacheKeys = mcpCredentials.map((cred) =>
-        createGatewayMcpUserCredentialCacheKey(orgId, cred.server.name, userId),
-      );
-      afterCommit(tx, async () => {
-        if (!redis) return;
-        try {
-          await markCacheEntriesInvalidated(redis, mcpCacheKeys, 5);
-        } catch (error) {
-          logger.error(
-            "Failed to invalidate MCP user credential resolve cache after membership deletion",
-            { orgId, userId, error },
-          );
-        }
-      });
-    }
     await revokeRolesForPrincipal(tx, {
       tenantId: OrganizationId(orgId),
       principalId: UserId(userId),
