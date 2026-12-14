@@ -141,6 +141,7 @@ export default {
         "no-self-compare": "warn",
         "prefer-exponentiation-operator": "warn",
         "no-param-reassign": "warn",
+        "no-throw-literal": "warn",
         "no-use-before-define": [
           "warn",
           {
