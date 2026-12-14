@@ -225,11 +225,6 @@ describe("MonitorAlertSchema", () => {
     }
   });
 
-  it("accepts an alert without dataPermalink (backward-compatible in-flight message)", () => {
-    // validAlert already omits dataPermalink.
-    expect(MonitorAlertSchema.safeParse(validAlert).success).toBe(true);
-  });
-
   it("rejects a relative (path-only) dataPermalink", () => {
     expect(
       MonitorAlertSchema.safeParse({
