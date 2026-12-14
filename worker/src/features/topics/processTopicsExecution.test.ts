@@ -1692,8 +1692,9 @@ describe("Topics execution", () => {
         numericVersion: TOPICS_NUMERIC_VERSION,
       });
 
-      // A map saved without claimBase still rebases if its numericVersion differs.
+      // A fresh map saved without claimBase still rebases if its numericVersion differs.
       delete legacyCarried.config.claimBase;
+      delete legacyCarried.config.claimState;
       legacyCarried.config.numericVersion = "4-previous-numeric-version";
       await refitContinuing("legacy-version-rebase");
       const legacyRebased = [...state.runs.values()].at(-1)!;
@@ -1703,6 +1704,128 @@ describe("Topics execution", () => {
         runId: legacyRebased.id,
         numericVersion: TOPICS_NUMERIC_VERSION,
       });
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, defers a due rebase through an empty or collapsed fit and rebases on the next publishable fit", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+      expect(first.config.claimBase).toEqual({
+        cohort: 300,
+        runId: first.id,
+        numericVersion: TOPICS_NUMERIC_VERSION,
+      });
+
+      // Double fitted rows to 600: rebase is due and the 500-row collapse check is active.
+      seedSummaries(
+        300,
+        Array.from({ length: 300 }, (_, i) => `trace${300 + i}`),
+      );
+
+      // Empty fresh fit: keeps carrying the previous map and leaves claimBase unchanged.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("empty-rebase");
+      const empty = structuredClone([...state.runs.values()].at(-1)!);
+      expect(empty.topics).toEqual(first.topics);
+      expect(empty.config.claimBase).toEqual(first.config.claimBase);
+      expect(empty.config.claimState).toBeDefined();
+
+      // Collapsed fresh fit (2 topics, >50% in one): keeps carrying and leaves claimBase unchanged.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => {
+          if (vector[0] > 0.5) return 0;
+          return vector[1] > 0.5 ? 1 : -1;
+        }),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("collapsed-rebase");
+      const collapsedRun = structuredClone([...state.runs.values()].at(-1)!);
+      expect(collapsedRun.topics).toEqual(first.topics);
+      expect(collapsedRun.config.collapsed).toBe(false);
+      expect(collapsedRun.config.claimBase).toEqual(first.config.claimBase);
+
+      // Publishable fresh fit (6 topics, not collapsed): rebases and writes the new claimBase.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => {
+          if (vector[0] > 0.5) return 0;
+          if (vector[1] > 0.5)
+            return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+          return -1;
+        }),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("publishable-rebase");
+      const rebased = [...state.runs.values()].at(-1)!;
+      expect(rebased.topics).toHaveLength(6);
+      expect(rebased.config.claimState).toBeUndefined();
+      expect(rebased.config.claimBase).toEqual({
+        cohort: 600,
+        runId: rebased.id,
+        numericVersion: TOPICS_NUMERIC_VERSION,
+      });
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, rebases a legacy carried map without claimBase once and stores a base", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      await refitContinuing("carried");
+      const carried = [...state.runs.values()].at(-1)!;
+      expect(carried.config.claimState).toBeDefined();
+      delete carried.config.claimBase;
+      const carriedSnapshot = structuredClone(carried);
+
+      // Empty fresh fit defers the missing-base rebase without writing a base yet.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("legacy-empty");
+      const deferred = [...state.runs.values()].at(-1)!;
+      expect(deferred.topics).toEqual(carriedSnapshot.topics);
+      expect(deferred.config.claimState).toBeDefined();
+      expect(deferred.config.claimBase).toBeUndefined();
+
+      // Next publishable fit rebases once and stores claimBase; subsequent refits carry.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("legacy-rebase");
+      const rebased = structuredClone([...state.runs.values()].at(-1)!);
+      expect(rebased.topics).toHaveLength(3);
+      expect(rebased.config.claimState).toBeUndefined();
+      expect(rebased.config.claimBase).toEqual({
+        cohort: 100,
+        runId: rebased.id,
+        numericVersion: TOPICS_NUMERIC_VERSION,
+      });
+
+      await refitContinuing("after-legacy-rebase");
+      const carriedAfter = [...state.runs.values()].at(-1)!;
+      expect(carriedAfter.topics).toEqual(rebased.topics);
+      expect(carriedAfter.config.claimState).toBeDefined();
+      expect(carriedAfter.config.claimBase).toEqual(rebased.config.claimBase);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
     }

@@ -572,6 +572,7 @@ export type ClaimBase = {
 export type ClaimRebaseReason =
   | "cohort_growth"
   | "numeric_version_changed"
+  | "missing_base"
   | "invalid_claim_base";
 
 function readClaimBase(value: unknown): ClaimBase | null {
@@ -590,14 +591,7 @@ function readClaimBase(value: unknown): ClaimBase | null {
   return { cohort, runId, numericVersion };
 }
 
-/**
- * Decides whether a previous map eligible for the claim rule continues carrying or rebases to a fresh fit.
- *
- * Carrying stops and rebases when fitted rows reach twice the base fit's cohort or when the numeric version
- * differs. Comparing fitted rows keeps rebases bounded by the fit cap until the cap rises. A map saved
- * without `claimBase` acts as its own base when its numeric version matches, anchoring at the current
- * fitted row count.
- */
+/** Decides whether an eligible previous map keeps carrying or rebases to a fresh fit. */
 export function evaluateClaimBase(input: {
   previousRunId: string;
   previousConfig: Record<string, unknown>;
@@ -613,6 +607,9 @@ export function evaluateClaimBase(input: {
   const { previousRunId, previousConfig, fittedRows, numericVersion } = input;
   let base: ClaimBase | null;
   if (previousConfig.claimBase === undefined) {
+    // Carried maps saved before claimBase existed have an unknown base and rebase once.
+    if (previousConfig.claimState != null)
+      return { carry: false, reason: "missing_base", previousBase: null };
     const previousNumericVersion = previousConfig.numericVersion;
     base =
       typeof previousNumericVersion === "string" &&
