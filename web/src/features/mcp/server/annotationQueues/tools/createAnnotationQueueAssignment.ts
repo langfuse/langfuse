@@ -8,7 +8,8 @@ export const [
   createAnnotationQueueAssignmentTool,
   handleCreateAnnotationQueueAssignment,
 ] = defineTool({
-  name: "createAnnotationQueueAssignment",
+  name: "createQueueAssignment",
+  legacyNames: ["createAnnotationQueueAssignment"],
   description:
     "Assign a project user to an annotation queue so they can work through its review items.",
   action: "annotationQueueAssignments:CUD",

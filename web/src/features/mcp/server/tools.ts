@@ -111,16 +111,17 @@ export const MCP_TOOLS: readonly RegisteredTool[] = MCP_FEATURES.flatMap(
   (feature: McpFeatureModule) => feature.tools,
 );
 
-const duplicate = MCP_TOOLS.find(
-  (tool, index) =>
-    MCP_TOOLS.findIndex(
-      (other) => other.definition.name === tool.definition.name,
-    ) !== index,
+/** toolNames lists the names a tool answers to: its name, then its legacy names. */
+function toolNames(tool: RegisteredTool): readonly string[] {
+  return [tool.definition.name, ...(tool.definition.legacyNames ?? [])];
+}
+
+const allToolNames = MCP_TOOLS.flatMap(toolNames);
+const duplicate = allToolNames.find(
+  (name, index) => allToolNames.indexOf(name) !== index,
 );
 if (duplicate) {
-  throw new Error(
-    `MCP tool '${duplicate.definition.name}' is defined more than once`,
-  );
+  throw new Error(`MCP tool name '${duplicate}' is defined more than once`);
 }
 
 const reservedProjectIdTool = MCP_TOOLS.find(
@@ -158,15 +159,16 @@ function automationCallableTools(
   return tools.filter((tool) => canCallTool(tool, context));
 }
 /**
- * The tool with this name, when its feature is enabled in this context. Only
- * the owning feature's check runs, so a call costs no other feature's lookup.
+ * The tool with this name or legacy name, when its feature is enabled in this
+ * context. Only the owning feature's check runs, so a call costs no other
+ * feature's lookup.
  */
 export async function getEnabledTool(
   name: string,
   context: ServerContext,
 ): Promise<RegisteredTool | undefined> {
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
-    const tool = feature.tools.find((t) => t.definition.name === name);
+    const tool = feature.tools.find((t) => toolNames(t).includes(name));
     if (tool) {
       return !feature.isEnabled || (await feature.isEnabled(context))
         ? tool

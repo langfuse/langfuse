@@ -50,6 +50,12 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   /** Tool name (must be unique across all tools) */
   name: TName;
 
+  /**
+   * Former names the tool still answers to in `tools/call`. `tools/list`
+   * shows only `name`.
+   */
+  legacyNames?: readonly string[];
+
   /** Description for LLM to understand when to use this tool */
   description: string;
 
@@ -100,6 +106,7 @@ interface DefineAuditedToolOptions<
  */
 export interface ToolDefinition<TName extends string = string> {
   name: TName;
+  legacyNames?: readonly string[];
   description: string;
   action: McpToolAction;
   inputSchema: Tool["inputSchema"];
@@ -171,6 +178,7 @@ export function defineTool<TInput, const TName extends string>(
 ): [ToolDefinition<TName>, ToolHandler<TInput>] {
   const {
     name,
+    legacyNames,
     description,
     action,
     baseSchema,
@@ -209,6 +217,7 @@ export function defineTool<TInput, const TName extends string>(
   // Build tool definition
   const toolDefinition: ToolDefinition<TName> = {
     name,
+    ...(legacyNames ? { legacyNames } : {}),
     description,
     action,
     inputSchema: jsonSchemaObject,

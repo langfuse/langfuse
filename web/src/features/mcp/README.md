@@ -119,6 +119,10 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 
 Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
 
+### Tool Names
+
+Tool names are at most 28 characters. Clients prefix each name with the server name (Claude Code sends `mcp__<server>__<tool>`), and some model APIs reject tool names over 64 characters. A renamed tool lists its former names in `legacyNames` on `defineTool`: `tools/call` still accepts them, while `tools/list` shows only the current name.
+
 ### Tool Annotations
 
 Tools include hints for clients about their behavior, set through the `annotations` option of `defineTool`. It takes the MCP spec's `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and publishes them as given:
