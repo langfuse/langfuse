@@ -16,10 +16,7 @@ import {
   validateRoleAuth,
 } from "@/src/features/blobstorage-integration/validation";
 import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
-import {
-  BlobStorageTestUploadTimeoutError,
-  runBlobStorageTestUpload,
-} from "@/src/features/blobstorage-integration/testUpload";
+import { runBlobStorageTestUpload } from "@/src/features/blobstorage-integration/testUpload";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
 import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { TRPCError } from "@trpc/server";
@@ -447,13 +444,6 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           stored: integration,
         });
         if (result.outcome !== "success") {
-          if (result.error instanceof BlobStorageTestUploadTimeoutError) {
-            throw new TRPCError({
-              code: "GATEWAY_TIMEOUT",
-              message: "The storage did not respond in time. Try again later.",
-              cause: result.error,
-            });
-          }
           throw result.error;
         }
         const { testFileName, signedUrl } = result;

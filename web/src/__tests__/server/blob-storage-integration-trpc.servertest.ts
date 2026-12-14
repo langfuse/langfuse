@@ -1220,7 +1220,9 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(JSON.stringify(after)).not.toContain("provider rejected");
     });
 
-    it("reports a hung test upload as a gateway timeout, not a bad request", async () => {
+    // The customer's storage not answering is a customer-side failure, not a
+    // Langfuse outage, so the readable message must survive (5xx is scrubbed).
+    it("reports a hung test upload as a bad request with the timeout message", async () => {
       (StorageServiceFactory.getInstance as Mock).mockReturnValue({
         uploadWithSignedUrl: () => new Promise<never>(() => {}),
       });
@@ -1245,7 +1247,10 @@ describe("Blob Storage Integration tRPC Router", () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(error).toMatchObject({ code: "GATEWAY_TIMEOUT" });
+      expect(error).toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Validation failed: Test upload timed out after 10 seconds",
+      });
     });
 
     it("does not fail validation when success audit logging fails", async () => {
