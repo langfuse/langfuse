@@ -332,12 +332,16 @@ fn handle_upstream_short_circuit(
             ),
         ));
     }
-    if status == StatusCode::UNAUTHORIZED && server.auth_type() != McpAuthType::None {
+    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        && server.auth_type() != McpAuthType::None
+    {
         let (telemetry_reason, response) = if req_info.is_notification() {
-            (
-                "Upstream MCP server rejected configured credentials (HTTP 401)",
-                accepted_response(),
-            )
+            let reason = if status == StatusCode::FORBIDDEN {
+                "Upstream MCP server rejected configured credentials (HTTP 403)"
+            } else {
+                "Upstream MCP server rejected configured credentials (HTTP 401)"
+            };
+            (reason, accepted_response())
         } else {
             upstream_credential_error_response(
                 &UpstreamCredentialContext {
@@ -346,13 +350,13 @@ fn handle_upstream_short_circuit(
                     method: &req_info.method,
                     supports_url_elicitation: req_info.supports_url_elicitation,
                     auth_elicitation_attempted: req_info.auth_elicitation_attempted,
-                    reason: CredentialErrorReason::UpstreamRejected,
+                    reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
             )
         };
         return Some((
-            StatusCode::UNAUTHORIZED.as_u16(),
+            status.as_u16(),
             McpObservationLevel::Error,
             Some(telemetry_reason.to_owned()),
             response,

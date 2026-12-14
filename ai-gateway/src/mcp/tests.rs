@@ -970,6 +970,7 @@ async fn start_static_auth_upstream(captured: CapturedAuthRequests) -> FakeServe
                 .and_then(|v| v.to_str().ok())
                 .map(ToOwned::to_owned);
             let is_valid = custom.as_deref() == Some("valid-user-secret");
+            let is_forbidden = custom.as_deref() == Some("forbidden-user-secret");
             let body_bytes = req.into_body().collect().await.unwrap().to_bytes();
             let body_json: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
             let method = body_json["method"].as_str().unwrap_or_default().to_owned();
@@ -989,8 +990,13 @@ async fn start_static_auth_upstream(captured: CapturedAuthRequests) -> FakeServe
                     ))
                     .unwrap();
             }
+            let status = if is_forbidden {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
             Response::builder()
-                .status(StatusCode::UNAUTHORIZED)
+                .status(status)
                 .header(
                     header::WWW_AUTHENTICATE,
                     r#"Bearer resource_metadata="https://upstream.invalid/.well-known/oauth-protected-resource""#,
@@ -1030,10 +1036,10 @@ async fn start_static_auth_web_server(upstream_url: String, setup_url: &'static 
                     ))
                     .unwrap();
             }
-            let secret = if auth == "Bearer lg_valid_user" {
-                "valid-user-secret"
-            } else {
-                "expired-user-secret"
+            let secret = match auth.as_str() {
+                "Bearer lg_valid_user" => "valid-user-secret",
+                "Bearer lg_forbidden_user" => "forbidden-user-secret",
+                _ => "expired-user-secret",
             };
             let payload = mcp_auth_resolve_payload(
                 &upstream_url,
@@ -1161,6 +1167,48 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
             .as_str()
             .unwrap()
             .contains(setup_url)
+    );
+}
+
+#[tokio::test]
+async fn translates_upstream_403_on_api_key_server_to_mcp_error() {
+    let captured: CapturedAuthRequests = Arc::new(Mutex::new(Vec::new()));
+    let upstream = start_static_auth_upstream(Arc::clone(&captured)).await;
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
+    let web = start_static_auth_web_server(upstream.url.clone(), setup_url).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    let forbidden_res = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 15, "method": "tools/list"}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_forbidden_user")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(forbidden_res.status(), StatusCode::OK);
+    assert!(
+        forbidden_res
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let forbidden = read_json(forbidden_res).await;
+    assert_eq!(forbidden["error"]["code"], -32603);
+    assert_eq!(
+        forbidden["error"]["data"]["code"],
+        "mcp_upstream_credential_invalid"
+    );
+    assert!(
+        forbidden["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("HTTP 403")
     );
 }
 

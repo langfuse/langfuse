@@ -548,26 +548,11 @@ export class GatewayMcpServerService {
             : params.existing.authHeaderPrefix,
         );
 
-        let encryptedCredential: string | undefined;
-        if (params.authHeaderValue !== undefined) {
-          encryptedCredential = this.credentialService.encryptCredential(
-            params.authHeaderValue,
-          );
-        } else {
-          if (
-            params.existing.authType !== "API_KEY_SHARED" ||
-            !params.existing.encryptedCredential
-          ) {
-            throw new InvalidRequestError(
-              "Enter an API key for shared authentication",
-            );
-          }
-          if (params.isUrlOriginChanged) {
-            throw new InvalidRequestError(
-              "A new API key is required when changing the server URL origin",
-            );
-          }
-        }
+        const encryptedCredential = this.resolveSharedCredentialUpdate({
+          existing: params.existing,
+          authHeaderValue: params.authHeaderValue,
+          isUrlOriginChanged: params.isUrlOriginChanged,
+        });
 
         return {
           authType: "API_KEY_SHARED",
@@ -620,6 +605,30 @@ export class GatewayMcpServerService {
         throw new InvalidRequestError(`Unsupported auth type: ${exhaustive}`);
       }
     }
+  }
+
+  private resolveSharedCredentialUpdate(params: {
+    existing: GatewayMcpServerWithCredentialsRecord;
+    authHeaderValue?: string;
+    isUrlOriginChanged: boolean;
+  }): string | undefined {
+    if (params.authHeaderValue !== undefined) {
+      return this.credentialService.encryptCredential(params.authHeaderValue);
+    }
+    if (
+      params.existing.authType !== "API_KEY_SHARED" ||
+      !params.existing.encryptedCredential
+    ) {
+      throw new InvalidRequestError(
+        "Enter an API key for shared authentication",
+      );
+    }
+    if (params.isUrlOriginChanged) {
+      throw new InvalidRequestError(
+        "A new API key is required when changing the server URL origin",
+      );
+    }
+    return undefined;
   }
 }
 

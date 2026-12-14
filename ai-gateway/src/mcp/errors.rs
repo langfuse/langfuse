@@ -30,7 +30,7 @@ const JSONRPC_INTERNAL_ERROR: i64 = -32603;
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
     Missing,
-    UpstreamRejected,
+    UpstreamRejected(StatusCode),
 }
 
 pub(super) struct UpstreamCredentialContext<'a> {
@@ -251,28 +251,36 @@ fn describe_credential_failure(
                 }
             }
         },
-        CredentialErrorReason::UpstreamRejected => match server.auth_type() {
-            McpAuthType::ApiKeyUser => CredentialFailureDetails {
-                origin: ErrorOrigin::Provider,
-                code: "mcp_upstream_credential_invalid",
-                telemetry_reason: "Upstream MCP server rejected configured credentials (HTTP 401)",
-                base_message: format!(
-                    "Upstream MCP server \"{}\" rejected your API key (HTTP 401). Update your API key in Langfuse",
-                    server.name()
-                ),
-                user_fixable_in_browser: true,
-            },
-            McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
-                origin: ErrorOrigin::Provider,
-                code: "mcp_upstream_credential_invalid",
-                telemetry_reason: "Upstream MCP server rejected configured credentials (HTTP 401)",
-                base_message: format!(
-                    "Upstream MCP server \"{}\" rejected the organization's API key (HTTP 401). Ask an organization admin to update it in Langfuse",
-                    server.name()
-                ),
-                user_fixable_in_browser: false,
-            },
-        },
+        CredentialErrorReason::UpstreamRejected(status) => {
+            let status_code = status.as_u16();
+            let telemetry_reason = if status == StatusCode::FORBIDDEN {
+                "Upstream MCP server rejected configured credentials (HTTP 403)"
+            } else {
+                "Upstream MCP server rejected configured credentials (HTTP 401)"
+            };
+            match server.auth_type() {
+                McpAuthType::ApiKeyUser => CredentialFailureDetails {
+                    origin: ErrorOrigin::Provider,
+                    code: "mcp_upstream_credential_invalid",
+                    telemetry_reason,
+                    base_message: format!(
+                        "Upstream MCP server \"{}\" rejected your API key (HTTP {status_code}). Update your API key in Langfuse",
+                        server.name()
+                    ),
+                    user_fixable_in_browser: true,
+                },
+                McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
+                    origin: ErrorOrigin::Provider,
+                    code: "mcp_upstream_credential_invalid",
+                    telemetry_reason,
+                    base_message: format!(
+                        "Upstream MCP server \"{}\" rejected the organization's API key (HTTP {status_code}). Ask an organization admin to update it in Langfuse",
+                        server.name()
+                    ),
+                    user_fixable_in_browser: false,
+                },
+            }
+        }
     }
 }
 
@@ -300,7 +308,7 @@ pub(super) fn upstream_credential_error_response(
         .record_error(details.origin, details.code);
 
     // TODO: once gateway-side OAuth lands, branch here on client auth mode (see
-    // `ai-gateway/AGENTS.md` -> "MCP upstream credential errors"): OAuth clients may
+    // `AGENTS.md` -> "MCP upstream credential errors"): OAuth clients may
     // receive 401 + WWW-Authenticate at connect time, while static gateway key clients
     // always stay on HTTP 200 MCP responses.
     let body = build_upstream_credential_body(ctx, &details, setup_url, &full_message, auth_data);
