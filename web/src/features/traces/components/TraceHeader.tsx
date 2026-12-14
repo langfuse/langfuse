@@ -11,7 +11,10 @@ import {
   hasBreakdown,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { traceTopicRows } from "@/src/features/topics/trace/trace-topic-rows";
+import {
+  labeledTopicName,
+  traceTopicRows,
+} from "@/src/features/topics/trace/trace-topic-rows";
 import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
 /** Trace totals, session/user links and tags, above the panels. */
 
@@ -250,7 +253,7 @@ function LoadedTraceHeader({
     const assigned = topicFacets.filter((facet) => facet.topicName);
     const lead = assigned[0];
     const text = lead?.topicName
-      ? `${lead.topicName}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
+      ? `${labeledTopicName(lead)}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
       : "Topics";
     metrics.push({
       id: "topics",
