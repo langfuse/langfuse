@@ -55,6 +55,7 @@ runs:
         RUN_ID: ${{ github.run_id }}
         SHA: ${{ github.sha }}
         ACTOR: ${{ github.actor }}
+        EVENT_NAME: ${{ github.event_name }}
         SELF_JOB: ${{ github.job }}
         MESSAGE: ${{ inputs.message }}
         SEVERITY: ${{ inputs.severity }}

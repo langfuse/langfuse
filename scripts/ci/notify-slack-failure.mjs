@@ -142,9 +142,22 @@ export async function resolveActor({
   serverUrl = "https://github.com",
   sha,
   actor,
+  eventName = "",
 }) {
   const originalActor = String(actor ?? "").trim();
   if (!originalActor) return "";
+  const normalizedEvent = String(eventName ?? "")
+    .trim()
+    .toLowerCase();
+  // Only resolve HEAD's merged PR / commit author for commit-triggered runs;
+  // scheduled or manually dispatched bot runs should not blame an unrelated PR author.
+  if (
+    normalizedEvent &&
+    normalizedEvent !== "push" &&
+    normalizedEvent !== "merge_group"
+  ) {
+    return originalActor;
+  }
   if (!isBotActor(originalActor) || !repository || !sha || !api) {
     return originalActor;
   }
@@ -524,6 +537,7 @@ export async function prepareNotification({
   runId,
   sha,
   actor,
+  eventName = "",
   selfJob = "",
   ignoreJob = "",
   message,
@@ -538,7 +552,7 @@ export async function prepareNotification({
   );
 
   const [resolvedActor, failureSummary] = await Promise.all([
-    resolveActor({ api, repository, serverUrl, sha, actor }),
+    resolveActor({ api, repository, serverUrl, sha, actor, eventName }),
     buildFailureSummary({ api, repository, runId, selfJob, ignoreJob }),
   ]);
 
@@ -719,6 +733,7 @@ async function main() {
     runId: process.env.RUN_ID || process.env.GITHUB_RUN_ID || "",
     sha: process.env.SHA || process.env.GITHUB_SHA || "",
     actor: process.env.ACTOR || process.env.GITHUB_ACTOR || "",
+    eventName: process.env.EVENT_NAME || process.env.GITHUB_EVENT_NAME || "",
     selfJob: process.env.SELF_JOB || process.env.GITHUB_JOB || "",
     ignoreJob: process.env.IGNORE_JOB || "",
     message: process.env.MESSAGE || "",

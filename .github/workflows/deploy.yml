@@ -111,32 +111,75 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      is_protected_ref: ${{ steps.resolve.outputs.is_protected_ref }}
     steps:
       - name: Resolve deploy ref
         id: resolve
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TARGET_REF: ${{ inputs.ref || '' }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment || '' }}
         with:
           script: |
             const rawRef = (process.env.TARGET_REF || "").trim();
+            const isProtectedWorkflowRef =
+              context.ref === "refs/heads/main" ||
+              context.ref === "refs/heads/production";
             if (rawRef === "") {
               core.setOutput("sha", context.sha);
+              core.setOutput("is_protected_ref", isProtectedWorkflowRef ? "true" : "false");
               return;
             }
-            const apiRef =
-              rawRef === "main"
-                ? "refs/heads/main"
-                : rawRef === "production"
-                  ? "refs/heads/production"
-                  : rawRef;
+            const isMainRef = rawRef === "main" || rawRef === "refs/heads/main";
+            const isProdRef = rawRef === "production" || rawRef === "refs/heads/production";
+            const apiRef = isMainRef
+              ? "refs/heads/main"
+              : isProdRef
+                ? "refs/heads/production"
+                : rawRef;
             const { data: sha } = await github.rest.repos.getCommit({
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: apiRef,
               mediaType: { format: "sha" },
             });
-            core.setOutput("sha", String(sha).trim());
+            const resolvedSha = String(sha).trim();
+            core.setOutput("sha", resolvedSha);
+
+            if (isMainRef || isProdRef) {
+              core.setOutput("is_protected_ref", isProtectedWorkflowRef ? "true" : "false");
+              return;
+            }
+
+            // Treat tags or commit SHAs on main/production (e.g. prod rollbacks) as protected
+            // refs, while excluding feature/test branches not merged into main or production.
+            let isProtected = false;
+            if (isProtectedWorkflowRef) {
+              let compareError = false;
+              for (const base of ["refs/heads/main", "refs/heads/production"]) {
+                try {
+                  const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    basehead: `${base}...${resolvedSha}`,
+                  });
+                  if (cmp.status === "identical" || cmp.status === "behind") {
+                    isProtected = true;
+                    break;
+                  }
+                } catch {
+                  compareError = true;
+                }
+              }
+              if (
+                !isProtected &&
+                compareError &&
+                (process.env.DEPLOY_ENVIRONMENT || "").startsWith("prod-")
+              ) {
+                isProtected = true;
+              }
+            }
+            core.setOutput("is_protected_ref", isProtected ? "true" : "false");
 
   ecs-deploy:
     uses: ./.github/workflows/_deploy_ecs_service.yml
@@ -162,7 +205,8 @@ jobs:
 
   notify-slack-on-failure:
     needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
-    # Only alert on push deploys (main / production) and manual dispatches targeting main or production.
+    # Only alert on push deploys (main / production) and manual dispatches targeting
+    # main, production, or a tag/commit SHA on main or production (e.g. rollbacks).
     if: >-
       failure() && (
         github.event_name != 'workflow_dispatch' ||
@@ -173,7 +217,8 @@ jobs:
             inputs.ref == 'main' ||
             inputs.ref == 'refs/heads/main' ||
             inputs.ref == 'production' ||
-            inputs.ref == 'refs/heads/production'
+            inputs.ref == 'refs/heads/production' ||
+            needs.resolve-ref.outputs.is_protected_ref == 'true'
           )
         )
       )

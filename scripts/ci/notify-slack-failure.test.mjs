@@ -135,10 +135,37 @@ test("isBotActor and PR/human author resolution handle merge queue, fallbacks, a
       repository: "langfuse/langfuse",
       sha: "abc123",
       actor: "alice",
+      eventName: "push",
     }),
     "alice",
   );
   assert.equal(humanApi.calls.length, 0);
+
+  // Scheduled and manually dispatched bot runs never blame HEAD's merged PR author.
+  const scheduledApi = makeMockApi({
+    pulls: [
+      {
+        number: 999,
+        html_url: "https://github.com/langfuse/langfuse/pull/999",
+        merged_at: "2026-12-14T10:00:00Z",
+        merge_commit_sha: "abc123",
+        user: { login: "unrelated-author" },
+      },
+    ],
+  });
+  for (const eventName of ["schedule", "workflow_dispatch"]) {
+    assert.equal(
+      await resolveActor({
+        api: scheduledApi,
+        repository: "langfuse/langfuse",
+        sha: "abc123",
+        actor: "github-actions[bot]",
+        eventName,
+      }),
+      "github-actions[bot]",
+    );
+  }
+  assert.equal(scheduledApi.calls.length, 0);
 
   // Merge queue bot resolves exact merged PR and human PR author.
   const prApi = makeMockApi({
@@ -599,6 +626,10 @@ test("action.yml preserves Slack Workflow Builder payload keys and callers confi
   assert.match(deployYml, /github\.event_name != 'workflow_dispatch'/);
   assert.match(deployYml, /inputs\.ref == 'refs\/heads\/main'/);
   assert.match(deployYml, /inputs\.ref == 'refs\/heads\/production'/);
+  assert.match(
+    deployYml,
+    /needs\.resolve-ref\.outputs\.is_protected_ref == 'true'/,
+  );
   assert.match(deployYml, /startsWith\(inputs\.environment, 'prod-'\)/);
 
   const callerFiles = [
@@ -705,6 +736,7 @@ test("CLI writes GITHUB_OUTPUT variables end-to-end against GitHub API", async (
           RUN_ID: "500",
           SHA: "deadbeef",
           ACTOR: "github-merge-queue[bot]",
+          EVENT_NAME: "push",
           SELF_JOB: "notify-ci-failure",
           MESSAGE: "❌ CI failed on main",
           SEVERITY: "CI",
