@@ -1,49 +1,28 @@
 import { recordIncrement } from "../instrumentation";
 
 /**
- * Counter of failed query compilations, one increment per error raised.
+ * Counter of failed query compilations, one increment per `QueryCompileError`
+ * constructed, tagged by `kind`.
  * @internal
  */
 export const QUERY_COMPILE_ERROR_METRIC = "langfuse.query_ast.compile_error";
 
-/** Bounded `kind` tag of a `QueryCompileError`. */
-export type QueryCompileErrorKind =
+type QueryCompileErrorKind =
   | "other"
   | "unscoped_relation"
   | "type_compatibility"
   | "missing_lowering";
 
-/** Bounded `kind` tag of an `InvalidRequestError` from predicate validation. */
-type PredicateValidationErrorKind =
-  | "unknown_field"
-  | "invalid_operator"
-  | "empty_value"
-  | "missing_search_token";
-
-type CompileErrorTags =
-  | { error_class: "QueryCompileError"; kind: QueryCompileErrorKind }
-  | {
-      error_class: "InvalidRequestError";
-      kind: PredicateValidationErrorKind;
-    };
-
 /**
- * Counts one compile failure. `QueryCompileError` counts itself on
- * construction; predicate validation calls this before throwing its
- * `InvalidRequestError`, a class the rest of the app uses for other input.
+ * The compiler refused to build SQL, a code fault rather than bad input.
+ * Counts itself on construction: nothing catches it to fall back, so one
+ * instance is one failed query.
  */
-export function recordQueryCompileError(tags: CompileErrorTags): void {
-  recordIncrement(QUERY_COMPILE_ERROR_METRIC, 1, tags);
-}
-
 export class QueryCompileError extends Error {
-  readonly kind: QueryCompileErrorKind;
-
   constructor(message: string, kind: QueryCompileErrorKind = "other") {
     super(message);
     this.name = "QueryCompileError";
-    this.kind = kind;
-    recordQueryCompileError({ error_class: "QueryCompileError", kind });
+    recordIncrement(QUERY_COMPILE_ERROR_METRIC, 1, { kind });
   }
 }
 

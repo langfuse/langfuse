@@ -36,10 +36,7 @@ import {
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { compileClickhouseCondition } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
-import {
-  QueryCompileError,
-  recordQueryCompileError,
-} from "../query-ast/errors";
+import { QueryCompileError } from "../query-ast/errors";
 import type { ClickHouseDatabase } from "../query-ast/schema";
 import {
   arrayDistinct,
@@ -99,14 +96,6 @@ type ConditionOf<T extends PredicateCondition["type"]> = Extract<
 const DEFAULT_NUMBER_BIND_TYPE = "Decimal128(12)";
 const STRING_ARRAY = "Array(String)";
 const FTS_MATCH_TOKEN_ERROR = "`matches` requires at least one search token.";
-
-const missingSearchTokenError = () => {
-  recordQueryCompileError({
-    error_class: "InvalidRequestError",
-    kind: "missing_search_token",
-  });
-  return new InvalidRequestError(FTS_MATCH_TOKEN_ERROR);
-};
 
 /**
  * `predicate` as a condition over `e`. An empty `and` matches every row, an
@@ -256,10 +245,6 @@ function resolveCondition(condition: PredicateCondition): {
     condition.field.id,
   );
   if (!field) {
-    recordQueryCompileError({
-      error_class: "InvalidRequestError",
-      kind: "unknown_field",
-    });
     throw new InvalidRequestError(
       `Column ${condition.field.id} does not match a UI / CH table mapping.`,
     );
@@ -268,10 +253,6 @@ function resolveCondition(condition: PredicateCondition): {
     condition.type !== "null" &&
     !field.operators[condition.type]?.includes(condition.op)
   ) {
-    recordQueryCompileError({
-      error_class: "InvalidRequestError",
-      kind: "invalid_operator",
-    });
     throw new InvalidRequestError(
       `Invalid filter '${condition.type}' '${condition.op}' for column '${condition.field.id}'.`,
     );
@@ -576,7 +557,7 @@ function lowerString<B>(
       ];
     case FTS_MATCH_OPERATOR: {
       if (!hasFtsSearchToken(search)) {
-        throw missingSearchTokenError();
+        throw new InvalidRequestError(FTS_MATCH_TOKEN_ERROR);
       }
       // The source admits `matches` on text-indexed fields only.
       if (!indexed?.textIndexed) throw loweringKindError(condition);
@@ -768,16 +749,12 @@ function checkMetadataKeyCondition(
     (op === "contains" || op === "starts with" || op === "ends with") &&
     value.length === 0
   ) {
-    recordQueryCompileError({
-      error_class: "InvalidRequestError",
-      kind: "empty_value",
-    });
     throw new InvalidRequestError(
       `Empty value is not allowed for metadata '${op}' filters. Use the 'is set' / 'is not set' operators to filter on key presence.`,
     );
   }
   if (op === FTS_MATCH_OPERATOR && !hasFtsSearchToken(value)) {
-    throw missingSearchTokenError();
+    throw new InvalidRequestError(FTS_MATCH_TOKEN_ERROR);
   }
   return condition;
 }
