@@ -65,10 +65,14 @@ const WIDGET_FILTER_DEBOUNCE_MS = 600;
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
-// session landed (via the scheduler reset key below).
+// session landed (via the scheduler reset key below). The Home with the Ask
+// box reads nothing by version, so it does not wait for the read path.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
   const hasHalo = useIsInAppAgentLauncherVisible();
+  if (hasHalo) {
+    return <HaloHome />;
+  }
   if (readPath === "unknown") {
     return (
       <Page withPadding scrollable headerProps={{ title: "Home" }}>
@@ -77,9 +81,6 @@ export default function ProjectHomePage() {
         </div>
       </Page>
     );
-  }
-  if (hasHalo) {
-    return <HaloHome />;
   }
   return <HomeDashboard readPath={readPath} />;
 }
