@@ -17,6 +17,11 @@ import {
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
+import {
+  InAppAgentPageAskFieldProvider,
+  useInAppAgentLauncher,
+  useRegisterPageAskField,
+} from "./InAppAgentPageAskFieldProvider";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
 
@@ -260,17 +265,12 @@ function ConcurrentConversationProbe({
 }
 
 function InlineAskFieldProbe() {
-  const {
-    open,
-    openAssistant,
-    setInlineAskField,
-    setLayoutMode,
-    setOpen,
-    startNewConversation,
-  } = useInAppAiAgent();
+  const { open, setLayoutMode, setOpen } = useInAppAiAgent();
+  const { launch, startNewConversation } = useInAppAgentLauncher();
+  const registerPageAskField = useRegisterPageAskField();
   const fieldRef = useCallback(
     (field: HTMLTextAreaElement | null) => {
-      setInlineAskField(
+      registerPageAskField(
         field
           ? {
               focus: () => {
@@ -280,7 +280,7 @@ function InlineAskFieldProbe() {
           : null,
       );
     },
-    [setInlineAskField],
+    [registerPageAskField],
   );
 
   return (
@@ -289,7 +289,7 @@ function InlineAskFieldProbe() {
       <button
         type="button"
         onClick={() => {
-          openAssistant("top_nav");
+          launch("top_nav");
         }}
       >
         Launcher
@@ -1181,7 +1181,9 @@ describe("in-app agent execution", () => {
   it("puts the cursor in Home's Ask box instead of docking beside it", () => {
     render(
       <InAppAiAgentProvider>
-        <InlineAskFieldProbe />
+        <InAppAgentPageAskFieldProvider>
+          <InlineAskFieldProbe />
+        </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
 
@@ -1196,7 +1198,9 @@ describe("in-app agent execution", () => {
   it("starts a new conversation from the inline ask field", () => {
     render(
       <InAppAiAgentProvider>
-        <InlineAskFieldProbe />
+        <InAppAgentPageAskFieldProvider>
+          <InlineAskFieldProbe />
+        </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
 
@@ -1211,7 +1215,9 @@ describe("in-app agent execution", () => {
   it("keeps an empty window closed after a page with an inline ask field", () => {
     render(
       <InAppAiAgentProvider defaultOpen>
-        <PageWithOptionalInlineAskField />
+        <InAppAgentPageAskFieldProvider>
+          <PageWithOptionalInlineAskField />
+        </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
     expect(screen.getByText("Halo open")).toBeVisible();
@@ -1226,7 +1232,9 @@ describe("in-app agent execution", () => {
   it("closes an empty full-page window docked beside an inline ask field", () => {
     render(
       <InAppAiAgentProvider>
-        <PageWithOptionalInlineAskField />
+        <InAppAgentPageAskFieldProvider>
+          <PageWithOptionalInlineAskField />
+        </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
     const switchPage = screen.getByRole("button", { name: "Switch page" });

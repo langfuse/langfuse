@@ -62,6 +62,7 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useInAppAgentLauncher } from "@/src/features/in-app-agent/components/InAppAgentPageAskFieldProvider";
 
 type IdNavigationItem = {
   type: "trace_id" | "observation_id";
@@ -490,7 +491,7 @@ function AssistantQueryFallback({
 }
 
 function AssistantItem({ onDone }: { onDone: () => void }) {
-  const { startNewConversation } = useInAppAiAgent();
+  const { startNewConversation } = useInAppAgentLauncher();
   const isLauncherVisible = useIsInAppAgentLauncherVisible();
 
   if (!isLauncherVisible) return null;

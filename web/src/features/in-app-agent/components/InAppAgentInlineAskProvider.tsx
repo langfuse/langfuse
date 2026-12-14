@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { useRegisterPageAskField } from "@/src/features/in-app-agent/components/InAppAgentPageAskFieldProvider";
 import {
   type InAppAgentEntryPoint,
   useInAppAiAgent,
@@ -69,7 +70,8 @@ export function InAppAgentInlineAskProvider({
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   children: ReactNode;
 }) {
-  const { isAiFeaturesOff, setInlineAskField, submit } = useInAppAiAgent();
+  const { isAiFeaturesOff, submit } = useInAppAiAgent();
+  const registerPageAskField = useRegisterPageAskField();
   const { organization } = useQueryProjectOrOrganization();
   const capture = usePostHogClientCapture();
   const fieldElementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -98,7 +100,7 @@ export function InAppAgentInlineAskProvider({
   const fieldRef = useCallback(
     (field: HTMLTextAreaElement | null) => {
       fieldElementRef.current = field;
-      setInlineAskField(
+      registerPageAskField(
         field
           ? {
               focus: () => {
@@ -108,7 +110,7 @@ export function InAppAgentInlineAskProvider({
           : null,
       );
     },
-    [setInlineAskField],
+    [registerPageAskField],
   );
 
   const fillFromStarter = useCallback<FillFromStarter>(

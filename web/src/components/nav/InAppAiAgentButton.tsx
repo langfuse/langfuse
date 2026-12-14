@@ -6,6 +6,7 @@ import {
   useInAppAiAgent,
   type InAppAgentEntryPoint,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useInAppAgentLauncher } from "@/src/features/in-app-agent/components/InAppAgentPageAskFieldProvider";
 
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import { cn } from "@/src/utils/tailwind";
@@ -23,7 +24,8 @@ export const InAppAiAgentButton = ({
 }: {
   prominent?: boolean;
 } = {}) => {
-  const { open, setOpen, openAssistant, attentionCount } = useInAppAiAgent();
+  const { open, setOpen, attentionCount } = useInAppAiAgent();
+  const { launch } = useInAppAgentLauncher();
 
   const toggleAssistant = useCallback(
     (source: InAppAgentEntryPoint) => {
@@ -32,9 +34,9 @@ export const InAppAiAgentButton = ({
         return;
       }
 
-      openAssistant(source);
+      launch(source);
     },
-    [open, openAssistant, setOpen],
+    [launch, open, setOpen],
   );
 
   useEffect(() => {

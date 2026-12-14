@@ -108,9 +108,6 @@ export type InAppAgentEntryPoint =
   | "skill_editor"
   | "home_composer";
 
-/** A page's own field for asking, as far as the assistant needs to know it. */
-type InAppAgentInlineAskField = { focus: () => void };
-
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
   bootstrapView: BackgroundExecutionView,
@@ -134,10 +131,9 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   setOpen: () => undefined,
   openAssistant: () => false,
   isAiFeaturesOff: false,
-  startNewConversation: () => undefined,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
-  setInlineAskField: () => undefined,
+  setFullPageOnly: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
@@ -195,29 +191,18 @@ type InAppAiAgentContextType = {
   isAvailable: boolean;
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
-  /**
-   * Returns false when the assistant did not open: AI features are off and
-   * the dialog to turn them on opened instead, or the launcher put the cursor
-   * in the page's inline ask field.
-   */
+  /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
-  /**
-   * Starts a conversation with nothing in it yet: in the page's inline ask
-   * field when one is mounted outside full page, otherwise in the window.
-   */
-  startNewConversation: (source: InAppAgentEntryPoint) => void;
   /** Desktop only; a phone always shows the drawer. */
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
   /**
-   * A page with its own field for asking registers it while the field is
-   * mounted. The assistant never docks beside such a field: it is closed or
-   * full page, and the launcher puts the cursor in the field. A window with
-   * no conversation closes when the field registers.
+   * While set, the window never docks: it is closed or full page. Setting it
+   * closes a window with no conversation.
    */
-  setInlineAskField: (field: InAppAgentInlineAskField | null) => void;
+  setFullPageOnly: (fullPageOnly: boolean) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
@@ -348,8 +333,7 @@ function InAppAiAgentProviderInner({
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
-  const [inlineAskField, setInlineAskFieldState] =
-    useState<InAppAgentInlineAskField | null>(null);
+  const [isFullPageOnly, setIsFullPageOnly] = useState(false);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -362,8 +346,7 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
-  const hasInlineAskField = inlineAskField !== null;
-  const isOpen = open && !(hasInlineAskField && layoutMode !== "full");
+  const isOpen = open && !(isFullPageOnly && layoutMode !== "full");
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -386,9 +369,10 @@ function InAppAiAgentProviderInner({
     api.inAppAgent.listConversations.useInfiniteQuery(
       { projectId },
       {
-        // The server rejects the query while AI features are off. An inline
-        // ask field lists the latest conversations while the window is closed.
-        enabled: canUseAssistant && (open || hasInlineAskField),
+        // The server rejects the query while AI features are off. A
+        // full-page-only page lists the latest conversations while the window
+        // is closed.
+        enabled: canUseAssistant && (open || isFullPageOnly),
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -664,9 +648,9 @@ function InAppAiAgentProviderInner({
     hasMoreConversations,
     isLoadingMoreConversations,
   ]);
-  // An inline ask field lists the latest conversations, so a conversation
-  // started in the window is listed when the field comes back into view.
-  const refreshInlineAskFieldConversations = useCallback(() => {
+  // A full-page-only page lists the latest conversations, so a conversation
+  // started in the window is listed when the page comes back into view.
+  const refreshFullPageOnlyConversations = useCallback(() => {
     Promise.resolve(
       utils.inAppAgent.listConversations.invalidate({ projectId }, undefined, {
         cancelRefetch: false,
@@ -1172,7 +1156,7 @@ function InAppAiAgentProviderInner({
         clearLoadingEvents();
         // A started run shows its conversation, also when the message was
         // sent from outside the window.
-        if (hasInlineAskField && layoutMode !== "full") {
+        if (isFullPageOnly && layoutMode !== "full") {
           setLayoutMode("full");
         }
         if (!open) {
@@ -1201,7 +1185,7 @@ function InAppAiAgentProviderInner({
       error,
       createRunContext,
       getOrCreateBackgroundSession,
-      hasInlineAskField,
+      isFullPageOnly,
       isSelectedConversationHydrating,
       isRunning,
       layoutMode,
@@ -1323,8 +1307,8 @@ function InAppAiAgentProviderInner({
         // Full page does not outlive the open window.
         leaveFullPage();
 
-        if (hasInlineAskField && layoutMode === "full") {
-          refreshInlineAskFieldConversations();
+        if (isFullPageOnly && layoutMode === "full") {
+          refreshFullPageOnlyConversations();
         }
 
         backgroundSessionRef.current?.detach();
@@ -1335,7 +1319,7 @@ function InAppAiAgentProviderInner({
         attachToConversation(selectedConversationId).catch(() => undefined);
       }
 
-      if (nextOpen && hasInlineAskField && layoutMode !== "full") {
+      if (nextOpen && isFullPageOnly && layoutMode !== "full") {
         setLayoutMode("full");
       }
 
@@ -1343,11 +1327,11 @@ function InAppAiAgentProviderInner({
     },
     [
       attachToConversation,
-      hasInlineAskField,
+      isFullPageOnly,
       layoutMode,
       leaveFullPage,
       open,
-      refreshInlineAskFieldConversations,
+      refreshFullPageOnlyConversations,
       releaseSubmitLock,
       selectedConversationId,
       setLayoutMode,
@@ -1357,56 +1341,51 @@ function InAppAiAgentProviderInner({
 
   const setAgentLayoutMode = useCallback(
     (nextLayoutMode: InAppAgentLayoutMode) => {
-      const returnsToInlineAskField =
-        nextLayoutMode !== "full" && layoutMode === "full" && hasInlineAskField;
+      const returnsToPage =
+        nextLayoutMode !== "full" && layoutMode === "full" && isFullPageOnly;
 
       // A window with no conversation closes instead of docking on the next
       // page.
-      if (returnsToInlineAskField && !selectedConversationId) {
+      if (returnsToPage && !selectedConversationId) {
         setAgentOpen(false);
         return;
       }
 
-      if (returnsToInlineAskField) {
-        refreshInlineAskFieldConversations();
+      if (returnsToPage) {
+        refreshFullPageOnlyConversations();
       }
 
       setLayoutMode(nextLayoutMode);
     },
     [
-      hasInlineAskField,
+      isFullPageOnly,
       layoutMode,
-      refreshInlineAskFieldConversations,
+      refreshFullPageOnlyConversations,
       selectedConversationId,
       setAgentOpen,
       setLayoutMode,
     ],
   );
 
-  const handleInlineAskFieldRegistered = () => {
-    // A window with no conversation has nothing to come back to once a page's
-    // own ask field has taken its place.
+  const handleFullPageOnlySet = () => {
+    // A window with no conversation has nothing to come back to once it can
+    // no longer dock.
     if (open && !selectedConversationId && layoutMode !== "full") {
       setAgentOpen(false);
     }
 
-    refreshInlineAskFieldConversations();
+    refreshFullPageOnlyConversations();
   };
-  const handleInlineAskFieldRegisteredRef = useRef(
-    handleInlineAskFieldRegistered,
-  );
-  handleInlineAskFieldRegisteredRef.current = handleInlineAskFieldRegistered;
+  const handleFullPageOnlySetRef = useRef(handleFullPageOnlySet);
+  handleFullPageOnlySetRef.current = handleFullPageOnlySet;
 
-  const setInlineAskField = useCallback(
-    (field: InAppAgentInlineAskField | null) => {
-      setInlineAskFieldState(field);
+  const setFullPageOnly = useCallback((fullPageOnly: boolean) => {
+    setIsFullPageOnly(fullPageOnly);
 
-      if (field) {
-        handleInlineAskFieldRegisteredRef.current();
-      }
-    },
-    [],
-  );
+    if (fullPageOnly) {
+      handleFullPageOnlySetRef.current();
+    }
+  }, []);
 
   const isAiFeaturesOff = Boolean(
     organization && !organization.aiFeaturesEnabled,
@@ -1414,18 +1393,6 @@ function InAppAiAgentProviderInner({
 
   const openAssistant = useCallback(
     (source: InAppAgentEntryPoint) => {
-      // Beside an inline ask field the launcher only moves the cursor there,
-      // which is not an entry into the assistant.
-      if (
-        inlineAskField &&
-        !isAiFeaturesOff &&
-        layoutMode !== "full" &&
-        (source === "top_nav" || source === "keyboard_shortcut")
-      ) {
-        inlineAskField.focus();
-        return false;
-      }
-
       capture("in_app_agent:entry_point_click", { source });
 
       if (isAiFeaturesOff) {
@@ -1436,30 +1403,7 @@ function InAppAiAgentProviderInner({
       setAgentOpen(true);
       return true;
     },
-    [capture, inlineAskField, isAiFeaturesOff, layoutMode, setAgentOpen],
-  );
-
-  const startNewConversation = useCallback(
-    (source: InAppAgentEntryPoint) => {
-      selectConversation(null);
-
-      // Beside an inline ask field a new conversation starts from that field.
-      if (inlineAskField && !isAiFeaturesOff && layoutMode !== "full") {
-        setAgentOpen(false);
-        inlineAskField.focus();
-        return;
-      }
-
-      openAssistant(source);
-    },
-    [
-      inlineAskField,
-      isAiFeaturesOff,
-      layoutMode,
-      openAssistant,
-      selectConversation,
-      setAgentOpen,
-    ],
+    [capture, isAiFeaturesOff, setAgentOpen],
   );
 
   const isCancellingRun = Boolean(
@@ -1652,10 +1596,9 @@ function InAppAiAgentProviderInner({
       setOpen: setAgentOpen,
       openAssistant,
       isAiFeaturesOff,
-      startNewConversation,
       layoutMode,
       setLayoutMode: setAgentLayoutMode,
-      setInlineAskField,
+      setFullPageOnly,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1713,8 +1656,7 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       openAssistant,
       isAiFeaturesOff,
-      startNewConversation,
-      setInlineAskField,
+      setFullPageOnly,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,
