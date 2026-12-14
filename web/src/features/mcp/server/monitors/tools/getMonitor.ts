@@ -12,10 +12,7 @@ const GetMonitorBaseSchema = z.object({
     .describe("ID of the alert to retrieve, as returned by listAlerts."),
 });
 
-/**
- * Accepts `monitorId` in place of `alertId`: the argument had that name before
- * and clients may hold an older copy of the tool schema.
- */
+/** Accepts `monitorId` as an alias of `alertId`; `alertId` wins when both are given. */
 const GetMonitorInputSchema = z
   .object({
     alertId: z.string().optional(),
