@@ -11,8 +11,16 @@ import { runMcpTool } from "../../../core/run-mcp-tool";
 
 const ListCommentsBaseSchema = z
   .object({
-    objectType: z.enum(CommentObjectType).optional(),
-    objectId: z.string().optional(),
+    objectType: z
+      .enum(CommentObjectType)
+      .optional()
+      .describe("Return only comments on this kind of object."),
+    objectId: z
+      .string()
+      .optional()
+      .describe(
+        "Return only comments on the object with this ID. Requires objectType.",
+      ),
     authorUserId: z.string().optional(),
     ...publicApiPaginationZod,
   })

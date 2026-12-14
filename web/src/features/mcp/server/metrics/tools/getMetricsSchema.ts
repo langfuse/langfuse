@@ -56,14 +56,16 @@ const getFilterMetadata = (
 const GetMetricsSchemaInput = z.object({
   view: viewsV2
     .optional()
-    .describe("Limit the response to one v2 metrics view"),
+    .describe(
+      "Limit the response to one view, which keeps it small. Omit to get every view.",
+    ),
 });
 
 export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
   name: "getMetricsSchema",
   action: "metrics:read",
   description:
-    "Discover which Langfuse metrics can be analyzed and how to group, filter, aggregate, and time-bucket them before calling queryMetrics.",
+    "Discover which Langfuse metrics can be analyzed and how to group, filter, aggregate, and time-bucket them before calling queryMetrics. Returns, for each view, its measures with valid aggregations, its dimensions, its filterable columns with operators, and the field names accepted in orderBy. Reads no project data, so call it once before the first queryMetrics call and reuse the result.",
   baseSchema: GetMetricsSchemaInput,
   inputSchema: GetMetricsSchemaInput,
   handler: async (input, context) => {

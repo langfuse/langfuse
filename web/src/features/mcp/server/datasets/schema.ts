@@ -60,16 +60,31 @@ export const GetDatasetItemsMcpInput = GetDatasetItemsMcpRuntimeInput.refine(
 );
 
 const DatasetItemMcpInput = z.object({
-  input: z.any().optional(),
+  input: z.any().optional().describe("The example's input, as any JSON value."),
   expectedOutput: z
     .any()
     .optional()
     .describe("Omit to keep the existing value. Set to null to clear it."),
   metadata: z.any().optional(),
-  id: publicApiIdSchema.optional(),
-  sourceTraceId: z.string().optional(),
-  sourceObservationId: z.string().optional(),
-  status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  id: publicApiIdSchema
+    .optional()
+    .describe(
+      "ID of the item. Pass an existing item's ID to update that item; omit to create a new item with a generated ID.",
+    ),
+  sourceTraceId: z
+    .string()
+    .optional()
+    .describe("ID of the trace this example was taken from, if any."),
+  sourceObservationId: z
+    .string()
+    .optional()
+    .describe("ID of the observation this example was taken from, if any."),
+  status: z
+    .enum(["ACTIVE", "ARCHIVED"])
+    .optional()
+    .describe(
+      "ARCHIVED items are skipped by new experiments. Defaults to ACTIVE for new items.",
+    ),
 });
 
 export const PostDatasetItemMcpInput = DatasetItemMcpInput.extend({

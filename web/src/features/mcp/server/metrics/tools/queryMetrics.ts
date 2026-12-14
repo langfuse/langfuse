@@ -115,15 +115,38 @@ const normalizeMetricOrderByFields = (
 };
 
 const MetricsQueryObjectV2BaseSchema = z.object({
-  view: viewsV2,
-  dimensions: z.array(dimension).optional().default([]),
-  metrics: z.array(metric),
-  filters: z.array(McpAdvancedFilterBaseSchema).optional().default([]),
+  view: viewsV2.describe(
+    "Data to aggregate: observations (usage, cost, latency, errors, distinct traces, users and sessions), scores-numeric, scores-categorical, scores-boolean, or billable-units. One view per call.",
+  ),
+  dimensions: z
+    .array(dimension)
+    .optional()
+    .default([])
+    .describe(
+      'Fields to group by, for example [{"field":"providedModelName"}]. Omit for a single total. Use dimension names from getMetricsSchema for the chosen view; its high-cardinality dimensions (such as ids) carry extra constraints listed there.',
+    ),
+  metrics: z
+    .array(metric)
+    .describe(
+      'Numbers to compute, each a measure with an aggregation, for example [{"measure":"totalCost","aggregation":"sum"}] or [{"measure":"latency","aggregation":"p95"}]. getMetricsSchema lists the measures of each view and their valid aggregations. Each result column is named <aggregation>_<measure>, such as sum_totalCost.',
+    ),
+  filters: z
+    .array(McpAdvancedFilterBaseSchema)
+    .optional()
+    .default([])
+    .describe(
+      'Conditions that rows must meet before aggregation, combined with AND. Each item needs column, operator, value and type, for example {"column":"level","operator":"=","value":"ERROR","type":"string"}. Take the column, its filterType (pass it as type) and its operators from filterableColumns in getMetricsSchema. Metadata filters also need key. Do not repeat the time range here; use fromTimestamp and toTimestamp.',
+    ),
   timeDimension: z
     .object({
-      granularity: publicGranularities,
+      granularity: publicGranularities.describe(
+        "Bucket size. auto picks one from the length of the time range.",
+      ),
     })
-    .optional(),
+    .optional()
+    .describe(
+      "Set to get one row per time bucket (a time series), returned in the time_dimension column. Omit for totals over the whole time range.",
+    ),
   fromTimestamp: isoDateTime({ offset: true }).describe(
     "Required start of the analytics time range, as an ISO 8601 timestamp with timezone (Z or an explicit offset). Must be before toTimestamp.",
   ),
@@ -133,24 +156,51 @@ const MetricsQueryObjectV2BaseSchema = z.object({
   orderBy: z
     .array(
       z.object({
-        field: z.string(),
+        field: z
+          .string()
+          .describe(
+            "A dimension in this query, a metric column named <aggregation>_<measure> (such as sum_totalCost), or time_dimension.",
+          ),
         direction: z.enum(["asc", "desc"]),
       }),
     )
-    .optional(),
+    .optional()
+    .describe(
+      'Sort order of the result rows, for example [{"field":"sum_totalCost","direction":"desc"}] to get the most expensive groups first.',
+    ),
   config: z
     .object({
-      bins: z.number().int().min(1).max(100).optional(),
-      row_limit: z.number().int().positive().lte(1000).optional(),
+      bins: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Number of buckets for the histogram aggregation (1-100)."),
+      row_limit: z
+        .number()
+        .int()
+        .positive()
+        .lte(1000)
+        .optional()
+        .describe(
+          `Maximum number of result rows (1-1000, default: ${DEFAULT_ROW_LIMIT}). Rows beyond the limit are dropped without a cursor, so combine it with orderBy to keep the rows that matter.`,
+        ),
     })
-    .optional(),
+    .optional()
+    .describe("Optional result settings."),
 });
 
 export const [queryMetricsTool, handleQueryMetrics] = defineTool({
   name: "queryMetrics",
   action: "metrics:read",
-  description:
+  description: [
     "Answer analytics questions about the current Langfuse project, such as usage over time, model costs, latency, errors, scores, or grouped breakdowns by environment, trace, observation, model, user, session, or score name.",
+    "Use this instead of paging through listObservations or listScores whenever the answer is a number or a table of numbers: counts, sums, averages, percentiles and distinct counts are computed on the server in one call.",
+    "Call getMetricsSchema first: only the views, measures, dimensions and filter columns it lists can be queried. There is no full-text search over input or output and no per-trace view; count distinct traces with the traceId measure of the observations view and the uniq aggregation.",
+    `Returns at most ${DEFAULT_ROW_LIMIT} rows by default (config.row_limit up to 1000) and is not paginated.`,
+    "To see the individual records behind a number, follow up with listObservations or listScores using equivalent filters and the same time range.",
+  ].join("\n"),
   baseSchema: MetricsQueryObjectV2BaseSchema,
   inputSchema: MetricsQueryObjectV2,
   handler: async (input, context) => {

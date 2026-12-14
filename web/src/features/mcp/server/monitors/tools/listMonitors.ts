@@ -22,7 +22,9 @@ const ListMonitorsBaseSchema = z.object({
   filter: z
     .array(McpAdvancedFilterBaseSchema)
     .optional()
-    .describe("Filter alerts by severity or tags."),
+    .describe(
+      'Filter alerts by severity, tags or evaluatorId. Each column may appear once, for example {"column":"severity","operator":"any of","value":["ALERT"],"type":"stringOptions"}. severity and evaluatorId take type stringOptions with any of / none of; tags takes type arrayOptions with any of / all of / none of.',
+    ),
 });
 
 const ListMonitorsInputSchema = ListMonitorsSchema.omit({
@@ -34,7 +36,7 @@ const ListMonitorsInputSchema = ListMonitorsSchema.omit({
 export const [listMonitorsTool, handleListMonitors] = defineTool({
   name: "listAlerts",
   description:
-    "List alerts, optionally filtered by severity or tags and ordered by alert properties.",
+    "List the project's alerts, optionally filtered by severity, tags or evaluator and ordered by alert properties. An alert checks a metrics query on a schedule and raises its severity when the result crosses a threshold. Use it to see which alerts exist and which are currently firing; pass an alert's id to getAlert for its full configuration.",
   action: "alerts:read",
   baseSchema: ListMonitorsBaseSchema,
   inputSchema: ListMonitorsInputSchema,

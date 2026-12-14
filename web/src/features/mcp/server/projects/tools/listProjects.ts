@@ -16,7 +16,7 @@ export const [listProjectsTool, handleListProjects] = defineTool({
   // Runs in no project: it authorizes project:read on each project it lists.
   action: __dangerouslySkipAuthz,
   description:
-    "List the projects this API key can access, as id and name. Pass a project's id as `projectId` to run other tools in it.",
+    "List the projects this API key can access, as id and name. Pass a project's id as `projectId` to run other tools in it. When the user gives a Langfuse URL, take the id from it (`/project/<projectId>/...`) instead of calling this tool. Otherwise match the project by name, and ask the user which one they mean if more than one matches.",
   baseSchema: listProjectsInput,
   inputSchema: listProjectsInput,
   handler: async (_input, context: ServerContext) =>

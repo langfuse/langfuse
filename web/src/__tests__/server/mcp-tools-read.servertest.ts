@@ -739,7 +739,7 @@ describe("MCP Read Tools", () => {
       });
 
       await expect(
-        handleGetMonitor({ monitorId: monitor.id }, setup.context),
+        handleGetMonitor({ alertId: monitor.id }, setup.context),
       ).resolves.toMatchObject({
         id: monitor.id,
         name: monitor.name,
@@ -750,6 +750,21 @@ describe("MCP Read Tools", () => {
       });
     });
 
+    it("should accept the former monitorId argument", async () => {
+      const setup = await createMcpTestSetup();
+      const monitor = await createMonitorForMcpReadTest(setup, {
+        name: `Get monitor by former argument ${nanoid()}`,
+      });
+
+      expect(getMonitorTool.inputSchema.required).toEqual(["alertId"]);
+      await expect(
+        handleGetMonitor(
+          { monitorId: monitor.id } as unknown as { alertId: string },
+          setup.context,
+        ),
+      ).resolves.toMatchObject({ id: monitor.id });
+    });
+
     it("should reject missing and cross-project monitors", async () => {
       const setup = await createMcpTestSetup();
       const otherSetup = await createMcpTestSetup();
@@ -758,10 +773,10 @@ describe("MCP Read Tools", () => {
       });
 
       await expect(
-        handleGetMonitor({ monitorId: randomUUID() }, setup.context),
+        handleGetMonitor({ alertId: randomUUID() }, setup.context),
       ).rejects.toThrow(/not found/i);
       await expect(
-        handleGetMonitor({ monitorId: monitor.id }, otherSetup.context),
+        handleGetMonitor({ alertId: monitor.id }, otherSetup.context),
       ).rejects.toThrow(/not found/i);
     });
   });
