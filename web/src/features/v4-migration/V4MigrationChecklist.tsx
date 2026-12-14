@@ -1170,10 +1170,7 @@ export function V4MigrationChecklist({
   onNavigate,
   defaultOpen,
 }: {
-  migrationData: Omit<
-    ReturnType<typeof useProjectV4MigrationData>,
-    "forceV3Experience"
-  >;
+  migrationData: ReturnType<typeof useProjectV4MigrationData>;
   evidenceProjectId?: string;
   assistant: Parameters<typeof V4MigrationEvalsSection>[0]["assistant"];
   evalsUrl?: string;
