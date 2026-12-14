@@ -1,4 +1,8 @@
-import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import {
@@ -178,7 +182,17 @@ export class GatewayMcpCredentialService {
       userId,
       encryptedCredential,
       displaySecretKey,
+      expectedServer: {
+        urlOrigin: new URL(server.url).origin,
+        authHeaderName: server.authHeaderName,
+        authHeaderPrefix: server.authHeaderPrefix,
+      },
     });
+    if (!saved) {
+      throw new LangfuseConflictError(
+        "This MCP server's URL or authentication settings changed while verifying your API key. Refresh and try again.",
+      );
+    }
 
     await Promise.all([
       invalidateGatewayMcpUserCredentialCache(
