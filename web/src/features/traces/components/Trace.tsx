@@ -56,6 +56,7 @@ import { SessionErrorBanner } from "./SessionErrorBanner/SessionErrorBanner";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
 import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
 import { SessionEventsWorkspace } from "@/src/features/sessions/SessionPages";
+import { SessionNotFoundErrorPage } from "@/src/features/sessions/components/SessionNotFoundErrorPage/SessionNotFoundErrorPage";
 import { useSessionTraceData } from "../hooks/useSessionTraceData";
 import { type TraceDataTrace, type TraceScope } from "../types/traceScope";
 import { ErrorPage } from "@/src/components/ErrorPage";
@@ -165,17 +166,25 @@ function ConnectedSessionTrace({
   );
   const isMobile = useIsMobile();
   const desktopLayout = DESKTOP_LAYOUTS[context];
+  if (result.isNotFound) {
+    return (
+      <SessionNotFoundErrorPage
+        projectId={projectId}
+        isRetrying={result.isFetching}
+        onRetry={() => {
+          result.refetch();
+        }}
+      />
+    );
+  }
   if (result.isError) {
     return (
       <ErrorPage
-        title={
-          result.error.data?.code === "NOT_FOUND"
-            ? "Session not found"
-            : "Failed to load session"
-        }
+        title="Failed to load session"
         message="The session could not be loaded."
         additionalButton={{
           label: "Retry",
+          isLoading: result.isFetching,
           onClick: () => {
             result.refetch();
           },
