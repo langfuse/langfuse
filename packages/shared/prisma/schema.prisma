@@ -2843,9 +2843,7 @@ model Report {
   updatedAt DateTime           @updatedAt @map("updated_at")
   revisions ReportRevision[]
 
-  @@unique([id, projectId])
   @@index([projectId, ownerId])
-  @@index([ownerId])
   @@map("reports")
 }
 

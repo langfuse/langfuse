@@ -47,12 +47,6 @@ CREATE TABLE "report_revision_live_blocks" (
 -- CreateIndex
 CREATE INDEX "reports_project_id_owner_id_idx" ON "reports"("project_id", "owner_id");
 
--- CreateIndex
-CREATE INDEX "reports_owner_id_idx" ON "reports"("owner_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "reports_id_project_id_key" ON "reports"("id", "project_id");
-
 -- AddForeignKey
 ALTER TABLE "reports" ADD CONSTRAINT "reports_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
