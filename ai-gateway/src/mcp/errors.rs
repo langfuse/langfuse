@@ -262,57 +262,45 @@ pub(super) fn upstream_credential_error_response(
         "authScope": auth_scope,
         "setupUrl": setup_url,
     });
-    let body = build_credential_hint_body(
-        request_id,
-        method,
-        supports_url_elicitation,
-        setup_url,
-        &message,
-        data,
-    );
-    json_mcp_response(StatusCode::OK, body)
-}
-
-fn build_credential_hint_body(
-    request_id: &Value,
-    method: &str,
-    supports_url_elicitation: bool,
-    setup_url: Option<&str>,
-    message: &str,
-    data: Value,
-) -> Value {
-    if method == "tools/call" {
-        if supports_url_elicitation && let Some(url) = setup_url {
-            return jsonrpc_result(
-                request_id,
-                &json!({
-                    "resultType": "input_required",
-                    "inputRequests": {
-                        "auth": {
-                            "method": "elicitation/create",
-                            "params": {
-                                "mode": "url",
-                                "url": url,
-                                "message": message,
-                            },
-                        },
-                    },
-                }),
-            );
+    let status = match (reason, server.credential_status()) {
+        (CredentialErrorReason::Missing, McpCredentialStatus::MissingUserIdentity) => {
+            StatusCode::FORBIDDEN
         }
-        return jsonrpc_result(
-            request_id,
-            &json!({
-                "resultType": "complete",
-                "content": [{ "type": "text", "text": message }],
-                "isError": true,
-                "_meta": {
-                    "langfuse.gateway.auth": data,
-                },
-            }),
+        _ => StatusCode::UNAUTHORIZED,
+    };
+    if status == StatusCode::UNAUTHORIZED
+        && method == "tools/call"
+        && supports_url_elicitation
+        && let Some(url) = setup_url
+    {
+        return json_mcp_response(
+            StatusCode::OK,
+            url_elicitation_result(request_id, url, &message),
         );
     }
-    jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, message, Some(data))
+    json_mcp_response(
+        status,
+        jsonrpc_error(request_id, JSONRPC_INTERNAL_ERROR, &message, Some(data)),
+    )
+}
+
+fn url_elicitation_result(request_id: &Value, url: &str, message: &str) -> Value {
+    jsonrpc_result(
+        request_id,
+        &json!({
+            "resultType": "input_required",
+            "inputRequests": {
+                "auth": {
+                    "method": "elicitation/create",
+                    "params": {
+                        "mode": "url",
+                        "url": url,
+                        "message": message,
+                    },
+                },
+            },
+        }),
+    )
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

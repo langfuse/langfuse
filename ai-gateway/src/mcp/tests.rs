@@ -1062,7 +1062,7 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     .send()
     .await
     .unwrap();
-    assert_eq!(rejected_res.status(), StatusCode::OK);
+    assert_eq!(rejected_res.status(), StatusCode::UNAUTHORIZED);
     assert!(
         rejected_res
             .headers()
@@ -1071,18 +1071,14 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
     );
     let rejected_body = read_json(rejected_res).await;
     assert_eq!(rejected_body["id"], 12);
-    assert_eq!(rejected_body["result"]["resultType"], "complete");
-    assert_eq!(rejected_body["result"]["isError"], true);
+    assert_eq!(rejected_body["error"]["code"], -32603);
     assert_eq!(
-        rejected_body["result"]["_meta"]["langfuse.gateway.auth"]["code"],
+        rejected_body["error"]["data"]["code"],
         "mcp_upstream_credential_invalid"
     );
-    assert_eq!(
-        rejected_body["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
-        setup_url
-    );
+    assert_eq!(rejected_body["error"]["data"]["setupUrl"], setup_url);
     assert!(
-        rejected_body["result"]["content"][0]["text"]
+        rejected_body["error"]["message"]
             .as_str()
             .unwrap()
             .contains(setup_url)
@@ -1159,15 +1155,20 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
             .send()
     };
 
-    let discover = read_json(
-        send(
-            "lg_member_key",
-            json!({"jsonrpc": "2.0", "id": 21, "method": "server/discover"}),
-        )
-        .await
-        .unwrap(),
+    let discover_res = send(
+        "lg_member_key",
+        json!({"jsonrpc": "2.0", "id": 21, "method": "server/discover"}),
     )
-    .await;
+    .await
+    .unwrap();
+    assert_eq!(discover_res.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        discover_res
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let discover = read_json(discover_res).await;
     assert_eq!(discover["error"]["code"], -32603);
     assert_eq!(
         discover["error"]["data"]["code"],
@@ -1193,19 +1194,23 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
             }
         }
     });
-    let elicited = read_json(send("lg_member_key", elicit_req).await.unwrap()).await;
+    let elicited_res = send("lg_member_key", elicit_req).await.unwrap();
+    assert_eq!(elicited_res.status(), StatusCode::OK);
+    let elicited = read_json(elicited_res).await;
     assert_eq!(elicited["result"]["resultType"], "input_required");
     let auth_req = &elicited["result"]["inputRequests"]["auth"];
     assert_eq!(auth_req["method"], "elicitation/create");
     assert_eq!(auth_req["params"]["mode"], "url");
     assert_eq!(auth_req["params"]["url"], setup_url);
 
-    let prompt = read_json(
-        send("lg_org_key", json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}))
-            .await
-            .unwrap(),
+    let prompt_res = send(
+        "lg_org_key",
+        json!({"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "hello"}}),
     )
-    .await;
+    .await
+    .unwrap();
+    assert_eq!(prompt_res.status(), StatusCode::FORBIDDEN);
+    let prompt = read_json(prompt_res).await;
     assert_eq!(prompt["error"]["code"], -32603);
     assert_eq!(
         prompt["error"]["data"]["code"],
