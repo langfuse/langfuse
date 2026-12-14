@@ -6,7 +6,6 @@ import { HomeBannerCarouselView } from "@/src/features/dashboard/components/Home
 import { HomeTimeRangePicker } from "@/src/features/dashboard/components/HomeTimeRangePicker";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { InAppAgentHomeComposer } from "@/src/features/in-app-agent/components/InAppAgentHomeComposer";
-import { InAppAgentInlineAskProvider } from "@/src/features/in-app-agent/components/InAppAgentInlineAskProvider";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { useDataHistoryLock } from "@/src/features/plan-locks/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -74,12 +73,7 @@ export function HaloHome() {
           )}
           <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-16 sm:px-6">
             <div className="flex w-full max-w-190 flex-col gap-18">
-              <InAppAgentInlineAskProvider
-                source="home_composer"
-                entryPoint="home_composer"
-              >
-                <InAppAgentHomeComposer />
-              </InAppAgentInlineAskProvider>
+              <InAppAgentHomeComposer />
               <HomeBannerCarouselView
                 topicsHref={
                   canViewTopics ? `/project/${projectId}/topics` : undefined

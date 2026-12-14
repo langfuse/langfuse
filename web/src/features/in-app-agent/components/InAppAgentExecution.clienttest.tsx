@@ -264,7 +264,7 @@ function ConcurrentConversationProbe({
   );
 }
 
-function InlineAskFieldProbe() {
+function PageAskFieldProbe() {
   const { open, setLayoutMode, setOpen } = useInAppAiAgent();
   const { launch, startNewConversation } = useInAppAgentLauncher();
   const registerPageAskField = useRegisterPageAskField();
@@ -285,7 +285,7 @@ function InlineAskFieldProbe() {
 
   return (
     <>
-      <textarea aria-label="Inline ask field" ref={fieldRef} />
+      <textarea aria-label="Page ask field" ref={fieldRef} />
       <button
         type="button"
         onClick={() => {
@@ -323,22 +323,22 @@ function InlineAskFieldProbe() {
   );
 }
 
-function PageWithOptionalInlineAskField() {
+function PageWithOptionalAskField() {
   const { open } = useInAppAiAgent();
-  const [hasInlineAskField, setHasInlineAskField] = useState(false);
+  const [hasAskField, setHasAskField] = useState(false);
 
   return (
     <>
       <button
         type="button"
         onClick={() => {
-          setHasInlineAskField((current) => !current);
+          setHasAskField((current) => !current);
         }}
       >
         Switch page
       </button>
-      {hasInlineAskField ? (
-        <InlineAskFieldProbe />
+      {hasAskField ? (
+        <PageAskFieldProbe />
       ) : (
         <p>{open ? "Halo open" : "Halo closed"}</p>
       )}
@@ -1182,7 +1182,7 @@ describe("in-app agent execution", () => {
     render(
       <InAppAiAgentProvider>
         <InAppAgentPageAskFieldProvider>
-          <InlineAskFieldProbe />
+          <PageAskFieldProbe />
         </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
@@ -1190,16 +1190,16 @@ describe("in-app agent execution", () => {
     fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
 
     expect(
-      screen.getByRole("textbox", { name: "Inline ask field" }),
+      screen.getByRole("textbox", { name: "Page ask field" }),
     ).toHaveFocus();
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
 
-  it("starts a new conversation from the inline ask field", () => {
+  it("starts a new conversation from the page's ask field", () => {
     render(
       <InAppAiAgentProvider>
         <InAppAgentPageAskFieldProvider>
-          <InlineAskFieldProbe />
+          <PageAskFieldProbe />
         </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
@@ -1207,16 +1207,16 @@ describe("in-app agent execution", () => {
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
 
     expect(
-      screen.getByRole("textbox", { name: "Inline ask field" }),
+      screen.getByRole("textbox", { name: "Page ask field" }),
     ).toHaveFocus();
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
 
-  it("keeps an empty window closed after a page with an inline ask field", () => {
+  it("keeps an empty window closed after a page with its own ask field", () => {
     render(
       <InAppAiAgentProvider defaultOpen>
         <InAppAgentPageAskFieldProvider>
-          <PageWithOptionalInlineAskField />
+          <PageWithOptionalAskField />
         </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
@@ -1229,11 +1229,11 @@ describe("in-app agent execution", () => {
     expect(screen.getByText("Halo closed")).toBeVisible();
   });
 
-  it("closes an empty full-page window docked beside an inline ask field", () => {
+  it("closes an empty full-page window docked beside a page's ask field", () => {
     render(
       <InAppAiAgentProvider>
         <InAppAgentPageAskFieldProvider>
-          <PageWithOptionalInlineAskField />
+          <PageWithOptionalAskField />
         </InAppAgentPageAskFieldProvider>
       </InAppAiAgentProvider>,
     );
