@@ -31,6 +31,7 @@ vi.mock("./text", async (importOriginal) => ({
   generateTopicText: mocks.generateText,
 }));
 vi.mock("./embeddings", () => ({ generateTopicEmbeddings: mocks.embed }));
+vi.mock("../redis/redis", () => ({ redis: null }));
 vi.mock("./processing-gate", () => ({
   invalidateTopicsProcessingActive: mocks.invalidate,
 }));
@@ -236,20 +237,25 @@ describe("prepareTopicsModelSettings", () => {
       ],
       organization: { organizationLlmApiKeys: [] },
     });
-    mocks.generateText.mockImplementation(async ({ model }) => {
-      const isNone = model.modelParams.reasoning_effort === "none";
-      if (isNone && none.reject)
-        throw new APICallError({
-          message: "reasoning_effort none is not supported",
-          url: "https://api.eu.mistral.ai/v1/chat/completions",
-          requestBodyValues: {},
-          statusCode: 400,
-        });
-      return {
-        output: { summary: "Sign in", status: "applicable" },
-        reasoned: isNone && none.reasoned,
-      };
-    });
+    mocks.generateText.mockImplementation(
+      async ({ model, maxOutputTokens }) => {
+        const isNone = model.modelParams.reasoning_effort === "none";
+        // A model still reasoning under none needs the reasoning budget to finish its JSON.
+        if (isNone && none.reasoned && maxOutputTokens < 8192)
+          throw new Error("No object generated: finish reason length");
+        if (isNone && none.reject)
+          throw new APICallError({
+            message: "reasoning_effort none is not supported",
+            url: "https://api.eu.mistral.ai/v1/chat/completions",
+            requestBodyValues: {},
+            statusCode: 400,
+          });
+        return {
+          output: { summary: "Sign in", status: "applicable" },
+          reasoned: isNone && none.reasoned,
+        };
+      },
+    );
 
     await saveTopicsModelSettings("project", {
       summary: slot("mistral", "mistral-large-latest"),
@@ -262,6 +268,17 @@ describe("prepareTopicsModelSettings", () => {
     expect(mocks.upsert.mock.calls[0][0].create).toMatchObject({
       summaryModelParams: { reasoning_effort: "low" },
     });
+  });
+
+  it("leaves OpenAI models it has no reasoning setting for at the provider default", async () => {
+    await saveTopicsModelSettings("project", {
+      ...settings,
+      summary: slot("openai", "o3"),
+      clustering: null,
+    });
+
+    expect(mocks.generateText).toHaveBeenCalledOnce();
+    expect(mocks.generateText.mock.calls[0][0].model.modelParams).toEqual({});
   });
 
   it("logs failed model checks without the provider's message, which can echo credentials", async () => {

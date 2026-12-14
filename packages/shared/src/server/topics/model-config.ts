@@ -23,7 +23,12 @@ import {
 } from "../../topics";
 import { hasTopicEmbeddings } from "./clickhouse";
 import { generateTopicEmbeddings } from "./embeddings";
-import { generateTopicText, topicReasoning } from "./text";
+import {
+  generateTopicText,
+  needsReasoningCheck,
+  TOPICS_REASONING_OUTPUT_TOKENS,
+} from "./text";
+import { redis } from "../redis/redis";
 import { invalidateTopicsProcessingActive } from "./processing-gate";
 import { z } from "zod";
 
@@ -722,10 +727,9 @@ async function findTopicModelParams(
   name: "summary" | "clustering",
 ): Promise<TopicModelParams | undefined> {
   const schema: z.ZodType = TEST_SCHEMAS[name];
-  const efforts =
-    topicReasoning(model) === undefined
-      ? (["none", "low", undefined] as const)
-      : null;
+  const efforts = needsReasoningCheck(model)
+    ? (["none", "low", undefined] as const)
+    : null;
   for (const [index, effort] of (efforts ?? [undefined]).entries()) {
     const modelParams = effort ? { reasoning_effort: effort } : {};
     try {
@@ -736,7 +740,8 @@ async function findTopicModelParams(
         ],
         input: "The user needs help signing in.",
         schema,
-        maxOutputTokens: 512,
+        // A model that ignores none must not run out of tokens before the JSON.
+        maxOutputTokens: efforts ? TOPICS_REASONING_OUTPUT_TOKENS : 512,
         timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
       });
       schema.parse(result.output);
@@ -759,24 +764,44 @@ export async function checkUnsetTopicModelParams(
   models: TopicsModels,
 ): Promise<TopicsModels> {
   const checked = { ...models };
-  for (const name of ["summary", "clustering"] as const) {
+  const unset = (["summary", "clustering"] as const).filter((name) =>
+    needsReasoningCheck(models[name]),
+  );
+  // Every refit job of the night calls this; one check per project is enough.
+  if (
+    unset.length === 0 ||
+    (redis &&
+      !(await redis.set(
+        `topics:model-params-check:${models.projectId}`,
+        "1",
+        "EX",
+        20 * 60 * 60,
+        "NX",
+      )))
+  )
+    return checked;
+  for (const name of unset) {
     const model = models[name];
-    if (model.modelParams || topicReasoning(model) !== undefined) continue;
     try {
       const params = await findTopicModelParams(model, name);
       if (!params) continue;
-      // Only the model that was checked; a concurrent save keeps its own result.
+      // Only the model and connection that were checked; a concurrent save keeps its own result.
+      const connection = {
+        is: { provider: model.provider, adapter: model.adapter },
+      };
       await prisma.topicConfig.updateMany({
         where:
           name === "summary"
             ? {
                 projectId: models.projectId,
                 summaryModel: model.model,
+                summaryLlmApiKey: connection,
                 summaryModelParams: { equals: Prisma.DbNull },
               }
             : {
                 projectId: models.projectId,
                 clusteringModel: model.model,
+                clusteringLlmApiKey: connection,
                 clusteringModelParams: { equals: Prisma.DbNull },
               },
         data:

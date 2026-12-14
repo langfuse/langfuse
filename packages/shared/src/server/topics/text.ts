@@ -328,10 +328,8 @@ async function generateWithConnection<T>(
     ...(isOpenAIReasoningModel(params.model)
       ? { providerOptions: { openai: { forceReasoning: true } } }
       : {}),
-    // Otherwise it drops a stored effort for custom Responses API models.
-    ...(params.model.connection.config?.useResponsesApi === true &&
-    !isOpenAIModel(params.model) &&
-    params.model.modelParams?.reasoning_effort
+    // Only custom models store an effort, which it drops on the Responses API otherwise.
+    ...(params.model.modelParams?.reasoning_effort
       ? {
           providerOptions: {
             openai: { forceReasoning: true, systemMessageMode: "system" },
@@ -438,7 +436,7 @@ function hasOpenAIRefusal(body: unknown): boolean {
   );
 }
 
-export function topicReasoning(
+function topicReasoning(
   model: TopicsModel,
 ): "none" | "minimal" | "low" | undefined {
   if (model.modelParams?.reasoning_effort)
@@ -456,6 +454,15 @@ export function topicReasoning(
   )
     return undefined;
   return "none";
+}
+
+/** Custom models Topics has no reasoning setting for; the setup check finds and stores one. */
+export function needsReasoningCheck(model: TopicsModel): boolean {
+  return (
+    model.modelParams === undefined &&
+    !isOpenAIModel(model) &&
+    topicReasoning(model) === undefined
+  );
 }
 
 /** Topics owns its OpenAI request options; saved evaluator options keep their routing. */
