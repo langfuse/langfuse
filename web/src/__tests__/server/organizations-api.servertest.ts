@@ -18,6 +18,7 @@ import { assignRole } from "@langfuse/shared/rbac/server";
 import { Role } from "@langfuse/shared";
 import {
   ApiKeyId,
+  GroupId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
@@ -53,9 +54,6 @@ const UserOrganizationsListSchema = z.object({
     OrganizationResponseSchema.extend({
       metadata: z.record(z.string(), z.unknown()),
       role: z.enum(Role),
-      projects: z.array(
-        OrganizationProjectSchema.extend({ role: z.enum(Role) }),
-      ),
     }),
   ),
 });
@@ -287,6 +285,7 @@ describe("Admin Organizations API", () => {
     let ownerOrgId: string;
     let viewerOrgId: string;
     let noneOrgId: string;
+    let gatewayOrgId: string;
     let otherOrgId: string;
     let ownerProjectId: string;
     let viewerProjectId: string;
@@ -310,7 +309,8 @@ describe("Admin Organizations API", () => {
       ownerOrgId = await createOrg("A Owner Org", { tier: "testing" });
       viewerOrgId = await createOrg("B Viewer Org");
       noneOrgId = await createOrg("C None Org");
-      otherOrgId = await createOrg("D Other Org");
+      gatewayOrgId = await createOrg("D Gateway Org");
+      otherOrgId = await createOrg("E Other Org");
 
       const createProject = async (
         name: string,
@@ -327,6 +327,7 @@ describe("Admin Organizations API", () => {
       viewerProjectId = await createProject("Viewer Project", viewerOrgId);
       noneScopedProjectId = await createProject("A Scoped Project", noneOrgId);
       await createProject("B Hidden Project", noneOrgId);
+      await createProject("Gateway Project", gatewayOrgId);
       await createProject("Other Project", otherOrgId);
 
       userEmail = `org-filter-user-${suffix}@example.com`;
@@ -335,31 +336,26 @@ describe("Admin Organizations API", () => {
           data: { email: userEmail, name: "Org Filter User" },
         })
       ).id;
-      await prisma.organizationMembership.create({
-        data: { orgId: ownerOrgId, userId, role: Role.OWNER },
+      const addMember = (orgId: string, role: Role) =>
+        createOrgMembership(prisma, { orgId, userId, role });
+      await addMember(ownerOrgId, Role.OWNER);
+      const viewerMembership = await addMember(viewerOrgId, Role.VIEWER);
+      await createProjectMembership(prisma, {
+        orgId: viewerOrgId,
+        orgMembershipId: viewerMembership.id,
+        projectId: viewerProjectId,
+        userId,
+        role: Role.ADMIN,
       });
-      const viewerMembership = await prisma.organizationMembership.create({
-        data: { orgId: viewerOrgId, userId, role: Role.VIEWER },
+      const noneMembership = await addMember(noneOrgId, Role.NONE);
+      await createProjectMembership(prisma, {
+        orgId: noneOrgId,
+        orgMembershipId: noneMembership.id,
+        projectId: noneScopedProjectId,
+        userId,
+        role: Role.MEMBER,
       });
-      await prisma.projectMembership.create({
-        data: {
-          orgMembershipId: viewerMembership.id,
-          projectId: viewerProjectId,
-          userId,
-          role: Role.ADMIN,
-        },
-      });
-      const noneMembership = await prisma.organizationMembership.create({
-        data: { orgId: noneOrgId, userId, role: Role.NONE },
-      });
-      await prisma.projectMembership.create({
-        data: {
-          orgMembershipId: noneMembership.id,
-          projectId: noneScopedProjectId,
-          userId,
-          role: Role.MEMBER,
-        },
-      });
+      await addMember(gatewayOrgId, Role.AI_GATEWAY);
 
       // Stored emails can be non-email userNames (SCIM)
       userWithoutOrgsEmail = `no-orgs-user-${suffix}`;
@@ -374,14 +370,15 @@ describe("Admin Organizations API", () => {
       await prisma.user.deleteMany({
         where: { id: { in: [userId, userWithoutOrgsId] } },
       });
-      await prisma.project.deleteMany({
-        where: {
-          orgId: { in: [ownerOrgId, viewerOrgId, noneOrgId, otherOrgId] },
-        },
-      });
-      await prisma.organization.deleteMany({
-        where: { id: { in: [ownerOrgId, viewerOrgId, noneOrgId, otherOrgId] } },
-      });
+      const orgIds = [
+        ownerOrgId,
+        viewerOrgId,
+        noneOrgId,
+        gatewayOrgId,
+        otherOrgId,
+      ];
+      await prisma.project.deleteMany({ where: { orgId: { in: orgIds } } });
+      await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
     });
 
     it("should return only the user's organizations with roles and accessible projects", async () => {
@@ -394,31 +391,41 @@ describe("Admin Organizations API", () => {
         200,
       );
 
-      expect(response.body.organizations.map((org) => org.id)).toEqual([
-        ownerOrgId,
-        viewerOrgId,
-        noneOrgId,
-      ]);
-      const [ownerOrg, viewerOrg, noneOrg] = response.body.organizations;
-
-      expect(ownerOrg.role).toBe(Role.OWNER);
-      expect(ownerOrg.metadata).toEqual({ tier: "testing" });
-      // Deleted projects are omitted
-      expect(ownerOrg.projects).toEqual([
-        expect.objectContaining({ id: ownerProjectId, role: Role.OWNER }),
-      ]);
-
-      // An explicit project role overrides the organization role
-      expect(viewerOrg.role).toBe(Role.VIEWER);
-      expect(viewerOrg.metadata).toEqual({});
-      expect(viewerOrg.projects).toEqual([
-        expect.objectContaining({ id: viewerProjectId, role: Role.ADMIN }),
-      ]);
-
-      // With org role NONE, only projects with an explicit role are listed
-      expect(noneOrg.role).toBe(Role.NONE);
-      expect(noneOrg.projects).toEqual([
-        expect.objectContaining({ id: noneScopedProjectId, role: Role.MEMBER }),
+      expect(
+        response.body.organizations.map((org) => ({
+          id: org.id,
+          role: org.role,
+          metadata: org.metadata,
+          projectIds: org.projects.map((project) => project.id),
+        })),
+      ).toEqual([
+        // Deleted projects are omitted
+        {
+          id: ownerOrgId,
+          role: Role.OWNER,
+          metadata: { tier: "testing" },
+          projectIds: [ownerProjectId],
+        },
+        {
+          id: viewerOrgId,
+          role: Role.VIEWER,
+          metadata: {},
+          projectIds: [viewerProjectId],
+        },
+        // With org role NONE, only projects with a project role are listed
+        {
+          id: noneOrgId,
+          role: Role.NONE,
+          metadata: {},
+          projectIds: [noneScopedProjectId],
+        },
+        // AI_GATEWAY grants no project access
+        {
+          id: gatewayOrgId,
+          role: Role.AI_GATEWAY,
+          metadata: {},
+          projectIds: [],
+        },
       ]);
     });
 
@@ -436,7 +443,98 @@ describe("Admin Organizations API", () => {
         ownerOrgId,
         viewerOrgId,
         noneOrgId,
+        gatewayOrgId,
       ]);
+    });
+
+    describe("project access beyond the organization role", () => {
+      let orgId: string;
+      let memberId: string;
+      let memberEmail: string;
+      let orgMembershipId: string;
+      let grantedProjectId: string;
+      let otherProjectId: string;
+
+      const setUp = async (orgRole: Role) => {
+        const suffix = randomUUID().substring(0, 8);
+        orgId = (
+          await prisma.organization.create({
+            data: { name: `Access Org ${suffix}` },
+          })
+        ).id;
+        grantedProjectId = (
+          await prisma.project.create({
+            data: { name: `A Project ${suffix}`, orgId },
+          })
+        ).id;
+        otherProjectId = (
+          await prisma.project.create({
+            data: { name: `B Project ${suffix}`, orgId },
+          })
+        ).id;
+        memberEmail = `access-user-${suffix}@example.com`;
+        memberId = (await prisma.user.create({ data: { email: memberEmail } }))
+          .id;
+        orgMembershipId = (
+          await createOrgMembership(prisma, {
+            orgId,
+            userId: memberId,
+            role: orgRole,
+          })
+        ).id;
+      };
+
+      const projectIdsOf = async () => {
+        const response = await makeZodVerifiedAPICall(
+          UserOrganizationsListSchema,
+          "GET",
+          organizationsByEmailUrl(memberEmail),
+          undefined,
+          `Bearer ${ADMIN_API_KEY}`,
+          200,
+        );
+        return response.body.organizations.map((org) =>
+          org.projects.map((project) => project.id),
+        );
+      };
+
+      afterEach(async () => {
+        await prisma.user.deleteMany({ where: { id: memberId } });
+        await prisma.project.deleteMany({ where: { orgId } });
+        await prisma.organization.deleteMany({ where: { id: orgId } });
+      });
+
+      it("should omit a project whose project role NONE overrides the organization role", async () => {
+        await setUp(Role.MEMBER);
+        await createProjectMembership(prisma, {
+          orgId,
+          orgMembershipId,
+          projectId: grantedProjectId,
+          userId: memberId,
+          role: Role.NONE,
+        });
+
+        expect(await projectIdsOf()).toEqual([[otherProjectId]]);
+      });
+
+      it("should list a project readable only through a group role", async () => {
+        await setUp(Role.NONE);
+        const group = await prisma.group.create({
+          data: { orgId, displayName: "Readers", source: "SCIM" },
+        });
+        await prisma.groupMembership.create({
+          data: { groupId: group.id, orgMembershipId },
+        });
+        await assignRole(prisma, {
+          tenantId: OrganizationId(orgId),
+          ownerId: ProjectId(grantedProjectId),
+          principalId: GroupId(group.id),
+          roleId: SystemRoleId(Role.VIEWER),
+          tags: [],
+        });
+
+        expect(await projectIdsOf()).toEqual([[grantedProjectId]]);
+      });
     });
 
     it.each([

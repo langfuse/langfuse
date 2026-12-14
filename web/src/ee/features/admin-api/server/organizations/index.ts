@@ -1,8 +1,10 @@
 import { prisma } from "@langfuse/shared/src/db";
-import { Role } from "@langfuse/shared";
-import { logger, resolveProjectRole } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { organizationNameSchema } from "@/src/features/organizations/utils/organizationNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { authorize } from "@/src/features/rbac/authorize";
 import { userEmailQuerySchema } from "@/src/ee/features/admin-api/server/userEmailQuery";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
@@ -17,49 +19,54 @@ const organizationProjectSelect = {
 
 /**
  * findUserOrganizations returns the organizations a user belongs to, with the
- * user's organization role and the projects they can access in each.
- *
- * Project roles come from `resolveProjectRole`, the helper the session
- * callback uses: an explicit project role overrides the organization role, and
- * projects with an effective role of NONE are omitted.
+ * user's organization role and the projects they can read in each, as the
+ * session resolves them (own and group roles).
  */
 async function findUserOrganizations(email: string) {
-  const memberships = await prisma.organizationMembership.findMany({
-    where: { user: { email } },
-    select: {
-      role: true,
-      ProjectMemberships: true,
-      organization: {
-        select: {
-          id: true,
-          name: true,
-          createdAt: true,
-          metadata: true,
-          projects: {
-            select: organizationProjectSelect,
-            where: { deletedAt: null },
-            orderBy: { name: "asc" },
+  const user = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  });
+  if (!user) return [];
+
+  const [memberships, policies] = await Promise.all([
+    prisma.organizationMembership.findMany({
+      where: { userId: user.id },
+      select: {
+        role: true,
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            createdAt: true,
+            metadata: true,
+            projects: {
+              select: organizationProjectSelect,
+              where: { deletedAt: null },
+              orderBy: { name: "asc" },
+            },
           },
         },
       },
-    },
-    orderBy: { organization: { name: "asc" } },
-  });
+      orderBy: { organization: { name: "asc" } },
+    }),
+    getPoliciesForUser(prisma, user.id),
+  ]);
 
-  return memberships.map(({ role, ProjectMemberships, organization }) => ({
+  const context = { policies: [policies] };
+  return memberships.map(({ role, organization }) => ({
     ...organization,
     metadata: organization.metadata ?? {},
     role,
-    projects: organization.projects
-      .map((project) => ({
-        ...project,
-        role: resolveProjectRole({
-          projectId: project.id,
-          projectMemberships: ProjectMemberships,
-          orgMembershipRole: role,
-        }),
-      }))
-      .filter((project) => project.role !== Role.NONE),
+    projects: organization.projects.filter(
+      (project) =>
+        authorize(
+          context,
+          OrganizationId(organization.id),
+          "project:read",
+          ProjectId(project.id),
+        ).success,
+    ),
   }));
 }
 
@@ -75,9 +82,10 @@ export async function handleGetOrganizations(
   if (!query.success) {
     return res.status(400).json({ error: "Invalid email" });
   }
-  if (query.data.email !== undefined) {
+  const { email } = query.data;
+  if (email) {
     return res.status(200).json({
-      organizations: await findUserOrganizations(query.data.email),
+      organizations: await findUserOrganizations(email),
     });
   }
 

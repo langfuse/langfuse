@@ -10,7 +10,7 @@ service:
       docs: |
         Get all organizations.
 
-        With the `email` query parameter, returns only the organizations that user is a member of. Each organization then includes the user's `role`, and `projects` is limited to the projects the user can access, each with the user's effective `role`. An explicit project role overrides the organization role; deleted projects and projects the user has no access to are omitted. Returns an empty list if no user matches the email.
+        With the `email` query parameter, returns only the organizations that user is a member of. Each organization then includes the user's organization `role`, and `projects` is limited to the projects the user can read, through their own or their groups' roles. Returns an empty list if no user matches the email.
       method: GET
       path: /organizations
       request:
@@ -197,18 +197,16 @@ types:
         docs: Metadata for the project
       createdAt: datetime
       updatedAt: datetime
-      role:
-        type: optional<MembershipRole>
-        docs: The user's effective role in the project. Only set when filtering by `email`.
 
   MembershipRole:
-    docs: Role of a user within an organization or project
+    docs: Role of a user within an organization
     enum:
       - OWNER
       - ADMIN
       - MEMBER
       - VIEWER
       - NONE
+      - AI_GATEWAY
 
   DeleteOrganizationResponse:
     docs: Response for successful organization deletion

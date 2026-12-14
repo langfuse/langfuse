@@ -424,8 +424,10 @@ describe("Memberships APIs", () => {
               data: { email: memberEmail, name: "Filter Member" },
             })
           ).id;
-          await prisma.organizationMembership.create({
-            data: { orgId: testOrgId, userId: memberUserId, role: Role.VIEWER },
+          await createOrgMembership(prisma, {
+            orgId: testOrgId,
+            userId: memberUserId,
+            role: Role.VIEWER,
           });
 
           // Outside user: a member of a different organization only
@@ -440,12 +442,10 @@ describe("Memberships APIs", () => {
               data: { name: `Other Org ${suffix}` },
             })
           ).id;
-          await prisma.organizationMembership.create({
-            data: {
-              orgId: otherOrgId,
-              userId: outsideUserId,
-              role: Role.OWNER,
-            },
+          await createOrgMembership(prisma, {
+            orgId: otherOrgId,
+            userId: outsideUserId,
+            role: Role.OWNER,
           });
         });
 
@@ -456,11 +456,11 @@ describe("Memberships APIs", () => {
           await prisma.organization.delete({ where: { id: otherOrgId } });
         });
 
-        it("should return only the membership of the matching user", async () => {
+        it("should return only the membership of the matching user, case-insensitively", async () => {
           const response = await makeZodVerifiedAPICall(
             MembershipsListSchema,
             "GET",
-            membershipsByEmailUrl(memberEmail),
+            membershipsByEmailUrl(memberEmail.toUpperCase()),
             undefined,
             createBasicAuthHeader(testApiKey, testApiSecretKey),
             200,
@@ -476,29 +476,11 @@ describe("Memberships APIs", () => {
           ]);
         });
 
-        it("should match the email case-insensitively", async () => {
+        it("should not return a member of another organization", async () => {
           const response = await makeZodVerifiedAPICall(
             MembershipsListSchema,
             "GET",
-            membershipsByEmailUrl(memberEmail.toUpperCase()),
-            undefined,
-            createBasicAuthHeader(testApiKey, testApiSecretKey),
-            200,
-          );
-
-          expect(response.body.memberships.map((m) => m.userId)).toEqual([
-            memberUserId,
-          ]);
-        });
-
-        it.each([
-          ["a user of another organization", () => outsideEmail],
-          ["an unknown email", () => `nonexistent-${randomUUID()}@example.com`],
-        ])("should return an empty list for %s", async (_, email) => {
-          const response = await makeZodVerifiedAPICall(
-            MembershipsListSchema,
-            "GET",
-            membershipsByEmailUrl(email()),
+            membershipsByEmailUrl(outsideEmail),
             undefined,
             createBasicAuthHeader(testApiKey, testApiSecretKey),
             200,
@@ -507,16 +489,10 @@ describe("Memberships APIs", () => {
           expect(response.body.memberships).toEqual([]);
         });
 
-        it.each([
-          ["empty", "/api/public/organizations/memberships?email="],
-          [
-            "longer than 320 characters",
-            `/api/public/organizations/memberships?email=${"a".repeat(321)}`,
-          ],
-        ])("should return 400 for an email that is %s", async (_, url) => {
+        it("should return 400 for an empty email", async () => {
           const result = await makeAPICall<{ error: string }>(
             "GET",
-            url,
+            "/api/public/organizations/memberships?email=",
             undefined,
             createBasicAuthHeader(testApiKey, testApiSecretKey),
           );

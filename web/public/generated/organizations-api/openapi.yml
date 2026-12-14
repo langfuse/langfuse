@@ -43,11 +43,10 @@ paths:
 
 
         With the `email` query parameter, returns only the organizations that
-        user is a member of. Each organization then includes the user's `role`,
-        and `projects` is limited to the projects the user can access, each with
-        the user's effective `role`. An explicit project role overrides the
-        organization role; deleted projects and projects the user has no access
-        to are omitted. Returns an empty list if no user matches the email.
+        user is a member of. Each organization then includes the user's
+        organization `role`, and `projects` is limited to the projects the user
+        can read, through their own or their groups' roles. Returns an empty
+        list if no user matches the email.
       operationId: organizations_getAll
       tags:
         - Organizations
@@ -598,12 +597,6 @@ components:
         updatedAt:
           type: string
           format: date-time
-        role:
-          $ref: '#/components/schemas/MembershipRole'
-          nullable: true
-          description: >-
-            The user's effective role in the project. Only set when filtering by
-            `email`.
       required:
         - id
         - name
@@ -618,7 +611,8 @@ components:
         - MEMBER
         - VIEWER
         - NONE
-      description: Role of a user within an organization or project
+        - AI_GATEWAY
+      description: Role of a user within an organization
     DeleteOrganizationResponse:
       title: DeleteOrganizationResponse
       type: object

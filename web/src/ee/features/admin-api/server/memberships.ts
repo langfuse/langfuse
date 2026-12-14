@@ -45,14 +45,10 @@ export async function handleGetMemberships(
   if (!query.success) {
     return res.status(400).json({ error: "Invalid email" });
   }
+  const { email } = query.data;
 
   const memberships = await prisma.organizationMembership.findMany({
-    where: {
-      orgId: orgId,
-      ...(query.data.email !== undefined && {
-        user: { email: query.data.email },
-      }),
-    },
+    where: { orgId, ...(email && { user: { email } }) },
     include: {
       user: {
         select: {
