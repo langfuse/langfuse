@@ -65,10 +65,8 @@ import {
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { usdFormatter } from "@/src/utils/numbers";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
-import {
-  evaluatorExecutionsUrl,
-  evaluatorScoresUrl,
-} from "../fns/evaluators/evaluatorScoresUrl";
+import { evaluatorExecutionsUrl } from "../fns/evaluators/evaluatorExecutionsUrl";
+import { evaluatorScoresUrl } from "../fns/evaluators/evaluatorScoresUrl";
 import {
   EVALS_V2_TABS,
   getEvalsV2Tabs,

@@ -7,6 +7,7 @@ import {
   type InAppAgentWindowConversation,
   type InAppAgentWindowExecutionUi,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { useInAppAiAgent } from "./InAppAiAgentProvider";
 import { InAppAgentInternalSessionMenu } from "./InAppAgentInternalSessionMenu";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
@@ -208,7 +209,10 @@ export function ControlledInAppAgentWindow(
       quickActionContext={quickActionContext}
       focusedQuickActions={focusedQuickActions}
       quickActionResetKey={quickActionResetKey}
-      screenContextDescription={screenContextDescription}
+      pageContext={getInAppAgentAskPageContext(
+        screenContextDescription.type,
+        router.asPath,
+      )}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}
