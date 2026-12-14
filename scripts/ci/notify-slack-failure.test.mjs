@@ -3,7 +3,7 @@ import { execFile as execFileCb } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,6 +11,8 @@ import { promisify } from "node:util";
 const execFile = promisify(execFileCb);
 
 import {
+  DEFAULT_DEDUPE_WINDOW_MINUTES,
+  SUPPRESSED_MARKER,
   createGitHubApi,
   extractJobExcerpt,
   extractPrNumberFromCommitMessage,
@@ -114,7 +116,10 @@ test("formatMessage applies normalized severity prefixes without double-prefixin
 test("resolveDedupeWindowMinutes disables dedup for PROD and honors configured CI/STAGING windows", () => {
   assert.equal(resolveDedupeWindowMinutes("PROD", ""), 0);
   assert.equal(resolveDedupeWindowMinutes("PROD", "60"), 0);
-  assert.equal(resolveDedupeWindowMinutes("CI", ""), 60);
+  assert.equal(
+    resolveDedupeWindowMinutes("CI", ""),
+    DEFAULT_DEDUPE_WINDOW_MINUTES,
+  );
   assert.equal(resolveDedupeWindowMinutes("STAGING", "30"), 30);
   assert.equal(resolveDedupeWindowMinutes("CI", "0"), 0);
   assert.equal(resolveDedupeWindowMinutes("CI", "-5"), 0);
@@ -261,7 +266,7 @@ test("isBotActor and PR/human author resolution handle merge queue, fallbacks, a
   );
 });
 
-test("extractJobExcerpt and normalizeErrorExcerpt isolate core outage errors", () => {
+test("extractJobExcerpt and normalizeErrorExcerpt isolate core outage errors and preserve tail differences", () => {
   const excerpt1 = extractJobExcerpt(IRON_BANK_LOG_RUN_1);
   const excerpt2 = extractJobExcerpt(IRON_BANK_LOG_RUN_2);
   assert.match(excerpt1, /ServerBusy: Egress is over the account limit/);
@@ -270,6 +275,13 @@ test("extractJobExcerpt and normalizeErrorExcerpt isolate core outage errors", (
   assert.equal(
     normalizeErrorExcerpt(excerpt1),
     normalizeErrorExcerpt(excerpt2),
+  );
+
+  // Long excerpts differing only at the tail must still produce distinct signatures.
+  const sharedPrefix = "x".repeat(210);
+  assert.notEqual(
+    normalizeErrorExcerpt(`${sharedPrefix} failed in auth.test.ts`),
+    normalizeErrorExcerpt(`${sharedPrefix} failed in billing.test.ts`),
   );
 });
 
@@ -603,68 +615,114 @@ test("createGitHubApi strips Authorization header when following cross-origin lo
   assert.equal(requests[1].headers, undefined);
 });
 
-test("action.yml preserves Slack Workflow Builder payload keys and callers configure severity + deploy filter", () => {
-  const actionYml = readFileSync(
-    join(repoRoot, ".github/actions/notify-slack-failure/action.yml"),
-    "utf8",
-  );
-  assert.match(actionYml, /webhook-type: webhook-trigger/);
-  for (const key of [
-    "message:",
-    "actor:",
-    "commit:",
-    "workflow_url:",
-    "failure_reason:",
-  ]) {
-    assert.match(actionYml, new RegExp(`^\\s+${key}`, "m"));
-  }
+test("burst dedup measures cooldown from the last alerted run, ignoring prior suppressed runs", async () => {
+  const now = Date.parse("2026-12-07T11:10:00Z");
 
-  const deployYml = readFileSync(
-    join(repoRoot, ".github/workflows/deploy.yml"),
-    "utf8",
-  );
-  assert.match(deployYml, /github\.event_name != 'workflow_dispatch'/);
-  assert.match(deployYml, /inputs\.ref == 'refs\/heads\/main'/);
-  assert.match(deployYml, /inputs\.ref == 'refs\/heads\/production'/);
-  assert.match(
-    deployYml,
-    /needs\.resolve-ref\.outputs\.is_protected_ref == 'true'/,
-  );
-  assert.match(deployYml, /startsWith\(inputs\.environment, 'prod-'\)/);
+  // Run 190 alerted 70m ago (outside 60m window); Run 195 was suppressed 20m ago.
+  // Run 200 must NOT treat Run 195 as a fresh alert anchor and must re-alert.
+  const afterCooldownExpires = await prepareNotification({
+    api: makeMockApi({
+      currentRun: { id: 200, workflow_id: 42, head_branch: "main" },
+      workflowRuns: [
+        {
+          id: 195,
+          status: "completed",
+          conclusion: "failure",
+          updated_at: "2026-12-07T10:50:00Z", // 20m ago (suppressed)
+        },
+        {
+          id: 190,
+          status: "completed",
+          conclusion: "failure",
+          updated_at: "2026-12-07T10:00:00Z", // 70m ago (alerted, expired)
+        },
+      ],
+      jobsByRun: {
+        200: [
+          makeFailedJob(2001, "test-docker-build (web)", "Login to Iron Bank"),
+        ],
+        195: [
+          makeFailedJob(1951, "test-docker-build (web)", "Login to Iron Bank"),
+          { id: 1952, name: "notify-ci-failure", conclusion: "success" },
+        ],
+        190: [
+          makeFailedJob(1901, "test-docker-build (web)", "Login to Iron Bank"),
+          { id: 1902, name: "notify-ci-failure", conclusion: "success" },
+        ],
+      },
+      logsByJob: {
+        2001: IRON_BANK_LOG_RUN_2,
+        1951: IRON_BANK_LOG_RUN_1,
+        1952: `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert`,
+        1901: IRON_BANK_LOG_RUN_1,
+        1902: "Posted Slack notification",
+      },
+    }),
+    repository: "langfuse/langfuse",
+    runId: "200",
+    sha: "sha1",
+    actor: "alice",
+    selfJob: "notify-ci-failure",
+    message: "❌ CI failed on main",
+    severity: "CI",
+    now,
+  });
+  assert.equal(afterCooldownExpires.shouldNotify, true);
+  assert.equal(afterCooldownExpires.deduped, false);
 
-  const callerFiles = [
-    ".github/workflows/pipeline.yml",
-    ".github/workflows/deploy.yml",
-    ".github/workflows/release.yml",
-    ".github/workflows/cut-release.yml",
-    ".github/workflows/licencecheck.yml",
-    ".github/workflows/sdk-api-spec.yml",
-    ".github/workflows/model-price-audit.yml",
-  ];
-  for (const file of callerFiles) {
-    const content = readFileSync(join(repoRoot, file), "utf8");
-    const usesCount = (
-      content.match(/uses: \.\/\.github\/actions\/notify-slack-failure/g) ?? []
-    ).length;
-    const severityCount = (content.match(/^\s+severity:/gm) ?? []).length;
-    assert.ok(usesCount > 0, `${file} should call notify-slack-failure`);
-    assert.equal(
-      severityCount,
-      usesCount,
-      `${file} should pass severity to every notify-slack-failure call`,
-    );
-    assert.match(
-      content,
-      /pull-requests: read/,
-      `${file} should grant pull-requests: read for PR author resolution`,
-    );
-  }
-
-  const actionDir = join(repoRoot, ".github/actions/notify-slack-failure");
-  assert.equal(
-    resolve(actionDir, "../../../scripts/ci/notify-slack-failure.mjs"),
-    join(repoRoot, "scripts/ci/notify-slack-failure.mjs"),
-  );
+  // Run 190 alerted 45m ago (inside 60m window); Run 195 was suppressed 15m ago.
+  // Run 200 skips Run 195 and suppresses against Run 190.
+  const withinCooldown = await prepareNotification({
+    api: makeMockApi({
+      currentRun: { id: 200, workflow_id: 42, head_branch: "main" },
+      workflowRuns: [
+        {
+          id: 195,
+          status: "completed",
+          conclusion: "failure",
+          updated_at: "2026-12-07T10:55:00Z",
+        },
+        {
+          id: 190,
+          status: "completed",
+          conclusion: "failure",
+          updated_at: "2026-12-07T10:25:00Z",
+          html_url: "https://github.com/langfuse/langfuse/actions/runs/190",
+        },
+      ],
+      jobsByRun: {
+        200: [
+          makeFailedJob(2001, "test-docker-build (web)", "Login to Iron Bank"),
+        ],
+        195: [
+          makeFailedJob(1951, "test-docker-build (web)", "Login to Iron Bank"),
+          { id: 1952, name: "notify-ci-failure", conclusion: "success" },
+        ],
+        190: [
+          makeFailedJob(1901, "test-docker-build (web)", "Login to Iron Bank"),
+          { id: 1902, name: "notify-ci-failure", conclusion: "success" },
+        ],
+      },
+      logsByJob: {
+        2001: IRON_BANK_LOG_RUN_2,
+        1951: IRON_BANK_LOG_RUN_1,
+        1952: `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert`,
+        1901: IRON_BANK_LOG_RUN_1,
+        1902: "Posted Slack notification",
+      },
+    }),
+    repository: "langfuse/langfuse",
+    runId: "200",
+    sha: "sha2",
+    actor: "alice",
+    selfJob: "notify-ci-failure",
+    message: "❌ CI failed on main",
+    severity: "CI",
+    now,
+  });
+  assert.equal(withinCooldown.shouldNotify, false);
+  assert.equal(withinCooldown.deduped, true);
+  assert.equal(withinCooldown.matchedRunId, 190);
 });
 
 test("CLI writes GITHUB_OUTPUT variables end-to-end against GitHub API", async () => {

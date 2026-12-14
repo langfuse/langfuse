@@ -7,7 +7,8 @@ export const DEFAULT_DEDUPE_WINDOW_MINUTES = 60;
 export const MAX_JOBS = 3;
 export const MAX_EXCERPT_LEN = 250;
 export const MAX_REASON_LEN = 1200;
-export const MAX_PRIOR_RUNS = 5;
+export const MAX_PRIOR_RUNS = 15;
+export const SUPPRESSED_MARKER = "[notify-slack-failure:suppressed]";
 
 const VALID_SEVERITIES = new Set(["PROD", "STAGING", "CI"]);
 
@@ -280,7 +281,7 @@ export function normalizeErrorExcerpt(excerpt) {
     .replace(/\b\d+(?:\.\d+)?(?:ms|s|m)?\b/g, "<num>")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 200);
+    .slice(-MAX_EXCERPT_LEN);
 }
 
 export function getFailedSteps(job) {
@@ -427,7 +428,7 @@ export async function checkBurstDuplicate({
 
     const priorRuns = await api.listWorkflowRuns(repository, workflowId, {
       branch: headBranch,
-      perPage: 20,
+      perPage: 30,
     });
     if (!Array.isArray(priorRuns) || priorRuns.length === 0) {
       return noDup;
@@ -459,6 +460,12 @@ export async function checkBurstDuplicate({
       if (selfJob) {
         const priorSelfJob = priorJobs.find((job) => job?.name === selfJob);
         if (!priorSelfJob || priorSelfJob.conclusion !== "success") {
+          continue;
+        }
+        // Skip runs whose notify job was itself suppressed so the cooldown window is
+        // measured from the last run that actually posted to Slack, not a sliding chain.
+        const priorSelfLog = await api.getJobLogs(repository, priorSelfJob.id);
+        if (priorSelfLog.includes(SUPPRESSED_MARKER)) {
           continue;
         }
       }
@@ -744,7 +751,7 @@ async function main() {
   if (result.deduped) {
     const priorRef = result.matchedRunUrl || `run #${result.matchedRunId}`;
     console.log(
-      `::notice::Suppressing duplicate Slack alert — matches recent failed run (${priorRef}) within the ${result.effectiveDedupeWindow}m cooldown window.`,
+      `::notice::${SUPPRESSED_MARKER} Suppressing duplicate Slack alert — matches recent failed run (${priorRef}) within the ${result.effectiveDedupeWindow}m cooldown window.`,
     );
   }
 
