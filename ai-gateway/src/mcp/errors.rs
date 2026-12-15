@@ -20,8 +20,7 @@ use crate::{
 };
 
 use super::protocol::{
-    AUTH_ELICITATION_KEY, AUTH_ELICITATION_STATE, MCP_PROTOCOL_VERSION,
-    MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
+    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
@@ -37,8 +36,6 @@ pub(super) struct UpstreamCredentialContext<'a> {
     pub(super) server: &'a McpServerTarget,
     pub(super) request_id: &'a Value,
     pub(super) method: &'a str,
-    pub(super) supports_url_elicitation: bool,
-    pub(super) auth_elicitation_attempted: bool,
     pub(super) reason: CredentialErrorReason,
 }
 
@@ -209,7 +206,6 @@ struct CredentialFailureDetails {
     code: &'static str,
     telemetry_reason: &'static str,
     base_message: String,
-    user_fixable_in_browser: bool,
 }
 
 fn describe_credential_failure(
@@ -226,7 +222,6 @@ fn describe_credential_failure(
                     "MCP server \"{}\" requires a personal API key, so it must be called with a user-scoped gateway key. Create a personal gateway key and add your API key in Langfuse",
                     server.name()
                 ),
-                user_fixable_in_browser: false,
             },
             McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
                 origin: ErrorOrigin::Client,
@@ -236,7 +231,6 @@ fn describe_credential_failure(
                     "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
                     server.name()
                 ),
-                user_fixable_in_browser: false,
             },
             McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
                 CredentialFailureDetails {
@@ -247,7 +241,6 @@ fn describe_credential_failure(
                         "API key required for MCP server \"{}\". Add your API key in Langfuse",
                         server.name()
                     ),
-                    user_fixable_in_browser: true,
                 }
             }
         },
@@ -267,7 +260,6 @@ fn describe_credential_failure(
                         "Upstream MCP server \"{}\" rejected your API key (HTTP {status_code}). Update your API key in Langfuse",
                         server.name()
                     ),
-                    user_fixable_in_browser: true,
                 },
                 McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
                     origin: ErrorOrigin::Provider,
@@ -277,7 +269,6 @@ fn describe_credential_failure(
                         "Upstream MCP server \"{}\" rejected the organization's API key (HTTP {status_code}). Ask an organization admin to update it in Langfuse",
                         server.name()
                     ),
-                    user_fixable_in_browser: false,
                 },
             }
         }
@@ -311,7 +302,7 @@ pub(super) fn upstream_credential_error_response(
     // `AGENTS.md` -> "MCP upstream credential errors"): OAuth clients may
     // receive 401 + WWW-Authenticate at connect time, while static gateway key clients
     // always stay on HTTP 200 MCP responses.
-    let body = build_upstream_credential_body(ctx, &details, setup_url, &full_message, auth_data);
+    let body = build_upstream_credential_body(ctx, &full_message, auth_data);
     (
         details.telemetry_reason,
         json_mcp_response(StatusCode::OK, body),
@@ -320,8 +311,6 @@ pub(super) fn upstream_credential_error_response(
 
 fn build_upstream_credential_body(
     ctx: &UpstreamCredentialContext<'_>,
-    details: &CredentialFailureDetails,
-    setup_url: Option<&str>,
     full_message: &str,
     auth_data: Value,
 ) -> Value {
@@ -329,32 +318,6 @@ fn build_upstream_credential_body(
         return jsonrpc_result(
             ctx.request_id,
             &build_unauthenticated_discover_result(ctx.server, full_message),
-        );
-    }
-
-    let is_mrtr_method = matches!(ctx.method, "tools/call" | "prompts/get" | "resources/read");
-    if is_mrtr_method
-        && details.user_fixable_in_browser
-        && ctx.supports_url_elicitation
-        && !ctx.auth_elicitation_attempted
-        && let Some(url) = setup_url.filter(|url| url.starts_with("https://"))
-    {
-        return jsonrpc_result(
-            ctx.request_id,
-            &json!({
-                "resultType": "input_required",
-                "inputRequests": {
-                    AUTH_ELICITATION_KEY: {
-                        "method": "elicitation/create",
-                        "params": {
-                            "mode": "url",
-                            "url": url,
-                            "message": format!("{}.", details.base_message),
-                        },
-                    },
-                },
-                "requestState": AUTH_ELICITATION_STATE,
-            }),
         );
     }
 

@@ -1017,6 +1017,25 @@ fn elicitation_url_meta() -> Value {
     })
 }
 
+fn assert_auth_tool_error(body: &Value, expected_code: &str, setup_url: &str) {
+    assert_eq!(body["result"]["resultType"], "complete");
+    assert_eq!(body["result"]["isError"], true);
+    assert_eq!(
+        body["result"]["_meta"]["langfuse.gateway.auth"]["code"],
+        expected_code
+    );
+    assert_eq!(
+        body["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
+        setup_url
+    );
+    assert!(
+        body["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(setup_url)
+    );
+}
+
 async fn start_static_auth_web_server(upstream_url: String, setup_url: &'static str) -> FakeServer {
     FakeServer::start(move |req| {
         let upstream_url = upstream_url.clone();
@@ -1147,27 +1166,22 @@ async fn injects_static_auth_header_and_translates_upstream_401_to_setup_hint() 
             .contains(setup_url)
     );
 
-    // Upstream 401 on tools/call without elicitation.url returns CallToolResult(isError=true).
+    // Upstream 401 on tools/call returns CallToolResult(isError=true) even when client declares elicitation.url.
     let call_res = send(
         "lg_expired_user",
-        json!({"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "ping", "arguments": {}}}),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "tools/call",
+            "params": {"name": "ping", "arguments": {}, "_meta": elicitation_url_meta()}
+        }),
     )
     .await
     .unwrap();
     assert_eq!(call_res.status(), StatusCode::OK);
     assert!(call_res.headers().get(header::WWW_AUTHENTICATE).is_none());
     let call = read_json(call_res).await;
-    assert_eq!(call["result"]["isError"], true);
-    assert_eq!(
-        call["result"]["_meta"]["langfuse.gateway.auth"]["code"],
-        "mcp_upstream_credential_invalid"
-    );
-    assert!(
-        call["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains(setup_url)
-    );
+    assert_auth_tool_error(&call, "mcp_upstream_credential_invalid", setup_url);
 }
 
 #[tokio::test]
@@ -1210,98 +1224,6 @@ async fn translates_upstream_403_on_api_key_server_to_mcp_error() {
             .unwrap()
             .contains("HTTP 403")
     );
-}
-
-#[tokio::test]
-async fn url_elicitation_handles_prompt_decline_and_strips_gateway_state_on_retry() {
-    let captured: CapturedAuthRequests = Arc::new(Mutex::new(Vec::new()));
-    let upstream = start_static_auth_upstream(Arc::clone(&captured)).await;
-    let setup_url =
-        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-1?tab=connect";
-    let web = start_static_auth_web_server(upstream.url.clone(), setup_url).await;
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-    let send = |key: &str, body: Value| {
-        post_json(&client, &endpoint, &body)
-            .header(header::AUTHORIZATION, format!("Bearer {key}"))
-            .header("mcp-protocol-version", "2026-07-28")
-            .send()
-    };
-
-    // First tools/call with elicitation.url returns MRTR InputRequiredResult.
-    let elicit_res = send(
-        "lg_expired_user",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 15,
-            "method": "tools/call",
-            "params": {"name": "ping", "arguments": {}, "_meta": elicitation_url_meta()}
-        }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(elicit_res.status(), StatusCode::OK);
-    let elicit = read_json(elicit_res).await;
-    assert_eq!(elicit["result"]["resultType"], "input_required");
-    let req = &elicit["result"]["inputRequests"]["langfuse_upstream_auth"];
-    assert_eq!(req["method"], "elicitation/create");
-    assert_eq!(req["params"]["mode"], "url");
-    assert_eq!(req["params"]["url"], setup_url);
-    let request_state = elicit["result"]["requestState"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    // Retry after user declines falls back to CallToolResult(isError=true) instead of looping.
-    let decline_res = send(
-        "lg_expired_user",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 16,
-            "method": "tools/call",
-            "params": {
-                "name": "ping",
-                "arguments": {},
-                "requestState": request_state,
-                "inputResponses": {"langfuse_upstream_auth": {"action": "decline"}},
-                "_meta": elicitation_url_meta()
-            }
-        }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(decline_res.status(), StatusCode::OK);
-    let decline = read_json(decline_res).await;
-    assert_eq!(decline["result"]["resultType"], "complete");
-    assert_eq!(decline["result"]["isError"], true);
-
-    // Retry after saving a valid key strips gateway requestState & inputResponses before forwarding.
-    let retry_ok = send(
-        "lg_valid_user",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 17,
-            "method": "tools/call",
-            "params": {
-                "name": "ping",
-                "arguments": {},
-                "requestState": request_state,
-                "inputResponses": {"langfuse_upstream_auth": {"action": "accept"}},
-                "_meta": elicitation_url_meta()
-            }
-        }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(retry_ok.status(), StatusCode::OK);
-    let retry_body = read_json(retry_ok).await;
-    assert_eq!(retry_body["result"]["content"][0]["text"], "pong");
-
-    let seen = captured.lock().unwrap();
-    let forwarded = &seen.last().unwrap().2;
-    assert!(forwarded["params"].get("requestState").is_none());
-    assert!(forwarded["params"].get("inputResponses").is_none());
 }
 
 async fn start_missing_cred_web_server(
@@ -1415,8 +1337,8 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
     );
     assert_eq!(list["error"]["data"]["setupUrl"], setup_url);
 
-    // tools/call with elicitation.url returns URL-mode elicitation.
-    let elicit_call = read_json(
+    // tools/call returns CallToolResult(isError=true) with setupUrl even when client declares elicitation.url.
+    let tool_call = read_json(
         send(
             "lg_member_key",
             json!({
@@ -1430,11 +1352,7 @@ async fn returns_setup_hint_without_calling_upstream_when_credential_missing() {
         .unwrap(),
     )
     .await;
-    assert_eq!(elicit_call["result"]["resultType"], "input_required");
-    assert_eq!(
-        elicit_call["result"]["inputRequests"]["langfuse_upstream_auth"]["params"]["url"],
-        setup_url
-    );
+    assert_auth_tool_error(&tool_call, "mcp_upstream_credential_required", setup_url);
 
     let notif = send(
         "lg_member_key",

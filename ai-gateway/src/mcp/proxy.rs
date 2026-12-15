@@ -165,8 +165,6 @@ pub(crate) async fn handle_mcp_post(
 struct ForwardRequestInfo {
     id: Option<Value>,
     method: String,
-    supports_url_elicitation: bool,
-    auth_elicitation_attempted: bool,
 }
 
 impl ForwardRequestInfo {
@@ -191,8 +189,6 @@ fn missing_credential_response(
             server: resolved.server(),
             request_id: parsed.id.as_ref().unwrap_or(&Value::Null),
             method: &parsed.method,
-            supports_url_elicitation: parsed.supports_url_elicitation,
-            auth_elicitation_attempted: parsed.auth_elicitation_attempted,
             reason: CredentialErrorReason::Missing,
         },
         correlation,
@@ -250,8 +246,6 @@ async fn forward_mcp_request(
         let req_info = ForwardRequestInfo {
             id: parsed.id,
             method: parsed.method,
-            supports_url_elicitation: parsed.supports_url_elicitation,
-            auth_elicitation_attempted: parsed.auth_elicitation_attempted,
         };
         (telemetry_session, upstream_headers, req_info)
     };
@@ -348,8 +342,6 @@ fn handle_upstream_short_circuit(
                     server,
                     request_id: req_info.id.as_ref().unwrap_or(&Value::Null),
                     method: &req_info.method,
-                    supports_url_elicitation: req_info.supports_url_elicitation,
-                    auth_elicitation_attempted: req_info.auth_elicitation_attempted,
                     reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
