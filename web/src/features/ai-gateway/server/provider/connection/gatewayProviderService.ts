@@ -33,6 +33,7 @@ import {
   getAzureResourceEndpoint,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
+import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
@@ -738,6 +739,10 @@ async function parseConnectionEndpoint(
     );
   }
   if (baseURL && params.validateBaseURL) {
+    assertNotGatewayOrigin(
+      baseURL,
+      `${INVALID_LLM_BASE_URL_PREFIX}AI Gateway URL cannot be used as a provider base URL`,
+    );
     try {
       await validateLlmConnectionBaseURL(baseURL);
     } catch (error) {

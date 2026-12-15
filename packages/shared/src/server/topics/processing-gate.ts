@@ -1,5 +1,5 @@
 import { JobConfigState, prisma, type Prisma } from "../../db";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
@@ -23,7 +23,7 @@ export function topicRuleWhere(
 ): Prisma.EvaluationRuleWhereInput {
   return {
     projectId,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     assignments: {
       some: {},
       every: { projectId, evaluator: { projectId, type: "FACET" } },

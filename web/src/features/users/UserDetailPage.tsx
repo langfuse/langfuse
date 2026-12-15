@@ -6,7 +6,8 @@ import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { default as TracesTable } from "@/src/features/traces/TracesTable";
 import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { StringParam, useQueryParam, withDefault } from "use-query-params";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { default as SessionsTable } from "@/src/features/sessions/SessionsTable";
@@ -238,6 +239,7 @@ function TracesTab({ userId, projectId }: TabProps) {
         projectId={projectId}
         userId={userId}
         omittedFilter={["userId"]}
+        errorMessage="Couldn't load traces"
       />
     );
   }

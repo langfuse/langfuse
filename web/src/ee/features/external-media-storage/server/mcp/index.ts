@@ -16,6 +16,7 @@ import {
 
 export const externalMediaStorageFeature = {
   name: "external-media-storage",
+  toolset: "platform",
   description:
     "Configure S3 external media storage for the current Langfuse project",
   tools: [

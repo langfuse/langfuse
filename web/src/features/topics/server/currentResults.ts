@@ -1,5 +1,4 @@
 /* eslint-disable @repo/no-length-as-boolean */
-import { z } from "zod/v4";
 import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
 import { type TopicGroup } from "../topic-groups";
 import {
@@ -195,16 +194,12 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       .flat()
       .map((count) => [count.facetId, count]),
   );
-  const hiddenLabels = await facetHiddenLabels(
-    projectId,
-    maps.map(({ facet }) => facet.id),
-  );
   return maps.map(({ facet, run, window, membersOnly, outcome }) => {
     const count = countsByFacet.get(facet.id)!;
     const grouping = topicGrouping(
       run?.topics ?? [],
       new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
-      hiddenLabels.get(facet.id) ?? [],
+      facet.outputConfig.display.hiddenLabels,
     );
     // Parents group topics and never get a tile, even if a trace was assigned to one.
     const current = new Map(
@@ -272,25 +267,6 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       ...(outcome !== undefined ? { outcome } : {}),
     };
   });
-}
-
-// A malformed settings row only loses its hidden labels.
-const displaySettingsSchema = z
-  .object({ hiddenLabels: z.array(z.string()).catch([]).default([]) })
-  .catch({ hiddenLabels: [] });
-
-/** Each facet's categories hidden by default, from its unversioned display settings. */
-async function facetHiddenLabels(projectId: string, facetIds: string[]) {
-  const rows = await prisma.facetEvaluatorOutputConfig.findMany({
-    where: { projectId, evaluatorId: { in: facetIds } },
-    select: { evaluatorId: true, display: true },
-  });
-  return new Map(
-    rows.map((row) => [
-      row.evaluatorId,
-      displaySettingsSchema.parse(row.display ?? {}).hiddenLabels,
-    ]),
-  );
 }
 
 /**
@@ -475,6 +451,8 @@ async function currentTopicRows(
             return {
               traceId: summary.traceId,
               summary: summary.summary,
+              // A labelled facet's answer; per-label topic names leave it out.
+              label: summary.labels[0] ?? null,
               outcome,
               topicId: assignment?.topicId ?? null,
               topicName: assignment?.topicVersionId
@@ -518,6 +496,7 @@ export async function traceFacetResults(
           ? facet.ruleName
           : null,
       summary: row?.summary ?? null,
+      label: row?.label ?? null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,

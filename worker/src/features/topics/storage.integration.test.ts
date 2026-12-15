@@ -147,6 +147,47 @@ describe("Topics eval-backed configuration", () => {
     ).rejects.toThrow(/built-in/i);
   });
 
+  it("keeps a facet's output config across versions in the facet output config", async () => {
+    const options = (...values: string[]) => ({
+      labels: {
+        options: values.map((value) => ({ value })),
+        shouldAllowMultipleMatches: false as const,
+      },
+    });
+    const prompt = "Describe how likely the run needs a human.";
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Escalation risk",
+      description: "",
+      prompt,
+      outputDefinition: options("Low", "Medium", "High"),
+      outputConfig: {
+        clustering: { mode: "per_label" },
+        display: { hiddenLabels: ["Low", "Medium"] },
+      },
+    });
+    await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt,
+      outputDefinition: options("Medium", "High"),
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.versions).toHaveLength(2);
+    expect(stored?.outputConfig).toEqual({
+      clustering: { mode: "per_label" },
+      display: { hiddenLabels: ["Low", "Medium"] },
+    });
+    expect(
+      await prisma.facetEvaluatorOutputConfig.findUnique({
+        where: { evaluatorId: facet.id },
+        select: { display: true },
+      }),
+    ).toEqual({ display: { hiddenLabels: ["Low", "Medium"] } });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
@@ -838,6 +879,7 @@ describe("Topics definition persistence", () => {
       sessionId: summary.sessionId,
       state: summary.state,
       summary: summary.summary,
+      labels: [],
       unitStartTime: summary.unitStartTime,
       createdAt: summary.createdAt,
     };

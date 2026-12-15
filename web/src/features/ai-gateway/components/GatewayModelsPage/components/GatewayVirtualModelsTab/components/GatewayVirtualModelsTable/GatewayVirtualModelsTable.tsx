@@ -1,17 +1,12 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { TableCard } from "@/src/components/TableCard/TableCard";
-import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
-import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatVirtualModelRoutingSummary } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelRoutingSummary";
-import type {
-  GatewayVirtualModelRow,
-  GatewayVirtualModelStepSummary,
-} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import type { GatewayVirtualModelRow } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 import { GatewayVirtualModelsEmptyState } from "./components/GatewayVirtualModelsEmptyState/GatewayVirtualModelsEmptyState";
 
@@ -24,72 +19,38 @@ export type GatewayVirtualModelsTableProps = {
   onDeleteVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
 };
 
-const modelColumn = createTableColumn<GatewayVirtualModelRow, string>({
-  accessorFn: (row) => row.fullSlug,
-  id: "fullSlug",
+const modelColumn = createTextTableColumn<GatewayVirtualModelRow>({
+  accessorKey: "fullSlug",
   header: "Model",
+  variant: "code",
   size: 260,
   minSize: 180,
   enableResizing: false,
-  loadingCell: <SkeletonText length={20} />,
-  renderCell: (fullSlug, { row }) => (
-    <div className="ph-no-capture flex min-w-0 items-center gap-1.5">
-      <span
-        className="block truncate font-mono text-xs"
-        title={fullSlug ?? undefined}
-      >
-        {fullSlug ?? ""}
-      </span>
-      <span
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <CopyModelIdButton
-          connectionName={GATEWAY_VIRTUAL_MODEL_NAMESPACE}
-          modelId={row.original.slug}
-        />
-      </span>
-    </div>
-  ),
+  sensitive: true,
+  trailingAction: {
+    type: "copy-to-clipboard",
+    tooltipLabel: "Copy model ID",
+  },
 });
 
-const routingColumn = createTableColumn<
-  GatewayVirtualModelRow,
-  GatewayVirtualModelStepSummary[]
->({
-  accessorFn: (row) => row.steps,
+const routingColumn = createTextTableColumn<GatewayVirtualModelRow>({
+  accessorFn: (row) => formatVirtualModelRoutingSummary(row.steps),
   id: "routing",
   header: "Routing",
   size: 460,
   minSize: 240,
   enableResizing: false,
-  loadingCell: <SkeletonText length={36} />,
-  renderCell: (steps) => {
-    const summary = formatVirtualModelRoutingSummary(steps ?? []);
-    return (
-      <span
-        className="ph-no-capture text-muted-foreground block truncate text-xs"
-        title={summary}
-      >
-        {summary}
-      </span>
-    );
-  },
+  sensitive: true,
 });
 
-const stepsCountColumn = createTableColumn<GatewayVirtualModelRow, number>({
+const stepsCountColumn = createNumberTableColumn<GatewayVirtualModelRow>({
   accessorFn: (row) => row.steps.length,
   id: "stepsCount",
   header: "Steps",
   size: 110,
   minSize: 90,
   enableResizing: false,
-  loadingCell: <SkeletonText length={8} />,
-  renderCell: (count) => (
-    <span className="text-muted-foreground text-xs tabular-nums">
-      {count === 1 ? "1 step" : `${count} steps`}
-    </span>
-  ),
+  formatter: (count) => (count === 1 ? "1 step" : `${count} steps`),
 });
 
 export function GatewayVirtualModelsTable({

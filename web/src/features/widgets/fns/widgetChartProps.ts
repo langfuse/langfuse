@@ -45,6 +45,7 @@ export function toWidgetChartDataPoints(
       isTimeSeries,
       dimensionLabelMap: undefined,
       normalizeHistogram: true,
+      nullMetric: widget.chartType === "NUMBER" ? "gap" : undefined,
     });
   });
 }

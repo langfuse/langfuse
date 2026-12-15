@@ -17,6 +17,7 @@ import {
 
 export {
   ChbApiClient,
+  ChbApiError,
   ChbPaymentRequiredError,
   type ChbAttachedPlan,
 } from "@langfuse/shared/src/server/ee/clickhouseBilling";

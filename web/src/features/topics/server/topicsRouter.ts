@@ -9,6 +9,9 @@ import {
   TOPICS_COST_ESTIMATE_MAX_FACETS,
   crossFacetTopicFilterSchema,
   topicIdSchema,
+  topicFacetOutputDefinitionSchema,
+  topicFacetOutputConfigSchema,
+  TOPICS_MAX_RULES,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -21,6 +24,7 @@ import {
   type TopicExecution,
   type TopicFacetRef,
 } from "@langfuse/shared/topics";
+import { FACET_NAME_TAKEN } from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
   readTopicExecution,
   getTopicExecutionCosts,
@@ -36,8 +40,10 @@ import {
   getLatestFacetSummaries,
   createTopicFacet,
   createTopicFacetVersion,
+  updateTopicFacetOutputConfig,
   getTopicRule,
   saveTopicRule,
+  backfillTopicFacet,
   deleteTopicRule,
   deleteTopicAnalysis,
   getTopicRun,
@@ -64,6 +70,7 @@ import {
   listTopicFacetUpdates,
   listTopicRules,
   readTopicFacetBackfill,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -73,6 +80,7 @@ import {
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { testTopicFacet } from "./facetTest";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import { createsSummaries } from "../topic-run-labels";
@@ -198,6 +206,14 @@ const costEstimateInput = projectInput.extend({
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
 
+/** Custom facets and facet labels share one gate: on everywhere once they ship, for experimental projects before. */
+function assertCustomFacetsEnabled(projectId: string) {
+  if (!facetLabelsEnabled(projectId))
+    throw new InvalidRequestError(
+      "Custom facets and facet labels are not available yet.",
+    );
+}
+
 /** The facets' current versions and the project's stored Topics models; null without a summary model. */
 async function costEstimateInputs(
   input: z.infer<typeof costEstimateInput>,
@@ -318,6 +334,7 @@ type TopicMap = {
   points: {
     traceId: string;
     summary: string;
+    labels?: string[];
     unitStartTime: string;
     topicId: string | null;
     outcome: "assigned" | "outlier" | "unassigned";
@@ -411,6 +428,7 @@ async function publishedTopicMap(input: {
         {
           traceId: row.traceId,
           summary: row.summary,
+          labels: row.labels ?? [],
           unitStartTime: row.unitStartTime,
           topicId: assignment?.topicId ?? null,
           outcome,
@@ -557,12 +575,59 @@ export const topicsRouter = createTRPCRouter({
         name: z.string().trim().min(1).max(100),
         description: z.string().max(500).default(""),
         prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema
+          .nullable()
+          .optional(),
+        outputConfig: topicFacetOutputConfigSchema.optional(),
       }),
     )
     .mutation(async ({ input }) => {
+      if (
+        !input.facetId ||
+        input.outputDefinition?.labels ||
+        input.outputConfig
+      )
+        assertCustomFacetsEnabled(input.projectId);
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
+      const name = input.name.toLowerCase();
+      if (
+        (await listTopicFacets(input.projectId)).some(
+          (facet) => facet.name.trim().toLowerCase() === name,
+        )
+      )
+        throw new InvalidRequestError(FACET_NAME_TAKEN);
       return createTopicFacet(input);
+    }),
+  /** Summarizes one trace with an unsaved facet; nothing is stored. */
+  testFacet: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+        traceId: z.string().min(1),
+        timestamp: z.date(),
+      }),
+    )
+    .mutation(({ input }) => {
+      assertCustomFacetsEnabled(input.projectId);
+      return testTopicFacet(input);
+    }),
+  /** Whether this project can create custom facets and define facet labels. */
+  customFacetsEnabled: topicsProcedure
+    .input(projectInput)
+    .query(({ input }) => facetLabelsEnabled(input.projectId)),
+  /** Clustering and display config; built-in facets accept it too. */
+  saveFacetOutputConfig: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        outputConfig: topicFacetOutputConfigSchema,
+      }),
+    )
+    .mutation(({ input }) => {
+      assertCustomFacetsEnabled(input.projectId);
+      return updateTopicFacetOutputConfig(input);
     }),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
@@ -615,6 +680,52 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => applyTopicFacetUpdates(input)),
+  /** Adds a saved facet to live maps; optionally summarizes their recent traces with it. */
+  addFacetToMaps: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        ruleIds: z.array(topicIdSchema).min(1).max(TOPICS_MAX_RULES),
+        backfillTraces: z
+          .union([z.literal(500), z.literal(1000), z.literal(2000)])
+          .nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      assertCustomFacetsEnabled(input.projectId);
+      const rules = (await listTopicRules(input.projectId)).filter((rule) =>
+        input.ruleIds.includes(rule.id),
+      );
+      if (rules.length !== new Set(input.ruleIds).size)
+        throw new LangfuseNotFoundError(
+          "Topic rule not found in this project.",
+        );
+      const attach = async () => {
+        for (const before of rules) {
+          if (before.facetIds.includes(input.facetId)) continue;
+          const after = await saveTopicRule({
+            ...before,
+            facetIds: [...before.facetIds, input.facetId],
+          });
+          await auditLog({
+            session: ctx.session,
+            resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+            resourceId: after.id,
+            action: "update",
+            before,
+            after,
+          });
+        }
+      };
+      if (!input.backfillTraces) return attach();
+      await backfillTopicFacet({
+        projectId: input.projectId,
+        facetId: input.facetId,
+        ruleIds: input.ruleIds,
+        backfillTraces: input.backfillTraces,
+        attach,
+      });
+    }),
   saveRule: topicsWriteProcedure
     .input(
       topicRuleConfigSchema.extend({

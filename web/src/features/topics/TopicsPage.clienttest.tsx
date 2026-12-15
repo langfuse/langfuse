@@ -9,7 +9,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
-import { type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { type TopicRunCost } from "./topic-run-labels";
 import { type RouterOutputs } from "@/src/utils/api";
 
@@ -270,6 +273,7 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
       ruleSetupStatus: { useQuery: () => ({ data: null }) },
+      customFacetsEnabled: { useQuery: () => ({ data: false }) },
       ruleMapCosts: {
         useQuery: (
           input: { projectId: string },
@@ -480,6 +484,7 @@ const facet = (id: string, versions: number[]): TopicFacet => ({
     prompt: "",
     createdAt: "2026-10-01T00:00:00Z",
   })),
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 });
 const execution = (status: string, summarizes: boolean) => ({
   id: `${summarizes ? "summarizing" : "grouping"}-${status}`,

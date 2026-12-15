@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type SyntheticEvent, useState } from "react";
+import { type KeyboardEvent, type SyntheticEvent } from "react";
 import { SendHorizontal } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -8,6 +8,10 @@ import type {
   InAppAgentEntryPoint,
   useInAppAiAgent,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import {
+  IN_APP_AGENT_REQUEST_MAX_LENGTH,
+  useNewConversationRequest,
+} from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickActions";
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
@@ -48,28 +52,21 @@ export function InAppAgentPromptComposer({
   disabled?: boolean;
   onSubmitted: () => void;
 } & Pick<ReturnType<typeof useInAppAiAgent>, "openAssistant" | "submit">) {
-  const [request, setRequest] = useState("");
+  const { request, setRequest, send } = useNewConversationRequest({
+    entryPoint,
+    buildPrompt,
+    onBeforeSend: () => openAssistant(source),
+    submit,
+    onAfterStart: () => {
+      onSubmitted();
+    },
+  });
 
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmedRequest = request.trim();
 
-    if (disabled || !trimmedRequest) {
-      return;
-    }
-
-    if (!openAssistant(source)) {
-      return;
-    }
-
-    const started = await submit(buildPrompt(trimmedRequest), {
-      newConversation: true,
-      entryPoint,
-    });
-
-    if (started) {
-      setRequest("");
-      onSubmitted();
+    if (!disabled) {
+      await send();
     }
   };
 
@@ -95,7 +92,7 @@ export function InAppAgentPromptComposer({
       <Textarea
         aria-label={label}
         autoComplete="off"
-        maxLength={2000}
+        maxLength={IN_APP_AGENT_REQUEST_MAX_LENGTH}
         rows={1}
         placeholder={placeholder}
         value={request}

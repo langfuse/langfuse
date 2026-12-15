@@ -1,3 +1,14 @@
+import { vi } from "vitest";
+
+// On Langfuse Cloud in dual write mode only v3-exempt projects read the legacy
+// traces table for the onboarding check. The parsed shared env is read at
+// module load, so the exempt list is set before any module is imported.
+const legacyOnboardingProjectId = vi.hoisted(() => {
+  const id = globalThis.crypto.randomUUID();
+  process.env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS = id;
+  return id;
+});
+
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -1067,12 +1078,12 @@ describe("traces trpc", () => {
 
   describe("traces.hasTracingConfigured", () => {
     // In legacy/dual write modes the legacy `traces` table is still written and
-    // is the freshest source, so the onboarding gate must open from a legacy
-    // trace row alone. The events_only routing lives in
-    // traces-trpc-events-only.servertest.ts.
+    // is the freshest source for self-hosted and v3-exempt Cloud projects, so
+    // the onboarding gate must open from a legacy trace row alone. The
+    // events_only routing lives in traces-trpc-events-only.servertest.ts.
     it("should clear the tracing onboarding gate from legacy traces-table data", async () => {
       // Fresh project: `hasTraces` flag unset, no rows, no retention.
-      const freshProjectId = randomUUID();
+      const freshProjectId = legacyOnboardingProjectId;
       await prisma.project.create({
         data: {
           id: freshProjectId,
