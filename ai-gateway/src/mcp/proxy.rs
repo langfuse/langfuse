@@ -26,7 +26,7 @@ use super::{
     errors::{
         CredentialErrorReason, UpstreamCredentialContext, UpstreamReadError, accepted_response,
         buffered_mcp_response, http_error_response, json_mcp_response, mcp_http_error,
-        resolution_error_response, upstream_credential_error_response,
+        resolution_error_response, upstream_credential_error_response, upstream_rejected_reason,
     },
     protocol::{
         CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
@@ -330,12 +330,7 @@ fn handle_upstream_short_circuit(
         && server.auth_type() != McpAuthType::None
     {
         let (telemetry_reason, response) = if req_info.is_notification() {
-            let reason = if status == StatusCode::FORBIDDEN {
-                "Upstream MCP server rejected configured credentials (HTTP 403)"
-            } else {
-                "Upstream MCP server rejected configured credentials (HTTP 401)"
-            };
-            (reason, accepted_response())
+            (upstream_rejected_reason(status), accepted_response())
         } else {
             upstream_credential_error_response(
                 &UpstreamCredentialContext {

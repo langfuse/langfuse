@@ -208,6 +208,14 @@ struct CredentialFailureDetails {
     base_message: String,
 }
 
+pub(super) fn upstream_rejected_reason(status: StatusCode) -> &'static str {
+    if status == StatusCode::FORBIDDEN {
+        "Upstream MCP server rejected configured credentials (HTTP 403)"
+    } else {
+        "Upstream MCP server rejected configured credentials (HTTP 401)"
+    }
+}
+
 fn describe_credential_failure(
     server: &McpServerTarget,
     reason: CredentialErrorReason,
@@ -246,11 +254,7 @@ fn describe_credential_failure(
         },
         CredentialErrorReason::UpstreamRejected(status) => {
             let status_code = status.as_u16();
-            let telemetry_reason = if status == StatusCode::FORBIDDEN {
-                "Upstream MCP server rejected configured credentials (HTTP 403)"
-            } else {
-                "Upstream MCP server rejected configured credentials (HTTP 401)"
-            };
+            let telemetry_reason = upstream_rejected_reason(status);
             match server.auth_type() {
                 McpAuthType::ApiKeyUser => CredentialFailureDetails {
                     origin: ErrorOrigin::Provider,

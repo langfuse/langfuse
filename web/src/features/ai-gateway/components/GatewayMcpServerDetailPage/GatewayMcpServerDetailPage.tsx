@@ -11,6 +11,7 @@ import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/componen
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
 import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
+import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
@@ -363,7 +364,7 @@ export function GatewayMcpServerDetailPage() {
       {activeTab === GATEWAY_MCP_DETAIL_TABS.settings ? (
         <ConfirmationDialogController
           title={`Delete ${server.name}`}
-          text={`Delete the "${server.name}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`}
+          text={formatDeleteGatewayMcpServerText(server.name)}
           confirmLabel="Delete server"
           variant="destructive"
           noCapture

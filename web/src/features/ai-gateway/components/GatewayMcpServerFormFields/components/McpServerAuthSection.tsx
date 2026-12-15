@@ -3,11 +3,10 @@ import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH,
@@ -192,65 +191,27 @@ export function McpServerAuthSection({
 
               {headerFormat === "custom" ? (
                 <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                  <FormField
+                  <Form.InputField
                     control={form.control}
                     name="authHeaderName"
                     label="Header name"
                     required
-                  >
-                    {({
-                      id,
-                      inputDescribedById,
-                      error,
-                      value,
-                      onChange,
-                      onBlur,
-                    }) => (
-                      <Input
-                        id={id}
-                        aria-describedby={inputDescribedById}
-                        aria-invalid={Boolean(error)}
-                        placeholder={DEFAULT_CUSTOM_HEADER_NAME}
-                        maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
-                        value={value}
-                        onChange={(event) => onChange(event.target.value)}
-                        onBlur={onBlur}
-                        disabled={readOnly}
-                        error={Boolean(error)}
-                        noCapture
-                      />
-                    )}
-                  </FormField>
+                    placeholder={DEFAULT_CUSTOM_HEADER_NAME}
+                    maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
+                    disabled={readOnly}
+                    noCapture
+                  />
 
-                  <FormField
+                  <Form.InputField
                     control={form.control}
                     name="authHeaderPrefix"
                     label="Value prefix"
                     description="Optional token prefix before the key."
-                  >
-                    {({
-                      id,
-                      inputDescribedById,
-                      error,
-                      value,
-                      onChange,
-                      onBlur,
-                    }) => (
-                      <Input
-                        id={id}
-                        aria-describedby={inputDescribedById}
-                        aria-invalid={Boolean(error)}
-                        placeholder="None"
-                        maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
-                        value={value}
-                        onChange={(event) => onChange(event.target.value)}
-                        onBlur={onBlur}
-                        disabled={readOnly}
-                        error={Boolean(error)}
-                        noCapture
-                      />
-                    )}
-                  </FormField>
+                    placeholder="None"
+                    maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
+                    disabled={readOnly}
+                    noCapture
+                  />
                 </div>
               ) : null}
 
@@ -312,37 +273,25 @@ function SharedApiKeyField({
   }
 
   return (
-    <FormField
-      control={form.control}
-      name="authHeaderValue"
-      label="API key"
-      required={requiresSharedApiKey}
-      description={
-        canKeepExisting
-          ? "Stored encrypted and never shown again. Enter a new value to rotate."
-          : "Stored encrypted and injected by the gateway for all users."
-      }
-    >
-      {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-        <div className="ph-no-capture">
-          <PasswordInput
-            id={id}
-            aria-describedby={inputDescribedById}
-            aria-invalid={Boolean(error)}
-            autoComplete="new-password"
-            placeholder={
-              canKeepExisting
-                ? "Leave blank to keep existing API key"
-                : "Enter API key"
-            }
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onBlur={onBlur}
-            error={Boolean(error)}
-          />
-        </div>
-      )}
-    </FormField>
+    <div className="ph-no-capture">
+      <Form.PasswordInputField
+        control={form.control}
+        name="authHeaderValue"
+        label="API key"
+        required={requiresSharedApiKey}
+        description={
+          canKeepExisting
+            ? "Stored encrypted and never shown again. Enter a new value to rotate."
+            : "Stored encrypted and injected by the gateway for all users."
+        }
+        autoComplete="new-password"
+        placeholder={
+          canKeepExisting
+            ? "Leave blank to keep existing API key"
+            : "Enter API key"
+        }
+      />
+    </div>
   );
 }
 

@@ -9,11 +9,6 @@ import { createUserTableColumn } from "@/src/components/design-system/table/colu
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
-export type GatewayMcpUserCredentialRevokeTarget = {
-  userIds: string[];
-  label: string;
-};
-
 export type GatewayMcpUserCredentialsTabProps = {
   data: AsyncTableData<GatewayMcpUserCredentialRow[]>;
   search: { value: string; onChange: (value: string) => void };

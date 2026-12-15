@@ -100,37 +100,7 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
   return z
     .object({
       name: GatewayMcpServerNameSchema,
-      url: GatewayMcpServerUrlSchema.superRefine((rawUrl, ctx) => {
-        const trimmed = rawUrl.trim();
-        let parsed: URL;
-        try {
-          parsed = new URL(trimmed);
-        } catch {
-          ctx.addIssue({
-            code: "custom",
-            message: "Enter a valid http:// or https:// server URL.",
-          });
-          return;
-        }
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-          ctx.addIssue({
-            code: "custom",
-            message: "Server URL must start with https:// or http://.",
-          });
-        }
-        if (parsed.username || parsed.password) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Server URL cannot include embedded credentials.",
-          });
-        }
-        if (parsed.hash || trimmed.includes("#")) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Server URL cannot include a # fragment.",
-          });
-        }
-      }),
+      url: GatewayMcpServerUrlSchema,
       authType: GatewayMcpAuthTypeSchema,
       authHeaderName: z.string(),
       authHeaderPrefix: z.string(),

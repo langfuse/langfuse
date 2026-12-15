@@ -5,18 +5,20 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
+import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
-import {
-  GatewayMcpUserCredentialsTab,
-  type GatewayMcpUserCredentialRevokeTarget,
-} from "./GatewayMcpUserCredentialsTab";
+import { GatewayMcpUserCredentialsTab } from "./GatewayMcpUserCredentialsTab";
+
+type GatewayMcpUserCredentialRevokeTarget = {
+  userIds: string[];
+  label: string;
+};
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 const DEFAULT_PAGE_SIZE = 20;
@@ -60,12 +62,12 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     Boolean(rowSelection[row.id]),
   );
 
-  const { selectActionColumn } =
-    TableSelectionManager<GatewayMcpUserCredentialRow>({
-      projectId: "",
+  const { selectColumn } =
+    useGatewayOrgTableMultiSelect<GatewayMcpUserCredentialRow>({
       tableName: "gateway-mcp-user-credentials",
-      setSelectedRows: selectionStore.getState().actions.setRowSelection,
-      setSelectAll: selectionStore.getState().actions.setSelectAll,
+      rows,
+      totalCount,
+      pagination,
       selectionStore,
     });
 
@@ -150,7 +152,7 @@ export function ConnectedGatewayMcpUserCredentialsTab({
             onChange: handlePaginationChange,
             pageSizeOptions: PAGE_SIZE_OPTIONS,
           }}
-          selectColumn={{ ...selectActionColumn, enableResizing: false }}
+          selectColumn={selectColumn}
           selectedCount={selectedRows.length}
           isRevoking={revokeMutation.isPending}
           onRequestRevokeRow={(row) =>

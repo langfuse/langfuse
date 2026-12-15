@@ -129,14 +129,10 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     id: string;
   }): Promise<GatewayMcpServerRecord | null> {
-    const row = await this.prisma.gatewayMcpServer.findFirst({
-      where: {
-        id: params.id,
-        organizationId: params.organizationId,
-      },
-      select: mcpServerSelectWithCredentials,
-    });
-    return row ? toSafeRecord(row) : null;
+    const record = await this.findByIdWithCredentials(params);
+    if (!record) return null;
+    const { encryptedCredential: _, ...safe } = record;
+    return safe;
   }
 
   async findByIdWithCredentials(params: {

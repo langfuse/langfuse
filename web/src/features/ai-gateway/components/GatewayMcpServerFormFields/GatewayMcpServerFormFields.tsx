@@ -5,9 +5,9 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { GATEWAY_MCP_CAPABILITY_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
@@ -82,36 +82,17 @@ export function GatewayMcpServerFormFields({
               content={<div className="max-w-xs">{SERVER_SLUG_HINT}</div>}
             >
               {({ getTriggerProps }) => (
-                <FormField
+                <Form.InputField
                   control={form.control}
                   name="name"
                   label="Name"
                   required
                   registerLabelTooltip={getTriggerProps}
-                >
-                  {({
-                    id,
-                    inputDescribedById,
-                    error,
-                    value,
-                    onChange,
-                    onBlur,
-                  }) => (
-                    <Input
-                      id={id}
-                      aria-describedby={inputDescribedById}
-                      aria-invalid={Boolean(error)}
-                      placeholder="github"
-                      maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                      value={value}
-                      onChange={(event) => onChange(event.target.value)}
-                      onBlur={onBlur}
-                      disabled={readOnly}
-                      error={Boolean(error)}
-                      noCapture
-                    />
-                  )}
-                </FormField>
+                  placeholder="github"
+                  maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                  disabled={readOnly}
+                  noCapture
+                />
               )}
             </CustomTooltip>
             <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
@@ -128,28 +109,16 @@ export function GatewayMcpServerFormFields({
             </div>
           </div>
 
-          <FormField
+          <Form.InputField
             control={form.control}
             name="url"
             label="Server URL"
             required
             description="Remote Streamable HTTP MCP endpoint the gateway forwards to."
-          >
-            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(error)}
-                placeholder="https://mcp.example.com/mcp"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                onBlur={onBlur}
-                disabled={readOnly}
-                error={Boolean(error)}
-                noCapture
-              />
-            )}
-          </FormField>
+            placeholder="https://mcp.example.com/mcp"
+            disabled={readOnly}
+            noCapture
+          />
         </div>
       </Stepper>
 

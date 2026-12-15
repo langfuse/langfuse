@@ -4,6 +4,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayMcpConnectDialog } from "@/src/features/ai-gateway/components/GatewayMcpConnectDialog/GatewayMcpConnectDialog";
 import { GatewayMcpServersTable } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersTable/GatewayMcpServersTable";
+import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
@@ -120,9 +121,7 @@ export function ConnectedGatewayMcpServersTable({
       {({ openDialog: openConnectDialog }) => (
         <ConfirmationDialogController<GatewayMcpServerRow>
           title={(server) => `Delete ${server.name}`}
-          text={(server) =>
-            `Delete the "${server.name}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`
-          }
+          text={(server) => formatDeleteGatewayMcpServerText(server.name)}
           confirmLabel="Delete server"
           variant="destructive"
           noCapture

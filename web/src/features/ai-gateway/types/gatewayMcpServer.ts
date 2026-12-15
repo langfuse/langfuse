@@ -61,7 +61,40 @@ export const GatewayMcpServerNameSchema = z
     }
   });
 
-export const GatewayMcpServerUrlSchema = z.url().trim().max(2048);
+export const GatewayMcpServerUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .superRefine((rawUrl, ctx) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter a valid http:// or https:// server URL.",
+      });
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      ctx.addIssue({
+        code: "custom",
+        message: "Server URL must start with https:// or http://.",
+      });
+    }
+    if (parsed.username || parsed.password) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Server URL cannot include embedded credentials.",
+      });
+    }
+    if (parsed.hash || rawUrl.includes("#")) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Server URL cannot include a # fragment.",
+      });
+    }
+  });
 
 export const GatewayMcpAuthHeaderNameSchema = z
   .string()

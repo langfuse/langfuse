@@ -32,6 +32,56 @@ export type DecryptedMcpAuthHeader = {
   value: string;
 };
 
+export async function postGatewayMcpToolsListRequest(params: {
+  url: string;
+  authHeader: DecryptedMcpAuthHeader | null;
+  logContext: string;
+  requestId?: number;
+  cursor?: string;
+  timeoutMs?: number;
+  customFetchFn?: typeof fetch;
+}): Promise<Response> {
+  const fetchFn =
+    params.customFetchFn ??
+    createSecureLlmFetch({
+      logContext: params.logContext,
+      additionalSensitiveHeaders: params.authHeader
+        ? [params.authHeader.name]
+        : undefined,
+    });
+
+  return fetchFn(params.url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
+      "mcp-method": "tools/list",
+      ...(params.authHeader
+        ? { [params.authHeader.name]: params.authHeader.value }
+        : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: params.requestId ?? 1,
+      method: "tools/list",
+      params: {
+        ...(params.cursor ? { cursor: params.cursor } : {}),
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion":
+            GATEWAY_MCP_PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientInfo": {
+            name: "langfuse-ai-gateway",
+            version: "1.0.0",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(params.timeoutMs ?? VERIFY_TIMEOUT_MS),
+  });
+}
+
 export class GatewayMcpCredentialService {
   private readonly repo: GatewayMcpServerRepository;
 
@@ -48,11 +98,12 @@ export class GatewayMcpCredentialService {
     headerPrefix: string | null;
     secretValue: string;
   }): DecryptedMcpAuthHeader {
-    const validSecret = parseSecretValue(params.secretValue);
-    const trimmedPrefix = params.headerPrefix?.trim() ?? "";
     return {
       name: params.headerName,
-      value: trimmedPrefix ? `${trimmedPrefix} ${validSecret}` : validSecret,
+      value: formatHeaderValue(
+        params.headerPrefix,
+        parseSecretValue(params.secretValue),
+      ),
     };
   }
 
@@ -60,39 +111,12 @@ export class GatewayMcpCredentialService {
     url: string;
     header: DecryptedMcpAuthHeader;
   }): Promise<void> {
-    const fetchFn = createSecureLlmFetch({
-      logContext: "GatewayMcpCredentialService",
-      additionalSensitiveHeaders: [params.header.name],
-    });
-
     let response: Response;
     try {
-      response = await fetchFn(params.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
-          "mcp-method": "tools/list",
-          [params.header.name]: params.header.value,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/list",
-          params: {
-            _meta: {
-              "io.modelcontextprotocol/protocolVersion":
-                GATEWAY_MCP_PROTOCOL_VERSION,
-              "io.modelcontextprotocol/clientInfo": {
-                name: "langfuse-ai-gateway",
-                version: "1.0.0",
-              },
-              "io.modelcontextprotocol/clientCapabilities": {},
-            },
-          },
-        }),
-        signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+      response = await postGatewayMcpToolsListRequest({
+        url: params.url,
+        authHeader: params.header,
+        logContext: "GatewayMcpCredentialService",
       });
     } catch (error) {
       if (error instanceof LLMValidationError) {
@@ -147,12 +171,9 @@ export class GatewayMcpCredentialService {
     }
     const trimmedSecret = rawSecret.trim();
     if (!trimmedSecret) return null;
-    const trimmedPrefix = params.headerPrefix?.trim() ?? "";
     return {
       name: params.headerName,
-      value: trimmedPrefix
-        ? `${trimmedPrefix} ${trimmedSecret}`
-        : trimmedSecret,
+      value: formatHeaderValue(params.headerPrefix, trimmedSecret),
     };
   }
 
@@ -208,15 +229,8 @@ export class GatewayMcpCredentialService {
       );
     }
 
-    await Promise.all([
-      invalidateGatewayMcpUserCredentialCache(
-        params.organizationId,
-        server.name,
-        [userId],
-      ),
-      invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
-        userId,
-      }),
+    await invalidateUserCredentialCaches(params.organizationId, server, [
+      userId,
     ]);
     await auditLog({
       session: params.session,
@@ -239,47 +253,14 @@ export class GatewayMcpCredentialService {
     serverId: string;
     session: OrgAuthedContext["session"];
   }): Promise<{ serverId: string; hasUserCredential: false }> {
-    const server = await this.repo.findById({
+    await this.removeUserCredentials({
       organizationId: params.organizationId,
-      id: params.serverId,
+      serverId: params.serverId,
+      userIds: [params.session.user.id],
+      action: "delete",
+      session: params.session,
     });
-    if (!server) {
-      throw new LangfuseNotFoundError("MCP server not found");
-    }
-
-    const userId = params.session.user.id;
-    const deletedRows = await this.repo.deleteUserCredentials({
-      organizationId: params.organizationId,
-      serverId: server.id,
-      userIds: [userId],
-    });
-
-    await Promise.all([
-      invalidateGatewayMcpUserCredentialCache(
-        params.organizationId,
-        server.name,
-        [userId],
-      ),
-      invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
-        userId,
-      }),
-    ]);
-    for (const deleted of deletedRows) {
-      await auditLog({
-        session: params.session,
-        orgId: params.organizationId,
-        resourceType: "gatewayMcpUserCredential",
-        resourceId: deleted.id,
-        action: "delete",
-        before: {
-          serverId: server.id,
-          serverName: server.name,
-          userId: deleted.userId,
-        },
-      });
-    }
-
-    return { serverId: server.id, hasUserCredential: false };
+    return { serverId: params.serverId, hasUserCredential: false };
   }
 
   async listUserCredentials(params: {
@@ -333,6 +314,23 @@ export class GatewayMcpCredentialService {
     userIds: readonly string[];
     session: OrgAuthedContext["session"];
   }): Promise<{ revokedCount: number }> {
+    const revokedCount = await this.removeUserCredentials({
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      userIds: params.userIds,
+      action: "revoke",
+      session: params.session,
+    });
+    return { revokedCount };
+  }
+
+  private async removeUserCredentials(params: {
+    organizationId: string;
+    serverId: string;
+    userIds: readonly string[];
+    action: "delete" | "revoke";
+    session: OrgAuthedContext["session"];
+  }): Promise<number> {
     const server = await this.repo.findById({
       organizationId: params.organizationId,
       id: params.serverId,
@@ -348,18 +346,11 @@ export class GatewayMcpCredentialService {
       userIds: uniqueUserIds,
     });
 
-    await Promise.all([
-      invalidateGatewayMcpUserCredentialCache(
-        params.organizationId,
-        server.name,
-        uniqueUserIds,
-      ),
-      ...uniqueUserIds.map((userId) =>
-        invalidateGatewayMcpToolsCache(params.organizationId, server.id, {
-          userId,
-        }),
-      ),
-    ]);
+    await invalidateUserCredentialCaches(
+      params.organizationId,
+      server,
+      uniqueUserIds,
+    );
 
     for (const deleted of deletedRows) {
       await auditLog({
@@ -367,7 +358,7 @@ export class GatewayMcpCredentialService {
         orgId: params.organizationId,
         resourceType: "gatewayMcpUserCredential",
         resourceId: deleted.id,
-        action: "revoke",
+        action: params.action,
         before: {
           serverId: server.id,
           serverName: server.name,
@@ -376,7 +367,7 @@ export class GatewayMcpCredentialService {
       });
     }
 
-    return { revokedCount: deletedRows.length };
+    return deletedRows.length;
   }
 
   async getDecryptedUserHeader(params: {
@@ -397,6 +388,31 @@ export class GatewayMcpCredentialService {
       headerPrefix: params.headerPrefix,
     });
   }
+}
+
+function formatHeaderValue(
+  headerPrefix: string | null,
+  secret: string,
+): string {
+  const trimmedPrefix = headerPrefix?.trim() ?? "";
+  return trimmedPrefix ? `${trimmedPrefix} ${secret}` : secret;
+}
+
+async function invalidateUserCredentialCaches(
+  organizationId: string,
+  server: { id: string; name: string },
+  userIds: readonly string[],
+): Promise<void> {
+  await Promise.all([
+    invalidateGatewayMcpUserCredentialCache(
+      organizationId,
+      server.name,
+      userIds,
+    ),
+    ...userIds.map((userId) =>
+      invalidateGatewayMcpToolsCache(organizationId, server.id, { userId }),
+    ),
+  ]);
 }
 
 function parseSecretValue(rawValue: string): string {

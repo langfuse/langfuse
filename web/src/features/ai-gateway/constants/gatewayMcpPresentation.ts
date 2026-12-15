@@ -31,3 +31,7 @@ export const GATEWAY_MCP_CONNECT_CLIENTS = [
 
 export type GatewayMcpConnectClient =
   (typeof GATEWAY_MCP_CONNECT_CLIENTS)[number]["id"];
+
+export function formatDeleteGatewayMcpServerText(serverName: string): string {
+  return `Delete the "${serverName}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`;
+}

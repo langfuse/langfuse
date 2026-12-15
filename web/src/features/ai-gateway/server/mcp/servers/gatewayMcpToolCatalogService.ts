@@ -1,7 +1,6 @@
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
-  createSecureLlmFetch,
   LLMValidationError,
   logger,
   redis as defaultRedis,
@@ -19,6 +18,7 @@ import {
 import {
   type DecryptedMcpAuthHeader,
   GatewayMcpCredentialService,
+  postGatewayMcpToolsListRequest,
 } from "./gatewayMcpCredentialService";
 import {
   GatewayMcpServerRepository,
@@ -29,7 +29,6 @@ const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v4";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
 const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
-const MCP_PROTOCOL_VERSION = "2026-07-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 10;
@@ -315,46 +314,20 @@ export class GatewayMcpToolCatalogService {
     url: string,
     authHeader: DecryptedMcpAuthHeader | null,
   ): Promise<GatewayMcpTool[]> {
-    const fetchFn =
-      this.customFetchFn ??
-      createSecureLlmFetch({
-        logContext: "GatewayMcpToolCatalogService",
-        additionalSensitiveHeaders: authHeader ? [authHeader.name] : undefined,
-      });
-
     const tools: GatewayMcpTool[] = [];
     const seenToolNames = new Set<string>();
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
 
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const rpcParams = {
-        ...(cursor ? { cursor } : {}),
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientInfo": {
-            name: "langfuse-ai-gateway",
-            version: "1.0.0",
-          },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      };
-      const response = await fetchFn(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-          "mcp-method": "tools/list",
-          ...(authHeader ? { [authHeader.name]: authHeader.value } : {}),
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: page,
-          method: "tools/list",
-          params: rpcParams,
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      const response = await postGatewayMcpToolsListRequest({
+        url,
+        authHeader,
+        logContext: "GatewayMcpToolCatalogService",
+        requestId: page,
+        cursor,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        customFetchFn: this.customFetchFn,
       });
 
       if (!response.ok) {
