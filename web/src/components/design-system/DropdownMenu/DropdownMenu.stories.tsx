@@ -518,7 +518,10 @@ export const TestRadioItems = meta.story({
 
     await userEvent.click(body.getByRole("menuitemradio", { name: "Large" }));
     await expect(onRadioSelect).toHaveBeenCalledOnce();
-    await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
+    // The menu fades in. Visibility is opacity, so this can fail until the
+    // enter animation leaves 0.
+    const menu = await body.findByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
   },
 });
 
