@@ -17,7 +17,7 @@ export default function OAuthConsentPage() {
         <div className="mx-auto w-fit">
           <LangfuseWordmark />
         </div>
-        <div className="mx-auto w-full max-w-md">
+        <div className="mx-auto w-full sm:max-w-[480px]">
           {uid ? <ConnectedOAuthConsent uid={uid} /> : null}
         </div>
       </div>
