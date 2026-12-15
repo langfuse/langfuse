@@ -24,15 +24,18 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, UpstreamCredentialContext, UpstreamReadError, accepted_response,
-        buffered_mcp_response, http_error_response, json_mcp_response, mcp_http_error,
-        resolution_error_response, upstream_credential_error_response, upstream_rejected_reason,
+        CredentialErrorReason, ForwardedResponseHeaders, UpstreamCredentialContext,
+        UpstreamReadError, accepted_response, buffered_mcp_response, http_error_response,
+        json_mcp_response, mcp_http_error, method_not_allowed_response, resolution_error_response,
+        upstream_credential_error_response, upstream_rejected_reason,
     },
     protocol::{
-        CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
-        MCP_PROTOCOL_VERSION_HEADER, McpProtocolEra, ParsedMcpRequest, check_request_capabilities,
-        extract_response_outcome, filter_upstream_json_response, needs_response_filtering,
-        parse_mcp_request, validate_http_headers,
+        CapabilityDecision, DeleteHeaderRejection, MCP_METHOD_HEADER, MCP_NAME_HEADER,
+        MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
+        McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest, check_request_capabilities,
+        extract_response_outcome, extract_response_session_id, filter_upstream_json_response,
+        needs_response_filtering, parse_mcp_request, validate_delete_headers,
+        validate_http_headers,
     },
     sse::relay_sse_response,
     telemetry::McpTelemetrySession,
@@ -145,7 +148,9 @@ pub(crate) async fn handle_mcp_post(
         CapabilityDecision::Synthetic(body) => {
             return json_mcp_response(StatusCode::OK, body, parsed.protocol_version);
         }
-        CapabilityDecision::DropNotification => return accepted_response(parsed.protocol_version),
+        CapabilityDecision::DropNotification => {
+            return accepted_response(parsed.protocol_version, None);
+        }
     };
 
     if resolved.server().credential_status() != McpCredentialStatus::Ready {
@@ -162,6 +167,187 @@ pub(crate) async fn handle_mcp_post(
         correlation,
     )
     .await
+}
+
+pub(crate) async fn handle_mcp_delete(
+    inference: &InferenceService,
+    gateway_key: &str,
+    server_name: &str,
+    request: Request,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    if !crate::transport::identity_encoding(request.headers()) {
+        return http_error_response(&InferenceHttpError::UnsupportedEncoding, correlation);
+    }
+
+    let parsed = match validate_delete_headers(request.headers()) {
+        Ok(parsed) => parsed,
+        Err(DeleteHeaderRejection::ModernMethodNotAllowed) => {
+            return method_not_allowed_response(
+                correlation,
+                "POST",
+                "MCP 2026-07-28 stateless transport does not support DELETE",
+            );
+        }
+        Err(DeleteHeaderRejection::Protocol(rejection)) => {
+            return json_mcp_response(rejection.status, rejection.body, None);
+        }
+    };
+
+    let reservation = match inference.try_reserve_memory("mcp_request") {
+        Ok(reservation) => reservation,
+        Err(error) => return resolution_error_response(error, correlation),
+    };
+
+    let resolved = match inference
+        .resolve_mcp(gateway_key, server_name, 0, correlation)
+        .await
+    {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            if let ResolutionError::RateLimited(limit) = &error {
+                correlation.record_rate_limit(limit);
+            }
+            return resolution_error_response(error, correlation);
+        }
+    };
+
+    correlation.record_mcp_resolution(&resolved);
+
+    if resolved.server().credential_status() != McpCredentialStatus::Ready {
+        let (_, response) = upstream_credential_error_response(
+            &UpstreamCredentialContext {
+                server: resolved.server(),
+                request_id: &Value::Null,
+                method: "",
+                era: McpProtocolEra::Legacy,
+                protocol_version: parsed.protocol_version,
+                reason: CredentialErrorReason::Missing,
+            },
+            correlation,
+        );
+        return response;
+    }
+
+    let upstream_url = match validate_upstream_url(inference, resolved.server().url()) {
+        Ok(url) => url,
+        Err((code, message)) => {
+            return mcp_http_error(StatusCode::BAD_GATEWAY, code, message, correlation);
+        }
+    };
+
+    let started = Instant::now();
+    let execution_limits = inference.mcp_execution_limits();
+    let upstream_headers = build_upstream_delete_headers(
+        request.headers(),
+        &parsed,
+        resolved.server(),
+        inference.hop_token(),
+    );
+    let upstream_response = match send_upstream_delete(
+        inference,
+        upstream_url,
+        upstream_headers,
+        execution_limits.max_execution_time,
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err((status, code, message)) => return mcp_http_error(status, code, message, correlation),
+    };
+
+    finalize_delete_response(
+        upstream_response,
+        resolved.server(),
+        parsed.protocol_version,
+        started,
+        execution_limits,
+        reservation,
+        correlation,
+    )
+    .await
+}
+
+async fn finalize_delete_response(
+    upstream_response: reqwest::Response,
+    server: &McpServerTarget,
+    protocol_version: Option<&'static str>,
+    started: Instant,
+    execution_limits: crate::config::ExecutionLimits,
+    mut reservation: MemoryReservation,
+    correlation: &RequestCorrelation,
+) -> Response {
+    let status = upstream_response.status();
+    if status.is_redirection() {
+        return mcp_http_error(
+            StatusCode::BAD_GATEWAY,
+            "upstream_redirect",
+            "Configured MCP server URL returned a redirect; configure the final URL",
+            correlation,
+        );
+    }
+    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        && server.auth_type() != McpAuthType::None
+    {
+        let (_, response) = upstream_credential_error_response(
+            &UpstreamCredentialContext {
+                server,
+                request_id: &Value::Null,
+                method: "",
+                era: McpProtocolEra::Legacy,
+                protocol_version,
+                reason: CredentialErrorReason::UpstreamRejected(status),
+            },
+            correlation,
+        );
+        return response;
+    }
+
+    let forwarded_headers = ForwardedResponseHeaders {
+        content_type: upstream_response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .cloned(),
+        retry_after: upstream_response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .cloned(),
+        allow: upstream_response.headers().get(header::ALLOW).cloned(),
+        protocol_version: status.is_success().then_some(protocol_version).flatten(),
+        session_id: extract_response_session_id(
+            upstream_response.headers(),
+            McpProtocolEra::Legacy,
+        ),
+    };
+
+    let remaining_budget = execution_limits
+        .max_execution_time
+        .saturating_sub(started.elapsed());
+    let body_bytes =
+        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let (err_status, code, message) = error.details();
+                return mcp_http_error(err_status, code, message, correlation);
+            }
+        };
+
+    let remaining = execution_limits
+        .max_execution_time
+        .saturating_sub(started.elapsed());
+    let delivery_deadline =
+        tokio::time::Instant::now() + remaining.max(execution_limits.stall_timeout);
+
+    buffered_mcp_response(
+        status,
+        body_bytes,
+        forwarded_headers,
+        delivery_deadline,
+        execution_limits.stall_timeout,
+        reservation,
+    )
 }
 
 struct ForwardRequestInfo {
@@ -184,7 +370,7 @@ fn missing_credential_response(
     correlation: &mut RequestCorrelation,
 ) -> Response {
     if parsed.is_notification() {
-        return accepted_response(parsed.protocol_version);
+        return accepted_response(parsed.protocol_version, None);
     }
     let telemetry_session =
         McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
@@ -287,6 +473,7 @@ async fn forward_mcp_request(
 
     if let Some(early_response) = handle_upstream_short_circuit(
         upstream_response.status(),
+        upstream_response.headers(),
         resolved.server(),
         &req_info,
         correlation,
@@ -302,11 +489,13 @@ async fn forward_mcp_request(
             .is_success()
             .then_some(req_info.protocol_version)
             .flatten();
+        let session_id = extract_response_session_id(upstream_response.headers(), req_info.era);
         return relay_sse_response(
             upstream_response,
             reservation,
             telemetry_session,
             response_version,
+            session_id,
             execution_limits.max_execution_time,
             execution_limits.stall_timeout,
         );
@@ -316,8 +505,7 @@ async fn forward_mcp_request(
         inference,
         upstream_response,
         resolved.server(),
-        &req_info.method,
-        req_info.protocol_version,
+        &req_info,
         reservation,
         telemetry_session,
         correlation,
@@ -328,6 +516,7 @@ async fn forward_mcp_request(
 
 fn handle_upstream_short_circuit(
     status: StatusCode,
+    upstream_headers: &HeaderMap,
     server: &McpServerTarget,
     req_info: &ForwardRequestInfo,
     correlation: &RequestCorrelation,
@@ -352,7 +541,7 @@ fn handle_upstream_short_circuit(
         let (telemetry_reason, response) = if req_info.is_notification() {
             (
                 upstream_rejected_reason(status),
-                accepted_response(req_info.protocol_version),
+                accepted_response(req_info.protocol_version, None),
             )
         } else {
             upstream_credential_error_response(
@@ -375,11 +564,12 @@ fn handle_upstream_short_circuit(
         ));
     }
     if req_info.is_notification() && status == StatusCode::ACCEPTED {
+        let session_id = extract_response_session_id(upstream_headers, req_info.era);
         return Some((
             StatusCode::ACCEPTED.as_u16(),
             McpObservationLevel::Default,
             None,
-            accepted_response(req_info.protocol_version),
+            accepted_response(req_info.protocol_version, session_id),
         ));
     }
     None
@@ -420,6 +610,27 @@ async fn send_upstream_request(
         .with_extension(DisableOtelPropagation)
         .headers(upstream_headers)
         .body(forward_body);
+    await_upstream_send(upstream_request, timeout).await
+}
+
+async fn send_upstream_delete(
+    inference: &InferenceService,
+    upstream_url: Url,
+    upstream_headers: HeaderMap,
+    timeout: Duration,
+) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
+    let upstream_request = inference
+        .mcp_client()
+        .delete(upstream_url)
+        .with_extension(DisableOtelPropagation)
+        .headers(upstream_headers);
+    await_upstream_send(upstream_request, timeout).await
+}
+
+async fn await_upstream_send(
+    upstream_request: reqwest_middleware::RequestBuilder,
+    timeout: Duration,
+) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
     match tokio::time::timeout(timeout, upstream_request.send()).await {
         Ok(Ok(response)) => Ok(response),
         Ok(Err(error)) if error.is_timeout() => Err((
@@ -448,22 +659,29 @@ async fn handle_buffered_upstream_response(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
-    method: &str,
-    protocol_version: Option<&'static str>,
+    req_info: &ForwardRequestInfo,
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
     execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
-    let content_type = upstream_response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .cloned();
-    let retry_after = upstream_response
-        .headers()
-        .get(header::RETRY_AFTER)
-        .cloned();
+    let forwarded_headers = ForwardedResponseHeaders {
+        content_type: upstream_response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .cloned(),
+        retry_after: upstream_response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .cloned(),
+        allow: upstream_response.headers().get(header::ALLOW).cloned(),
+        protocol_version: upstream_status
+            .is_success()
+            .then_some(req_info.protocol_version)
+            .flatten(),
+        session_id: extract_response_session_id(upstream_response.headers(), req_info.era),
+    };
     let remaining_budget = execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -488,7 +706,7 @@ async fn handle_buffered_upstream_response(
     let include_content = telemetry_session.is_full_ingestion();
     let is_success_status = upstream_status.is_success();
     let body_len = body_bytes.len();
-    let method_owned = method.to_owned();
+    let method_owned = req_info.method.clone();
     let server_owned = server.clone();
     let (processed, reservation) = match inference
         .run_cpu(
@@ -529,16 +747,10 @@ async fn handle_buffered_upstream_response(
     let delivery_deadline =
         tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
 
-    let response_version = upstream_status
-        .is_success()
-        .then_some(protocol_version)
-        .flatten();
     finalize_buffered_response(
         processed,
         upstream_status,
-        content_type,
-        retry_after,
-        response_version,
+        forwarded_headers,
         telemetry_session,
         correlation,
         delivery_deadline,
@@ -554,9 +766,7 @@ async fn handle_buffered_upstream_response(
 fn finalize_buffered_response(
     processed: ProcessedUpstreamBody,
     upstream_status: StatusCode,
-    content_type: Option<HeaderValue>,
-    retry_after: Option<HeaderValue>,
-    protocol_version: Option<&'static str>,
+    mut forwarded_headers: ForwardedResponseHeaders,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
     delivery_deadline: tokio::time::Instant,
@@ -580,12 +790,11 @@ fn finalize_buffered_response(
                 McpObservationLevel::Default
             };
             telemetry_session.finish(Some(upstream_status.as_u16()), level, error_message, output);
+            forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
             buffered_mcp_response(
                 upstream_status,
                 bytes,
-                Some(HeaderValue::from_static("application/json")),
-                retry_after,
-                protocol_version,
+                forwarded_headers,
                 delivery_deadline,
                 stall_timeout,
                 reservation,
@@ -621,9 +830,7 @@ fn finalize_buffered_response(
             buffered_mcp_response(
                 upstream_status,
                 raw_bytes,
-                content_type,
-                retry_after,
-                protocol_version,
+                forwarded_headers,
                 delivery_deadline,
                 stall_timeout,
                 reservation,
@@ -718,6 +925,13 @@ fn build_upstream_headers(
         {
             headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
         }
+    } else if let Some(session_id) = &parsed.session_id
+        && let Ok(session_value) = HeaderValue::from_str(session_id)
+    {
+        headers.insert(
+            HeaderName::from_static(MCP_SESSION_ID_HEADER),
+            session_value,
+        );
     }
 
     for (name, value) in incoming {
@@ -735,6 +949,45 @@ fn build_upstream_headers(
         headers.insert(name, value);
     }
 
+    headers
+}
+
+fn build_upstream_delete_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedDeleteRequest,
+    server: &McpServerTarget,
+    own_hop_token: &str,
+) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        crate::http::next_gateway_hop_header(incoming, own_hop_token),
+    );
+    if let Some(accept) = incoming.get(header::ACCEPT) {
+        headers.insert(header::ACCEPT, accept.clone());
+    }
+    if let Some(version) = parsed.protocol_version {
+        headers.insert(
+            HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
+            HeaderValue::from_static(version),
+        );
+    }
+    if let Ok(session_value) = HeaderValue::from_str(&parsed.session_id) {
+        headers.insert(
+            HeaderName::from_static(MCP_SESSION_ID_HEADER),
+            session_value,
+        );
+    }
+    for (name, value) in incoming {
+        if FORWARDED_TRACE_HEADERS.contains(&name.as_str()) {
+            headers.append(name.clone(), value.clone());
+        }
+    }
+    if let Some(auth_header) = server.auth_header()
+        && let Some((name, value)) = auth_header.to_header_pair()
+    {
+        headers.insert(name, value);
+    }
     headers
 }
 

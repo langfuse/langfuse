@@ -15,6 +15,7 @@ pub(crate) const MCP_LEGACY_PROTOCOL_VERSION: &str = "2025-11-25";
 pub(crate) const SUPPORTED_MCP_PROTOCOL_VERSIONS: &[&str] =
     &[MCP_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSION];
 pub(crate) const MCP_PROTOCOL_VERSION_HEADER: &str = "mcp-protocol-version";
+pub(crate) const MCP_SESSION_ID_HEADER: &str = "mcp-session-id";
 pub(crate) const MCP_METHOD_HEADER: &str = "mcp-method";
 pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
@@ -71,6 +72,16 @@ impl ProtocolRejection {
     }
 }
 
+pub(crate) struct ParsedDeleteRequest {
+    pub(crate) session_id: String,
+    pub(crate) protocol_version: Option<&'static str>,
+}
+
+pub(crate) enum DeleteHeaderRejection {
+    ModernMethodNotAllowed,
+    Protocol(ProtocolRejection),
+}
+
 #[derive(Deserialize)]
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
@@ -93,6 +104,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) target_name: Option<String>,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
+    pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -125,6 +137,60 @@ pub(crate) enum CapabilityDecision {
     Forward(Bytes),
     Synthetic(Value),
     DropNotification,
+}
+
+pub(crate) fn is_valid_session_id(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+pub(crate) fn extract_response_session_id(
+    headers: &HeaderMap,
+    era: McpProtocolEra,
+) -> Option<HeaderValue> {
+    if era != McpProtocolEra::Legacy {
+        return None;
+    }
+    let value = headers.get(MCP_SESSION_ID_HEADER)?;
+    let raw = value.to_str().ok()?.trim();
+    is_valid_session_id(raw).then(|| value.clone())
+}
+
+pub(crate) fn validate_delete_headers(
+    headers: &HeaderMap,
+) -> Result<ParsedDeleteRequest, DeleteHeaderRejection> {
+    let header_version = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)
+        .map_err(DeleteHeaderRejection::Protocol)?;
+    let protocol_version = match header_version {
+        None => None,
+        Some(MCP_PROTOCOL_VERSION) => return Err(DeleteHeaderRejection::ModernMethodNotAllowed),
+        Some(MCP_LEGACY_PROTOCOL_VERSION) => Some(MCP_LEGACY_PROTOCOL_VERSION),
+        Some(other) => {
+            return Err(DeleteHeaderRejection::Protocol(
+                ProtocolRejection::unsupported_version(
+                    &Value::Null,
+                    "Unsupported protocol version",
+                    Some(other),
+                ),
+            ));
+        }
+    };
+
+    let session_id = optional_session_id_header(headers, &Value::Null)
+        .map_err(DeleteHeaderRejection::Protocol)?
+        .ok_or_else(|| {
+            DeleteHeaderRejection::Protocol(ProtocolRejection::jsonrpc(
+                StatusCode::BAD_REQUEST,
+                &Value::Null,
+                JSONRPC_INVALID_REQUEST,
+                "Mcp-Session-Id header is required for DELETE",
+                None,
+            ))
+        })?;
+
+    Ok(ParsedDeleteRequest {
+        session_id,
+        protocol_version,
+    })
 }
 
 pub(crate) fn validate_http_headers(headers: &HeaderMap) -> Result<(), ProtocolRejection> {
@@ -244,7 +310,7 @@ pub(crate) fn parse_mcp_request(
     let target_name = extract_target_name(&method, &params_head);
     let params_meta = params_head.meta.as_ref();
 
-    let (era, protocol_version) = validate_protocol_and_metadata_headers(
+    let (era, protocol_version, session_id) = validate_protocol_and_metadata_headers(
         headers,
         params_meta,
         &method,
@@ -260,6 +326,7 @@ pub(crate) fn parse_mcp_request(
         target_name,
         era,
         protocol_version,
+        session_id,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
@@ -272,7 +339,7 @@ fn validate_protocol_and_metadata_headers(
     method: &str,
     target_name: Option<&str>,
     error_id: &Value,
-) -> Result<(McpProtocolEra, Option<&'static str>), ProtocolRejection> {
+) -> Result<(McpProtocolEra, Option<&'static str>, Option<String>), ProtocolRejection> {
     let header_version = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)?;
     let meta_version = params_meta
         .and_then(|meta| meta.get(META_PROTOCOL_VERSION_KEY))
@@ -312,9 +379,11 @@ fn validate_protocol_and_metadata_headers(
                 None,
             ));
         }
+        let session_id = optional_session_id_header(headers, error_id)?;
         return Ok((
             McpProtocolEra::Legacy,
             header_version.map(|_| MCP_LEGACY_PROTOCOL_VERSION),
+            session_id,
         ));
     }
 
@@ -329,7 +398,12 @@ fn validate_protocol_and_metadata_headers(
     let is_modern =
         header_version == Some(MCP_PROTOCOL_VERSION) || meta_version == Some(MCP_PROTOCOL_VERSION);
     if !is_modern {
-        return Ok((McpProtocolEra::Legacy, Some(MCP_LEGACY_PROTOCOL_VERSION)));
+        let session_id = optional_session_id_header(headers, error_id)?;
+        return Ok((
+            McpProtocolEra::Legacy,
+            Some(MCP_LEGACY_PROTOCOL_VERSION),
+            session_id,
+        ));
     }
 
     if let Some(header_method) = single_optional_header(headers, MCP_METHOD_HEADER)?
@@ -356,7 +430,26 @@ fn validate_protocol_and_metadata_headers(
         ));
     }
 
-    Ok((McpProtocolEra::Modern, Some(MCP_PROTOCOL_VERSION)))
+    Ok((McpProtocolEra::Modern, Some(MCP_PROTOCOL_VERSION), None))
+}
+
+fn optional_session_id_header(
+    headers: &HeaderMap,
+    error_id: &Value,
+) -> Result<Option<String>, ProtocolRejection> {
+    let Some(session_id) = single_optional_header(headers, MCP_SESSION_ID_HEADER)? else {
+        return Ok(None);
+    };
+    if !is_valid_session_id(session_id) {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "Mcp-Session-Id header must contain only visible ASCII characters",
+            None,
+        ));
+    }
+    Ok(Some(session_id.to_owned()))
 }
 
 enum DisabledAction {

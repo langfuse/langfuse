@@ -574,4 +574,142 @@ describe("GatewayMcpToolCatalogService", () => {
       await new Promise((resolve) => upstream.close(resolve));
     }
   });
+
+  it("falls back to 2025 initialize handshake + Mcp-Session-Id + DELETE on 400, and never falls back on 401/403", async () => {
+    const { prisma } = createFakePrisma({
+      ...BASE_SERVER,
+      authType: "API_KEY_SHARED",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: null,
+      encryptedCredential: encrypt("shared-secret"),
+    });
+    const { redis } = createFakeRedis();
+    const calls: Array<{
+      method: string;
+      proto: string | null;
+      sessionId: string | null;
+      rpcMethod: string | null;
+    }> = [];
+
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-api-key")).toBe("shared-secret");
+      const httpMethod = init?.method ?? "GET";
+      const parsedBody =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as {
+              id?: unknown;
+              method?: string;
+              params?: { cursor?: string };
+            })
+          : null;
+      calls.push({
+        method: httpMethod,
+        proto: headers.get("mcp-protocol-version"),
+        sessionId: headers.get("mcp-session-id"),
+        rpcMethod: parsedBody?.method ?? null,
+      });
+
+      if (httpMethod === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      if (headers.get("mcp-protocol-version") === "2026-07-28") {
+        return new Response("Unsupported protocol version", { status: 400 });
+      }
+      if (parsedBody?.method === "initialize") {
+        return new Response(
+          'event: message\ndata: {"jsonrpc":"2.0","id":"init","result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n\n',
+          {
+            status: 200,
+            headers: {
+              "content-type": "text/event-stream",
+              "mcp-session-id": "sess-2025-1",
+            },
+          },
+        );
+      }
+      if (parsedBody?.method === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      if (headers.get("mcp-session-id") !== "sess-2025-1") {
+        return new Response("Missing session ID", { status: 400 });
+      }
+      if (parsedBody?.params?.cursor === "p2") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: parsedBody.id,
+            result: { tools: [{ name: "tool_page_2" }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedBody?.id,
+          result: {
+            tools: [{ name: "tool_page_1" }],
+            nextCursor: "p2",
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+    const result = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+
+    expect(result.error).toBeNull();
+    expect(result.tools.map((tool) => tool.name)).toEqual([
+      "tool_page_1",
+      "tool_page_2",
+    ]);
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        proto: "2026-07-28",
+        sessionId: null,
+        rpcMethod: "tools/list",
+      },
+      { method: "POST", proto: null, sessionId: null, rpcMethod: "initialize" },
+      {
+        method: "POST",
+        proto: "2025-11-25",
+        sessionId: "sess-2025-1",
+        rpcMethod: "notifications/initialized",
+      },
+      {
+        method: "POST",
+        proto: "2025-11-25",
+        sessionId: "sess-2025-1",
+        rpcMethod: "tools/list",
+      },
+      {
+        method: "POST",
+        proto: "2025-11-25",
+        sessionId: "sess-2025-1",
+        rpcMethod: "tools/list",
+      },
+      {
+        method: "DELETE",
+        proto: "2025-11-25",
+        sessionId: "sess-2025-1",
+        rpcMethod: null,
+      },
+    ]);
+
+    // 403 must never trigger the initialize fallback.
+    fetchMock.mockResolvedValueOnce(new Response("forbidden", { status: 403 }));
+    const authFail = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(authFail.error).toContain("HTTP 403");
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
 });

@@ -20,8 +20,8 @@ use crate::{
 };
 
 use super::protocol::{
-    MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, McpProtocolEra,
-    SUPPORTED_MCP_PROTOCOL_VERSIONS, jsonrpc_error, jsonrpc_result,
+    MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
+    McpProtocolEra, SUPPORTED_MCP_PROTOCOL_VERSIONS, jsonrpc_error, jsonrpc_result,
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
@@ -40,6 +40,15 @@ pub(super) struct UpstreamCredentialContext<'a> {
     pub(super) era: McpProtocolEra,
     pub(super) protocol_version: Option<&'static str>,
     pub(super) reason: CredentialErrorReason,
+}
+
+#[derive(Default)]
+pub(super) struct ForwardedResponseHeaders {
+    pub(super) content_type: Option<HeaderValue>,
+    pub(super) retry_after: Option<HeaderValue>,
+    pub(super) allow: Option<HeaderValue>,
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) session_id: Option<HeaderValue>,
 }
 
 pub(super) enum UpstreamReadError {
@@ -136,9 +145,36 @@ pub(super) fn mcp_http_error(
     json_http_error(status, code, message)
 }
 
-pub(super) fn accepted_response(protocol_version: Option<&'static str>) -> Response {
+pub(super) fn method_not_allowed_response(
+    correlation: &RequestCorrelation,
+    allow: &'static str,
+    message: &'static str,
+) -> Response {
+    correlation
+        .observation()
+        .record_error(ErrorOrigin::Client, "method_not_allowed");
+    let mut response = (
+        StatusCode::METHOD_NOT_ALLOWED,
+        Json(json!({
+            "error": {
+                "code": "method_not_allowed",
+                "message": message,
+            }
+        })),
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static(allow));
+    response
+}
+
+pub(super) fn accepted_response(
+    protocol_version: Option<&'static str>,
+    session_id: Option<HeaderValue>,
+) -> Response {
     let mut response = StatusCode::ACCEPTED.into_response();
-    apply_protocol_version_header(response.headers_mut(), protocol_version);
+    apply_mcp_response_headers(response.headers_mut(), protocol_version, session_id);
     response
 }
 
@@ -148,20 +184,14 @@ pub(super) fn json_mcp_response(
     protocol_version: Option<&'static str>,
 ) -> Response {
     let mut response = (status, Json(body)).into_response();
-    apply_protocol_version_header(response.headers_mut(), protocol_version);
+    apply_mcp_response_headers(response.headers_mut(), protocol_version, None);
     response
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "constructs buffered MCP HTTP response preserving upstream headers and reservation"
-)]
 pub(super) fn buffered_mcp_response(
     status: StatusCode,
     bytes: Vec<u8>,
-    content_type: Option<HeaderValue>,
-    retry_after: Option<HeaderValue>,
-    protocol_version: Option<&'static str>,
+    forwarded_headers: ForwardedResponseHeaders,
     deadline: tokio::time::Instant,
     stall_timeout: Duration,
     reservation: MemoryReservation,
@@ -175,25 +205,36 @@ pub(super) fn buffered_mcp_response(
     let mut response = Response::new(body);
     *response.status_mut() = status;
     let headers = response.headers_mut();
-    if let Some(content_type) = content_type {
+    if let Some(content_type) = forwarded_headers.content_type {
         headers.insert(header::CONTENT_TYPE, content_type);
     }
-    if let Some(retry_after) = retry_after {
+    if let Some(retry_after) = forwarded_headers.retry_after {
         headers.insert(header::RETRY_AFTER, retry_after);
     }
-    apply_protocol_version_header(headers, protocol_version);
+    if let Some(allow) = forwarded_headers.allow {
+        headers.insert(header::ALLOW, allow);
+    }
+    apply_mcp_response_headers(
+        headers,
+        forwarded_headers.protocol_version,
+        forwarded_headers.session_id,
+    );
     response
 }
 
-pub(super) fn apply_protocol_version_header(
+pub(super) fn apply_mcp_response_headers(
     headers: &mut axum::http::HeaderMap,
     protocol_version: Option<&'static str>,
+    session_id: Option<HeaderValue>,
 ) {
     if let Some(version) = protocol_version {
         headers.insert(
             HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
             HeaderValue::from_static(version),
         );
+    }
+    if let Some(session_id) = session_id {
+        headers.insert(HeaderName::from_static(MCP_SESSION_ID_HEADER), session_id);
     }
 }
 

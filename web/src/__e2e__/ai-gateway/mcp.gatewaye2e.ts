@@ -1,4 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
@@ -36,16 +42,21 @@ const MCP_2026_META = {
   },
 };
 
+const STATEFUL_MCP_LOCAL_HOST = "127.0.0.1";
+
 describe("AI gateway MCP end-to-end", () => {
   const suite = setUpGatewayE2e(undefined, {
     gatewayEnv: {
       // Unset cloud region on the spawned gateway so the host whitelist applies to Langfuse's own /api/public/mcp.
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
       LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: [
-        ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
-          ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST]
-          : []),
-        LANGFUSE_MCP_HOST,
+        ...new Set([
+          ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
+            ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST]
+            : []),
+          LANGFUSE_MCP_HOST,
+          STATEFUL_MCP_LOCAL_HOST,
+        ]),
       ].join(","),
     },
   });
@@ -57,14 +68,10 @@ describe("AI gateway MCP end-to-end", () => {
 
   beforeAll(() => {
     sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    if (
-      !sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.includes(
-        LANGFUSE_MCP_HOST,
-      )
-    ) {
-      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.push(
-        LANGFUSE_MCP_HOST,
-      );
+    for (const host of [LANGFUSE_MCP_HOST, STATEFUL_MCP_LOCAL_HOST]) {
+      if (!sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.includes(host)) {
+        sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.push(host);
+      }
     }
   });
 
@@ -107,13 +114,13 @@ describe("AI gateway MCP end-to-end", () => {
               body: JSON.stringify(body),
             });
 
-          // 1. Non-POST methods are rejected per stateless 2026-07-28 transport.
+          // 1. Standalone GET SSE streams are rejected with 405 and Allow: POST, DELETE.
           const getResponse = await fetch(endpoint, {
             method: "GET",
             headers: { Authorization: `Bearer ${key.secretKey}` },
           });
           expect(getResponse.status).toBe(405);
-          expect(getResponse.headers.get("allow")).toBe("POST");
+          expect(getResponse.headers.get("allow")).toBe("POST, DELETE");
 
           // 2. Unsupported protocol versions are rejected with -32022 listing supported versions.
           const unsupportedResponse = await postMcp(
@@ -936,7 +943,437 @@ describe("AI gateway MCP end-to-end", () => {
     },
     COMPLETION_TIMEOUT_MS,
   );
+
+  it(
+    "supports a stateful 2025-11-25 upstream across web credential verification, Tools tab fallback, and gateway Mcp-Session-Id/DELETE passthrough",
+    async () => {
+      const apiKey = `stateful-key-${randomBytes(6).toString("hex")}`;
+      const upstream = await startStateful2025McpServer(apiKey);
+      const serverName = `e2e-stateful-2025-${randomBytes(3).toString("hex")}`;
+      let createdServerId: string | null = null;
+
+      try {
+        // 1. Invalid API key fails on the initial 2026-07-28 probe without falling back or minting a session.
+        const badCreateErr = await suite.admin.caller.aiGateway.mcp
+          .create({
+            orgId: ORGANIZATION_ID,
+            name: serverName,
+            url: upstream.url,
+            authType: "API_KEY_SHARED",
+            authHeaderName: "X-API-Key",
+            authHeaderValue: "wrong-key",
+          })
+          .catch((error: unknown) => error);
+        expect(badCreateErr).toBeInstanceOf(TRPCError);
+        expect(getHTTPStatusCodeFromError(badCreateErr as TRPCError)).toBe(400);
+        expect((badCreateErr as TRPCError).message).toMatch(
+          /rejected this API key \(HTTP 401\)/i,
+        );
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toEqual([]);
+
+        // 2. Valid API key verifies via 400 -> initialize -> notifications/initialized -> tools/list -> DELETE.
+        const created = await suite.admin.caller.aiGateway.mcp.create({
+          orgId: ORGANIZATION_ID,
+          name: serverName,
+          url: upstream.url,
+          authType: "API_KEY_SHARED",
+          authHeaderName: "X-API-Key",
+          authHeaderValue: apiKey,
+          disabledCapabilities: ["PROMPTS"],
+        });
+        createdServerId = created.id;
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toHaveLength(1);
+
+        // 3. Tools tab lists tools from the stateful 2025-11-25 upstream and closes its temporary session.
+        const catalog = await suite.admin.caller.aiGateway.mcp.listTools({
+          orgId: ORGANIZATION_ID,
+          id: created.id,
+        });
+        expect(catalog.error).toBeNull();
+        expect(catalog.tools.map((tool) => tool.name)).toEqual([
+          "echo_stateful",
+        ]);
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toHaveLength(2);
+
+        // 4. Live Rust gateway forwards Mcp-Session-Id and DELETE for 2025-11-25 while keeping 2026-07-28 stateless.
+        await withGatewayApiKey("openai.responses", async (key) => {
+          const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
+          const postLegacy = (
+            body: Record<string, unknown>,
+            extraHeaders?: Record<string, string>,
+          ) =>
+            fetch(endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${key.secretKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json, text/event-stream",
+                ...extraHeaders,
+              },
+              body: JSON.stringify(body),
+            });
+
+          const initResponse = await postLegacy({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              clientInfo: {
+                name: "langfuse-gateway-e2e-stateful-2025",
+                version: "1.0.0",
+              },
+            },
+          });
+          expect(initResponse.status).toBe(200);
+          const sessionId = initResponse.headers.get("mcp-session-id");
+          expect(sessionId).toBeTruthy();
+          const initBody = (await parseMcpJsonRpcPayload(initResponse)) as {
+            result?: {
+              protocolVersion?: string;
+              capabilities?: Record<string, unknown>;
+            };
+          };
+          expect(initBody.result?.protocolVersion).toBe("2025-11-25");
+          expect(initBody.result?.capabilities?.tools).toBeDefined();
+          expect(initBody.result?.capabilities?.prompts).toBeUndefined();
+
+          const sessionHeaders = {
+            "MCP-Protocol-Version": "2025-11-25",
+            "Mcp-Session-Id": sessionId!,
+          };
+
+          const initializedResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              method: "notifications/initialized",
+            },
+            sessionHeaders,
+          );
+          expect(initializedResponse.status).toBe(202);
+          expect(initializedResponse.headers.get("mcp-session-id")).toBe(
+            sessionId,
+          );
+
+          const toolsListResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 2,
+              method: "tools/list",
+              params: {},
+            },
+            sessionHeaders,
+          );
+          expect(toolsListResponse.status).toBe(200);
+          expect(toolsListResponse.headers.get("mcp-session-id")).toBe(
+            sessionId,
+          );
+          const toolsListBody = (await parseMcpJsonRpcPayload(
+            toolsListResponse,
+          )) as {
+            result?: { tools?: Array<{ name?: string }> };
+          };
+          expect(toolsListBody.result?.tools?.map((tool) => tool.name)).toEqual(
+            ["echo_stateful"],
+          );
+
+          const toolCallResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 3,
+              method: "tools/call",
+              params: {
+                name: "echo_stateful",
+                arguments: { msg: "hello" },
+              },
+            },
+            sessionHeaders,
+          );
+          expect(toolCallResponse.status).toBe(200);
+          expect(toolCallResponse.headers.get("mcp-session-id")).toBe(
+            sessionId,
+          );
+          const toolCallBody = (await parseMcpJsonRpcPayload(
+            toolCallResponse,
+          )) as {
+            result?: { content?: Array<{ type?: string; text?: string }> };
+          };
+          expect(toolCallBody.result?.content?.[0]?.text).toBe(
+            `session=${sessionId} msg=hello`,
+          );
+
+          // DELETE with 2026-07-28 is rejected with 405 and leaves the 2025 session active.
+          const modernDeleteResponse = await fetch(endpoint, {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${key.secretKey}`,
+              "MCP-Protocol-Version": "2026-07-28",
+              "Mcp-Session-Id": sessionId!,
+            },
+          });
+          expect(modernDeleteResponse.status).toBe(405);
+          expect(modernDeleteResponse.headers.get("allow")).toBe("POST");
+          expect(upstream.activeSessions.has(sessionId!)).toBe(true);
+
+          // DELETE on 2025-11-25 terminates the upstream session; follow-up calls return 404.
+          const legacyDeleteResponse = await fetch(endpoint, {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${key.secretKey}`,
+              ...sessionHeaders,
+            },
+          });
+          expect(legacyDeleteResponse.status).toBe(204);
+          expect(upstream.activeSessions.has(sessionId!)).toBe(false);
+          expect(upstream.deletedSessionIds).toContain(sessionId);
+
+          const postDeleteListResponse = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 4,
+              method: "tools/list",
+              params: {},
+            },
+            sessionHeaders,
+          );
+          expect(postDeleteListResponse.status).toBe(404);
+        });
+      } finally {
+        if (createdServerId) {
+          await suite.admin.caller.aiGateway.mcp
+            .delete({ orgId: ORGANIZATION_ID, id: createdServerId })
+            .catch(() => {});
+        }
+        await upstream.close();
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
 });
+
+async function startStateful2025McpServer(expectedApiKey: string) {
+  const activeSessions = new Map<string, { initialized: boolean }>();
+  const deletedSessionIds: string[] = [];
+
+  const sendJson = (
+    res: ServerResponse,
+    status: number,
+    payload: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
+  ) => {
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    });
+    res.end(JSON.stringify(payload));
+  };
+
+  const readJsonBody = async (
+    req: IncomingMessage,
+  ): Promise<Record<string, unknown>> => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    }
+    const raw = Buffer.concat(chunks).toString("utf8");
+    return raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  };
+
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.headers["x-api-key"] !== expectedApiKey) {
+      sendJson(res, 401, { error: "unauthorized" });
+      return;
+    }
+
+    const protocolVersion = req.headers["mcp-protocol-version"];
+    const sessionIdHeader = req.headers["mcp-session-id"];
+    const sessionId =
+      typeof sessionIdHeader === "string" ? sessionIdHeader : undefined;
+
+    if (req.method === "DELETE") {
+      if (protocolVersion && protocolVersion !== "2025-11-25") {
+        sendJson(res, 400, { error: "unsupported protocol version" });
+        return;
+      }
+      if (!sessionId) {
+        sendJson(res, 400, { error: "missing Mcp-Session-Id" });
+        return;
+      }
+      if (!activeSessions.delete(sessionId)) {
+        sendJson(res, 404, { error: "session not found" });
+        return;
+      }
+      deletedSessionIds.push(sessionId);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.writeHead(405, { Allow: "POST, DELETE" });
+      res.end();
+      return;
+    }
+
+    const body = await readJsonBody(req);
+    const id = body.id ?? null;
+
+    if (protocolVersion === "2026-07-28") {
+      sendJson(res, 400, {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32600,
+          message: "Bad Request: Server not initialized",
+        },
+      });
+      return;
+    }
+
+    if (body.method === "initialize") {
+      const newSessionId = `sess-${randomBytes(4).toString("hex")}`;
+      activeSessions.set(newSessionId, { initialized: false });
+      sendJson(
+        res,
+        200,
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: "2025-11-25",
+            capabilities: { tools: {}, prompts: {} },
+            serverInfo: { name: "stateful-2025-e2e", version: "1.0.0" },
+          },
+        },
+        { "Mcp-Session-Id": newSessionId },
+      );
+      return;
+    }
+
+    if (protocolVersion !== "2025-11-25") {
+      sendJson(res, 400, {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32600, message: "Unsupported MCP-Protocol-Version" },
+      });
+      return;
+    }
+
+    if (!sessionId) {
+      sendJson(res, 400, {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32600, message: "Missing Mcp-Session-Id" },
+      });
+      return;
+    }
+
+    const session = activeSessions.get(sessionId);
+    if (!session) {
+      sendJson(res, 404, {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: "Session not found" },
+      });
+      return;
+    }
+
+    if (body.method === "notifications/initialized") {
+      session.initialized = true;
+      res.writeHead(202, { "Mcp-Session-Id": sessionId });
+      res.end();
+      return;
+    }
+
+    if (!session.initialized) {
+      sendJson(res, 400, {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32600, message: "Session not initialized" },
+      });
+      return;
+    }
+
+    if (body.method === "tools/list") {
+      sendJson(
+        res,
+        200,
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: [
+              {
+                name: "echo_stateful",
+                description: "Echo over a stateful 2025-11-25 MCP session",
+                inputSchema: { type: "object" },
+              },
+            ],
+          },
+        },
+        { "Mcp-Session-Id": sessionId },
+      );
+      return;
+    }
+
+    if (body.method === "tools/call") {
+      const params =
+        typeof body.params === "object" && body.params !== null
+          ? (body.params as { arguments?: { msg?: unknown } })
+          : {};
+      const msg =
+        typeof params.arguments?.msg === "string" ? params.arguments.msg : "";
+      sendJson(
+        res,
+        200,
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              { type: "text", text: `session=${sessionId} msg=${msg}` },
+            ],
+          },
+        },
+        { "Mcp-Session-Id": sessionId },
+      );
+      return;
+    }
+
+    sendJson(res, 200, {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: "Method not found" },
+    });
+  };
+
+  const server = createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "internal test server error" });
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, STATEFUL_MCP_LOCAL_HOST, () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+
+  return {
+    url: `http://${STATEFUL_MCP_LOCAL_HOST}:${address.port}/mcp`,
+    activeSessions,
+    deletedSessionIds,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
 
 async function parseMcpJsonRpcPayload(response: Response) {
   const contentType = response.headers.get("content-type") ?? "";
