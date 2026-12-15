@@ -1,29 +1,24 @@
+import { type ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
-import { AnalyticsIntegrationExportSource } from "@langfuse/shared";
-import { type RouterOutputs } from "@/src/utils/api";
-import { PostHogStatusSection } from "./AnalyticsExportStatusSection";
+import { AnalyticsExportStatusSection } from "./AnalyticsExportStatusSection";
 
-type PostHogIntegrationConfig = NonNullable<
-  RouterOutputs["posthogIntegration"]["get"]["config"]
->;
+type AnalyticsExportStatus = ComponentProps<
+  typeof AnalyticsExportStatusSection
+>["config"];
 
 // A healthy, enabled integration. Each test overrides only the fields it is
 // about, so an assertion never depends on an unrelated default.
-const baseConfig: PostHogIntegrationConfig = {
-  projectId: "project-1",
-  posthogHostName: "https://us.posthog.com",
-  posthogApiKeyDisplay: "phc_...cdef",
-  exportSource: AnalyticsIntegrationExportSource.TRACES_OBSERVATIONS,
+const baseConfig: AnalyticsExportStatus = {
   enabled: true,
-  createdAt: new Date("2024-01-01T00:00:00Z"),
   lastSyncAt: new Date("2024-06-01T12:00:00Z"),
   lastError: null,
   lastErrorAt: null,
-  backfill: false,
 };
 
-const renderSection = (overrides: Partial<PostHogIntegrationConfig> = {}) =>
-  render(<PostHogStatusSection config={{ ...baseConfig, ...overrides }} />);
+const renderSection = (overrides: Partial<AnalyticsExportStatus> = {}) =>
+  render(
+    <AnalyticsExportStatusSection config={{ ...baseConfig, ...overrides }} />,
+  );
 
 // The error styling is the user-visible "this is a problem" signal, so
 // the variant is asserted alongside the alert role.
@@ -33,7 +28,7 @@ const expectErrorAlert = (): HTMLElement => {
   return alert;
 };
 
-describe("PostHogStatusSection fault surfacing", () => {
+describe("AnalyticsExportStatusSection fault surfacing", () => {
   // Load-bearing: this is the exact state the current page gets wrong. After a
   // customer-config fault the worker sets enabled=false, and the page's only
   // status block is gated behind enabled — so the explanation disappears at the
@@ -88,7 +83,7 @@ describe("PostHogStatusSection fault surfacing", () => {
   });
 });
 
-describe("PostHogStatusSection sync line", () => {
+describe("AnalyticsExportStatusSection sync line", () => {
   it("shows the last sync time", () => {
     renderSection({ lastSyncAt: new Date("2024-06-01T12:00:00Z") });
 
