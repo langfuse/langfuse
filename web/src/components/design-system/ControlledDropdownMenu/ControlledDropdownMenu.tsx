@@ -324,14 +324,29 @@ type DropdownMenuProps = {
   description?: string;
 };
 
+// The header action has no id, so it is reported under this one.
+const HEADER_ACTION_ITEM_ID = "dropdown-menu-header-action";
+
 /**
  * Prefer the uncontrolled `DropdownMenu`. Use this component only when the
- * caller needs to own the menu's open state.
+ * caller needs to own the menu's state: whether it is open and which item is
+ * highlighted.
  */
 function ControlledDropdownMenu(
   props: DropdownMenuProps & {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /**
+     * The highlighted item: the one under the pointer or keyboard focus, null
+     * for none. The header action is `dropdown-menu-header-action`. A submenu
+     * keeps its own.
+     */
+    activeItemId: string | null;
+    /**
+     * Called when the user moves the highlight to another item, and with null
+     * when the menu closes.
+     */
+    onActiveItemChange: (itemId: string | null) => void;
   },
 ) {
   const parentId = useFloatingParentNodeId();
@@ -358,6 +373,19 @@ function ControlledDropdownMenu(
   );
 }
 
+function findActiveIndex(
+  itemId: string | null,
+  visibleItems: DropdownMenuItemDefinition[],
+  hasHeaderAction: boolean,
+) {
+  if (itemId === null) return null;
+  if (itemId === HEADER_ACTION_ITEM_ID) {
+    return hasHeaderAction ? visibleItems.length : null;
+  }
+  const index = visibleItems.findIndex((item) => item.id === itemId);
+  return index === -1 ? null : index;
+}
+
 function DropdownMenuNode({
   ariaLabel,
   noCapture,
@@ -375,13 +403,68 @@ function DropdownMenuNode({
   placement = "bottom-start",
   search,
   title,
+  activeItemId,
+  onActiveItemChange,
   onOpenChange,
   open: isOpen,
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
   const HeaderActionIcon = headerAction?.icon;
-  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const bodyItems = React.useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+    if (!search || !normalizedQuery) return withoutStraySeparators(items);
+    const hasDefaultMatch = items.some((item) => {
+      if (item.type === "separator" || item.type === "loading") return false;
+      if (
+        item.type !== "entity" &&
+        item.searchBehavior &&
+        item.searchBehavior !== "default"
+      )
+        return false;
+      return item.title.toLocaleLowerCase().includes(normalizedQuery);
+    });
+
+    const filtered = items.filter((item) => {
+      if (item.type === "separator") return true;
+      if (item.type === "loading") return true;
+      if (item.type === "entity")
+        return item.title.toLocaleLowerCase().includes(normalizedQuery);
+      if (item.searchBehavior === "hide") return false;
+      if (item.searchBehavior === "always-show") return true;
+      if (item.searchBehavior === "show-when-no-results") {
+        return !hasDefaultMatch;
+      }
+      return item.title.toLocaleLowerCase().includes(normalizedQuery);
+    });
+    return withoutStraySeparators(filtered);
+  }, [items, search, searchQuery]);
+  const footerStart = bodyItems.length;
+  const visibleItems = React.useMemo(
+    () => [...bodyItems, ...(footerItems ?? [])],
+    [bodyItems, footerItems],
+  );
+  // Registered after the items so ArrowUp from the first item wraps to the
+  // header action, which sits above them.
+  const headerActionIndex = visibleItems.length;
+  const itemIdAt = (index: number | null) => {
+    if (index === null) return null;
+    if (headerAction && index === headerActionIndex) {
+      return HEADER_ACTION_ITEM_ID;
+    }
+    return visibleItems[index]?.id ?? null;
+  };
+  const activeIndex = findActiveIndex(
+    activeItemId,
+    visibleItems,
+    Boolean(headerAction),
+  );
+  const setActiveIndex = (index: number | null) => {
+    const itemId = itemIdAt(index);
+    if (itemId !== activeItemId) {
+      onActiveItemChange(itemId);
+    }
+  };
   const parentId = useFloatingParentNodeId();
   const nodeId = useFloatingNodeId();
   const tree = useFloatingTree();
@@ -467,42 +550,6 @@ function DropdownMenuNode({
     [click, hover, dismiss, role, listNavigation, typeahead],
   );
   const getTriggerRef = useStableTriggerRef(refs.setReference);
-  const bodyItems = React.useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
-    if (!search || !normalizedQuery) return withoutStraySeparators(items);
-    const hasDefaultMatch = items.some((item) => {
-      if (item.type === "separator" || item.type === "loading") return false;
-      if (
-        item.type !== "entity" &&
-        item.searchBehavior &&
-        item.searchBehavior !== "default"
-      )
-        return false;
-      return item.title.toLocaleLowerCase().includes(normalizedQuery);
-    });
-
-    const filtered = items.filter((item) => {
-      if (item.type === "separator") return true;
-      if (item.type === "loading") return true;
-      if (item.type === "entity")
-        return item.title.toLocaleLowerCase().includes(normalizedQuery);
-      if (item.searchBehavior === "hide") return false;
-      if (item.searchBehavior === "always-show") return true;
-      if (item.searchBehavior === "show-when-no-results") {
-        return !hasDefaultMatch;
-      }
-      return item.title.toLocaleLowerCase().includes(normalizedQuery);
-    });
-    return withoutStraySeparators(filtered);
-  }, [items, search, searchQuery]);
-  const footerStart = bodyItems.length;
-  const visibleItems = React.useMemo(
-    () => [...bodyItems, ...(footerItems ?? [])],
-    [bodyItems, footerItems],
-  );
-  // Registered after the items so ArrowUp from the first item wraps to the
-  // header action, which sits above them.
-  const headerActionIndex = visibleItems.length;
   const setHeaderActionRef = React.useCallback(
     (element: HTMLElement | null) => {
       listRef.current[headerActionIndex] = element;
@@ -1127,11 +1174,16 @@ function DropdownSubmenu(
   >,
 ) {
   const [open, onOpenChange] = React.useState(false);
+  const [activeItemId, onActiveItemChange] = React.useState<string | null>(
+    null,
+  );
   return (
     <ControlledDropdownMenu
       {...props}
       open={open}
       onOpenChange={onOpenChange}
+      activeItemId={activeItemId}
+      onActiveItemChange={onActiveItemChange}
     />
   );
 }

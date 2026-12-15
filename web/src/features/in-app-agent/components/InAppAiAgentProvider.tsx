@@ -107,7 +107,8 @@ export type InAppAgentEntryPoint =
   | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
-  | "skill_editor";
+  | "skill_editor"
+  | "home_composer";
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -131,6 +132,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
   isRunning: false,
@@ -196,6 +198,8 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** The organization has AI features off, so no run can start. */
+  isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
   layoutMode: InAppAgentLayoutMode;
   setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
@@ -1316,11 +1320,15 @@ function InAppAiAgentProviderInner({
     ],
   );
 
+  const isAiFeaturesOff = Boolean(
+    organization && !organization.aiFeaturesEnabled,
+  );
+
   const openAssistant = useCallback(
     (source: InAppAgentEntryPoint) => {
       capture("in_app_agent:entry_point_click", { source });
 
-      if (organization && !organization.aiFeaturesEnabled) {
+      if (isAiFeaturesOff) {
         openEnableDialogRef.current?.(source);
         return false;
       }
@@ -1328,7 +1336,7 @@ function InAppAiAgentProviderInner({
       setAgentOpen(true);
       return true;
     },
-    [capture, organization, setAgentOpen],
+    [capture, isAiFeaturesOff, setAgentOpen],
   );
 
   const isCancellingRun = Boolean(
@@ -1569,6 +1577,7 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      isAiFeaturesOff,
       layoutMode,
       setLayoutMode,
       isRunning,
@@ -1629,6 +1638,7 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,

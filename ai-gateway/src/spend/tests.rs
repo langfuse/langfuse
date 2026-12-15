@@ -30,6 +30,7 @@ fn xai_chat_completion(usage: Value) -> InferenceFacts {
         client_disconnected: false,
         usage_estimated: false,
         charged_cost_details: None,
+        spend_uncharged_reason: None,
         rejection: None,
         inference,
     }
