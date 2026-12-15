@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 /**
  * NavigationHeader - Responsive search and controls for the navigation panel

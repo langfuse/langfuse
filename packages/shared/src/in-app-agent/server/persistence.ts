@@ -325,12 +325,12 @@ export async function appendRunEvents(params: {
   return appended;
 }
 
-export async function getConversationEvents(params: {
+export function queryConversationEvents(params: {
   prisma: PrismaClient | Prisma.TransactionClient;
   projectId: string;
   conversationId: string;
-}): Promise<PersistedConversationEvent[]> {
-  const events = await params.prisma.inAppAgentEvent.findMany({
+}) {
+  return params.prisma.inAppAgentEvent.findMany({
     where: {
       projectId: params.projectId,
       conversationId: params.conversationId,
@@ -343,7 +343,17 @@ export async function getConversationEvents(params: {
       sequenceNumber: true,
     },
   });
+}
 
+export async function getConversationEvents(
+  params: Parameters<typeof queryConversationEvents>[0],
+): Promise<PersistedConversationEvent[]> {
+  return deserializeConversationEvents(await queryConversationEvents(params));
+}
+
+export function deserializeConversationEvents(
+  events: Awaited<ReturnType<typeof queryConversationEvents>>,
+): PersistedConversationEvent[] {
   return events.map(({ event, runId, createdAt, sequenceNumber }) => ({
     event: event as unknown as AgUiEvent,
     runId,

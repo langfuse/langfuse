@@ -21,10 +21,8 @@ import {
 import type { EventsTableFilterState } from "../../../types";
 import type { CompiledEventsCondition } from "../../repositories/events-predicate";
 import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
-import {
-  compileEventsRowConditions,
-  type StartTimeBounds,
-} from "./events-observation-row-selection";
+import { type StartTimeBounds } from "../../repositories/events-row-selection";
+import { compileEventsRowConditions } from "./events-observation-row-selection";
 import { isFtsAcceleratedIoOperator } from "./fts";
 
 /** The simple query params of the observations public API that filter rows. */

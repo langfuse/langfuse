@@ -3,6 +3,14 @@ import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
 
 type TraceTopicFacet = RouterOutputs["topics"]["forTrace"][number];
 
+/** A topic name with its facet label in front, since per-label topic names leave the label out. */
+export const labeledTopicName = (
+  result: Pick<TraceTopicFacet, "label" | "topicName">,
+) =>
+  result.label && result.topicName
+    ? `${result.label}: ${result.topicName}`
+    : (result.topicName ?? result.label);
+
 /**
  * One row per facet with its summary once. Each rule map that assigned the
  * trace adds a topic, captioned with its rule when there are several; without
@@ -24,7 +32,7 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
       values:
         assigned.length > 0
           ? assigned.map((result) => ({
-              text: result.topicName!,
+              text: labeledTopicName(result)!,
               caption:
                 assigned.length > 1
                   ? (result.ruleName ?? undefined)
@@ -34,7 +42,9 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
           : [
               {
                 text:
-                  status.outcome?.replaceAll("_", " ") ?? "Not analyzed yet",
+                  status.label ??
+                  status.outcome?.replaceAll("_", " ") ??
+                  "Not analyzed yet",
                 color: "filled" as const,
               },
             ],

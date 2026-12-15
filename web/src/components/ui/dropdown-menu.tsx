@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements, @repo/component-file-structure */
 "use client";
 
@@ -12,6 +13,7 @@ import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 
+/** @deprecated Use the design-system `DropdownMenu` or `ControlledDropdownMenu`. */
 const DropdownMenu = DropdownMenuPrimitive.Root;
 
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
@@ -260,6 +262,7 @@ type DropdownMenuControllerProps = {
   renderMenu: () => React.ReactNode;
 };
 
+/** @deprecated Use the design-system `DropdownMenu` or `ControlledDropdownMenu`. */
 const DropdownMenuController = ({
   align,
   isActive = true,
@@ -270,7 +273,10 @@ const DropdownMenuController = ({
   const [isOpen, setIsOpen] = React.useState(false);
 
   return (
-    <DropdownMenu open={isActive && isOpen} onOpenChange={setIsOpen}>
+    <DropdownMenuPrimitive.Root
+      open={isActive && isOpen}
+      onOpenChange={setIsOpen}
+    >
       {children({ isOpen: isActive && isOpen, Trigger: DropdownMenuTrigger })}
       <DropdownMenuContent
         align={align}
@@ -282,7 +288,7 @@ const DropdownMenuController = ({
       >
         {renderMenu()}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenuPrimitive.Root>
   );
 };
 

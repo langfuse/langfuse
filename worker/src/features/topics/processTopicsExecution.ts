@@ -30,8 +30,10 @@ import {
   getSampledTopicClusteringSummaries,
   summarizedTopicMatchesQuery,
   saveTopicRun,
+  checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
@@ -47,7 +49,6 @@ import {
   primaryTopicLabel,
   reportedTopicSummaryState,
   sameTopicGeometry,
-  topicFacetLabels,
   topicFacetLabelValues,
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
@@ -86,8 +87,10 @@ import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import {
   carryClaimedTopics,
+  type ClaimBase,
   type ClaimCarryCounts,
   type ClaimTopicState,
+  evaluateClaimBase,
   isCollapsedFit,
   matchTopicContinuity,
 } from "./continuity";
@@ -304,6 +307,84 @@ function evaluateClaimCarry(
   return { applied: true };
 }
 
+/** Resolves whether a refit carries the previous map or rebases onto a publishable fresh fit. */
+function resolveClaim(input: {
+  scope: FitScope;
+  facet: TopicFacetVersion;
+  runId: string;
+  perLabel: boolean;
+  previous: TopicRun | null;
+  compatiblePrevious: boolean;
+  fittedRows: number;
+  numericVersion: string;
+  freshTopics: number | null;
+  publishableFreshFit: boolean;
+}): {
+  claim: ReturnType<typeof evaluateClaimCarry>;
+  claimBase: ClaimBase | undefined;
+} {
+  const {
+    scope,
+    facet,
+    runId,
+    perLabel,
+    previous,
+    compatiblePrevious,
+    fittedRows,
+    numericVersion,
+    freshTopics,
+    publishableFreshFit,
+  } = input;
+  const eligibility = evaluateClaimCarry(
+    scope.projectId,
+    perLabel,
+    previous,
+    compatiblePrevious,
+  );
+  const freshBase: ClaimBase | undefined = perLabel
+    ? undefined
+    : { cohort: fittedRows, runId, numericVersion };
+  if (!eligibility.applied || previous === null)
+    return { claim: eligibility, claimBase: freshBase };
+
+  const decision = evaluateClaimBase({
+    previousRunId: previous.id,
+    previousConfig: previous.config,
+    fittedRows,
+    numericVersion,
+    previousTopics: previous.topics.length,
+    freshTopics,
+  });
+  if (decision.carry) return { claim: eligibility, claimBase: decision.base };
+  // Never rebase onto an empty or collapsed fit; keep carrying and retry on the next refit.
+  if (!publishableFreshFit)
+    return {
+      claim: { applied: true },
+      claimBase: decision.previousBase ?? undefined,
+    };
+
+  logger.info("Topics claim rule rebased map", {
+    projectId: scope.projectId,
+    ruleId: scope.ruleId,
+    runId,
+    previousRunId: previous.id,
+    facetId: facet.facetId,
+    facetVersion: facet.version,
+    reason: decision.reason,
+    fittedRows,
+    previousTopics: previous.topics.length,
+    freshTopics,
+    baseCohort: decision.previousBase?.cohort ?? null,
+    baseRunId: decision.previousBase?.runId ?? null,
+    baseNumericVersion: decision.previousBase?.numericVersion ?? null,
+    numericVersion,
+  });
+  return {
+    claim: { applied: false, reason: decision.reason },
+    claimBase: freshBase,
+  };
+}
+
 function largestTopicShare(groups: readonly { count: number }[]): number {
   let largest = 0;
   let assigned = 0;
@@ -321,6 +402,7 @@ function recordRefitMapMetrics(
   metrics.refitMap(input);
   getCurrentSpan()?.setAttributes({
     "langfuse.topics.refit.topic_count": input.topicCount,
+    "langfuse.topics.refit.fresh_topic_count": input.freshTopicCount,
     "langfuse.topics.refit.largest_topic_share": input.largestTopicShare,
     "langfuse.topics.refit.collapsed": input.collapsed,
   });
@@ -340,7 +422,7 @@ async function clusterFacet(
   const facetName = definition?.name;
   // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
-    topicFacetLabels.enabled &&
+    facetLabelsEnabled(scope.projectId) &&
     topicFacetLabelValues(facet.outputDefinition).length > 0 &&
     definition?.outputConfig.clustering.mode === "per_label";
   // A map fit in the other clustering mode is not continued: the refit starts from scratch.
@@ -533,12 +615,19 @@ async function clusterFacet(
     const compatiblePrevious =
       previous !== null &&
       compatibleMap(scope.embeddingConfig, facet, previous);
-    const claim = evaluateClaimCarry(
-      scope.projectId,
+    const { claim, claimBase } = resolveClaim({
+      scope,
+      facet,
+      runId: run.id,
       perLabel,
       previous,
       compatiblePrevious,
-    );
+      fittedRows: summaries.length,
+      numericVersion: numericConfig.numericVersion,
+      // A small-sample fit uses smaller clusters, so it finds more topics than a standard map ever had.
+      freshTopics: exploratory ? null : prototypes.length,
+      publishableFreshFit: prototypes.length > 0 && collapsed !== true,
+    });
     const claimPrevious = claim.applied;
     // Per-label maps have no single fit to judge, so they are never carried.
     const runCollapsed = !claimPrevious && collapsed;
@@ -556,6 +645,7 @@ async function clusterFacet(
       config: {
         ...run.config,
         collapsed: runCollapsed,
+        ...(claimBase ? { claimBase } : {}),
       },
     };
     if (prototypes.length === 0 && !claimPrevious) {
@@ -577,6 +667,7 @@ async function clusterFacet(
       if (scope.ruleId !== null)
         recordRefitMapMetrics(metrics, {
           claim,
+          freshTopicCount: 0,
           topicCount: 0,
           largestTopicShare: 0,
           collapsed: runCollapsed === true,
@@ -991,6 +1082,7 @@ async function clusterFacet(
       recordRefitMapMetrics(metrics, {
         claim,
         claimCounts,
+        freshTopicCount: prototypes.length,
         topicCount: run.topics.length,
         largestTopicShare: largestTopicShare(evidence),
         collapsed: runCollapsed === true,
@@ -1359,7 +1451,11 @@ export async function processTopicUpdateExecution({
   }
 }
 
-/** The project's models, which must still embed as they did when the refit was scheduled. */
+/**
+ * The project's models, which must still embed as they did when the refit was
+ * scheduled. Slots never checked for model params are checked here, so each
+ * nightly refit retries a failed check.
+ */
 async function scheduledModels(
   projectId: string,
   embeddingConfig: TopicEmbeddingConfig,
@@ -1374,7 +1470,7 @@ async function scheduledModels(
       "The project's Topics models changed after this refit was scheduled.",
       "configuration",
     );
-  return models;
+  return checkUnsetTopicModelParams(models);
 }
 
 const refitLimits = () => ({
