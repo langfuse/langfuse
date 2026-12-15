@@ -9,11 +9,35 @@ use axum::{
 use serde_json::{Value, json};
 
 use crate::{
-    correlation::RequestCorrelation, http::InferenceHttpError, inference::MemoryReservation,
-    observability::ErrorOrigin, resolution::ResolutionError, transport,
+    correlation::RequestCorrelation,
+    http::InferenceHttpError,
+    inference::MemoryReservation,
+    observability::ErrorOrigin,
+    resolution::{
+        McpAuthType, McpCapability, McpCredentialStatus, McpServerTarget, ResolutionError,
+    },
+    transport,
 };
 
-use super::protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER};
+use super::protocol::{
+    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
+};
+
+const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
+const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+
+#[derive(Clone, Copy)]
+pub(super) enum CredentialErrorReason {
+    Missing,
+    UpstreamRejected(StatusCode),
+}
+
+pub(super) struct UpstreamCredentialContext<'a> {
+    pub(super) server: &'a McpServerTarget,
+    pub(super) request_id: &'a Value,
+    pub(super) method: &'a str,
+    pub(super) reason: CredentialErrorReason,
+}
 
 pub(super) enum UpstreamReadError {
     Timeout,
@@ -159,7 +183,7 @@ pub(super) fn buffered_mcp_response(
 }
 
 pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &str) -> Response {
-    json_mcp_response(
+    let mut response = json_mcp_response(
         status,
         json!({
             "error": {
@@ -167,5 +191,188 @@ pub(super) fn json_http_error(status: StatusCode, code: &'static str, message: &
                 "message": message,
             }
         }),
+    );
+    if status == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(MCP_WWW_AUTHENTICATE_BEARER),
+        );
+    }
+    response
+}
+
+struct CredentialFailureDetails {
+    origin: ErrorOrigin,
+    code: &'static str,
+    telemetry_reason: &'static str,
+    base_message: String,
+}
+
+pub(super) fn upstream_rejected_reason(status: StatusCode) -> &'static str {
+    if status == StatusCode::FORBIDDEN {
+        "Upstream MCP server rejected configured credentials (HTTP 403)"
+    } else {
+        "Upstream MCP server rejected configured credentials (HTTP 401)"
+    }
+}
+
+fn describe_credential_failure(
+    server: &McpServerTarget,
+    reason: CredentialErrorReason,
+) -> CredentialFailureDetails {
+    match reason {
+        CredentialErrorReason::Missing => match server.credential_status() {
+            McpCredentialStatus::MissingUserIdentity => CredentialFailureDetails {
+                origin: ErrorOrigin::Client,
+                code: "mcp_user_gateway_key_required",
+                telemetry_reason: "User-scoped gateway key required for MCP server",
+                base_message: format!(
+                    "MCP server \"{}\" requires a personal API key, so it must be called with a user-scoped gateway key. Create a personal gateway key and add your API key in Langfuse",
+                    server.name()
+                ),
+            },
+            McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
+                origin: ErrorOrigin::Client,
+                code: "mcp_upstream_credential_required",
+                telemetry_reason: "Missing shared API key for MCP server",
+                base_message: format!(
+                    "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                    server.name()
+                ),
+            },
+            McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
+                CredentialFailureDetails {
+                    origin: ErrorOrigin::Client,
+                    code: "mcp_upstream_credential_required",
+                    telemetry_reason: "Missing per-user API key for MCP server",
+                    base_message: format!(
+                        "API key required for MCP server \"{}\". Add your API key in Langfuse",
+                        server.name()
+                    ),
+                }
+            }
+        },
+        CredentialErrorReason::UpstreamRejected(status) => {
+            let status_code = status.as_u16();
+            let telemetry_reason = upstream_rejected_reason(status);
+            match server.auth_type() {
+                McpAuthType::ApiKeyUser => CredentialFailureDetails {
+                    origin: ErrorOrigin::Provider,
+                    code: "mcp_upstream_credential_invalid",
+                    telemetry_reason,
+                    base_message: format!(
+                        "Upstream MCP server \"{}\" rejected your API key (HTTP {status_code}). Update your API key in Langfuse",
+                        server.name()
+                    ),
+                },
+                McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
+                    origin: ErrorOrigin::Provider,
+                    code: "mcp_upstream_credential_invalid",
+                    telemetry_reason,
+                    base_message: format!(
+                        "Upstream MCP server \"{}\" rejected the organization's API key (HTTP {status_code}). Ask an organization admin to update it in Langfuse",
+                        server.name()
+                    ),
+                },
+            }
+        }
+    }
+}
+
+pub(super) fn upstream_credential_error_response(
+    ctx: &UpstreamCredentialContext<'_>,
+    correlation: &RequestCorrelation,
+) -> (&'static str, Response) {
+    let auth_scope = match ctx.server.auth_type() {
+        McpAuthType::ApiKeyUser => "user",
+        McpAuthType::ApiKeyShared => "shared",
+        McpAuthType::None => "none",
+    };
+    let setup_url = ctx.server.setup_url();
+    let details = describe_credential_failure(ctx.server, ctx.reason);
+    let full_message = format_credential_hint(&details.base_message, setup_url);
+    let auth_data = json!({
+        "code": details.code,
+        "server": ctx.server.name(),
+        "authScope": auth_scope,
+        "setupUrl": setup_url,
+    });
+
+    correlation
+        .observation()
+        .record_error(details.origin, details.code);
+
+    // TODO: once gateway-side OAuth lands, branch here on client auth mode (see
+    // `AGENTS.md` -> "MCP upstream credential errors"): OAuth clients may
+    // receive 401 + WWW-Authenticate at connect time, while static gateway key clients
+    // always stay on HTTP 200 MCP responses.
+    let body = build_upstream_credential_body(ctx, &full_message, auth_data);
+    (
+        details.telemetry_reason,
+        json_mcp_response(StatusCode::OK, body),
     )
+}
+
+fn build_upstream_credential_body(
+    ctx: &UpstreamCredentialContext<'_>,
+    full_message: &str,
+    auth_data: Value,
+) -> Value {
+    if ctx.method == "server/discover" {
+        return jsonrpc_result(
+            ctx.request_id,
+            &build_unauthenticated_discover_result(ctx.server, full_message),
+        );
+    }
+
+    if ctx.method == "tools/call" {
+        return jsonrpc_result(
+            ctx.request_id,
+            &json!({
+                "resultType": "complete",
+                "content": [{ "type": "text", "text": full_message }],
+                "isError": true,
+                "_meta": {
+                    "langfuse.gateway.auth": auth_data,
+                },
+            }),
+        );
+    }
+
+    jsonrpc_error(
+        ctx.request_id,
+        JSONRPC_INTERNAL_ERROR,
+        full_message,
+        Some(auth_data),
+    )
+}
+
+fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions: &str) -> Value {
+    let mut capabilities = serde_json::Map::new();
+    for cap in McpCapability::ALL {
+        if !server.is_disabled(cap) {
+            capabilities.insert(cap.as_str().to_owned(), json!({}));
+        }
+    }
+    json!({
+        "resultType": "complete",
+        "supportedVersions": [MCP_PROTOCOL_VERSION],
+        "capabilities": Value::Object(capabilities),
+        "_meta": {
+            "io.modelcontextprotocol/serverInfo": {
+                "name": server.name(),
+                "version": "1.0.0",
+            },
+        },
+        "instructions": instructions,
+        "ttlMs": 0,
+        "cacheScope": "private",
+    })
+}
+
+fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {
+    match setup_url {
+        Some(url) => format!("{base}: {url}"),
+        None => format!("{base}."),
+    }
 }

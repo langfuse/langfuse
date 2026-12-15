@@ -9,6 +9,7 @@ export type GatewayMcpTab =
 export const GATEWAY_MCP_DETAIL_TABS = {
   tools: "tools",
   connect: "connect",
+  credentials: "credentials",
   settings: "settings",
 } as const;
 
