@@ -25,11 +25,14 @@ export function TopicRuleDialog({
   facets,
   rule,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
   facets: TopicFacet[];
   rule: TopicRule;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
   const form = useForm<TopicRuleForm>({
     defaultValues: {
@@ -102,6 +105,7 @@ export function TopicRuleDialog({
       filterError={filterError}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={onCreateFacet}
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
       topicsOff={topicsOff}

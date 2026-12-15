@@ -144,6 +144,18 @@ describe("multi-query value presentation", () => {
       { visualization: { type: "empty" } },
     );
     expect(actualZero).toMatchObject({ type: "number", value: 0 });
+    config.display.thresholds = [
+      { value: 0.75, operator: "LT", color: "amber", label: "Warning" },
+      { value: 0.6, operator: "LT", color: "red", label: "Critical" },
+    ];
+    expect(
+      prepareMultiQueryUnitVisualization(
+        config,
+        [series],
+        [{ ...row, value: 0.5, evaluationCount: 1 }],
+        { visualization: { type: "empty" } },
+      ),
+    ).toMatchObject({ type: "number", tone: "red", statusLabel: "Critical" });
   });
 
   it("keeps a query's precision on a big number that also has a formula series", () => {

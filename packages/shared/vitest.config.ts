@@ -6,6 +6,7 @@ export default defineConfig({
     dir: "./src",
     include: ["**/*.test.ts"],
     pool: "forks",
+    globalSetup: ["./src/__tests__/clickhouseBinaryGlobalSetup.ts"],
     server: {
       deps: {
         // Process the Vertex provider through vite so vi.mock can replace its

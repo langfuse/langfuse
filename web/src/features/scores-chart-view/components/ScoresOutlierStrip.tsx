@@ -6,7 +6,7 @@ import {
   type ViewVersion,
 } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   MetricStripBand,
   type MetricStripStatus,

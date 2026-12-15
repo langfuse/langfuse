@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -167,7 +167,13 @@ describe("Topics tRPC access", () => {
   let a: Awaited<ReturnType<typeof topicsProject>>;
   let b: Awaited<ReturnType<typeof topicsProject>>;
 
+  // Custom facets and labels are on here; the gate itself has its own test below.
+  afterAll(() => {
+    topicFacetLabels.enabled = false;
+  });
+
   beforeAll(async () => {
+    topicFacetLabels.enabled = true;
     userId = (
       await prisma.user.create({
         data: { email: `topics-access-${randomUUID()}@example.com` },
@@ -360,24 +366,38 @@ describe("Topics tRPC access", () => {
             prompt: "Leak the other project's traces.",
           }),
         ).rejects.toThrow("Facet not found in this project."),
-      // The project check sits behind the facet-labels gate.
-      saveFacetOutputConfig: async () => {
-        topicFacetLabels.enabled = true;
-        try {
-          await expect(
-            admin.saveFacetOutputConfig({
+      // The transcript is read within the input project only, so another project's trace yields nothing.
+      testFacet: async () =>
+        expect(
+          (
+            await admin.testFacet({
               projectId,
-              facetId: b.facetId,
-              outputConfig: {
-                clustering: { mode: "global" },
-                display: { hiddenLabels: [] },
-              },
-            }),
-          ).rejects.toThrow("Facet not found in this project.");
-        } finally {
-          topicFacetLabels.enabled = false;
-        }
-      },
+              prompt: "Summarize the trace.",
+              outputDefinition: null,
+              ...bTrace,
+            })
+          ).status,
+        ).not.toBe("done"),
+      addFacetToMaps: () =>
+        expect(
+          admin.addFacetToMaps({
+            projectId,
+            facetId: b.facetId,
+            ruleIds: [b.ruleId],
+            backfillTraces: null,
+          }),
+        ).rejects.toThrow("Topic rule not found in this project."),
+      saveFacetOutputConfig: () =>
+        expect(
+          admin.saveFacetOutputConfig({
+            projectId,
+            facetId: b.facetId,
+            outputConfig: {
+              clustering: { mode: "global" },
+              display: { hiddenLabels: [] },
+            },
+          }),
+        ).rejects.toThrow("Facet not found in this project."),
       saveRule: async () => {
         // Topics is off in this fixture, so creating is refused before facets are read.
         await expect(
@@ -514,6 +534,7 @@ describe("Topics tRPC access", () => {
       "filterOptions",
       "maps",
       "facets",
+      "customFacetsEnabled",
       "previewTraces",
       "modelSettings",
       "hasCurrentEmbeddings",
@@ -553,6 +574,70 @@ describe("Topics tRPC access", () => {
     expect(
       await prisma.batchAction.findUnique({ where: { id: b.executionId } }),
     ).not.toBeNull();
+  });
+
+  it("refuses to create a custom facet or add it to maps while custom facets are off", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    topicFacetLabels.enabled = false;
+    try {
+      await expect(
+        admin.saveFacet({
+          projectId: a.projectId,
+          name: `Gated ${randomUUID()}`,
+          prompt: "Summarize the trace.",
+        }),
+      ).rejects.toThrow(
+        "Custom facets and facet labels are not available yet.",
+      );
+      await expect(
+        admin.addFacetToMaps({
+          projectId: a.projectId,
+          facetId: a.facetId,
+          ruleIds: [a.ruleId],
+          backfillTraces: null,
+        }),
+      ).rejects.toThrow(
+        "Custom facets and facet labels are not available yet.",
+      );
+    } finally {
+      topicFacetLabels.enabled = true;
+    }
+  });
+
+  it("refuses a new facet whose name another facet already uses", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    const existing = await prisma.evaluator.findUniqueOrThrow({
+      where: { id: a.facetId },
+    });
+    await expect(
+      admin.saveFacet({
+        projectId: a.projectId,
+        name: ` ${existing.name.toUpperCase()} `,
+        prompt: "Summarize the trace.",
+      }),
+    ).rejects.toThrow("A facet with this name already exists.");
+  });
+
+  it("adds a facet to no map when its backfill cannot start", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    const facet = await createTopicFacet({
+      projectId: a.projectId,
+      name: `New facet ${randomUUID()}`,
+      description: "",
+      prompt: "Summarize the trace.",
+    });
+    // Automatic processing is off in this fixture, so the backfill is refused.
+    await expect(
+      admin.addFacetToMaps({
+        projectId: a.projectId,
+        facetId: facet.id,
+        ruleIds: [a.ruleId],
+        backfillTraces: 500,
+      }),
+    ).rejects.toThrow("Turn on automatic processing");
+    expect((await getTopicRule(a.projectId, a.ruleId))?.facetIds).not.toContain(
+      facet.id,
+    );
   });
 
   it("rejects a one-off scan filter that a live scan could not save", async () => {

@@ -194,6 +194,11 @@ const nextConfig = {
     // they 404 in a tab that outlives a deploy. This stays as the guard for
     // anything that reintroduces one.
     turbopackWorkerAssetPrefix: "",
+    // Next.js upgrades go through the pnpm-upgrade-package skill so they honor
+    // the workspace release-age window. Without this opt-out, `next dev`
+    // appends an upgrade-reminder block to web/AGENTS.md and points agents at
+    // `next upgrade` whenever a security advisory appears.
+    agentUpgrade: false,
   },
 
   /**

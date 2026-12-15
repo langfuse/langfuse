@@ -56,6 +56,7 @@ const entityLabels = {
   skills: "Skills",
   promptProtectedLabels: "Prompt protected labels",
   dashboards: "Dashboards",
+  reports: "Reports",
   models: "Models",
   batchExports: "Batch exports",
   evaluator: "Evaluators",

@@ -1,6 +1,6 @@
 import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { type RouterOutputs } from "@/src/utils/api";
-import { costFormatter } from "@/src/utils/numbers";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 import {
   type TopicExecution,
   type TopicExecutionStatus,

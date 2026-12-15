@@ -68,6 +68,7 @@ type AuditableResource =
   | "action"
   | "dashboardWidget"
   | "dashboard"
+  | "report"
   | "slackIntegration"
   | "cloudSpendAlert"
   | "verifiedDomain"
