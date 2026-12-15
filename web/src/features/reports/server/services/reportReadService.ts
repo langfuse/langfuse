@@ -21,11 +21,11 @@ export async function readReportHistory(
   const revisions = await db.$queryRaw<
     (Pick<ReportVersion, "editedAt" | "layout"> & { number: number })[]
   >`
-    SELECT r.number, r.edited_at AS "editedAt", r.layout
-    FROM report_revisions r
+    SELECT r.version AS number, r.edited_at AS "editedAt", r.layout
+    FROM report_versions r
     JOIN reports n ON n.id = r.report_id
     WHERE n.id = ${input.reportId} AND n.project_id = ${input.projectId} AND n.owner_id = ${input.ownerId}
-    ORDER BY r.number DESC
+    ORDER BY r.version DESC
   `;
   return revisions.map(({ layout, ...revision }) => ({
     ...revision,

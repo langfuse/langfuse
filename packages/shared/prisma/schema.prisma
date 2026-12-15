@@ -2850,20 +2850,20 @@ model Report {
 model ReportVersion {
   reportId  String                     @map("report_id")
   report    Report                   @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  version     Int                        @map("number")
+  version     Int
   authorId    String?                    @map("author_id")
   editedAt    DateTime?                  @map("edited_at")
   layout      Json                       @default("{\"kind\":\"default\"}")
   documents   ReportRevisionDocument[]
 
   @@id([reportId, version])
-  @@map("report_revisions")
+  @@map("report_versions")
 }
 
 model ReportRevisionDocument {
   reportId   String         @map("report_id")
   documentId String         @map("document_id")
-  version    Int            @map("revision")
+  version    Int
   reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
   title      String
   properties Json           @default("{}")
@@ -2874,5 +2874,5 @@ model ReportRevisionDocument {
 
   @@id([reportId, version, documentId])
   @@index([reportId, documentId, version(sort: Desc)])
-  @@map("report_revision_documents")
+  @@map("report_version_documents")
 }

@@ -17,16 +17,16 @@ export function readRevisionDocuments(
       "reportId" | "version" | "documentId" | "title" | "properties" | "blocks"
     >[]
   >`
-    SELECT "reportId", revision AS version, "documentId", title, properties,
+    SELECT "reportId", version, "documentId", title, properties,
       CASE WHEN ${includeBlocks} THEN blocks END AS blocks
     FROM (
       SELECT DISTINCT ON (document_id)
-        report_id AS "reportId", revision, document_id AS "documentId",
+        report_id AS "reportId", version, document_id AS "documentId",
         title, properties, blocks, deleted
-      FROM report_revision_documents
-      WHERE report_id = ${reportId} AND revision <= ${revision}
+      FROM report_version_documents
+      WHERE report_id = ${reportId} AND version <= ${revision}
         AND (${documentId ?? null}::text IS NULL OR document_id = ${documentId ?? null})
-      ORDER BY document_id, revision DESC
+      ORDER BY document_id, version DESC
     ) latest
     WHERE NOT deleted
     ORDER BY "documentId"
