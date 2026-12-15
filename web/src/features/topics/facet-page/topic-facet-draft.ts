@@ -33,10 +33,22 @@ export const newLabelOption = (id: number): LabelOptionDraft => ({
   hidden: false,
 });
 
+// An example in the built-in prompts' shape: what to describe, order of checks, examples.
+const STARTER_PROMPT = `Example:
+Describe what made the end user ask for a human during this run. Leave out the task's subject, such as products or company names.
+
+Decide in this order:
+1. If the user asked for a human, describe what the assistant could not do, starting with the part that differs between traces.
+2. Otherwise return not_applicable.
+
+Examples:
+- Needed an account change the assistant had no access to.
+- Gave up after the same wrong answer twice.`;
+
 export const EMPTY_FACET_DRAFT: FacetDraft = {
   name: "",
   description: "",
-  prompt: "",
+  prompt: STARTER_PROMPT,
   withLabels: false,
   labelsDescription: "",
   options: [newLabelOption(1), newLabelOption(2)],
