@@ -31,6 +31,7 @@ export * from "./services/BufferedStreamUploader";
 export * from "./services/S3ChunkedUploadStrategy";
 export * from "./services/email/transport";
 export * from "./services/email/organizationInvitation/sendMembershipInvitationEmail";
+export * from "./services/email/featureEnablementRequest/sendFeatureEnablementRequestEmail";
 export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
@@ -41,6 +42,7 @@ export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
 export * from "./services/email/commentMention/sendCommentMentionEmail";
 export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
+export * from "./services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 export * from "./services/PromptService";
 export * from "./services/SkillCacheService";
 export * from "./services/PromptService/types";
@@ -67,7 +69,6 @@ export * from "./evals/extractObservationVariables";
 export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
-export * from "./evals/traceEvalsConfig";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
@@ -178,6 +179,7 @@ export { type Turn } from "./transcript/types";
 export { type Thread } from "./transcript/types";
 export { type Transcript } from "./transcript/types";
 export { createTraceTranscriptStorage } from "./eventsDispatch/storage";
+export { getTraceTranscriptMaxCharacters } from "./eventsDispatch/storage";
 export { serializeTraceTranscriptInputs } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
@@ -276,6 +278,7 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
+export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -480,6 +483,7 @@ export {
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   type GatewayGuardrailTimeBucket,
 } from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";
@@ -844,6 +848,10 @@ export * from "./deletionGuard";
 export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
+export {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "./analytics-integrations/customerFaultClassification";
 
 // Re-annotate these deprecated routing wrappers at the public server barrel.
 // They are otherwise exposed through multiple `export *` hops, where consumers

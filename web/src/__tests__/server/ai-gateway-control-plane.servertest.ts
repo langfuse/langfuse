@@ -113,6 +113,8 @@ import {
   AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
+  AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY,
+  AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
 } from "@langfuse/shared";
 import type { QueryType } from "@langfuse/shared/query";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -834,8 +836,12 @@ describe("AI gateway control plane", () => {
   it("requires an ingestion project unless ingestion mode is NONE on self-hosted", async () => {
     const { caller, org } = await prepare();
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await expect(
         caller.aiGateway.updateConfig({
           orgId: org.id,
@@ -855,6 +861,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
   });
@@ -1523,6 +1530,7 @@ describe("AI gateway control plane", () => {
           NEXT_PUBLIC_PREVIEW_PR_URL: env.NEXT_PUBLIC_PREVIEW_PR_URL,
           NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
             env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
         },
         sharedCloudRegion: sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
       };
@@ -1557,6 +1565,7 @@ describe("AI gateway control plane", () => {
         Object.assign(env, {
           NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
           NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+          LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
         });
         const proxied = await caller.aiGateway.createConnection({
           orgId: org.id,
@@ -2188,6 +2197,86 @@ describe("AI gateway control plane", () => {
         code: "BAD_REQUEST",
         message: "Gateway analytics only query observations",
       });
+    },
+  );
+
+  itWithEventsTable(
+    "counts unpriced cancelled gateway requests from the last 7 days for gateway admins only",
+    async () => {
+      const owner = await prepare();
+      const member = await createCallerForOrganizationRole(owner, Role.MEMBER);
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const key = await owner.caller.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Budgeted key",
+        metadata: {},
+      });
+
+      const nowMs = Date.now();
+      const eightDaysAgoMs = nowMs - 8 * 24 * 60 * 60 * 1000;
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (nowMs - 60_000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        // Different uncharged reason is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: ["zero_cost"],
+        }),
+        // Outside the 7-day window is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: eightDaysAgoMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        // Non-gateway SDK traffic carrying the same metadata is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+      ]);
+
+      await expect(
+        owner.caller.aiGateway.getUnpricedCancelledCount({
+          orgId: owner.org.id,
+        }),
+      ).resolves.toEqual({ count: 2 });
+      await expect(
+        member.aiGateway.getUnpricedCancelledCount({
+          orgId: owner.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     },
   );
 
@@ -4923,8 +5012,12 @@ describe("AI gateway control plane", () => {
     });
 
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await caller.aiGateway.updateConfig({
         orgId: org.id,
         defaultIngestionProjectId: null,
@@ -4936,6 +5029,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
   });
@@ -5634,6 +5728,7 @@ describe("AI gateway control plane", () => {
       ["   ", GATEWAY_CONNECTION_NAME_ERRORS.required],
       ["a".repeat(65), GATEWAY_CONNECTION_NAME_ERRORS.tooLong],
       ["FT", GATEWAY_CONNECTION_NAME_ERRORS.reserved],
+      ["ROUTE", GATEWAY_CONNECTION_NAME_ERRORS.reservedVirtualModel],
     ] as const) {
       await expect(
         caller.aiGateway.createConnection({
@@ -6400,8 +6495,12 @@ describe("AI gateway control plane", () => {
   it("allows deleting the linked ingestion project while ingestion is NONE on self-hosted", async () => {
     const { caller, org, project } = await prepare();
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await caller.aiGateway.updateConfig({
         orgId: org.id,
         defaultIngestionProjectId: project.id,
@@ -6417,6 +6516,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
     await expect(

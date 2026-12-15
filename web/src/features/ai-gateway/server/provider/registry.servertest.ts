@@ -542,6 +542,9 @@ describe("AI gateway provider registry", () => {
             { id: "connection-1", name: "bedrock", allowedModels: null },
           ]),
       },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     } as unknown as PrismaClient;
     const service = new GatewayModelsService(prisma, redis);
     const context = {
@@ -600,6 +603,9 @@ describe("AI gateway provider registry", () => {
           customModels: [],
           updatedAt: new Date(0),
         }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
     } as unknown as PrismaClient;
 
@@ -1092,7 +1098,12 @@ describe("AI gateway provider registry", () => {
       success: false,
       error: "provider_error",
     });
-    expect(redis.setex).not.toHaveBeenCalled();
+    expect(redis.setex).toHaveBeenCalledTimes(1);
+    expect(redis.setex).toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-1:connection-1",
+      30,
+      "provider_error",
+    );
   });
 
   it("bypasses and refreshes the cache during an explicit sync", async () => {
@@ -1140,6 +1151,7 @@ describe("AI gateway provider registry", () => {
     expect(redis.get).not.toHaveBeenCalled();
     expect(vi.mocked(redis.del).mock.calls.flat(2)).toEqual([
       "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v3-failure:org-1:connection-1",
       "ai-gateway:models:v2:org-1:connection-1",
       "ai-gateway:models:org-1:connection-1",
     ]);

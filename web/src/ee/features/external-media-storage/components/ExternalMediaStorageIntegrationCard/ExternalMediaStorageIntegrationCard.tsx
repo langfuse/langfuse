@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
@@ -37,14 +37,15 @@ export function ExternalMediaStorageIntegrationCard({
         S3-compatible bucket.
       </p>
       <div className="flex items-center gap-2">
-        <ActionButton
+        <LockedActionButton
+          lock="external-media"
           variant="secondary"
           hasAccess={hasAccess}
-          hasEntitlement={hasEntitlement}
+          isAlwaysOpen={hasEntitlement}
           href={`/project/${projectId}/settings/integrations/external-media-storage`}
         >
           Configure
-        </ActionButton>
+        </LockedActionButton>
         <Button asChild variant="ghost">
           <Link
             href="https://langfuse.com/docs/observability/features/multi-modality#external-s3-media"

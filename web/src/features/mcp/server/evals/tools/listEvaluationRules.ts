@@ -1,3 +1,4 @@
+import { toRuleTargetObjects } from "@/src/features/public-api/server/evaluation/evaluationAdapters";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import {
@@ -10,7 +11,7 @@ import { createMcpRuleService, toMcpEvaluationRule } from "../rule-service";
 export const [listEvaluationRulesTool, handleListEvaluationRules] = defineTool({
   name: "listEvaluationRules",
   description:
-    "List observation evaluation rules in the current Langfuse project, including all evaluator assignments. Results are paginated.",
+    "List evaluation rules in the current Langfuse project, including all evaluator assignments. Each rule has a `target`: `observation` or `trace`, or `legacy_trace`/`legacy_dataset` for rules from the previous evaluation system. Filter by `target` to list one kind. Results are paginated.",
   action: "evaluationRule:read",
   baseSchema: ListEvaluationRulesBaseSchema,
   inputSchema: ListEvaluationRulesInputSchema,
@@ -23,9 +24,12 @@ export const [listEvaluationRulesTool, handleListEvaluationRules] = defineTool({
         "mcp.pagination_limit": input.limit,
       },
       fn: async () => {
+        const { target, ...listInput } = input;
         const { rules, totalItems } = await createMcpRuleService(context).list({
           projectId: context.projectId,
-          ...input,
+          ...listInput,
+          targetObjects:
+            target === undefined ? undefined : toRuleTargetObjects(target),
         });
         return EvaluationRulesResponseSchema.parse({
           data: rules.map(toMcpEvaluationRule),

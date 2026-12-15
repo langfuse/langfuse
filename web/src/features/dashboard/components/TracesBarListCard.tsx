@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { compactNumberFormatter } from "@/src/utils/numbers";
@@ -8,15 +7,13 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { cn } from "@/src/utils/tailwind";
-
 // Cap on bars fetched and rendered; the top list scrolls within the tile when
 // they don't all fit.
 const MAX_BARS = 20;
 
 export const TracesBarListCard = ({
   actions,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   fromTimestamp,
@@ -26,7 +23,8 @@ export const TracesBarListCard = ({
   schedulerId,
 }: {
   actions?: DataCardActions;
-  className?: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -113,7 +111,7 @@ export const TracesBarListCard = ({
     }) ?? [];
 
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
         actions={actions}

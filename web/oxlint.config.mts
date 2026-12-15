@@ -599,6 +599,18 @@ export default defineConfig({
     },
     {
       files: ["src/components/design-system/**/*.{ts,tsx}"],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-internal-barrel-files": [
+          "error",
+          {
+            allowFrom: ["./{basename}.pure", "./{basename}.pure{extension}"],
+          },
+        ],
+      },
+    },
+    {
+      files: ["src/components/design-system/**/*.{ts,tsx}"],
       excludeFiles: [
         "src/components/design-system/internal/**",
         "src/components/design-system/fields/internal/**",
@@ -960,7 +972,7 @@ export default defineConfig({
           "warn",
           {
             "src/components/design-system/*/": "KEBAB_CASE",
-            "src/components/design-system/internal/*/": "PASCAL_CASE",
+            "src/components/design-system/internal/!(fns)/": "PASCAL_CASE",
           },
         ],
       },

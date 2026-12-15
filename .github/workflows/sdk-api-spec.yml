@@ -69,7 +69,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Install dependencies
@@ -193,7 +193,7 @@ jobs:
           # query params or a body so later query params never shift
           # requestOptions, and format. SDK branches without the script
           # (the v5.x line) keep Fern's signatures unchanged.
-          corepack enable
+          export PNPM_CONFIG_PM_ON_FAIL=download # Use the SDK checkout's pnpm version.
           pnpm install
           if [ -f scripts/patch-generated-request-placeholders.mjs ]; then
             node scripts/patch-generated-request-placeholders.mjs

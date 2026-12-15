@@ -26,7 +26,7 @@ export function ControlledOrganizationDropdownMenu(
   props: OrganizationMenuOptions &
     Pick<
       ComponentProps<typeof ControlledDropdownMenu>,
-      "open" | "onOpenChange"
+      "open" | "onOpenChange" | "activeItemId" | "onActiveItemChange"
     >,
 ) {
   const {
@@ -105,6 +105,8 @@ export function ControlledOrganizationDropdownMenu(
   const menuProps: ComponentProps<typeof ControlledDropdownMenu> = {
     open: props.open,
     onOpenChange: props.onOpenChange,
+    activeItemId: props.activeItemId,
+    onActiveItemChange: props.onActiveItemChange,
     ariaLabel: "Organizations",
     items,
     footerItems,

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgUiEvent,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
 } from "@langfuse/shared/in-app-agent";
@@ -565,7 +565,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1290,7 +1290,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1348,8 +1348,8 @@ describe("createAgUiStream", () => {
           bash: expect.objectContaining({
             id: "bash",
           }),
-          langfuse_proposeRedirect: expect.objectContaining({
-            id: "langfuse_proposeRedirect",
+          getValidProductUrl: expect.objectContaining({
+            id: "getValidProductUrl",
           }),
         }),
       }),
@@ -1382,7 +1382,7 @@ describe("createAgUiStream", () => {
     expect(agentTools?.edit?.requireApproval).not.toBe(true);
     expect(agentTools?.bash?.requireApproval).not.toBe(true);
     expect(
-      agentTools?.[IN_APP_AGENT_REDIRECT_TOOL_NAME]?.requireApproval,
+      agentTools?.[IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]?.requireApproval,
     ).not.toBe(true);
     const docsSearchTool = agentTools?.langfuseDocs_search;
     await expect(docsSearchTool?.execute?.({}, {})).resolves.toMatchObject({
@@ -1391,36 +1391,34 @@ describe("createAgUiStream", () => {
       }),
     });
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open trace",
         destination: "trace",
         params: { traceId: "trace-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open trace",
-      href: "/project/project-1/traces/trace-1",
+      url: "/project/project-1/traces/trace-1",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open widget",
         destination: "dashboardWidget",
         params: { widgetId: "widget-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open widget",
-      href: "/project/project-1/widgets/widget-1",
+      url: "/project/project-1/widgets/widget-1",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open the analyzed dashboard",
         destination: "dashboard",
         params: {
@@ -1432,9 +1430,30 @@ describe("createAgUiStream", () => {
         },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open the analyzed dashboard",
-      href: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
+      url: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
+    });
+
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open session",
+        destination: "session",
+        params: { sessionId: "session)with(parens" },
+      }),
+    ).resolves.toEqual({
+      label: "Open session",
+      url: "/project/project-1/sessions/session%29with%28parens",
+    });
+
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open topics",
+        destination: "topics",
+        params: { mapId: "live_rule-1", facetId: "issues" },
+      }),
+    ).resolves.toEqual({
+      label: "Open topics",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=issues",
     });
 
     for (const params of [
@@ -1458,34 +1477,43 @@ describe("createAgUiStream", () => {
       { dashboardId: "dashboard-1", timeRange: { preset: "last14Days" } },
     ]) {
       await expect(
-        redirectTool?.execute?.({
+        productUrlTool?.execute?.({
           label: "Open dashboard",
           destination: "dashboard",
           params,
         }),
-      ).resolves.toMatchObject({ error: true });
+      ).resolves.toMatchObject({
+        error: true,
+        message: expect.stringContaining(
+          'Invalid parameter for destination "dashboard"',
+        ),
+      });
     }
 
     // Destinations without params receive {}; required params still reject it.
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open alerts",
         destination: "alerts",
         params: {},
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open alerts",
-      href: "/project/project-1/alerts",
+      url: "/project/project-1/alerts",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open session",
         destination: "session",
         params: {},
       }),
-    ).resolves.toMatchObject({ error: true });
+    ).resolves.toMatchObject({
+      error: true,
+      message: expect.stringContaining(
+        'Invalid parameter for destination "session" (params.sessionId)',
+      ),
+    });
 
     expect(promptMocks.getPrompt).toHaveBeenCalledWith(
       "in-app-agent-system-prompt",
@@ -1493,11 +1521,8 @@ describe("createAgUiStream", () => {
     );
     expect(promptMocks.compile).toHaveBeenCalledWith(
       expect.objectContaining({
-        currentDate: "",
-        redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+        productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
-        screenContext: "",
-        userContext: "",
         sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
           (environment) => `"${environment}"`,
         ).join(", "),
@@ -1636,7 +1661,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1704,7 +1729,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1776,7 +1801,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1848,7 +1873,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         sandbox: sandboxState.sandbox,
         sandboxWorkspaceWasReset: sandboxState.workspaceWasReset,
@@ -1949,7 +1974,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2022,7 +2047,7 @@ describe("createAgUiStream", () => {
           toolPolicy: grantedPolicy,
           runOverride: "conversation-grant",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         useLocalPrompt: false,
         skillSource: new InAppAgentSkillSource(),
@@ -2084,7 +2109,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2378,7 +2403,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2461,7 +2486,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2626,7 +2651,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2637,7 +2662,9 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    expect(promptMocks.compile.mock.calls[0]?.[0].screenContext).toBe("");
+    expect(promptMocks.compile.mock.calls[0]?.[0]).not.toHaveProperty(
+      "screenContext",
+    );
 
     const screenContext = await readContextTool();
 
@@ -2711,7 +2738,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2844,7 +2871,7 @@ describe("createAgUiStream", () => {
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
-  it("uses V4-compatible filters for traces redirect actions", async () => {
+  it("uses V4-compatible filters for traces product URLs", async () => {
     const { createAgUiStream } = await import("./agent");
     const input = {
       threadId: "conversation-1",
@@ -2878,7 +2905,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: true,
         },
@@ -2889,11 +2916,11 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
-    const result = await redirectTool?.execute?.({
+    const result = await productUrlTool?.execute?.({
       label: "Open traces tagged checkout",
       destination: "traces",
       params: {
@@ -2906,11 +2933,10 @@ describe("createAgUiStream", () => {
     });
 
     expect(result).toMatchObject({
-      type: "redirectAction",
       label: "Open traces tagged checkout",
     });
-    const href = (result as { href: string }).href;
-    const filter = new URL(`https://langfuse.local${href}`).searchParams.get(
+    const url = (result as { url: string }).url;
+    const filter = new URL(`https://langfuse.local${url}`).searchParams.get(
       "filter",
     );
 
@@ -2966,7 +2992,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2991,6 +3017,66 @@ describe("createAgUiStream", () => {
         sandboxFilesystem: "",
       }),
     );
+  });
+
+  it("compiles local system prompt with getValidProductUrl navigation guidance", async () => {
+    const { createAgUiStream } = await import("./agent");
+    const input = {
+      threadId: "conversation-1",
+      runId: "run-local-prompt",
+      messages: [
+        {
+          id: "user-message-1",
+          role: "user" as const,
+          content: "where are my traces?",
+        },
+      ],
+      tools: [],
+      context: [],
+      state: null,
+      forwardedProps: {},
+    };
+
+    adapterEvents.items = [
+      {
+        type: EventType.RUN_STARTED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+    ];
+
+    const stream = await createAgUiStream({
+      input,
+      signal: new AbortController().signal,
+      options: {
+        model: testBedrockModel("test-model"),
+        langfuseMcp: {
+          url: "https://example.com/api/public/mcp",
+          publicKey: "pk",
+          secretKey: "sk",
+          toolPolicy: defaultInAppAgentToolPolicy,
+          runOverride: "run-override",
+        },
+        productUrl: {
+          projectId: "project-1",
+          isV4Enabled: true,
+        },
+        useLocalPrompt: true,
+        skillSource: new InAppAgentSkillSource(),
+      },
+    });
+
+    await readStream(stream);
+
+    const instructions = readAgentInstructions(getLastAgentConfig());
+    expect(instructions).toContain("call getValidProductUrl");
+    expect(instructions).toContain("[label](url)");
+    expect(instructions).not.toContain("{{productUrlToolName}}");
   });
 });
 

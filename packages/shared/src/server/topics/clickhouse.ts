@@ -36,12 +36,29 @@ import {
   isInternalEvalEnvironment,
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+} from "kysely";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import {
+  arraySize,
+  count,
+  limitBy,
+  literal,
+  startsWith,
+  toUnixTimestamp64Milli,
+  typedValue,
+} from "../query-ast/extensions";
 
 const sourceKeySql =
   "project_id, facet_id, facet_version, trace_id, if(trace_id = '', session_id, '')";
 
 export const unitTimeFilterSql =
-  "unit_start_time >= {from:DateTime64(3)} AND unit_start_time < {to:DateTime64(3)}";
+  "unit_start_time >= {from:DateTime64(3, 'UTC')} AND unit_start_time < {to:DateTime64(3, 'UTC')}";
 
 const summaryVersionKeySql =
   "facet_id, facet_version, trace_id, if(trace_id = '', session_id, ''), unit_start_time, created_at";
@@ -57,8 +74,8 @@ export function latestSummaryFilterSql(
   return `(${summaryVersionKeySql}) IN (
     SELECT ${summaryVersionKeySql} FROM topic_facet_summaries
     WHERE project_id = {projectId:String}
-      AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-      AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+      AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+      AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
       AND (${summarySourceKeySql}) IN (
         SELECT ${summarySourceKeySql} FROM topic_facet_summaries
         WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
@@ -149,6 +166,24 @@ const numberMap = (values: Record<string, number | string>) =>
     Object.entries(values).map(([key, value]) => [key, Number(value)]),
   );
 
+/** The latest row of each topic version in `ids` created in the window; callers add the select. */
+function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
+  const { from, to } = topicTimeRangeSchema.parse(timeRange);
+  return getClickhouseKysely()
+    .selectFrom("topics as t")
+    .where("t.id", "in", ids)
+    .where("t.created_at", ">=", from)
+    .where("t.created_at", "<", to)
+    .orderBy("t.created_at", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("t.project_id"), eb.ref("t.id")],
+      }),
+    );
+}
+
+/** The latest version of each topic version id created in the window, in batches; ids without one are left out. */
 export async function getTopicDefinitions(
   projectId: string,
   topicVersionIds: string[],
@@ -156,49 +191,56 @@ export async function getTopicDefinitions(
 ): Promise<TopicDefinition[]> {
   const definitions: TopicDefinition[] = [];
   for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE)) {
-    const rows = await queryClickhouse<
-      Omit<
-        TopicDefinition,
-        "createdAt" | "metadata" | "representativeSummaries" | "costDetails"
-      > & {
-        createdAtMs: string;
-        metadataJson: string;
-        costDetails: Record<string, string | number>;
-        representativeSummaries: {
-          facet_id: string;
-          facet_version: number;
-          trace_id: string;
-          session_id: string;
-        }[];
-      }
-    >({
-      query: `SELECT project_id AS projectId, id AS topicVersionId,
-        stable_id AS topicId, created_by_run_id AS createdByRunId,
-        toUnixTimestamp64Milli(created_at) AS createdAtMs, name, description,
-        centroid, radius, labels, representative_summaries AS representativeSummaries,
-        metadata AS metadataJson, cost_details AS costDetails
-        FROM topics
-        WHERE project_id = {projectId:String} AND id IN {ids:Array(String)}
-          AND created_at >= {from:DateTime64(3)} AND created_at < {to:DateTime64(3)}
-        ORDER BY created_at DESC LIMIT 1 BY project_id, id`,
-      params: { projectId, ids, ...timeRangeParams(timeRange) },
-      tags: { route: "topics-definitions", projectId },
+    const query = latestTopicVersions(ids, timeRange).select((eb) => [
+      "t.project_id as projectId",
+      "t.id as topicVersionId",
+      "t.stable_id as topicId",
+      "t.created_by_run_id as createdByRunId",
+      toUnixTimestamp64Milli(eb.ref("t.created_at")).as("createdAtMs"),
+      "t.name as name",
+      "t.description as description",
+      "t.centroid as centroid",
+      "t.radius as radius",
+      "t.labels as labels",
+      "t.representative_summaries as representativeSummaries",
+      "t.metadata as metadataJson",
+      "t.cost_details as costDetails",
+      "t.parent_stable_id as parentStableId",
+      "t.type as type",
+    ]);
+    const rows = await queryClickhouseAst(query, {
+      projectId,
+      tags: { route: "topics-definitions" },
     });
     definitions.push(
-      ...rows.map(({ createdAtMs, metadataJson, costDetails, ...row }) => ({
-        ...row,
-        ...(Object.keys(costDetails).length > 0 && {
-          costDetails: numberMap(costDetails),
+      ...rows.map(
+        ({
+          createdAtMs,
+          metadataJson,
+          costDetails,
+          parentStableId,
+          type,
+          ...row
+        }) => ({
+          ...row,
+          // Defaults stay absent, so a flat map reads exactly as it was written.
+          ...(parentStableId && { parentTopicId: parentStableId }),
+          ...(type === "parent" && { type: "parent" as const }),
+          ...(Object.keys(costDetails).length > 0 && {
+            costDetails: numberMap(costDetails),
+          }),
+          createdAt: new Date(createdAtMs).toISOString(),
+          representativeSummaries: row.representativeSummaries.map(
+            (source) => ({
+              facetId: source.facet_id,
+              facetVersion: source.facet_version,
+              traceId: source.trace_id || null,
+              sessionId: source.session_id || null,
+            }),
+          ),
+          metadata: JSON.parse(metadataJson) as Record<string, unknown>,
         }),
-        createdAt: new Date(Number(createdAtMs)).toISOString(),
-        representativeSummaries: row.representativeSummaries.map((source) => ({
-          facetId: source.facet_id,
-          facetVersion: source.facet_version,
-          traceId: source.trace_id || null,
-          sessionId: source.session_id || null,
-        })),
-        metadata: JSON.parse(metadataJson) as Record<string, unknown>,
-      })),
+      ),
     );
   }
   return definitions;
@@ -211,18 +253,19 @@ export async function getTopicNames(
   timeRange: TopicTimeRange,
 ) {
   const names: { topicVersionId: string; topicId: string; name: string }[] = [];
-  for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE))
+  for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE)) {
+    const query = latestTopicVersions(ids, timeRange).select([
+      "t.id as topicVersionId",
+      "t.stable_id as topicId",
+      "t.name as name",
+    ]);
     names.push(
-      ...(await queryClickhouse<(typeof names)[number]>({
-        query: `SELECT id AS topicVersionId, stable_id AS topicId, name
-          FROM topics
-          WHERE project_id = {projectId:String} AND id IN {ids:Array(String)}
-            AND created_at >= {from:DateTime64(3)} AND created_at < {to:DateTime64(3)}
-          ORDER BY created_at DESC LIMIT 1 BY project_id, id`,
-        params: { projectId, ids, ...timeRangeParams(timeRange) },
-        tags: { route: "topics-names", projectId },
+      ...(await queryClickhouseAst(query, {
+        projectId,
+        tags: { route: "topics-names" },
       })),
     );
+  }
   return names;
 }
 
@@ -315,6 +358,8 @@ function encodeTopicDefinition(row: TopicDefinition): Buffer {
     scaled.writeBigInt64LE(BigInt(new Decimal(cost).mul(1e12).toFixed(0)));
     parts.push(scaled);
   }
+  string(row.parentTopicId ?? "");
+  string(row.type === "parent" ? "parent" : "leaf");
   return Buffer.concat(parts);
 }
 
@@ -343,7 +388,8 @@ export async function writeTopicDefinitions(
     const result = await clickhouseClient().exec({
       query: `INSERT INTO topics (project_id, id, stable_id, created_by_run_id,
         created_at, name, description, centroid, radius, labels,
-        representative_summaries, metadata, cost_details) FORMAT RowBinary`,
+        representative_summaries, metadata, cost_details, parent_stable_id,
+        type) FORMAT RowBinary`,
       values: Readable.from(values),
       clickhouse_settings: {
         async_insert: 1,
@@ -379,7 +425,7 @@ const summaryColumns = `project_id AS projectId, facet_id AS facetId,
   trace_id AS traceId, session_id AS sessionId, trigger_type AS triggerType,
   rule_ids AS ruleIds, execution_id AS executionId, environment, trace_name AS traceName,
   toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
-  processing_state AS state, summary, embedding,
+  processing_state AS state, summary, labels, embedding,
   transcript_id AS transcriptId, transcript_version AS transcriptVersion, transcript_bytes AS transcriptBytes,
   summary_model AS summaryModel, embedding_model AS embeddingModel,
   provided_usage_details AS providedUsageDetails, usage_details AS usageDetails,
@@ -415,6 +461,7 @@ function summaryResult(row: SummaryRow): TopicSummary {
   const { metadataJson, unitStartTimeMs, createdAtMs, ...rest } = row;
   return {
     ...rest,
+    labels: row.labels ?? [],
     ...summarySourceAndTimestamps(row),
     executionId: row.executionId || null,
     providedUsageDetails: numberMap(row.providedUsageDetails),
@@ -447,12 +494,13 @@ export async function getLatestFacetSummaries(
         | "sessionId"
         | "state"
         | "summary"
+        | "labels"
         | "environment"
       > & { unitStartTimeMs: string; createdAtMs: string }
     >({
       query: `SELECT project_id AS projectId, facet_id AS facetId,
       facet_version AS facetVersion, trace_id AS traceId, session_id AS sessionId,
-      processing_state AS state, summary, environment,
+      processing_state AS state, summary, labels, environment,
       toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
       toUnixTimestamp64Milli(created_at) AS createdAtMs
       FROM topic_facet_summaries
@@ -483,6 +531,7 @@ export async function getLatestFacetSummaries(
       facetVersion: row.facetVersion,
       state: row.state,
       summary: row.summary,
+      labels: row.labels ?? [],
       ...summarySourceAndTimestamps(row),
     }));
 }
@@ -750,14 +799,22 @@ export async function hasTopicEmbeddings(
   projectId: string,
   embeddingConfig: { embeddingModel: string; embeddingDimensions: number },
 ): Promise<boolean> {
-  const rows = await queryClickhouse<{ found: number }>({
-    query: `SELECT 1 AS found FROM topic_facet_summaries
-      WHERE project_id = {projectId:String} AND processing_state = 'complete'
-        AND embedding_model = {embeddingModel:String}
-        AND embedding.size0 = {embeddingDimensions:UInt32}
-      LIMIT 1`,
-    params: { projectId, ...embeddingConfig },
-    tags: { route: "topics-has-embeddings", projectId },
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .select(literal(1).as("found"))
+    .where("s.processing_state", "=", literal("complete"))
+    .where("s.embedding_model", "=", embeddingConfig.embeddingModel)
+    .where((eb) =>
+      eb(
+        arraySize(eb.ref("s.embedding")),
+        "=",
+        typedValue<number>(embeddingConfig.embeddingDimensions, "UInt32"),
+      ),
+    )
+    .limit(literal(1));
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-has-embeddings" },
   });
   return rows.length > 0;
 }
@@ -798,6 +855,34 @@ export async function hasCompatibleTopicSummaries(
   return rows.length > 0;
 }
 
+/**
+ * Drops internal eval environments as a `$call` step:
+ *
+ *     WHERE NOT startsWith(environment, 'langfuse')
+ *       AND environment NOT IN ('llm-as-a-judge', 'topics-internal')
+ */
+export function excludeInternalEvalEnvironments<DB, TB extends keyof DB>(
+  environment: (eb: ExpressionBuilder<DB, TB>) => Expression<string>,
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const eb = expressionBuilder(qb);
+    const column = environment(eb);
+    return qb
+      .where(
+        eb.not(startsWith(column, literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX))),
+      )
+      .where(
+        eb(
+          column,
+          "not in",
+          PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
+        ),
+      );
+  };
+}
+
 /** Project onboarding readiness, cached for 30 minutes when ready and 30 seconds when empty. */
 export async function hasStoredTopicSummaries(
   projectId: string,
@@ -814,19 +899,16 @@ export async function hasStoredTopicSummaries(
       error,
     });
   }
-  const rows = await queryClickhouse<{ found: number }>({
-    query: `SELECT 1 AS found FROM topic_facet_summaries
-      WHERE project_id = {projectId:String}
-        AND unit_type = 'trace' AND processing_state = 'complete'
-        AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment NOT IN {publicInternalEnvironments:Array(String)}
-      LIMIT 1`,
-    params: {
-      projectId,
-      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
-    },
-    tags: { route: "topics-has-summaries", projectId },
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .select(literal(1).as("found"))
+    .where("s.unit_type", "=", literal("trace"))
+    .where("s.processing_state", "=", literal("complete"))
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("s.environment")))
+    .limit(literal(1));
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-has-summaries" },
     clickhouseSettings: { max_threads: 1 },
   });
   const hasSummaries = rows.length > 0;
@@ -1064,10 +1146,10 @@ export async function countTopicTraceSummaries(
           AND embedding.size0 = {embeddingDimensions:UInt32}) AS complete
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String}
-        AND unit_start_time >= {from:DateTime64(3)}
+        AND unit_start_time >= {from:DateTime64(3, 'UTC')}
         AND trace_id IN {traceIds:Array(String)}
         AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
-        AND created_at >= {since:DateTime64(3)}
+        AND created_at >= {since:DateTime64(3, 'UTC')}
       GROUP BY facet_id`,
     params: {
       projectId,
@@ -1149,6 +1231,7 @@ export function topicSummaryRecord(row: TopicSummary) {
     ),
     processing_state: row.state,
     summary: row.summary,
+    labels: row.labels ?? [],
     embedding: row.embedding,
     transcript_id: row.transcriptId,
     transcript_version: row.transcriptVersion,
@@ -1497,8 +1580,8 @@ export function currentTopicTraceIdsCondition(
           SELECT trace_id, facet_version, unit_start_time, created_at, processing_state
           FROM topic_facet_summaries
           WHERE project_id = {projectId:String}
-            AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-            AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+            AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+            AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
             AND unit_type = 'trace'
             AND facet_id = {facetId:String}
             AND trace_id IN (${candidateTraceIdsSql})
@@ -1557,24 +1640,23 @@ export async function getTopicTraceUnitTimeRange(
   traceIds: string[],
   timeRange: TopicTimeRange,
 ): Promise<TopicTimeRange | null> {
-  const [row] = await queryClickhouse<{
-    found: string;
-    fromMs: string;
-    toMs: string;
-  }>({
-    query: `SELECT count() AS found,
-      toUnixTimestamp64Milli(min(unit_start_time)) AS fromMs,
-      toUnixTimestamp64Milli(max(unit_start_time)) AS toMs
-      FROM topic_facet_summaries
-      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND trace_id IN {traceIds:Array(String)}`,
-    params: { projectId, ...timeRangeParams(timeRange), traceIds },
-    tags: { route: "topics-trace-unit-time", projectId },
+  const { from, to } = topicTimeRangeSchema.parse(timeRange);
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .select((eb) => [
+      count().as("found"),
+      toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+      toUnixTimestamp64Milli(eb.fn.max("s.unit_start_time")).as("toMs"),
+    ])
+    .where("s.unit_start_time", ">=", from)
+    .where("s.unit_start_time", "<", to)
+    .where("s.trace_id", "in", traceIds);
+  const [row] = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-trace-unit-time" },
   });
-  if (!row || Number(row.found) === 0) return null;
-  return {
-    from: new Date(Number(row.fromMs)),
-    to: new Date(Number(row.toMs) + 1),
-  };
+  if (!row || row.found === 0) return null;
+  return { from: new Date(row.fromMs), to: new Date(row.toMs + 1) };
 }
 
 // Deletes do not propagate through the materialized view, so its target table is listed too.
@@ -1633,7 +1715,7 @@ export async function deleteTopicResultsOlderThan(
       ] as const
     ).map(async (table) => {
       const where =
-        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3)}";
+        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3, 'UTC')}";
       const tags = { route: "topics-retention", projectId };
       const rows = await queryClickhouse<{ 1: number }>({
         query: `SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`,

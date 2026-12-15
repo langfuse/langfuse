@@ -12,6 +12,35 @@ const state = vi.hoisted(() => ({
   isV4: true,
   push: vi.fn(),
   query: {} as Record<string, string>,
+  sessionNotFound: false,
+  sessionError: false,
+  sessionHasData: true,
+  refetchSession: vi.fn(),
+  refetchSessionTraces: vi.fn(),
+}));
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: {
+      user: {
+        organizations: [{ projects: [{ id: "project" }] }],
+      },
+    },
+  }),
+}));
+vi.mock("@/src/features/sessions/hooks/useSessionDetailData", () => ({
+  useEventsSessionDetailData: () => ({
+    data:
+      state.sessionNotFound || !state.sessionHasData
+        ? undefined
+        : { id: "session" },
+    isLoading: false,
+    isFetching: false,
+    isError: state.sessionError,
+    isUnauthorized: false,
+    isNotFound: state.sessionNotFound,
+    refetch: state.refetchSession,
+  }),
 }));
 vi.mock("./SessionTracePeek/SessionTracePeekNavigationProvider", () => ({
   useIsSessionTracePeek: () => state.stacked,
@@ -44,6 +73,10 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
 vi.mock("../hooks/useSessionTraceData", () => ({
   useSessionTraceData: () => ({
     data: { traces: [], observations: [], scores: [], corrections: [] },
+    isFetching: false,
+    isError: false,
+    isNotFound: false,
+    refetch: state.refetchSessionTraces,
   }),
 }));
 vi.mock("../hooks/useTraceComments", () => ({
@@ -70,6 +103,7 @@ vi.mock("../contexts/ViewPreferencesProvider", () => ({
 }));
 vi.mock("../contexts/SelectionProvider", () => ({
   SelectionProvider: ({ children }: { children: ReactNode }) => children,
+  useSelection: () => ({ selectedNodeId: null }),
 }));
 vi.mock("../contexts/SearchProvider", () => ({
   SearchProvider: ({ children }: { children: ReactNode }) => children,
@@ -107,6 +141,9 @@ beforeEach(() => {
   state.stacked = false;
   state.unifiedViewEnabled = true;
   state.isV4 = true;
+  state.sessionNotFound = false;
+  state.sessionError = false;
+  state.sessionHasData = true;
   vi.clearAllMocks();
   state.query = {
     projectId: "project",
@@ -221,3 +258,53 @@ it.each(["peek", "page"] as const)(
     expect(screen.queryByLabelText("Nested peek")).not.toBeInTheDocument();
   },
 );
+
+it("renders the not-found page and refetches both session queries on Retry when byIdWithScoresFromEvents 404s", () => {
+  state.sessionNotFound = true;
+  render(
+    <Trace.Session
+      projectId="project"
+      sessionId="missing"
+      context="fullscreen"
+      header={{
+        variant: "page",
+        headerProps: {
+          title: "missing",
+          itemType: "SESSION",
+          actions: [],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Session not found")).toBeInTheDocument();
+  expect(
+    screen.getByText("This session doesn't exist or is still being processed."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(state.refetchSession).toHaveBeenCalledTimes(1);
+  expect(state.refetchSessionTraces).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a loaded session mounted when a background refetch of byIdWithScoresFromEvents errors", () => {
+  state.sessionError = true;
+  state.sessionHasData = true;
+  render(
+    <Trace.Session
+      projectId="project"
+      sessionId="session"
+      context="fullscreen"
+      header={{
+        variant: "page",
+        headerProps: {
+          title: "session",
+          itemType: "SESSION",
+          actions: [],
+        },
+      }}
+    />,
+  );
+  expect(screen.queryByText("Failed to load session")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Open observation" }),
+  ).toBeInTheDocument();
+});

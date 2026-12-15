@@ -1,7 +1,8 @@
-// Avoid renaming this as the FE is aware of this when rendering, renaming it would cause history issues
-export const IN_APP_AGENT_REDIRECT_TOOL_NAME = "langfuse_proposeRedirect";
+// Plain URL-builder helper tool used by the agent to generate verified
+// relative in-app paths embedded as standard markdown links.
+export const IN_APP_AGENT_PRODUCT_URL_TOOL_NAME = "getValidProductUrl";
 
-// Persisted in transcripts like the redirect tool name; do not rename.
+// Persisted in transcripts; do not rename.
 export const IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME = "langfuse_askUserQuestions";
 
 // The drawer renders this tool's results as charts from their `_meta.widget`.

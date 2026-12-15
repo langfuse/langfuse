@@ -2,14 +2,14 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
-import { z } from "zod";
 
-const numericResultSchema = z.object({
-  status: z.enum(["complete", "insufficient_data", "no_topics"]),
-  labels: z.array(z.number().int().min(-1)),
-  coordinates: z.array(z.tuple([z.number(), z.number()])),
-});
-type NumericResult = z.infer<typeof numericResultSchema>;
+// The child writes the status as its index here, then int32 labels and float32 x, y pairs.
+const STATUSES = ["complete", "insufficient_data", "no_topics"] as const;
+type NumericResult = {
+  status: (typeof STATUSES)[number];
+  labels: number[];
+  coordinates: [number, number][];
+};
 
 /** Where a fit spent its time: native step durations, wall time, and CPU time the child got. */
 export type TopicFitProfile = {
@@ -41,7 +41,7 @@ function childCpuMs(pid: number | undefined): number | null {
 }
 
 export const TOPICS_NUMERIC_VERSION =
-  "4-holomap-0.3.1-hdbscan-rs-0.6.1-stacked";
+  "6-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked";
 
 export const topicClusterSettings = (
   exploratory: boolean,
@@ -54,19 +54,28 @@ export const topicClusterSettings = (
 
 // Only this small bootstrap runs in the child. The addon ships with the worker;
 // no source-file path, development loader, or inherited credentials are needed.
+// Embeddings arrive on stdin as float32 rows, so no JSON copy of the matrix exists on either side.
 const numericChildProgram = `
 const { clusterTopicEmbeddings } = require(process.argv[1]);
-let input = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => { input += chunk; });
+const { dimensions, values, ...settings } = JSON.parse(process.argv[2]);
+const embeddings = new Float32Array(values);
+const input = new Uint8Array(embeddings.buffer);
+let received = 0;
+process.stdin.on("data", (chunk) => {
+  if (received + chunk.length <= input.length) input.set(chunk, received);
+  received += chunk.length;
+});
 process.stdin.on("end", () => {
   try {
-    const { embeddings, ...settings } = JSON.parse(input);
-    input = "";
-    const result = clusterTopicEmbeddings(embeddings, settings);
+    if (received !== input.length) throw new Error("Truncated embedding input");
+    const result = clusterTopicEmbeddings(embeddings, dimensions, settings);
     const cpu = process.cpuUsage();
     process.stderr.write("topics-cpu " + Math.round((cpu.user + cpu.system) / 1000) + "\\n");
-    process.stdout.write(JSON.stringify(result));
+    const status = Buffer.alloc(4);
+    status.writeInt32LE(${JSON.stringify(STATUSES)}.indexOf(result.status));
+    process.stdout.write(status);
+    process.stdout.write(new Uint8Array(result.labels.buffer, result.labels.byteOffset, result.labels.byteLength));
+    process.stdout.write(new Uint8Array(result.coordinates.buffer, result.coordinates.byteOffset, result.coordinates.byteLength));
   } catch (error) {
     process.stderr.write(error instanceof Error ? error.message : "Numerical fit failed");
     process.exitCode = 1;
@@ -74,21 +83,56 @@ process.stdin.on("end", () => {
 });
 `;
 
+function packEmbeddings(embeddings: number[][]) {
+  const dimensions = embeddings[0]?.length ?? 0;
+  if (embeddings.some((row) => row.length !== dimensions || dimensions === 0))
+    throw new Error("Expected an embedding matrix with equal dimensions");
+  // Stored embeddings are BFloat16, so float32 carries them exactly.
+  const values = new Float32Array(embeddings.length * dimensions);
+  embeddings.forEach((row, index) => values.set(row, index * dimensions));
+  return { dimensions, values };
+}
+
+/** Reads the child's status index, int32 labels, then float32 x, y pairs. */
+function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
+  const status = bytes.length >= 4 ? STATUSES[bytes.readInt32LE(0)] : null;
+  const members = status === "insufficient_data" ? 0 : count;
+  if (!status || bytes.length !== 4 + members * 12)
+    throw new Error("Numeric result population mismatch");
+  const labels: number[] = [];
+  const coordinates: [number, number][] = [];
+  for (let index = 0; index < members; index++) {
+    labels.push(bytes.readInt32LE(4 + index * 4));
+    const offset = 4 + members * 4 + index * 8;
+    coordinates.push([
+      bytes.readFloatLE(offset),
+      bytes.readFloatLE(offset + 4),
+    ]);
+  }
+  return { status, labels, coordinates };
+}
+
 export async function runTopicClustering(
   embeddings: number[][],
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
-  const payload = JSON.stringify({ embeddings, ...settings });
+  const { dimensions, values } = packEmbeddings(embeddings);
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,
-      ["-e", numericChildProgram, require.resolve("@langfuse/native")],
+      [
+        "-e",
+        numericChildProgram,
+        require.resolve("@langfuse/native"),
+        JSON.stringify({ dimensions, values: values.length, ...settings }),
+      ],
       {
         env: { NODE_ENV: "production" },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
-    let output = "";
+    const output: Buffer[] = [];
+    let outputLength = 0;
     let errorOutput = "";
     let pendingStderr = "";
     const startedAt = performance.now();
@@ -99,9 +143,8 @@ export async function runTopicClustering(
       cpuModel: cpus()[0]?.model ?? null,
       cores: cpus().length,
     };
-    // Each member produces one label and two finite JSON numbers. Allow ample
-    // per-member space without imposing a second, implicit cohort-size limit.
-    const maximumOutputLength = 4096 + embeddings.length * 256;
+    // A status, then one int32 label and two float32 coordinates per member.
+    const maximumOutputLength = 4 + embeddings.length * 12;
     let outputExceeded = false;
     const timeout = setTimeout(() => {
       profile.wallMs = performance.now() - startedAt;
@@ -111,8 +154,9 @@ export async function runTopicClustering(
     }, FIT_DEADLINE_MS);
     child.stdout.on("data", (data: Buffer) => {
       if (outputExceeded) return;
-      output += data.toString();
-      if (output.length > maximumOutputLength) {
+      output.push(data);
+      outputLength += data.length;
+      if (outputLength > maximumOutputLength) {
         outputExceeded = true;
         child.kill("SIGKILL");
       }
@@ -149,13 +193,10 @@ export async function runTopicClustering(
         return;
       }
       try {
-        const result = numericResultSchema.parse(JSON.parse(output));
-        if (
-          result.status !== "insufficient_data" &&
-          (result.labels.length !== embeddings.length ||
-            result.coordinates.length !== embeddings.length)
-        )
-          throw new Error("Numeric result population mismatch");
+        const result = decodeNumericResult(
+          Buffer.concat(output),
+          embeddings.length,
+        );
         resolveResult({ ...result, profile });
       } catch (error) {
         reject(error);
@@ -164,6 +205,96 @@ export async function runTopicClustering(
     child.stdin.on("error", () => {
       /* Process errors are reported by close/error. */
     });
-    child.stdin.end(payload);
+    child.stdin.end(new Uint8Array(values.buffer));
   });
+}
+
+/** Smaller label partitions use exploratory thresholds, so minority labels still cluster and continue. */
+export const isSmallPartition = (size: number, exploratory: boolean) =>
+  exploratory || size < 100;
+
+export const partitionClusterSettings = (
+  partitionSize: number,
+  exploratory: boolean,
+): TopicClusteringSettings =>
+  topicClusterSettings(isSmallPartition(partitionSize, exploratory));
+
+export type LabelIslandCoordinates = {
+  label: string;
+  coordinates: readonly [number, number][];
+};
+
+/** Deterministic local disc layout for partitions too small to run UMAP/HDBSCAN. */
+export function fallbackIslandCoordinates(count: number): [number, number][] {
+  if (count <= 0) return [];
+  if (count === 1) return [[0, 0]];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  return Array.from({ length: count }, (_, index) => {
+    const radius = Math.sqrt((index + 0.5) / count);
+    const angle = index * goldenAngle;
+    return [radius * Math.cos(angle), radius * Math.sin(angle)];
+  });
+}
+
+/**
+ * Normalizes each label partition's 2D coordinates into strictly disjoint cells
+ * on a deterministic grid, preserving each island's internal aspect ratio.
+ */
+export function packDisjointLabelIslands(
+  islands: readonly LabelIslandCoordinates[],
+  options?: { cellSize?: number; gap?: number },
+): Map<string, [number, number][]> {
+  const nonEmpty = islands.filter((island) => island.coordinates.length > 0);
+  const packed = new Map<string, [number, number][]>();
+  if (nonEmpty.length === 0) return packed;
+
+  const cellSize = options?.cellSize ?? 1;
+  const gap = options?.gap ?? 0.45;
+  const stride = cellSize + gap;
+  const columns = Math.ceil(Math.sqrt(nonEmpty.length));
+
+  for (let index = 0; index < nonEmpty.length; index++) {
+    const { label, coordinates } = nonEmpty[index];
+    const col = index % columns;
+    const row = Math.floor(index / columns);
+    const originX = col * stride;
+    const originY = -row * stride;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of coordinates) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const maxSpan = Math.max(spanX, spanY);
+    const pad = cellSize * 0.08;
+    const usable = cellSize - pad * 2;
+
+    const normalized: [number, number][] =
+      maxSpan <= 1e-12
+        ? coordinates.map(() => [
+            originX + cellSize / 2,
+            originY + cellSize / 2,
+          ])
+        : coordinates.map(([x, y]) => {
+            const scale = usable / maxSpan;
+            const offsetX = pad + (usable - spanX * scale) / 2;
+            const offsetY = pad + (usable - spanY * scale) / 2;
+            return [
+              originX + offsetX + (x - minX) * scale,
+              originY + offsetY + (y - minY) * scale,
+            ];
+          });
+
+    packed.set(label, normalized);
+  }
+
+  return packed;
 }

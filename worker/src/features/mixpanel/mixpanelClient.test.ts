@@ -27,7 +27,7 @@ vi.mock("../../env", () => ({
   env: { LANGFUSE_MIXPANEL_TIMEOUT_MS: 5000 },
 }));
 
-import { MixpanelClient } from "./mixpanelClient";
+import { MixpanelApiError, MixpanelClient } from "./mixpanelClient";
 
 const FAKE_PROJECT_TOKEN = "sk-mp-secret-token-abcdef123456";
 
@@ -80,6 +80,32 @@ describe("MixpanelClient.flush error handling", () => {
     addOneEvent(client);
 
     await expect(client.flush()).rejects.toThrow(/401/);
+  });
+
+  it("throws a MixpanelApiError on a 403 that keeps Mixpanel's region hint out of the message but in `detail`", async () => {
+    const regionHint =
+      "project 1234567 does not reside in this region; send requests to https://api.mixpanel.com/import.";
+    fetchWithSecureRedirects.mockResolvedValue({
+      response: fakeResponse({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        text: async () =>
+          JSON.stringify({ code: 403, error: regionHint, status: 0 }),
+      }),
+    });
+
+    const client = buildClient();
+    addOneEvent(client);
+
+    const caught = await client.flush().catch((e: unknown) => e);
+    expect(caught).toBeInstanceOf(MixpanelApiError);
+    expect(caught).toMatchObject({
+      name: "MixpanelApiError",
+      statusCode: 403,
+      message: "Mixpanel API error: 403 Forbidden",
+      detail: regionHint,
+    });
   });
 
   it("resolves (does not throw) on a 400 with partial success", async () => {

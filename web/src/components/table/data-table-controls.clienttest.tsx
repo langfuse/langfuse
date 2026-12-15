@@ -72,8 +72,8 @@ function MobileDraftSearchInput() {
   );
 }
 
-function TestFilterSidebar({ layout }: { layout?: "panel" | "inline" }) {
-  return <div data-layout={layout}>Facet controls</div>;
+function TestFilterSidebar() {
+  return <div>Facet controls</div>;
 }
 
 describe("delayed sidebar edits and search-bar commits", () => {

@@ -1,14 +1,8 @@
 # Patched nodejs RPMs (disabled)
 
-The web and worker images install Node from Red Hat's `nodejs:24` module RPMs,
-because only that build links the system OpenSSL and its FIPS provider. When
-Red Hat lags behind a Node security release, this directory rebuilds Red Hat's
-signed source RPM with the upstream fixes, and the images install the result
-until Red Hat ships its own errata.
+The web and worker images install Red Hat's `nodejs:26` RPMs directly from UBI to use the system OpenSSL FIPS provider. The vendor build passes `test-node-security-fixes.js`.
 
-It is currently disabled: Red Hat's `nodejs:24` passes every check in
-`test-node-security-fixes.js`, and the images install it straight from the UBI
-repos.
+If an upstream security fix is needed before Red Hat ships it, the manual workflow can rebuild Red Hat's signed source RPM. Replace the placeholder patch before running it.
 
 | File                          | Role                                                                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -25,11 +19,7 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
 
 ## Reviving it
 
-1. **Rebase the build.** In `build.sh`, point `SRPM_NAME`, `SRPM_SHA256` and
-   `DIST` at Red Hat's current `nodejs:24` source RPM (keep the `.lf1` suffix
-   on `DIST`), replace `0002-placeholder.patch` with the new upstream fixes,
-   and list them in `PATCHES` and the header. Update the version in the
-   `%changelog` line and the `TAG` in the workflow.
+1. **Rebase the build.** Set `SRPM_NAME`, `SRPM_SHA256` and `DIST` in `build.sh` for Red Hat's current `nodejs:26` source RPM, keeping the `.lf1` suffix on `DIST`. Replace `0002-placeholder.patch` with the upstream fixes, list them in `PATCHES` and the header, and check where they are inserted in the new RPM spec. Update the `%changelog` version and the workflow's `TAG`.
 2. **Extend the test.** Add a check to `test-node-security-fixes.js` per fix
    that fails on Red Hat's build and passes on the patched one.
 3. **Publish.** Uncomment the `pull_request` and `push` triggers in
@@ -58,11 +48,7 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
        node /opt/nodejs-rpm/test-node-security-fixes.js
    ```
 
-   In the `rpm-installer` stage, replace the `RUN` with the two
-   `dnf --installroot /mnt/rootfs` calls with this one. `install-nodejs.sh`
-   only swaps in patched RPMs for packages named on its command line, and
-   needs them all in one call; the `rpm --root` check fails the build if the
-   runtime image got a different `nodejs` than the tested one:
+   In the `rpm-installer` stage, replace the `RUN` that installs Node into `/mnt/rootfs` with the command below. The final RPM check requires the runtime to contain the same Node and full ICU versions tested in the build stage.
 
    ```dockerfile
    RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
@@ -70,14 +56,11 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
        nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so \
        bash coreutils-single sed \
        tzdata ca-certificates crypto-policies wget && \
-       test "$(rpm --root /mnt/rootfs -q nodejs)" = "$(rpm -q nodejs)" && \
+       test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
        dnf --installroot /mnt/rootfs clean all && \
        rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
    ```
 
 ## Disabling it again
 
-Once Red Hat ships a newer `nodejs:24`, `install-nodejs.sh` installs it and
-logs `Red Hat's nodejs ... is newer than the patched ...`. If the image build
-still passes `test-node-security-fixes.js`, undo steps 3 and 4 and keep the
-new checks in the test.
+Once Red Hat ships a newer `nodejs:26`, `install-nodejs.sh` installs it and logs `Red Hat's nodejs ... is newer than the patched ...`. If the image build still passes `test-node-security-fixes.js`, undo steps 3 and 4 and keep the new checks in the test.

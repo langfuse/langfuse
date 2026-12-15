@@ -207,6 +207,14 @@ describe("typed params from the column registry", () => {
       /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
     ],
     [
+      "an enum on the by-trace assignments copy",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments_by_trace as a")
+        .select("a.topic_id")
+        .where("a.origin", "=", "online"),
+      /a\.project_id = \{p\d+:String\}.*a\.origin = \{p\d+:String\}/,
+    ],
+    [
       "a Nullable(Float32) compared to a number",
       getClickhouseKysely()
         .selectFrom("topic_assignments as a")
@@ -246,6 +254,17 @@ describe("typed params from the column registry", () => {
         .where("value", "in", [1, 2]),
     );
     expect(sql).toMatch(/value in \(\{p\d+:Array\(Float64\)\}\)/);
+  });
+
+  it("binds a numeric IN list against a function result as Array(Float64) when any value is a decimal", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("events")
+        .select("span_id")
+        .where((eb) => eb(eb.fn("length", ["name"]), "in", [4, 4.5])),
+    );
+    expect(sql).toMatch(/length\(name\) in \(\{p\d+:Array\(Float64\)\}\)/);
+    expect(Object.values(params)).toContainEqual([4, 4.5]);
   });
 
   it("binds a number compared to total_cost as Decimal(18, 12)", () => {

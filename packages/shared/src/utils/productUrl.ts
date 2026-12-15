@@ -248,6 +248,17 @@ export const buildPromptsPath = (params: {
 export const buildScoresPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/scores`;
 
+/** The Topics page takes the public API's map id (`live_<id>` or `snapshot_<id>`). */
+export const buildTopicsPath = (params: {
+  projectId: string;
+  mapId?: string;
+  facetId?: string;
+}) =>
+  appendProductPathQuery(`${buildProjectPath(params)}/topics`, {
+    map: params.mapId,
+    topicFacet: params.facetId,
+  });
+
 export const buildTracePath = (params: {
   projectId: string;
   traceId: string;

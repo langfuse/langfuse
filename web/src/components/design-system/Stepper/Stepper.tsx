@@ -1,13 +1,12 @@
 import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
-import { Check, ChevronDown, Info } from "@langfuse/icons";
+import { Check, ChevronDown } from "@langfuse/icons";
 
 import {
   RichDescription as RichDescriptionContent,
   type RichDescription,
 } from "@/src/components/design-system/internal/RichDescription/RichDescription";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 export type { RichDescription };
 
@@ -67,8 +66,6 @@ const descriptionVariants = cva("text-muted-foreground", {
 type StepperProps = {
   number: number;
   title: string;
-  /** Shown in an info tooltip beside the title, outside the collapse control. */
-  tooltipText?: string;
   description?: RichDescription;
   /** Keeps the description out of session replay when it contains customer data. */
   descriptionNoCapture?: boolean;
@@ -116,7 +113,6 @@ type StepperProps = {
 export function Stepper({
   number,
   title,
-  tooltipText,
   description,
   descriptionNoCapture = false,
   headerEnd,
@@ -199,20 +195,6 @@ export function Stepper({
           ) : (
             <TitleTag className={titleClassName}>{title}</TitleTag>
           )}
-          {tooltipText ? (
-            <Tooltip label={tooltipText}>
-              {({ getTriggerProps }) => (
-                <button
-                  {...getTriggerProps()}
-                  type="button"
-                  aria-label={`About ${title}`}
-                  className="inline-flex cursor-help items-center"
-                >
-                  <Info aria-hidden size="base" color="muted" />
-                </button>
-              )}
-            </Tooltip>
-          ) : null}
           {headerEnd ? (
             <div
               className={clsx(

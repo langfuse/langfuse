@@ -21,8 +21,8 @@ use crate::{
         Route,
     },
     resolution::{
-        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, RateLimitKind,
-        ResolutionError, ResolvedRequestContext,
+        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
+        RateLimitKind, ResolutionError, ResolvedRequestContext,
     },
 };
 
@@ -50,11 +50,17 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
+        R::McpNotEnabled => (ErrorOrigin::Client, "mcp_not_enabled"),
+        R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
         R::SpendLimitExceeded(_) => (ErrorOrigin::Client, "spend_limit_exceeded"),
         R::SpendLimitUnavailable => (ErrorOrigin::Gateway, "spend_limit_unavailable"),
         R::SpendLimitUnpricedModel => (ErrorOrigin::Client, "spend_limit_unpriced_model"),
         R::GuardrailBlocked(rejection) => (rejection.error_origin(), rejection.error_code()),
+        R::ModelDiscoveryUnavailable => (
+            ErrorOrigin::ProviderTransport,
+            "model_discovery_unavailable",
+        ),
         R::Unavailable => (ErrorOrigin::ControlPlane, "unavailable"),
         R::Timeout => (ErrorOrigin::ControlPlane, "timeout"),
         R::Transport => (ErrorOrigin::ControlPlane, "transport"),
@@ -214,7 +220,8 @@ impl InferenceService {
             config.guardrail_max_scan_bytes,
             cpu.clone(),
             Arc::clone(&memory_budget),
-        )?;
+        )?
+        .with_hop_token(control_plane.hop_token());
         Ok(Self {
             control_plane: Arc::clone(&control_plane),
             provider: ProviderTransport::new(
@@ -223,7 +230,8 @@ impl InferenceService {
             )
             .map_err(|_| ResolutionError::Configuration)?
             .with_telemetry(telemetry.clone())
-            .with_cpu(cpu.clone()),
+            .with_cpu(cpu.clone())
+            .with_hop_token(control_plane.hop_token()),
             guardrails,
             request_limits: config.request_limits,
             memory_budget,
@@ -270,6 +278,30 @@ impl InferenceService {
 
     pub fn telemetry(&self) -> Option<crate::telemetry::Telemetry> {
         self.telemetry.clone()
+    }
+
+    pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
+        self.provider.mcp_client()
+    }
+
+    pub(crate) fn mcp_outbound_policy(&self) -> &crate::providers::OutboundPolicy {
+        self.provider.outbound_policy()
+    }
+
+    pub(crate) fn mcp_execution_limits(&self) -> crate::config::ExecutionLimits {
+        self.provider.execution_limits()
+    }
+
+    pub(crate) async fn resolve_mcp(
+        &self,
+        gateway_key: &str,
+        server_name: &str,
+        request_bytes: usize,
+        correlation: &RequestCorrelation,
+    ) -> Result<McpResolvedContext, ResolutionError> {
+        self.control_plane
+            .resolve_mcp(gateway_key, server_name, request_bytes, correlation.id())
+            .await
     }
 
     /// Pending spend counter writes and limit reports, to drain on shutdown.
@@ -338,19 +370,28 @@ impl InferenceService {
             .max(MIN_REQUEST_READ_TIMEOUT)
     }
 
+    pub(crate) fn hop_token(&self) -> &str {
+        self.control_plane.hop_token()
+    }
+
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
+        incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
     ) -> Result<Body, ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
         let _active = crate::observability::Active::new("model_catalog");
         let body = self
             .control_plane
-            .models(gateway_key, api_format, correlation.id(), &mut |capacity| {
-                reservation.try_reserve_body(capacity, "model_catalog")
-            })
+            .models_with_hop(
+                gateway_key,
+                api_format,
+                incoming_hops,
+                correlation.id(),
+                &mut |capacity| reservation.try_reserve_body(capacity, "model_catalog"),
+            )
             .await?;
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;
@@ -433,7 +474,13 @@ impl InferenceService {
                 .await?;
             let guardrails = self
                 .guardrails
-                .check(api_format, &context, request, correlation.observation())
+                .check(
+                    api_format,
+                    &context,
+                    request,
+                    headers,
+                    correlation.observation(),
+                )
                 .await?;
             if let Some(rejection) = guardrails.rejection() {
                 let error = ResolutionError::GuardrailBlocked(rejection);
@@ -564,6 +611,7 @@ impl InferenceService {
             &self.cpu,
             CpuClass::for_context(context),
             request.body().clone(),
+            None,
             reservation,
         )
         .await
@@ -616,7 +664,9 @@ impl InferenceService {
             cpu.clone(),
             Arc::clone(&memory_budget),
         )
-        .unwrap();
+        .unwrap()
+        .with_hop_token(control_plane.hop_token());
+        let provider = provider.with_hop_token(control_plane.hop_token());
         Self {
             control_plane: Arc::new(control_plane),
             provider,

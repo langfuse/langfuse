@@ -22,14 +22,7 @@ export const VariantMatrix = meta.story({
   render: () => (
     <div className="grid grid-cols-2 items-center gap-3">
       {(
-        [
-          "primary",
-          "secondary",
-          "outline",
-          "destructive",
-          "ghost",
-          "text",
-        ] as const
+        ["primary", "secondary", "outline", "destructive", "ghost"] as const
       ).map((variant) =>
         (["default", "sm"] as const).map((size) => (
           <Button
@@ -49,6 +42,34 @@ export const VariantMatrix = meta.story({
           aria-pressed
         />
       ))}
+    </div>
+  ),
+});
+
+export const WithShortcut = meta.story({
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button text="Ask" shortcut={{ keys: ["Enter"] }} />
+      <Button text="Ask" shortcut={{ keys: ["Mod", "Enter"] }} disabled />
+      <Button text="Ask" size="sm" shortcut={{ keys: ["Enter"] }} />
+      <Button text="Ask" shortcut={{ keys: ["Enter"] }} loading />
+      <Button
+        text="Delete"
+        variant="destructive"
+        shortcut={{ keys: ["Mod", "Backspace"] }}
+      />
+      <Button
+        text="Search"
+        variant="outline"
+        shortcut={{ keys: ["Mod", "K"] }}
+      />
+      <Button
+        text="Search"
+        variant="ghost"
+        size="sm"
+        shortcut={{ keys: ["Mod", "K"] }}
+      />
     </div>
   ),
 });

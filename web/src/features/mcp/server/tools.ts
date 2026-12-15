@@ -5,8 +5,11 @@
  * create a module in /server/[feature-name]/ and list it in MCP_FEATURES.
  */
 
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
+import type { McpToolset } from "./toolsets";
 import { promptsFeature } from "./prompts";
 import { skillsFeature } from "./skills";
 import { observationsFeature } from "./observations";
@@ -14,6 +17,7 @@ import { annotationQueuesFeature } from "./annotationQueues";
 import { commentsFeature } from "./comments";
 import { datasetsFeature } from "./datasets";
 import { healthFeature } from "./health";
+import { projectsFeature } from "./projects";
 import { scoresFeature } from "./scores";
 import { metricsFeature } from "./metrics";
 import { modelsFeature } from "./models";
@@ -29,6 +33,12 @@ import { monitorsFeature } from "./monitors";
 import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
+
+/** projectIdArgument names the project a tool call runs in, for keys bound to no project. */
+export const projectIdArgument = "projectId";
+
+const projectIdArgumentDescription =
+  "ID of the project to run this tool in. Take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one; otherwise call listProjects and match the project's name, and ask the user if more than one matches.";
 
 /** A tool's definition (for the MCP protocol) and its handler. */
 export interface RegisteredTool<TName extends string = string> {
@@ -55,6 +65,9 @@ export interface McpFeatureModule {
   /** Feature identifier (e.g., 'prompts', 'datasets') */
   name: string;
 
+  /** The toolset clients list this feature's tools by (`?toolsets=`) */
+  toolset: McpToolset;
+
   /** Feature description */
   description: string;
 
@@ -73,6 +86,7 @@ const MCP_FEATURES = [
   commentsFeature,
   datasetsFeature,
   healthFeature,
+  projectsFeature,
   scoresFeature,
   metricsFeature,
   modelsFeature,
@@ -114,18 +128,64 @@ if (duplicate) {
   );
 }
 
-/** The tools a request in this context lists. */
+const reservedProjectIdTool = MCP_TOOLS.find(
+  (tool) => projectIdArgument in (tool.definition.inputSchema.properties ?? {}),
+);
+if (reservedProjectIdTool) {
+  throw new Error(
+    `MCP tool '${reservedProjectIdTool.definition.name}' declares \`${projectIdArgument}\`, a reserved parameter`,
+  );
+}
+
+/** getEnabledTools lists the tools enabled in context, adding a projectId argument when no project is bound. */
 export async function getEnabledTools(
   context: ServerContext,
 ): Promise<RegisteredTool[]> {
   const enabled = await Promise.all(
     MCP_FEATURES.map(async (feature: McpFeatureModule) =>
-      !feature.isEnabled || (await feature.isEnabled(context))
+      isFeatureSelected(feature, context.selectedToolsets) &&
+      (!feature.isEnabled || (await feature.isEnabled(context)))
         ? feature.tools
         : [],
     ),
   );
-  return enabled.flat();
+  const listed = enabled
+    .flat()
+    .filter((tool) => isAuthorizedToList(tool, context));
+  if (context.projectId) return listed;
+  return listed.map(withProjectIdArgument);
+}
+
+/** isFeatureSelected is whether the client's `?toolsets=` selection lists the feature. */
+function isFeatureSelected(
+  feature: McpFeatureModule,
+  selectedToolsets: ReadonlySet<McpToolset> | undefined,
+): boolean {
+  return !selectedToolsets || selectedToolsets.has(feature.toolset);
+}
+
+/**
+ * Whether tools/list offers a tool: the credential may run its action in its
+ * bound project or, bound to none, in at least one project it reaches. Calls
+ * are still authorized on the project they name.
+ */
+function isAuthorizedToList(
+  tool: RegisteredTool,
+  context: ServerContext,
+): boolean {
+  const { action } = tool.definition;
+  if (action === __dangerouslySkipAuthz) return true;
+  return listedProjectIds(context).some(
+    (projectId) => authorizeProject(context.auth, action, projectId).success,
+  );
+}
+
+/** listedProjectIds are the projects tools/list checks: the bound one, else every project the credential reaches. */
+function listedProjectIds(context: ServerContext): string[] {
+  if (context.projectId) return [context.projectId];
+  const { principal } = context.auth;
+  if (principal.kind === "admin") return [];
+  return principal.organizations.flatMap((org) => org.projectIds);
 }
 
 /**
@@ -148,19 +208,48 @@ export async function getEnabledTool(
 }
 
 /**
- * Whether the context may call a listed tool. In-app agent keys list every
- * enabled tool but call only read-only ones, plus the mutating tools a prior
- * approval allowed for this run.
+ * Whether the context may call a listed tool. In-app agent keys call only
+ * read-only tools, plus the mutating tools a prior approval allowed for this
+ * run; an automation calls only the tools its run allows.
  */
 export function canCallTool(
   tool: RegisteredTool,
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
+  if (inAppAgent?.permissions === "automation") {
+    return [...inAppAgent.allowedToolNames].some(
+      (name) => name === tool.definition.name,
+    );
+  }
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );
+}
+
+/** withProjectIdArgument adds the required projectId argument to a project tool's input schema. */
+function withProjectIdArgument(tool: RegisteredTool): RegisteredTool {
+  const { definition } = tool;
+  if (definition.action === __dangerouslySkipAuthz) return tool;
+  const { inputSchema } = definition;
+  return {
+    ...tool,
+    definition: {
+      ...definition,
+      inputSchema: {
+        ...inputSchema,
+        properties: {
+          ...inputSchema.properties,
+          [projectIdArgument]: {
+            type: "string",
+            description: projectIdArgumentDescription,
+          },
+        },
+        required: [...(inputSchema.required ?? []), projectIdArgument],
+      },
+    },
+  };
 }

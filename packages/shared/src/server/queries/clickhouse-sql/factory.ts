@@ -27,11 +27,7 @@ import {
   NullFilter,
 } from "./clickhouse-filter";
 import { assertValidFtsMatchFilter, isFtsEventsTable } from "./fts";
-import {
-  EVENTS_FIELD_LOWERINGS,
-  eventsLoweringSql,
-  type ScalarFieldLowering,
-} from "../../repositories/events-predicate-fields";
+import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
 import { resolveLegacyScoreFilterColumn } from "../../repositories/events-row-selection";
 
 class QueryBuilderError extends Error {
@@ -184,19 +180,19 @@ export const createFilterFromFilterState = (
   });
 };
 
-// Events columns follow the predicate lowering (`lowerNull`): the mapping SQL is
-// rendered from `EVENTS_FIELD_LOWERINGS`, so the field with the same SQL gives
-// its kind. A missing array is empty and a missing string is ''. Other columns
-// (e.g. dashboard expressions) only read array emptiness from their definition.
+// A column with an `eventsFieldId` follows that field's predicate lowering
+// (`lowerNull`): a missing array is empty and a missing string is ''. Other
+// columns (e.g. dashboard expressions) only read array emptiness from their
+// definition.
 const resolveNullFilterEmptiness = (
   column: UiColumnMappings[number],
   columnDefinitions?: ColumnDefinition[],
 ) => {
-  const isEventsColumn = isFtsEventsTable(column.clickhouseTableName);
-  const lowering = isEventsColumn
-    ? eventsFieldLoweringBySql().get(column.clickhouseSelect)
-    : undefined;
-  if (lowering) {
+  const lowering =
+    column.eventsFieldId === undefined
+      ? undefined
+      : eventsFieldLowering(column.eventsFieldId);
+  if (lowering && lowering.kind !== "metadata") {
     return {
       emptyEqualsNull:
         column.emptyEqualsNull ||
@@ -207,7 +203,7 @@ const resolveNullFilterEmptiness = (
   }
   const columnType = (
     columnDefinitions?.find((c) => c.id === column.uiTableId) ??
-    (isEventsColumn
+    (isFtsEventsTable(column.clickhouseTableName)
       ? eventsTableCols.find((c) => c.id === column.uiTableId)
       : undefined)
   )?.type;
@@ -215,20 +211,6 @@ const resolveNullFilterEmptiness = (
     emptyEqualsNull: column.emptyEqualsNull,
     emptyArrayEqualsNull: columnType === "arrayOptions",
   };
-};
-
-let loweringBySql: Map<string, ScalarFieldLowering> | undefined;
-const eventsFieldLoweringBySql = () => {
-  if (!loweringBySql) {
-    loweringBySql = new Map(
-      Object.values(EVENTS_FIELD_LOWERINGS).flatMap((lowering) =>
-        lowering.kind === "metadata"
-          ? []
-          : [[eventsLoweringSql(lowering), lowering] as const],
-      ),
-    );
-  }
-  return loweringBySql;
 };
 
 const validateEventsTableMatchesFilter = (

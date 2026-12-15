@@ -1,8 +1,6 @@
-import Header from "@/src/components/layouts/header";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Button } from "@/src/components/ui/button";
-import { Card } from "@/src/components/ui/card";
 import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -43,40 +41,39 @@ export default function BlobStorageIntegrationPage() {
         ),
       }}
     >
-      <p className="text-primary mb-4 text-sm">
-        Configure scheduled exports of your trace data to Amazon S3,
-        S3-compatible storages, Azure Blob Storage, or Google Cloud Storage. Set
-        up a hourly, daily, or weekly export to your own storage for data
-        analysis or backup purposes. Use the &quot;Validate&quot; button to test
-        your configuration by uploading a small test file, and the &quot;Run
-        Now&quot; button to trigger an immediate export.
-      </p>
-      {!hasEntitlement && (
-        <>
-          <p className="text-sm">
-            This feature is not available in your current plan.
-          </p>
-          {hasAccess && state.data?.config && (
-            <div className="flex flex-col items-start gap-4">
-              <BlobStorageStatusSection config={state.data.config} />
-              <DeleteIntegrationButton projectId={projectId} />
-            </div>
-          )}
-        </>
-      )}
-      {hasEntitlement && !hasAccess && (
-        <p className="text-sm">
-          Your current role does not grant you access to these settings, please
-          reach out to your project admin or owner.
+      <div className="flex flex-col gap-5">
+        <p className="text-primary text-sm">
+          Configure scheduled exports of your trace data to Amazon S3,
+          S3-compatible storages, Azure Blob Storage, or Google Cloud Storage.
+          Set up a hourly, daily, or weekly export to your own storage for data
+          analysis or backup purposes. Use the &quot;Validate&quot; button to
+          test your configuration by uploading a small test file, and the
+          &quot;Run Now&quot; button to trigger an immediate export.
         </p>
-      )}
-      {hasEntitlement && hasAccess && (
-        <>
-          {state.data?.config && (
-            <BlobStorageStatusSection config={state.data.config} />
-          )}
-          <Header title="Configuration" className="mt-8" />
-          <Card className="p-3">
+        {!hasEntitlement && (
+          <>
+            <p className="text-sm">
+              This feature is not available in your current plan.
+            </p>
+            {hasAccess && state.data?.config && (
+              <div className="flex flex-col items-start gap-4">
+                <BlobStorageStatusSection config={state.data.config} />
+                <DeleteIntegrationButton projectId={projectId} />
+              </div>
+            )}
+          </>
+        )}
+        {hasEntitlement && !hasAccess && (
+          <p className="text-sm">
+            Your current role does not grant you access to these settings,
+            please reach out to your project admin or owner.
+          </p>
+        )}
+        {hasEntitlement && hasAccess && (
+          <>
+            {state.data?.config && (
+              <BlobStorageStatusSection config={state.data.config} />
+            )}
             {!state.data && <IntegrationSettingsSkeleton />}
             {state.data && (
               <BlobStorageIntegrationContainer
@@ -87,9 +84,9 @@ export default function BlobStorageIntegrationPage() {
                 roleAuthRequiresUpgrade={state.data.roleAuthRequiresUpgrade}
               />
             )}
-          </Card>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </ContainerPage>
   );
 }

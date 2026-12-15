@@ -292,6 +292,10 @@ const runExport = async ({
     cutoffCreatedAt: jobDetails.createdAt,
     ...parsedQuery.data,
     filter: processedFilter,
+    rowLimit: Math.min(
+      parsedQuery.data.rowLimit ?? env.BATCH_EXPORT_ROW_LIMIT,
+      env.BATCH_EXPORT_ROW_LIMIT,
+    ),
   };
 
   const dbReadStream = await getExportReadStream({

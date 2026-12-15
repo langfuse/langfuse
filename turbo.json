@@ -234,12 +234,16 @@
       // before tsx starts the process.
       "dependsOn": ["db:generate", "@langfuse/native#build"]
     },
-    // `napi build` compiles a host-specific binary and Cargo already caches
-    // incrementally in target/, so never replay this task from the turbo cache.
+    // `napi build` compiles a host-specific binary. Replaying it is safe only
+    // because CI's turbo cache prefix includes runner OS and arch, Docker
+    // builds start without a turbo cache, and the devcontainer sets its own
+    // TURBO_CACHE_DIR. The env keys keep thin-LTO test builds and
+    // cargo-auditable builds from sharing an entry.
     "@langfuse/native#build": {
       "dependsOn": [],
-      "cache": false,
-      "outputs": []
+      "env": ["CARGO", "CARGO_PROFILE_RELEASE_LTO"],
+      "outputs": ["*.node"],
+      "outputLogs": "errors-only"
     }
   }
 }

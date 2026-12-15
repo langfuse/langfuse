@@ -81,11 +81,14 @@ import {
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
+import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
+import { buildEventsBatchExportFormattedQuery } from "../queries/clickhouse-sql/events-batch-export-format";
+import { BatchExportFileFormat } from "../../features/batchExport/types";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
@@ -1716,6 +1719,35 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // A short name fits the truncated metadata values, so the read stays on
+  // events_core.
+  it("planner select=count agentScope=set", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The run condition reads untruncated metadata values, so the read routes
+  // to events_full; its marker prefilter keeps the metadata skip indexes.
+  it.each([
+    ["run", { requireRun: true }],
+    ["name+run", { name: "Researcher", requireRun: true }],
+  ] as const)("planner select=count agentScope=%s", async (_name, scope) => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions(scope),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("planner select=count-with-unique-traces", async () => {
     await expect(
       getObservationsCountsFromEventsTable({
@@ -2426,6 +2458,50 @@ describeWithClickhouse("golden: events filtered streams family", () => {
       expect(renderBlobExportStream({})).toMatchSnapshot();
     });
   });
+
+  // The file-writing wrapper around the export read, with `FORMAT` appended
+  // as the worker's `queryClickhouseExecRaw` call sends it. JSON and JSONL
+  // emit the same SQL, so one JSON case covers both.
+  //
+  // Mixed score names: `quality` is appended, `release` replaces that fixed
+  // column in place, `comments` is spliced right after the fixed columns
+  // (before `quality`, the JS path's slot for it), the two non-plain names
+  // are quoted, and the repeated `quality` is dropped.
+  const MIXED_SCORE_NAMES = [
+    "quality",
+    "release",
+    "comments",
+    "we`ird\\name",
+    "Answer Relevance",
+    "quality",
+  ];
+
+  it.each([
+    ["csv", "none", BatchExportFileFormat.CSV, []],
+    ["csv", "mixed", BatchExportFileFormat.CSV, MIXED_SCORE_NAMES],
+    ["json", "mixed", BatchExportFileFormat.JSON, MIXED_SCORE_NAMES],
+  ] as const)(
+    "buildEventsBatchExportFormattedQuery format=%s scores=%s",
+    async (_format, _scores, fileFormat, scoreNames) => {
+      const { query, params, format } = buildEventsBatchExportFormattedQuery({
+        projectId: FIXED_PROJECT_ID,
+        cutoffCreatedAt: FIXED_TO_TIMESTAMP,
+        filter: [],
+        rowLimit: 100,
+        scoreNames: [...scoreNames],
+        fileFormat,
+      });
+      expect(
+        normalizeCapturedQueries([
+          {
+            fn: "buildEventsBatchExportFormattedQuery",
+            query: `${query}\nFORMAT ${format}`,
+            params,
+          },
+        ]),
+      ).toMatchSnapshot();
+    },
+  );
 });
 
 describeWithClickhouse("golden: events AI gateway family", () => {

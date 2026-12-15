@@ -2,33 +2,12 @@
 
 import {
   buildWidgetExport,
-  getWidgetImportAccessError,
   buildWidgetImportAllowedValues,
-  importWidgetFile,
   parseImportedWidgetJson,
   parseAndNormalizeImportedWidget,
   parsePastedWidget,
   WIDGET_FILE_FORMAT_VERSION,
 } from "./import-export-utils";
-
-describe("widget import access", () => {
-  it("rejects a mixed import before writes while allowing classic imports and authors", () => {
-    const classic = { definition: null };
-    const rich = {
-      definition: {
-        schemaVersion: 1 as const,
-        kind: "markdown" as const,
-        config: { title: "", content: "## Context" },
-      },
-    };
-    expect(getWidgetImportAccessError([classic, rich], false)).toBe(
-      "Enable the New dashboards feature preview to edit this widget.",
-    );
-    expect(getWidgetImportAccessError([rich], false)).toBeDefined();
-    expect(getWidgetImportAccessError([classic], false)).toBeUndefined();
-    expect(getWidgetImportAccessError([classic, rich], true)).toBeUndefined();
-  });
-});
 
 describe("parseAndNormalizeImportedWidget", () => {
   const baseWidget = {
@@ -155,24 +134,21 @@ describe("parseAndNormalizeImportedWidget", () => {
     expect(result.removedFilters).toBe(true);
   });
 
-  it("normalizes imported traces widgets with minVersion 2 back to v1", async () => {
-    const result = await importWidgetFile({
-      file: {
-        text: async () =>
-          JSON.stringify({
-            ...baseWidget,
-            filters: [],
-            minVersion: 2,
-          }),
-      } as File,
+  it("normalizes imported traces widgets with minVersion 2 back to v1", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: {
+        ...baseWidget,
+        filters: [],
+        minVersion: 2,
+      },
       optionSets: {
         observationLevels: [],
       },
       isV4: true,
     });
 
-    expect(result.snapshot.selectedView).toBe("traces");
-    expect(result.snapshot.widgetMinVersion).toBe(1);
+    expect(result.widget.view).toBe("traces");
+    expect(result.widget.minVersion).toBe(1);
   });
 
   it("accepts v2-only imported fields without rewriting the version hint", () => {
@@ -198,38 +174,34 @@ describe("parseAndNormalizeImportedWidget", () => {
     expect(result.widget.filters).toEqual([rootFilter]);
   });
 
-  it("imports boolean score widgets with boolean filters intact", async () => {
-    const result = await importWidgetFile({
-      file: {
-        text: async () =>
-          JSON.stringify({
-            ...baseWidget,
-            view: "scores-boolean",
-            dimensions: [{ field: "booleanValue" }],
-            metrics: [{ measure: "value", agg: "avg" }],
-            filters: [
-              {
-                column: "booleanValue",
-                type: "boolean",
-                operator: "=",
-                value: true,
-              },
-            ],
-            minVersion: 2,
-          }),
-      } as File,
+  it("imports boolean score widgets with boolean filters intact", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: {
+        ...baseWidget,
+        view: "scores-boolean",
+        dimensions: [{ field: "booleanValue" }],
+        metrics: [{ measure: "value", agg: "avg" }],
+        filters: [
+          {
+            column: "booleanValue",
+            type: "boolean",
+            operator: "=",
+            value: true,
+          },
+        ],
+        minVersion: 2,
+      },
       optionSets: { observationLevels: [] },
       isV4: true,
     });
 
-    expect(result.snapshot).toMatchObject({
-      selectedView: "scores-boolean",
-      selectedDimension: "booleanValue",
-      selectedMeasure: "value",
-      selectedAggregation: "avg",
-      userFilterState: [
+    expect(result.widget).toMatchObject({
+      view: "scores-boolean",
+      dimensions: [{ field: "booleanValue" }],
+      metrics: [{ measure: "value", agg: "avg" }],
+      filters: [
         {
-          column: "Boolean Value",
+          column: "booleanValue",
           type: "boolean",
           operator: "=",
           value: true,
@@ -238,37 +210,31 @@ describe("parseAndNormalizeImportedWidget", () => {
     });
   });
 
-  it("accepts an enveloped export file (round-trip)", async () => {
-    const result = await importWidgetFile({
-      file: {
-        text: async () =>
-          JSON.stringify(buildWidgetExport({ ...baseWidget, filters: [] })),
-      } as File,
+  it("accepts an enveloped export file (round-trip)", () => {
+    const result = parseImportedWidgetJson({
+      parsedJson: buildWidgetExport({ ...baseWidget, filters: [] }),
       optionSets: {
         observationLevels: [],
       },
       isV4: false,
     });
 
-    expect(result.snapshot.widgetName).toBe("Imported widget");
+    expect(result.widget.name).toBe("Imported widget");
   });
 
-  it("rejects an enveloped file with a newer format version", async () => {
-    await expect(
-      importWidgetFile({
-        file: {
-          text: async () =>
-            JSON.stringify({
-              ...buildWidgetExport({ ...baseWidget, filters: [] }),
-              version: WIDGET_FILE_FORMAT_VERSION + 1,
-            }),
-        } as File,
+  it("rejects an enveloped file with a newer format version", () => {
+    expect(() =>
+      parseImportedWidgetJson({
+        parsedJson: {
+          ...buildWidgetExport({ ...baseWidget, filters: [] }),
+          version: WIDGET_FILE_FORMAT_VERSION + 1,
+        },
         optionSets: {
           observationLevels: [],
         },
         isV4: false,
       }),
-    ).rejects.toThrow();
+    ).toThrow();
   });
 });
 

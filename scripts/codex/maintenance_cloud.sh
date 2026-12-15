@@ -2,12 +2,7 @@
 
 set -euo pipefail
 
-if ! command -v corepack >/dev/null 2>&1; then
-  echo "corepack is required. Use a Codex base environment with Node.js 24 support."
-  exit 1
-fi
-
-corepack enable
+source scripts/agents/enable-pnpm.sh
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/cloud_services.sh"

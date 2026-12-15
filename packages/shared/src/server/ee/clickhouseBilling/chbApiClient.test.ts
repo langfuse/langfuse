@@ -541,6 +541,32 @@ describe("chbApiClient", () => {
     });
   });
 
+  describe("migrate", () => {
+    it("posts the migration to /migrate and reads the organization id", async () => {
+      onChb(jsonResponse(200, { organizationId: CH_ORG_ID }));
+
+      const result = await client().migrate({
+        stripeCustomerId: "cus_123",
+        planCode: "LANGFUSE_PRO",
+        startDate: "2026-12-31T10:00:00.000Z",
+        email: "billing@example.com",
+        name: "  ",
+      });
+
+      expect(result).toEqual({ organizationId: CH_ORG_ID });
+      const { url, init } = lastChbCall();
+      expect(url.pathname).toBe("/api/v1/migrate");
+      expect(init.method).toBe("POST");
+      expect(headersOf(init)["CH-Organization-Id"]).toBeUndefined();
+      expect(JSON.parse(init.body as string)).toEqual({
+        stripeCustomerId: "cus_123",
+        planCode: "LANGFUSE_PRO",
+        startDate: "2026-12-31T10:00:00.000Z",
+        email: "billing@example.com",
+      });
+    });
+  });
+
   describe("buildChbApiClientFromEnv", () => {
     const setAll = () => {
       mocks.env.CLICKHOUSE_BILLING_BASE_URL = "https://chb.example.com";

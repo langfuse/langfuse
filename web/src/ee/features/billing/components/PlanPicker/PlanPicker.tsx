@@ -1,4 +1,5 @@
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import {
@@ -134,21 +135,19 @@ export function PlanPicker({
             onPickPlan={onPickPlan}
           />
           <div className="mt-auto flex justify-center">
-            <Button
-              variant="text"
-              size="sm"
-              text="Compare all plans"
-              href="https://langfuse.com/pricing"
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Compare all plans"
+                href="https://langfuse.com/pricing"
+              />
+            </span>
           </div>
           <p className="text-muted-foreground mx-3 mb-2 border-t pt-3 text-xs">
             <span className="text-foreground font-bold">
               Need a custom plan?
             </span>{" "}
             Yearly contracts, invoices and volume pricing go through our team.{" "}
-            <Button
-              variant="text"
-              size="sm"
+            <InlineButton
               text="Talk to sales"
               href="https://langfuse.com/talk-to-us"
             />

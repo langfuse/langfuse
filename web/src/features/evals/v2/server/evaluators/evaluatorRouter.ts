@@ -282,10 +282,10 @@ export const evaluatorRouter = createTRPCRouter({
         scope: "evaluator:CUD",
       });
       const service = serviceForContext(ctx);
-      await service.deleteMany({
-        ...input,
-        projectId: ctx.session.projectId,
-      });
+      await service.deleteMany(
+        { ...input, projectId: ctx.session.projectId },
+        { includeTraceTranscriptAssignments: true },
+      );
       return { success: true };
     }),
 

@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import * as React from "react";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
-import { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import { SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
 type ControlledProps<V extends string> = React.ComponentProps<

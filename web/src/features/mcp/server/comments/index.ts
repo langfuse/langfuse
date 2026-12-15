@@ -5,6 +5,7 @@ import { handleListComments, listCommentsTool } from "./tools/listComments";
 
 export const commentsFeature = {
   name: "comments",
+  toolset: "comments",
   description: "Create and inspect comments",
   tools: [
     { definition: createCommentTool, handler: handleCreateComment },

@@ -62,7 +62,7 @@ const EnvSchema = z.object({
     .default("development"),
   NEXTAUTH_URL: z.url().optional(),
   // Internal trace evals beta control; not a supported self-hosting configuration.
-  // Not read: trace evals run on every Langfuse Cloud project.
+  // Not read: trace evals run on every project.
   LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS: z
     .string()
     .default("")
@@ -73,6 +73,16 @@ const EnvSchema = z.object({
         .filter(Boolean),
     ),
   LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
+  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
     .string()
     .default("")
     .transform((value) =>
@@ -290,6 +300,13 @@ const EnvSchema = z.object({
     .min(0)
     .max(23)
     .default(4),
+  // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
+  // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(1_000_000),
   LANGFUSE_CODE_EVAL_EXECUTION_QUEUE_SHARD_COUNT: z.coerce
     .number()
     .positive()
@@ -524,6 +541,19 @@ const EnvSchema = z.object({
   LANGFUSE_MIGRATION_V4_WRITE_MODE: z
     .enum(["legacy", "dual", "events_only"])
     .default("events_only"),
+  // Langfuse Cloud only. Comma-separated project ids that keep v3 behaviour.
+  // Keep in sync with web/src/env.mjs and worker/src/env.ts.
+  LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value
+        ? value
+            .split(",")
+            .map((projectId) => projectId.trim())
+            .filter(Boolean)
+        : [],
+    ),
 
   LANGFUSE_S3_LIST_MAX_KEYS: z.coerce.number().positive().default(200),
   // Checksum algorithm for S3 DeleteObjects requests; unset keeps the SDK

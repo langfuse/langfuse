@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type z } from "zod";
 import { type CommentObjectType, CreateCommentData } from "@langfuse/shared";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Button } from "@/src/components/ui/button";
 import {
   Form,
@@ -235,10 +235,7 @@ export function CommentComposer({
                 canInvite && (
                   <>
                     {". "}
-                    <DesignSystemButton
-                      type="button"
-                      variant="text"
-                      size="sm"
+                    <InlineButton
                       text="Invite teammates"
                       onClick={(event) => openInviteDialog(event.currentTarget)}
                     />

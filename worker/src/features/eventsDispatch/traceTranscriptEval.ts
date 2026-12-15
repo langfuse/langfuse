@@ -10,7 +10,6 @@ import {
   QueueJobs,
   QueueName,
   createW3CTraceId,
-  isTraceEvalsEnabled,
   logger,
   type TraceTranscriptReference,
 } from "@langfuse/shared/src/server";
@@ -89,7 +88,6 @@ export async function enqueueTraceTranscriptEvals(
   ruleIds: string[],
   context: { transcriptS3Path: string },
 ): Promise<void> {
-  if (!isTraceEvalsEnabled()) return;
   const assignments = await loadTranscriptEvalAssignments(
     reference.projectId,
     ruleIds,

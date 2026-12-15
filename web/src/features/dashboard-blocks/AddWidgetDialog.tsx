@@ -118,18 +118,43 @@ type AddWidgetContentProps = {
 export function AddWidgetDialog({
   open,
   onOpenChange,
+  availability,
   ...content
 }: AddWidgetContentProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  availability?:
+    | { type: "loading" }
+    | { type: "unavailable"; message: string; onRetry?: () => void };
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <Dialog title="Add widget" size="lg" noCapture>
-        <AddWidgetContent
-          {...content}
-          onHaloSubmitted={() => onOpenChange(false)}
-        />
+        {availability ? (
+          <Dialog.Body separators="both">
+            {availability.type === "loading" ? (
+              <p className="text-muted-foreground py-8" role="status">
+                Loading widget options…
+              </p>
+            ) : (
+              <div className="flex flex-col items-start gap-4 py-4">
+                <p role="alert">{availability.message}</p>
+                {availability.onRetry && (
+                  <Button
+                    variant="outline"
+                    text="Try again"
+                    onClick={availability.onRetry}
+                  />
+                )}
+              </div>
+            )}
+          </Dialog.Body>
+        ) : (
+          <AddWidgetContent
+            {...content}
+            onHaloSubmitted={() => onOpenChange(false)}
+          />
+        )}
         <div className="flex shrink-0 justify-end p-4">
           <Button
             variant="outline"

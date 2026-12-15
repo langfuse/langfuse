@@ -1,6 +1,5 @@
 "use client";
 
-import { cva } from "class-variance-authority";
 import clsx from "clsx";
 import { ChevronDown } from "@langfuse/icons";
 import {
@@ -13,20 +12,9 @@ import {
 
 import { Button } from "@/src/components/design-system/Button/Button.pure";
 
-const peekVariants = cva("", {
-  variants: {
-    collapsedHeight: {
-      sm: "max-h-32",
-      md: "max-h-48",
-      lg: "max-h-64",
-    },
-  },
-});
-
 type ExpandableContentPeekProps = PropsWithChildren<{
   /** Label of the button that reveals the rest, e.g. "Show all steps". */
   expandLabel: string;
-  collapsedHeight?: "sm" | "md" | "lg";
   /** Starts with the full content shown, without fade or expand button. */
   defaultExpanded?: boolean;
   /** Called once when the clamped content is revealed. */
@@ -68,7 +56,6 @@ function useIsOverflowing(
 export function ExpandableContentPeek({
   children,
   expandLabel,
-  collapsedHeight = "md",
   defaultExpanded = false,
   onAfterExpand,
 }: ExpandableContentPeekProps) {
@@ -88,7 +75,7 @@ export function ExpandableContentPeek({
       <div
         ref={containerRef}
         className={clsx(
-          !isExpanded && ["overflow-hidden", peekVariants({ collapsedHeight })],
+          !isExpanded && "max-h-48 overflow-hidden",
           isClamped &&
             "[mask-image:linear-gradient(to_bottom,black_40%,transparent)]",
         )}

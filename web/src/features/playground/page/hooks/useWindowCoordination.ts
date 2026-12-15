@@ -127,7 +127,19 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
       return;
     }
 
-    // Dispatch execute-all event first
+    if (!registeredWindows.some((handle) => handle.hasContent())) {
+      showErrorToast(
+        "No content to execute",
+        "Please add at least one message with content to any window.",
+        {
+          operation: "playground.execute",
+          errorOrigin: "frontend",
+          errorCategory: "user_input",
+        },
+      );
+      return;
+    }
+
     playgroundEventBus.dispatchEvent(
       new CustomEvent(PLAYGROUND_EVENTS.EXECUTE_ALL),
     );
@@ -139,16 +151,6 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
       );
 
       if (!anyExecuting) {
-        // No windows are executing - they must all be empty
-        showErrorToast(
-          "No content to execute",
-          "Please add at least one message with content to any window.",
-          {
-            operation: "playground.execute",
-            errorOrigin: "frontend",
-            errorCategory: "user_input",
-          },
-        );
         setIsExecutingAll(false);
       } else {
         // At least one window is executing, set global state

@@ -4,6 +4,7 @@ import { isEqual } from "lodash";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
@@ -32,6 +33,12 @@ import {
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import Page from "@/src/components/layouts/Page";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -58,17 +65,24 @@ import { Button } from "@/src/components/ui/button";
 import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
 import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/components/ConnectedHomeDashboardSelect";
+import { HaloHome } from "@/src/features/dashboard/components/HaloHome";
+import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
+import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { setupTracingRoute } from "@/src/features/setup/setupRoutes";
 
 const WIDGET_FILTER_DEBOUNCE_MS = 600;
 
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
-// session landed (via the scheduler reset key below).
+// session landed (via the scheduler reset key below). The Home with the Ask
+// box reads nothing by version, so it does not wait for the read path.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
+  const hasHalo = useIsInAppAgentLauncherVisible();
+  if (hasHalo) {
+    return <HaloHome />;
+  }
   if (readPath === "unknown") {
     return (
       <Page withPadding scrollable headerProps={{ title: "Home" }}>
@@ -91,27 +105,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   );
   const projectId = router.query.projectId as string;
   const { project } = useQueryProjectOrOrganization();
-  const { data: hasTracingConfigured, isLoading: isTracingCheckLoading } =
-    api.traces.hasTracingConfigured.useQuery(
-      { projectId },
-      {
-        enabled: Boolean(projectId),
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-      },
-    );
-  const tracingCheckCaptured = useRef(false);
-  useEffect(() => {
-    if (hasTracingConfigured !== undefined && !tracingCheckCaptured.current) {
-      capture("onboarding:tracing_check_active", {
-        active: hasTracingConfigured,
-      });
-      tracingCheckCaptured.current = true;
-    }
-  }, [hasTracingConfigured, capture]);
+  const { hasTracingConfigured, isTracingCheckLoading } =
+    useTracingCheck(projectId);
   const { timeRange, setTimeRange } = useDashboardDateRange();
   const isV4 = readPath === "v4";
   const metricsVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -120,8 +115,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
 
   const [userFilterState, setUserFilterState] = useQueryFilterState(
     [],
@@ -245,9 +243,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // fire its widget queries whenever the project default is a different
   // dashboard. The constant fallback only renders once the query has settled
   // without a dashboard (curated row missing / no read access).
-  const isResolvingDashboard = peekId
-    ? peekQuery.isPending
-    : homeDashboard.isPending;
+  const activeDashboardQuery = peekId ? peekQuery : homeDashboard;
+  const isResolvingDashboard = activeDashboardQuery.isPending;
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -367,6 +364,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
+      keepsToPlanHistory
       shouldBucketQueriesByTimeRange={!("from" in timeRange)}
     >
       <Page
@@ -428,7 +426,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 !hasTracingConfigured &&
                 project &&
                 (hasSetupTracingAccess ? (
-                  <Link href={setupTracingRoute(project.id)}>
+                  <Link href={`/project/${project.id}/traces`}>
                     <Button>Configure Tracing</Button>
                   </Link>
                 ) : (
@@ -497,7 +495,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                       className="w-full justify-start font-normal"
                     >
                       <Link
-                        href={setupTracingRoute(project.id)}
+                        href={`/project/${project.id}/traces`}
                         onClick={() => closeMenu()}
                       >
                         Configure tracing
@@ -537,6 +535,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       >
         <PageHeaderControlsPortal>
           <TimeRangePicker
+            presetLockedOn={presetLockedOn}
+            presetsFooter={
+              presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
+            }
             timeRange={timeRange}
             onTimeRangeChange={setTimeRange}
             timeRangePresets={dashboardTimeRangePresets}
@@ -554,6 +556,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
             }
           />
         </PageHeaderControlsPortal>
+        {dataHistoryLock && <DataHistoryNote {...dataHistoryLock} />}
         <DashboardBlocksProvider
           key={`${projectId}:${dashboardId}`}
           projectId={projectId}
@@ -564,7 +567,15 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           dateRange={absoluteTimeRange}
           filterState={gridFilterState}
           widgets={definition.widgets}
-          dashboardReady={!isResolvingDashboard}
+          dashboardState={(() => {
+            if (isResolvingDashboard) return { status: "loading" };
+            if (activeDashboardQuery.isError && !activeDashboardQuery.data)
+              return {
+                status: "error",
+                retry: () => activeDashboardQuery.refetch(),
+              };
+            return { status: "ready" };
+          })()}
         >
           {!isDashboardDataReady || isResolvingDashboard ? (
             <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">

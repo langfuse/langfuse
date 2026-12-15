@@ -114,6 +114,7 @@ const eventsFieldColumns = (
   ).map((spelling) => ({
     uiTableName: spelling.uiTableName,
     uiTableId: spelling.uiTableId ?? fieldId,
+    eventsFieldId: fieldId,
     ...(spelling.aliases ? { aliases: spelling.aliases } : {}),
     clickhouseTableName: "events_proto",
     clickhouseSelect: eventsLoweringSql(lowering),

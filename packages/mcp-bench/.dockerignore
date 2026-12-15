@@ -1,0 +1,4 @@
+.mcp-bench
+node_modules
+build
+jobs

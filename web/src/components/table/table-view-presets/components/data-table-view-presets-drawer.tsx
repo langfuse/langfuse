@@ -1,7 +1,15 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
-import { X, Plus, Link, MoreVertical, Pen, Lock } from "@langfuse/icons";
+import {
+  X,
+  Plus,
+  Link,
+  MoreVertical,
+  Pen,
+  Lock,
+  TrashIcon,
+} from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import {
@@ -47,20 +55,10 @@ import {
   tableViewPresetPermalinkUsesCurrentPath,
 } from "@langfuse/shared";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import {
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-} from "@/src/components/ui/dropdown-menu";
-import { DeleteButton } from "@/src/components/deleteButton";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { api } from "@/src/utils/api";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/src/components/ui/popover";
 import {
   Form,
   FormControl,
@@ -340,7 +338,6 @@ function TableViewPresetsDrawerContentBody({
     deleteMutation,
     generatePermalinkMutation,
   } = useViewMutations({ handleSetViewId, applyViewState });
-  const utils = api.useUtils();
   const capture = usePostHogClientCapture();
 
   const form = useForm({
@@ -359,8 +356,11 @@ function TableViewPresetsDrawerContentBody({
     useDefaultViewMutations({ tableName, projectId });
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [isEditPopoverOpen, setIsEditPopoverOpen] = useState<boolean>(false);
   const [dropdownId, setDropdownId] = useState<string | null>(null);
+  const [activeDropdownItem, setActiveDropdownItem] = useState<{
+    viewId: string;
+    itemId: string;
+  } | null>(null);
 
   const allViewNames = useMemo(
     () => TableViewPresetsList?.map((view) => ({ value: view.name })) ?? [],
@@ -398,6 +398,7 @@ function TableViewPresetsDrawerContentBody({
     allNames: allViewNames,
     form,
     errorMessage: "View name already exists.",
+    whitelistedName: form.formState.defaultValues?.name,
   });
 
   const handleSelectView = (view: TableViewPresetState & { id: string }) => {
@@ -504,16 +505,6 @@ function TableViewPresetsDrawerContentBody({
     });
   };
 
-  const onSubmit = (id?: string) => (data: { name: string }) => {
-    if (id) {
-      handleUpdateViewName({ id, name: data.name });
-      setIsEditPopoverOpen(false);
-      setDropdownId(null);
-    } else {
-      handleCreateView({ name: data.name });
-    }
-  };
-
   const handleDeleteView = async (viewId: string) => {
     capture("saved_views:delete", {
       tableName,
@@ -590,7 +581,11 @@ function TableViewPresetsDrawerContentBody({
     }
   };
 
-  return (
+  const renderDrawer = ({
+    openDialog: openRenameDialog,
+  }: {
+    openDialog: (viewId: string) => void;
+  }) => (
     <>
       <DrawerContent overlayClassName="bg-primary/10">
         <div className="mx-auto w-full">
@@ -758,195 +753,175 @@ function TableViewPresetsDrawerContentBody({
                         >
                           <Link size="base" color="default" />
                         </Button>
-                        <DropdownMenu
-                          open={dropdownId === view.id}
-                          onOpenChange={(open) => {
-                            setDropdownId(open ? view.id : null);
-                          }}
+                        <ConfirmationDialogController
+                          title="Delete view?"
+                          text="This action cannot be undone. It removes all the data associated with this view. If this is the project default, it will be deleted for all users."
+                          confirmLabel="Delete view"
+                          variant="destructive"
+                          disabled={!hasWriteAccess}
+                          loading={deleteMutation.isPending}
+                          onConfirm={() => handleDeleteView(view.id)}
                         >
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                              }}
-                              className="opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
-                            >
-                              <MoreVertical size="base" color="default" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent className="flex flex-col *:w-full *:justify-start">
-                            {!isSystemView && (
-                              <>
-                                <DropdownMenuItem asChild>
-                                  <Popover
-                                    key={view.id + "-edit"}
-                                    open={isEditPopoverOpen}
-                                    onOpenChange={(open) => {
-                                      setIsEditPopoverOpen(open);
-                                      if (open) {
-                                        form.reset({ name: view.name });
-                                        capture(
-                                          "saved_views:update_form_open",
-                                          {
-                                            tableName,
-                                            viewId: view.id,
-                                          },
-                                        );
-                                      } else {
-                                        setDropdownId(null);
+                          {({ openDialog }) => {
+                            const permissionDenied = hasWriteAccess
+                              ? undefined
+                              : {
+                                  reason:
+                                    "You don't have permission to manage this view.",
+                                };
+                            return (
+                              <div onClick={(event) => event.stopPropagation()}>
+                                <ControlledDropdownMenu
+                                  ariaLabel="Saved view actions"
+                                  activeItemId={
+                                    activeDropdownItem?.viewId === view.id
+                                      ? activeDropdownItem.itemId
+                                      : null
+                                  }
+                                  onActiveItemChange={(itemId) =>
+                                    setActiveDropdownItem((current) => {
+                                      if (itemId) {
+                                        return { viewId: view.id, itemId };
                                       }
-                                    }}
-                                  >
-                                    <PopoverTrigger asChild>
-                                      <Button
-                                        variant="ghost"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                        }}
-                                        disabled={!hasWriteAccess}
-                                      >
-                                        {hasWriteAccess ? (
-                                          <Pen
-                                            size="base"
-                                            color="default"
-                                            __rawClassName="mr-2"
-                                          />
-                                        ) : (
-                                          <Lock
-                                            size="base"
-                                            color="default"
-                                            __rawClassName="mr-2"
-                                          />
-                                        )}
-                                        Rename
-                                      </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent
-                                      onClick={(e) => e.stopPropagation()}
+                                      // Every view has its own menu; one that
+                                      // reports "none" only clears its own.
+                                      return current?.viewId === view.id
+                                        ? null
+                                        : current;
+                                    })
+                                  }
+                                  open={dropdownId === view.id}
+                                  onOpenChange={(open) => {
+                                    if (open) {
+                                      setDropdownId(view.id);
+                                    } else {
+                                      setDropdownId((current) =>
+                                        current === view.id ? null : current,
+                                      );
+                                    }
+                                  }}
+                                  items={[
+                                    ...(!isSystemView
+                                      ? [
+                                          {
+                                            type: "item" as const,
+                                            id: "rename",
+                                            title: "Rename",
+                                            icon: hasWriteAccess ? Pen : Lock,
+                                            disabled: permissionDenied,
+                                            onClick: () => {
+                                              form.reset({ name: view.name });
+                                              openRenameDialog(view.id);
+                                              capture(
+                                                "saved_views:update_form_open",
+                                                { tableName, viewId: view.id },
+                                              );
+                                            },
+                                          },
+                                          {
+                                            type: "separator" as const,
+                                            id: "rename-separator",
+                                          },
+                                        ]
+                                      : []),
+                                    {
+                                      type: "item",
+                                      id: "user-default",
+                                      title: isUserDefault
+                                        ? "Remove as my default"
+                                        : "Set as my default",
+                                      disabled: isSettingDefault
+                                        ? {
+                                            reason:
+                                              "A default is being updated.",
+                                          }
+                                        : undefined,
+                                      onClick: () => {
+                                        if (isUserDefault) {
+                                          clearViewDefault("user");
+                                        } else {
+                                          setViewAsDefault(view.id, "user");
+                                        }
+                                      },
+                                    },
+                                    {
+                                      type: "item",
+                                      id: "project-default",
+                                      title: isProjectDefault
+                                        ? "Remove as project default"
+                                        : "Set as project default",
+                                      icon: hasWriteAccess ? undefined : Lock,
+                                      disabled:
+                                        permissionDenied ??
+                                        (isSettingDefault
+                                          ? {
+                                              reason:
+                                                "A default is being updated.",
+                                            }
+                                          : undefined),
+                                      onClick: () => {
+                                        if (isProjectDefault) {
+                                          clearViewDefault("project");
+                                        } else {
+                                          setViewAsDefault(view.id, "project");
+                                        }
+                                      },
+                                    },
+                                    ...(!isSystemView
+                                      ? [
+                                          {
+                                            type: "separator" as const,
+                                            id: "delete-separator",
+                                          },
+                                          {
+                                            type: "item" as const,
+                                            id: "delete",
+                                            title: "Delete",
+                                            icon: hasWriteAccess
+                                              ? TrashIcon
+                                              : Lock,
+                                            disabled: permissionDenied,
+                                            onClick: () => {
+                                              capture(
+                                                "saved_views:delete_form_open",
+                                                { tableName, viewId: view.id },
+                                              );
+                                              openDialog();
+                                            },
+                                          },
+                                        ]
+                                      : []),
+                                  ]}
+                                >
+                                  {({ getTriggerProps }) => (
+                                    <Button
+                                      {...getTriggerProps({
+                                        onKeyDown: (event) => {
+                                          // Keep cmdk from applying the view when activating its actions button.
+                                          if (
+                                            event.key === "Enter" ||
+                                            event.key === " "
+                                          ) {
+                                            event.stopPropagation();
+                                          }
+                                        },
+                                      })}
+                                      aria-label="Saved view actions"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
                                     >
-                                      <h2 className="mb-3 font-bold">Edit</h2>
-                                      <Form {...form}>
-                                        <form
-                                          onSubmit={form.handleSubmit(
-                                            onSubmit(view.id),
-                                          )}
-                                          className="space-y-2"
-                                        >
-                                          <FormField
-                                            control={form.control}
-                                            name="name"
-                                            render={({ field }) => (
-                                              <FormItem>
-                                                <FormLabel>View name</FormLabel>
-                                                <FormControl>
-                                                  <Input
-                                                    defaultValue={view.name}
-                                                    {...field}
-                                                  />
-                                                </FormControl>
-                                                <FormMessage />
-                                              </FormItem>
-                                            )}
-                                          />
-
-                                          <div className="flex w-full justify-end">
-                                            <Button
-                                              type="submit"
-                                              loading={
-                                                updateNameMutation.isPending
-                                              }
-                                              disabled={
-                                                !!form.formState.errors.name
-                                              }
-                                            >
-                                              Save
-                                            </Button>
-                                          </div>
-                                        </form>
-                                      </Form>
-                                    </PopoverContent>
-                                  </Popover>
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                              </>
-                            )}
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (isUserDefault) {
-                                  clearViewDefault("user");
-                                } else {
-                                  setViewAsDefault(view.id, "user");
-                                }
-                                setDropdownId(null);
-                              }}
-                              disabled={isSettingDefault}
-                            >
-                              {isUserDefault ? (
-                                <>Remove as my default</>
-                              ) : (
-                                <>Set as my default</>
-                              )}
-                            </DropdownMenuItem>
-                            {/* Set as project default - requires write access */}
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (isProjectDefault) {
-                                  clearViewDefault("project");
-                                } else {
-                                  setViewAsDefault(view.id, "project");
-                                }
-                                setDropdownId(null);
-                              }}
-                              disabled={!hasWriteAccess || isSettingDefault}
-                            >
-                              {isProjectDefault ? (
-                                <>Remove as project default</>
-                              ) : (
-                                <>Set as project default</>
-                              )}
-                              {!hasWriteAccess && (
-                                <Lock
-                                  size="base"
-                                  color="default"
-                                  __rawClassName="ml-auto"
-                                />
-                              )}
-                            </DropdownMenuItem>
-                            {!isSystemView && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem asChild>
-                                  <DeleteButton
-                                    itemId={view.id}
-                                    projectId={projectId}
-                                    scope="TableViewPresets:CUD"
-                                    entityToDeleteName="view"
-                                    executeDeleteMutation={async () => {
-                                      await handleDeleteView(view.id);
-                                    }}
-                                    isDeleteMutationLoading={
-                                      deleteMutation.isPending
-                                    }
-                                    invalidateFunc={() => {
-                                      utils.TableViewPresets.invalidate();
-                                    }}
-                                    captureDeleteOpen={() =>
-                                      capture("saved_views:delete_form_open", {
-                                        tableName,
-                                        viewId: view.id,
-                                      })
-                                    }
-                                    captureDeleteSuccess={() => {}}
-                                  />
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                                      <MoreVertical
+                                        size="base"
+                                        color="default"
+                                      />
+                                    </Button>
+                                  )}
+                                </ControlledDropdownMenu>
+                              </div>
+                            );
+                          }}
+                        </ConfirmationDialogController>
                         {!isSystemView && (
                           <div className="text-muted-foreground flex items-center text-xs">
                             <Avatar
@@ -975,6 +950,7 @@ function TableViewPresetsDrawerContentBody({
             <DrawerClose asChild>
               <Button
                 onClick={() => {
+                  form.reset({ name: "" });
                   setIsCreateDialogOpen(true);
                   capture("saved_views:create_form_open", { tableName });
                 }}
@@ -990,22 +966,14 @@ function TableViewPresetsDrawerContentBody({
       </DrawerContent>
 
       {/* Create View Dialog */}
-      <Dialog
-        open={isCreateDialogOpen}
-        onOpenChange={(open) => {
-          setIsCreateDialogOpen(open);
-          if (!open) {
-            form.reset({ name: "" });
-          }
-        }}
-      >
+      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Save Current Table View</DialogTitle>
           </DialogHeader>
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(onSubmit())}
+              onSubmit={form.handleSubmit(handleCreateView)}
               className="space-y-4"
             >
               <DialogBody>
@@ -1066,5 +1034,52 @@ function TableViewPresetsDrawerContentBody({
         </DialogContent>
       </Dialog>
     </>
+  );
+
+  return (
+    <DialogController<string>
+      renderDialog={({ state: viewId, closeDialog }) => (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename view</DialogTitle>
+          </DialogHeader>
+          <Form {...form}>
+            <form
+              onSubmit={form.handleSubmit(({ name }) => {
+                handleUpdateViewName({ id: viewId, name });
+                closeDialog();
+              })}
+            >
+              <DialogBody>
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>View name</FormLabel>
+                      <FormControl>
+                        <Input {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </DialogBody>
+              <DialogFooter>
+                <Button
+                  type="submit"
+                  loading={updateNameMutation.isPending}
+                  disabled={!hasWriteAccess || !!form.formState.errors.name}
+                >
+                  Save
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      )}
+    >
+      {renderDrawer}
+    </DialogController>
   );
 }

@@ -42,4 +42,14 @@ describe("getLiveConnectionNameError", () => {
       }),
     ).toBe(GATEWAY_CONNECTION_NAME_ERRORS.invalidCharacters);
   });
+
+  it("flags reserved virtual model namespace", () => {
+    expect(
+      getLiveConnectionNameError({
+        name: "ROUTE",
+        currentName: undefined,
+        existingNames: [],
+      }),
+    ).toBe(GATEWAY_CONNECTION_NAME_ERRORS.reservedVirtualModel);
+  });
 });

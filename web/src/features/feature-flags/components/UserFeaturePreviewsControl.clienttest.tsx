@@ -152,15 +152,9 @@ describe("UserFeaturePreviewsControl", () => {
         sessionViewV2: true,
         sessionViewV2Timeline: false,
         unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
-    expect(
-      screen.getByRole("checkbox", {
-        name: "Toggle New dashboards for user",
-      }),
-    ).toBeEnabled();
     const timelineSwitch = screen.getByRole("checkbox", {
       name: "Toggle Session Timeline for user",
     });
@@ -181,7 +175,6 @@ describe("UserFeaturePreviewsControl", () => {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
         unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: {
         allowed: false,
@@ -209,7 +202,6 @@ describe("UserFeaturePreviewsControl", () => {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
         unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -257,7 +249,6 @@ describe("UserFeaturePreviewsControl", () => {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
         unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -290,7 +281,6 @@ describe("UserFeaturePreviewsControl", () => {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
         unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });

@@ -104,6 +104,11 @@
 
 ## In-App Agent Runtime
 
+- Halo automations: `src/features/in-app-agent/automationScheduler.ts` records
+  scheduled occurrences, reconciles each project independently, and dispatches
+  bounded concurrent runs. It refreshes a shared Redis readiness heartbeat
+  independently of sweeps. The integrity runner also reconciles expired leases
+  and reservations when the scheduler is disabled; it never executes agent work.
 - `src/features/in-app-agent-retention-cleaner/` expires conversations under
   current licensed project retention policies. Its exclusive periodic runner
   starts independently of batch-retention and assistant enablement, processes

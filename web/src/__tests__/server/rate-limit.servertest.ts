@@ -6,7 +6,10 @@ import {
 } from "@/src/features/public-api/server/RateLimitService";
 import { randomUUID } from "crypto";
 import type { Redis } from "ioredis";
-import type { ApiAccessScope } from "@langfuse/shared/src/server";
+import {
+  aiGatewayIngestionApiKey,
+  type ApiAccessScope,
+} from "@langfuse/shared/src/server";
 import {
   clearRedisKeysByPatternSafely,
   createRedisTestClient,
@@ -19,7 +22,8 @@ import {
 type TestApiAccessScope = Pick<
   ApiAccessScope,
   "orgId" | "plan" | "projectId" | "rateLimitOverrides"
->;
+> &
+  Partial<Pick<ApiAccessScope, "publicKey">>;
 
 const asScope = (scope: TestApiAccessScope): ApiAccessScope =>
   scope as ApiAccessScope;
@@ -909,5 +913,50 @@ describe("RateLimitService", () => {
     await expect(
       redis.get(`${RATE_LIMIT_REDIS_KEY_PREFIX}:ingestion:${orgId}`),
     ).resolves.toBeDefined();
+  });
+
+  it("should exempt gateway JWT ingestion requests from rate limits while still limiting regular API keys", async () => {
+    const rateLimitService = RateLimitService.getInstance(redis as Redis);
+    const gatewayScope = {
+      orgId,
+      plan: "cloud:hobby" as const,
+      projectId,
+      publicKey: aiGatewayIngestionApiKey("grant-1"),
+      rateLimitOverrides: [
+        {
+          resource: "ingestion" as const,
+          points: 1,
+          durationInSec: 60,
+        },
+      ],
+    };
+
+    const first = await rateLimitService.rateLimitRequest(
+      asScope(gatewayScope),
+      "ingestion",
+    );
+    const second = await rateLimitService.rateLimitRequest(
+      asScope(gatewayScope),
+      "ingestion",
+    );
+
+    expect(first?.isRateLimited()).toBe(false);
+    expect(second?.isRateLimited()).toBe(false);
+    expect(first?.res).toBeUndefined();
+    await expect(
+      redis.get(`${RATE_LIMIT_REDIS_KEY_PREFIX}:ingestion:${orgId}`),
+    ).resolves.toBeNull();
+
+    const regularFirst = await rateLimitService.rateLimitRequest(
+      asScope({ ...gatewayScope, publicKey: "pk-lf-test" }),
+      "ingestion",
+    );
+    const regularSecond = await rateLimitService.rateLimitRequest(
+      asScope({ ...gatewayScope, publicKey: "pk-lf-test" }),
+      "ingestion",
+    );
+
+    expect(regularFirst?.isRateLimited()).toBe(false);
+    expect(regularSecond?.isRateLimited()).toBe(true);
   });
 });

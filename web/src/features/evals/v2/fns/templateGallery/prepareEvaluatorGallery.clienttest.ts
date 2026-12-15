@@ -60,8 +60,46 @@ describe("prepareEvaluatorGallery", () => {
       "user-disagreement",
       "all-caps",
       "user-distress",
-      "out-of-scope-decision-model",
       "frustration-decision-model",
+    ]);
+    const qualitySection = gallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      qualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+    ]);
+
+    const traceGallery = prepareEvaluatorGallery({
+      customTemplates: [customTemplate],
+      customTemplateCount: 12,
+      search: "",
+      traceEvalsAvailable: true,
+    });
+    const traceQualitySection = traceGallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      traceQualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+      "required-tools",
+      "tool-call-order",
     ]);
   });
 
@@ -93,7 +131,7 @@ describe("prepareEvaluatorGallery", () => {
         ),
       })),
     ).toEqual([
-      { key: "retrieval", templates: ["answer-groundedness"] },
+      { key: "retrieval", templates: ["groundedness"] },
       { key: "custom", templates: [] },
     ]);
   });

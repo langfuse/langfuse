@@ -54,14 +54,13 @@ import { type IntervalValue } from "./extensions/dates";
 export { typedValue } from "./extensions/values";
 export { utcDateTime } from "./extensions/values";
 export { literal } from "./extensions/values";
+export { literalInt } from "./extensions/values";
 export { aliasRef } from "./extensions/values";
 export { toBool } from "./extensions/values";
 export { toStringValue } from "./extensions/values";
 export { toFloat64OrNull } from "./extensions/values";
 export { toNullable } from "./extensions/values";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { assumeNotNull } from "./extensions/values";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cast } from "./extensions/values";
 export { typedNull } from "./extensions/values";
 export { toFloat64 } from "./extensions/values";
@@ -87,7 +86,10 @@ export { lengthUTF8 } from "./extensions/strings";
 export { xxHash32 } from "./extensions/strings";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cityHash64 } from "./extensions/strings";
+export { array } from "./extensions/arrays";
 export { arrayLength } from "./extensions/arrays";
+export { indexOf } from "./extensions/arrays";
+export { arrayElement } from "./extensions/arrays";
 export { arrayConcat } from "./extensions/arrays";
 export { arraySort } from "./extensions/arrays";
 export { notEmpty } from "./extensions/arrays";
@@ -96,7 +98,6 @@ export { has } from "./extensions/arrays";
 export { hasAny } from "./extensions/arrays";
 export { hasAll } from "./extensions/arrays";
 export { arrayDistinct } from "./extensions/arrays";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { arrayEnumerateUniq } from "./extensions/arrays";
 export { arraySlice } from "./extensions/arrays";
 export { arraySum } from "./extensions/arrays";
@@ -127,7 +128,6 @@ export { toJSONString } from "./extensions/maps";
 export { mapFromArrays } from "./extensions/maps";
 export { emptyMap } from "./extensions/maps";
 export { uniq } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { uniqCombined } from "./extensions/aggregates";
 export { count } from "./extensions/aggregates";
 export { medianExact } from "./extensions/aggregates";
@@ -136,7 +136,6 @@ export { anyIf } from "./extensions/aggregates";
 export { argMax } from "./extensions/aggregates";
 export { countIf } from "./extensions/aggregates";
 export { uniqIf } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { uniqCombinedIf } from "./extensions/aggregates";
 export { avgIf } from "./extensions/aggregates";
 export { minIf } from "./extensions/aggregates";
@@ -158,13 +157,11 @@ export { quantile } from "./extensions/aggregates";
 export { histogram } from "./extensions/aggregates";
 export { argMaxIf } from "./extensions/aggregates";
 export { latestNonEmpty } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { groupingSets } from "./extensions/grouping";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { rollup } from "./extensions/grouping";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cube } from "./extensions/grouping";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { grouping } from "./extensions/grouping";
 export { dateDiff } from "./extensions/dates";
 export { formatDateTime } from "./extensions/dates";
@@ -173,6 +170,7 @@ export { toStartOfMinute } from "./extensions/dates";
 export { toStartOfHour } from "./extensions/dates";
 export { toMonday } from "./extensions/dates";
 export { toStartOfMonth } from "./extensions/dates";
+export { toUnixTimestamp64Milli } from "./extensions/dates";
 export type { IntervalUnit } from "./extensions/dates";
 export type { IntervalValue } from "./extensions/dates";
 export { interval } from "./extensions/dates";

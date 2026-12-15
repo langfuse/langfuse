@@ -13,6 +13,7 @@ import {
   InAppAgentWindow,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import type { InAppAgentError } from "./utils/utils";
 
@@ -142,7 +143,7 @@ function windowElement(
     onSubmitFeedback: vi.fn(),
     quickActionContext: "observability",
     quickActionResetKey: "/project/project-1/traces",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     selectedConversationId: undefined,
     selectedConversationTitle: null,
     ...overrides,
@@ -170,13 +171,13 @@ describe("InAppAgentWindow quick actions", () => {
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /stop run/i }),
+      screen.queryByRole("button", { name: /^stop/i }),
     ).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Observe",
       "Prompts",
-      "Evaluation",
-      "Dashboard",
+      "Evals",
+      "Dashboards",
     ]);
     expect(screen.getByRole("tab", { name: "Observe" })).toHaveAttribute(
       "aria-selected",
@@ -230,7 +231,7 @@ describe("InAppAgentWindow quick actions", () => {
           },
         ],
         quickActionResetKey: "/project/project-1/traces/trace-1",
-        screenContextDescription: { type: "trace" },
+        pageContext: getInAppAgentAskPageContext("trace"),
       }),
     );
 
@@ -242,6 +243,64 @@ describe("InAppAgentWindow quick actions", () => {
     expect(
       screen.getByRole("button", { name: /^Create a prompt/ }),
     ).toBeInTheDocument();
+  });
+
+  it("previews a starter's prompt in the empty field while the pointer is on it", () => {
+    render(
+      windowElement({
+        focusedQuickActions: [
+          {
+            id: "analyze-this-trace",
+            label: "Analyze this trace",
+            description: "Run structured error analysis on this trace",
+            icon: ScanSearch,
+            prompt: "Analyze this trace.",
+          },
+        ],
+      }),
+    );
+    const starter = screen.getByRole("button", { name: /^Analyze this trace/ });
+
+    fireEvent.mouseEnter(starter);
+    expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
+
+    // Enter on the empty field sends nothing, so the preview stays.
+    const form = screen
+      .getByRole("textbox", { name: "Message Halo" })
+      .closest("form");
+    if (!form) {
+      throw new Error("Expected the assistant composer to render a form");
+    }
+    fireEvent.submit(form);
+    expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
+
+    fireEvent.mouseLeave(starter);
+    expect(screen.queryByText("Analyze this trace.")).not.toBeInTheDocument();
+  });
+
+  it("keeps a focused starter's preview when the pointer passes over it", () => {
+    render(
+      windowElement({
+        focusedQuickActions: [
+          {
+            id: "analyze-this-trace",
+            label: "Analyze this trace",
+            description: "Run structured error analysis on this trace",
+            icon: ScanSearch,
+            prompt: "Analyze this trace.",
+          },
+        ],
+      }),
+    );
+    const starter = screen.getByRole("button", { name: /^Analyze this trace/ });
+
+    fireEvent.focus(starter);
+    fireEvent.mouseEnter(starter);
+    fireEvent.mouseLeave(starter);
+    expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
+
+    fireEvent.blur(starter);
+    expect(screen.queryByText("Analyze this trace.")).not.toBeInTheDocument();
   });
 });
 
@@ -283,7 +342,7 @@ describe("InAppAgentWindow conversation history", () => {
 });
 
 describe("InAppAgentWindow header", () => {
-  it("titles the window by the conversation, and falls back to the product name", () => {
+  it("titles the window by the conversation, and an unnamed one as a new chat", () => {
     const { rerender } = render(
       windowElement({
         selectedConversationId: "conversation-1",
@@ -293,7 +352,6 @@ describe("InAppAgentWindow header", () => {
 
     expect(screen.getByText("Latency outliers")).toBeInTheDocument();
 
-    // An unnamed conversation falls back to the product name.
     rerender(
       windowElement({
         selectedConversationId: "conversation-1",
@@ -301,18 +359,18 @@ describe("InAppAgentWindow header", () => {
       }),
     );
 
-    expect(screen.getByText("Halo")).toBeInTheDocument();
+    expect(screen.getByText("New chat")).toBeInTheDocument();
   });
 
   it("toggles expanded on a header double-click, but not from its actions", () => {
     const onExpandedChange = vi.fn();
     render(windowElement({ onExpandedChange }));
 
-    fireEvent.dblClick(screen.getByText("Halo"));
+    fireEvent.dblClick(screen.getByText("New chat"));
     expect(onExpandedChange).toHaveBeenCalledWith(true);
 
     fireEvent.dblClick(
-      screen.getByRole("button", { name: "Start new conversation" }),
+      screen.getByRole("button", { name: /^Conversation history/ }),
     );
     expect(onExpandedChange).toHaveBeenCalledTimes(1);
   });
@@ -356,7 +414,7 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     expect(input).toHaveValue("Follow up");
     expect(input).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
 
     const form = input.closest("form");
     if (!form) {
@@ -384,7 +442,7 @@ describe("ControlledInAppAgentWindow composer", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Start new conversation" }),
     ).toBeEnabled();
@@ -421,7 +479,7 @@ describe("ControlledInAppAgentWindow stop", () => {
       </LayerProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
 
     // Cancelling alone only stops future frames. Without the flush the already
     // buffered block keeps typing out, which reads as "stop did nothing".
@@ -536,7 +594,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
 });
 
 describe("InAppAgentWindow activity", () => {
-  it("shows a waiting drawer, then Working once the first activity arrives", () => {
+  it("keeps one working drawer from the wait through the first activity", () => {
     const userMessage = {
       id: "user-1",
       role: "user" as const,
@@ -557,7 +615,7 @@ describe("InAppAgentWindow activity", () => {
     );
 
     const waitingTrigger = screen.getByRole("button", {
-      name: "There for you in a second…",
+      name: "Working on it",
     });
     expect(waitingTrigger).toBeVisible();
     expect(waitingTrigger).toHaveAttribute("aria-expanded", "false");
@@ -588,11 +646,10 @@ describe("InAppAgentWindow activity", () => {
       }),
     );
 
-    const workingTrigger = screen.getByRole("button", { name: "Working…" });
+    const workingTrigger = screen.getByRole("button", {
+      name: "Working on it",
+    });
     expect(workingTrigger).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "There for you in a second…" }),
-    ).not.toBeInTheDocument();
     // The drawer the user opened while waiting is the same drawer now working.
     expect(workingTrigger).toHaveAttribute("aria-expanded", "true");
 
@@ -614,7 +671,7 @@ describe("InAppAgentWindow activity", () => {
 
     // Settling must not tear the drawer down and collapse it under the user.
     expect(
-      screen.getByRole("button", { name: "Worked for 51s" }),
+      screen.getByRole("button", { name: "1 step · 51s" }),
     ).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -649,7 +706,7 @@ describe("InAppAgentWindow activity", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Worked for 3m 29s" }),
+      screen.getByRole("button", { name: "1 step · 3m 29s" }),
     ).toBeVisible();
   });
 
@@ -737,12 +794,12 @@ describe("InAppAgentWindow activity", () => {
 });
 
 describe("InAppAgentWindow composer", () => {
-  it("uses Reply after an assistant answer and the welcome copy on a fresh conversation", () => {
+  it("asks for a follow-up once the conversation has a message, and about the page on a fresh one", () => {
     const { rerender } = render(windowElement());
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Let me know what I can do for you...");
+    ).toHaveAttribute("placeholder", "Ask about these traces…");
 
     rerender(
       windowElement({
@@ -766,7 +823,43 @@ describe("InAppAgentWindow composer", () => {
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Reply...");
+    ).toHaveAttribute("placeholder", "Ask a follow-up…");
+  });
+
+  it("tags the field with the page on screen, except on project home", () => {
+    const { rerender } = render(
+      windowElement({
+        pageContext: getInAppAgentAskPageContext("session"),
+      }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
+
+    rerender(
+      windowElement({
+        pageContext: getInAppAgentAskPageContext(
+          "page",
+          "/project/project-1/prompts/new",
+        ),
+      }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*Prompts$/);
+
+    // Project home adds nothing beyond the project.
+    rerender(
+      windowElement({ pageContext: getInAppAgentAskPageContext("home") }),
+    );
+
+    const homeField = screen.getByRole("textbox", { name: "Message Halo" });
+    expect(homeField).not.toHaveAccessibleDescription();
+    expect(homeField).toHaveAttribute(
+      "placeholder",
+      "Ask about your traces, costs or scores…",
+    );
   });
 
   it("does not settle mid-turn assistant text while the run is still working", () => {
@@ -817,7 +910,7 @@ describe("InAppAgentWindow composer", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Let me know what I can do for you...");
+    ).toHaveAttribute("placeholder", "Ask a follow-up…");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Browsing observations" }),
@@ -875,7 +968,7 @@ describe("InAppAgentWindow composer", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Reply...");
+    ).toHaveAttribute("placeholder", "Ask a follow-up…");
   });
 });
 
@@ -936,12 +1029,14 @@ describe("InAppAgentWindow message actions", () => {
       }),
     );
 
-    const workingTrigger = screen.getByRole("button", { name: "Working…" });
+    const workingTrigger = screen.getByRole("button", {
+      name: "Working on it",
+    });
     expect(workingTrigger).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByText("I will inspect the slow traces."),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Current trace view in context")).toBeVisible();
+    expect(screen.getByText("Traces")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Copy message" }),
     ).not.toBeInTheDocument();
@@ -949,7 +1044,7 @@ describe("InAppAgentWindow message actions", () => {
     rerender(windowElement({ messages: activityMessages.concat(finalAnswer) }));
 
     const activityTrigger = screen.getByRole("button", {
-      name: "Worked for 51s",
+      name: "2 steps · 51s",
     });
     expect(activityTrigger).toHaveAttribute("aria-expanded", "false");
     expect(
@@ -1029,11 +1124,6 @@ describe("InAppAgentWindow message actions", () => {
             content: {
               type: "text" as const,
               text: analysis,
-              redirectAction: {
-                type: "redirectAction" as const,
-                label: "Open error traces",
-                href: "/project/project-1/traces?level=ERROR",
-              },
             },
           },
           {
@@ -1051,14 +1141,11 @@ describe("InAppAgentWindow message actions", () => {
     );
 
     const activityTrigger = screen.getByRole("button", {
-      name: /Worked for/,
+      name: "1 step · 1m 22s",
     });
     expect(activityTrigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText(analysis)).toBeVisible();
     expect(screen.getByText(closer)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Open error traces" }),
-    ).toBeVisible();
     expect(
       screen.queryByText("I should inspect the error traces first."),
     ).not.toBeInTheDocument();

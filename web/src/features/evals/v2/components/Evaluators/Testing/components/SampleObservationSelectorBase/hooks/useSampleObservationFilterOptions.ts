@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   eventFilterDefinition,
   experimentEvalFilterColsWithOptions,
   observationEvalFilterColsWithOptions,
@@ -32,7 +32,6 @@ import {
 } from "@/src/features/evals/v2/utils/datasetNameFilter";
 import { TRACE_EVAL_HIDDEN_FILTER_COLUMNS } from "@/src/features/evals/v2/constants/traceEvalHiddenFilterColumns";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
 export type MapSampleObservedOptions = (
   observed: ObservedOptions | undefined,
@@ -57,7 +56,7 @@ type SampleObservationFilterOptionsProps = {
   datasetOptions: DatasetFilterOption[];
   mapObservedOptions: MapSampleObservedOptions;
   activeRegistry: FieldRegistry;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
 };
 
 export function useSampleObservationFilterOptions({
@@ -72,7 +71,7 @@ export function useSampleObservationFilterOptions({
 }: SampleObservationFilterOptionsProps) {
   // Trace rules reject any other column or operator on save.
   const builderDefinition =
-    targetObject === TopicsTargetObject
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
       ? traceTranscriptFilterDefinition
       : eventFilterDefinition;
   const options = useEventsFilterOptions({
@@ -150,7 +149,7 @@ export function useSampleObservationFilterOptions({
         .filter((field) => field.directFilter === false)
         .map((field) => field.filterColumn ?? field.id),
       // The builder shows these only on saved filters, which stay removable.
-      ...(targetObject === TopicsTargetObject
+      ...(targetObject === EvalTargetObject.TRACE_TRANSCRIPT
         ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS
         : []),
     ],

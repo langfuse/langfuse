@@ -284,12 +284,58 @@ jobs:
           image: ${{ steps.image.outputs.image }}
           task-definition-family: ${{ inputs.environment }}-${{ inputs.service }}
       - name: Update AWS ECS Service
+        id: deploy
         uses: aws-actions/amazon-ecs-deploy-task-definition@c465972ecbd160473f22e683363b422a5412a3de # v2.6.3
         with:
           task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
           service: ${{ inputs.environment }}-${{ inputs.service }}
           cluster: ${{ inputs.environment }}-cluster
           wait-for-service-stability: true
+      # The deploy action waits for the service to be stable, and after a
+      # deployment circuit breaker rollback the service is stable again on the
+      # previous revision, so the action reports success
+      # (aws-actions/amazon-ecs-deploy-task-definition#494). Fail unless the
+      # primary deployment finished on the revision this job registered.
+      - name: Verify deployment was not rolled back
+        env:
+          CLUSTER: ${{ inputs.environment }}-cluster
+          SERVICE: ${{ inputs.environment }}-${{ inputs.service }}
+          EXPECTED_TASK_DEFINITION: ${{ steps.deploy.outputs.task-definition-arn }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXPECTED_TASK_DEFINITION" ]]; then
+            echo "::error::the deploy step did not output the registered task definition ARN"
+            exit 1
+          fi
+          # The stability waiter does not look at rolloutState, so it can still
+          # read IN_PROGRESS for a moment; poll for up to 5 minutes.
+          for attempt in $(seq 1 30); do
+            result="$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+              --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition,rolloutState]" \
+              --output text)"
+            read -r actual rollout_state <<<"$result"
+            [[ "$rollout_state" != "IN_PROGRESS" ]] && break
+            echo "rollout of $actual still IN_PROGRESS (attempt $attempt/30)"
+            sleep 10
+          done
+          # ECS omits rolloutState (text output "None") for services where it
+          # does not track rollouts; the revision check alone decides there.
+          if [[ "$actual" == "$EXPECTED_TASK_DEFINITION" && ( "$rollout_state" == "COMPLETED" || "$rollout_state" == "None" ) ]]; then
+            echo "$SERVICE is running $actual (rollout $rollout_state)"
+            exit 0
+          fi
+          # Task definition ARNs end in ":<revision>"; a lower running revision
+          # means a rollback, a higher one means a newer deploy took over.
+          expected_revision="${EXPECTED_TASK_DEFINITION##*:}"
+          actual_revision="${actual##*:}"
+          if [[ "$actual" != "$EXPECTED_TASK_DEFINITION" && "$actual_revision" =~ ^[0-9]+$ && "$actual_revision" -gt "$expected_revision" ]]; then
+            echo "::error::$SERVICE deploy of $EXPECTED_TASK_DEFINITION was superseded by a newer deploy; the service now runs $actual"
+          elif [[ "$actual" != "$EXPECTED_TASK_DEFINITION" ]]; then
+            echo "::error::$SERVICE deploy of $EXPECTED_TASK_DEFINITION was rolled back by the deployment circuit breaker; the service runs $actual (rollout $rollout_state)"
+          else
+            echo "::error::$SERVICE primary deployment of $actual has rollout state $rollout_state, expected COMPLETED"
+          fi
+          exit 1
       # Register a Sentry release for this build and record the deploy, so Sentry
       # can attribute regressions to a release ("first seen in <release>"), show
       # deploy markers, resolve-in-release, and reopen issues that recur later.

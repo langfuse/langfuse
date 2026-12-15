@@ -66,7 +66,7 @@ const buildSpanBatch = (params: {
   },
 ];
 
-describe("OtelIngestionProcessor scalar version coercion", () => {
+describe("OtelIngestionProcessor scalar version and release coercion", () => {
   it.each([
     { label: "intValue", value: { intValue: 42 }, expected: "42" },
     {
@@ -82,15 +82,23 @@ describe("OtelIngestionProcessor scalar version coercion", () => {
       expected: "false",
     },
   ])(
-    "coerces span langfuse.version ($label) to string across direct and legacy paths",
+    "coerces span version and release ($label) across direct and legacy paths",
     async ({ value, expected }) => {
+      const spanAttributes = [
+        { key: "langfuse.version", value },
+        { key: "langfuse.release", value },
+      ];
       const rootBatch = buildSpanBatch({
-        spanAttributes: [{ key: "langfuse.version", value }],
+        spanAttributes,
+        resourceAttributes: [
+          { key: "langfuse.release", value: { stringValue: "resource" } },
+        ],
       });
 
       const directEvents = createProcessor().processToEvent(rootBatch);
       expect(directEvents).toHaveLength(1);
       expect(directEvents[0].version).toBe(expected);
+      expect(directEvents[0].release).toBe(expected);
 
       const legacyRootEvents =
         await createProcessor().processToIngestionEvents(rootBatch);
@@ -99,6 +107,7 @@ describe("OtelIngestionProcessor scalar version coercion", () => {
         (e) => e.type === "generation-create",
       );
       expect(rootTrace?.body.version).toBe(expected);
+      expect(rootTrace?.body.release).toBe(expected);
       expect(rootObs?.body.version).toBe(expected);
 
       // Child span with trace updates hits the hasTraceUpdates && !isRootSpan branch
@@ -106,7 +115,7 @@ describe("OtelIngestionProcessor scalar version coercion", () => {
         parentSpanId: Buffer.from("fedcba9876543210", "hex"),
         spanAttributes: [
           { key: "langfuse.trace.name", value: { stringValue: "updated" } },
-          { key: "langfuse.version", value },
+          ...spanAttributes,
         ],
       });
       const legacyChildEvents =
@@ -115,6 +124,7 @@ describe("OtelIngestionProcessor scalar version coercion", () => {
         (e) => e.type === "trace-create",
       );
       expect(updatedTrace?.body.version).toBe(expected);
+      expect(updatedTrace?.body.release).toBe(expected);
     },
   );
 
@@ -123,22 +133,27 @@ describe("OtelIngestionProcessor scalar version coercion", () => {
     { label: "doubleValue", value: { doubleValue: 2.1 }, expected: "2.1" },
     { label: "boolValue", value: { boolValue: false }, expected: "false" },
   ])(
-    "coerces resource service.version ($label) to string for version and serviceVersion",
+    "coerces resource version and release ($label) across direct and legacy paths",
     async ({ value, expected }) => {
       const batch = buildSpanBatch({
-        resourceAttributes: [{ key: "service.version", value }],
+        resourceAttributes: [
+          { key: "service.version", value },
+          { key: "langfuse.release", value },
+        ],
       });
 
       const directEvents = createProcessor().processToEvent(batch);
       expect(directEvents).toHaveLength(1);
       expect(directEvents[0].version).toBe(expected);
       expect(directEvents[0].serviceVersion).toBe(expected);
+      expect(directEvents[0].release).toBe(expected);
 
       const legacyEvents =
         await createProcessor().processToIngestionEvents(batch);
       const trace = legacyEvents.find((e) => e.type === "trace-create");
       const obs = legacyEvents.find((e) => e.type === "generation-create");
       expect(trace?.body.version).toBe(expected);
+      expect(trace?.body.release).toBe(expected);
       expect(obs?.body.version).toBe(expected);
     },
   );

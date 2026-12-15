@@ -160,12 +160,7 @@ file for a supported tool. Keep the shared config minimal and neutral.
 
 ## Cursor Cloud
 
-Cursor Cloud uses the committed environment file to build an Ubuntu 24.04
-machine with Node.js 24 and nested Docker support. Builds run
-`scripts/agents/setup-cursor-cloud.sh`, which delegates to the shared,
-idempotent setup and then installs Cursor's Playwright system dependencies.
-Each agent run starts the six-service source stack with
-`scripts/agents/start-cursor-cloud.sh`.
+Cursor Cloud uses the committed environment file to build an Ubuntu 24.04 machine with Node.js 26 and nested Docker support. Builds run `scripts/agents/setup-cursor-cloud.sh`, which delegates to the shared, idempotent setup and then installs Cursor's Playwright system dependencies. Each agent run starts the six-service source stack with `scripts/agents/start-cursor-cloud.sh`.
 
 The start script builds and waits for web, worker, PostgreSQL, ClickHouse,
 Redis, and MinIO, seeds the synthetic demo project, and verifies the web and

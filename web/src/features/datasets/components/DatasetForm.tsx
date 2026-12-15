@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -48,9 +48,7 @@ interface BaseDatasetFormProps {
     inputSchema: unknown;
     expectedOutputSchema: unknown;
   }) => void;
-  className?: string;
   redirectOnSuccess?: boolean;
-  showFooter?: boolean;
   onSubmittingChange?: (pending: boolean) => void;
   onCancel?: () => void;
 }
@@ -271,7 +269,7 @@ export const DatasetForm = (props: DatasetFormProps) => {
         }}
         className="flex h-full min-h-0 flex-col"
       >
-        <DialogBody className={props.showFooter === false ? "p-0" : undefined}>
+        <DialogBody>
           <fieldset disabled={pending} className="mb-8 min-w-0 space-y-6">
             <FormField
               control={form.control}
@@ -369,26 +367,20 @@ export const DatasetForm = (props: DatasetFormProps) => {
             </p>
           )}
         </DialogBody>
-        {props.showFooter !== false && (
-          <DialogFooter>
-            {props.onCancel && (
-              <Button
-                variant="ghost"
-                onClick={props.onCancel}
-                disabled={pending}
-              >
-                Back
-              </Button>
-            )}
-            <Button
-              type="submit"
-              disabled={!!form.formState.errors.name}
-              loading={pending}
-            >
-              {props.mode === "create" ? "Create dataset" : "Update dataset"}
+        <DialogFooter>
+          {props.onCancel && (
+            <Button variant="ghost" onClick={props.onCancel} disabled={pending}>
+              Back
             </Button>
-          </DialogFooter>
-        )}
+          )}
+          <Button
+            type="submit"
+            disabled={!!form.formState.errors.name}
+            loading={pending}
+          >
+            {props.mode === "create" ? "Create dataset" : "Update dataset"}
+          </Button>
+        </DialogFooter>
       </form>
     </Form>
   );

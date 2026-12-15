@@ -58,7 +58,7 @@ export function formatErrorForUser(error: unknown): {
     return {
       code: ProtocolErrorCode.InvalidRequest,
       message:
-        "Authentication failed. Send the project's public and secret key as Basic auth: Authorization: Basic base64(pk-lf-...:sk-lf-...). Use the endpoint of the key's region. Setup: https://langfuse.com/docs/api-and-data-platform/features/mcp-server",
+        "Authentication failed. Send the API key's secret key as a Bearer token (Authorization: Bearer sk-lf-...), or with the public key as Basic auth (Authorization: Basic base64(pk-lf-...:sk-lf-...)). Use the endpoint of the key's region. Setup: https://langfuse.com/docs/api-and-data-platform/features/mcp-server",
     };
   }
 

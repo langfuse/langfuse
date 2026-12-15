@@ -36,8 +36,6 @@ type TimelineItemProps = {
   ref?: React.RefObject<HTMLDivElement | null>;
   isActive?: boolean;
   onClick?: React.MouseEventHandler<HTMLDivElement>;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
 };
 
 function TimelineItem({
@@ -45,16 +43,12 @@ function TimelineItem({
   ref,
   isActive = false,
   onClick,
-  onMouseEnter,
-  onMouseLeave,
 }: TimelineItemProps) {
   return (
     <div
       ref={ref}
       className={timelineItemVariants({ isActive })}
       onClick={onClick}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
     >
       <div className="bg-foreground-tertiary absolute top-3.25 -left-3.5 size-1.5 rounded-full" />
       {/* Connector to the next item's dot, inset 4px from both dots. */}

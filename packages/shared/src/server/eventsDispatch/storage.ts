@@ -62,8 +62,23 @@ export class UnsupportedTraceTranscriptVersionError extends Error {
   }
 }
 
+const DEFAULT_TRACE_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+
+/**
+ * Max UTF-16 length of the complete V1 JSON envelope (not a UTF-8 byte limit).
+ * Reads `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` at call time so
+ * worker and web share the configured limit.
+ */
+export function getTraceTranscriptMaxCharacters(): number {
+  return (
+    env.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS ??
+    DEFAULT_TRACE_TRANSCRIPT_MAX_CHARACTERS
+  );
+}
+
 // UTF-16 length of the complete JSON envelope, not a UTF-8 byte limit.
-export const TRACE_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+export const TRACE_TRANSCRIPT_MAX_CHARACTERS =
+  getTraceTranscriptMaxCharacters();
 
 /** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists this prefix. */
 export const TRACE_TRANSCRIPT_PREFIX = "events-dispatch/trace-transcript/";
@@ -94,7 +109,7 @@ export function serializeTraceTranscriptInputs({
   return {
     json,
     jsonLength,
-    tooLarge: jsonLength > TRACE_TRANSCRIPT_MAX_CHARACTERS,
+    tooLarge: jsonLength > getTraceTranscriptMaxCharacters(),
   };
 }
 

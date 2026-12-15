@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary */
+import type { Condition } from "../../repositories/events-predicate";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { UNKNOWN_INGESTION_SDK_VALUE } from "../../ingestion/ingestionAttribution";
 import {
@@ -12,10 +13,8 @@ import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import { FilterList } from "./clickhouse-filter";
 import { EventsAggQueryBuilder } from "./event-query-builder";
-import {
-  buildEventsObservationRowSelection,
-  withoutPositionInTrace,
-} from "./events-observation-row-selection";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
+import { withoutPositionInTrace } from "../../repositories/events-row-selection";
 import { createFilterFromFilterState } from "./factory";
 
 export const EVENTS_FILTER_OPTION_TOP_N = 1000;
@@ -498,6 +497,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
 export const buildEventsFilterOptionsForColumnsQuery = (params: {
   projectId: string;
+  extraEventsConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -515,6 +515,7 @@ export const buildEventsFilterOptionsForColumnsQuery = (params: {
   const { queryBuilder: aggregatedOptionsBuilder } =
     buildEventsObservationRowSelection({
       projectId: params.projectId,
+      extraEventsConditions: params.extraEventsConditions,
       filter: withoutPositionInTrace(params.filter),
     });
 

@@ -30,6 +30,11 @@ import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
+/** projectOrganization loads the id and name of a project's organization */
+const projectOrganization = {
+  organization: { select: { id: true, name: true } },
+} satisfies Prisma.ProjectInclude;
+
 type UpdateProjectParams = {
   organizationId: string;
   projectId: string;
@@ -69,8 +74,15 @@ export class ProjectService {
       // state this write replaces, not a row a concurrent update already changed.
       await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} AND org_id = ${organizationId} FOR UPDATE`;
       const where = { id: projectId, orgId: organizationId };
-      const before = await tx.project.findFirst({ where });
-      const after = await tx.project.update({ where, data });
+      const before = await tx.project.findFirst({
+        where,
+        include: projectOrganization,
+      });
+      const after = await tx.project.update({
+        where,
+        data,
+        include: projectOrganization,
+      });
       await auditLog(
         {
           ...params.actor,
