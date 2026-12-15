@@ -1,4 +1,3 @@
-import type { ValueProposition } from "@/src/components/ui/SplashScreen";
 import type { PromptTemplate } from "@/src/features/open-in-agent/types";
 
 /** A feature page with an empty state of its own. */
@@ -54,7 +53,6 @@ export type FeatureEntry = {
   noTraces: {
     title: string;
     line: string;
-    valuePropositions: ValueProposition[];
   };
   title: string;
   line: string;

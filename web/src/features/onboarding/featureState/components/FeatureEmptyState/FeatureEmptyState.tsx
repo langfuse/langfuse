@@ -90,9 +90,6 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
             ) : undefined,
           },
         ]}
-        valuePropositions={
-          hasTraces ? undefined : props.entry.noTraces.valuePropositions
-        }
       />
     </div>
   );
