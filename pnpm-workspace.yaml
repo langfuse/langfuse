@@ -47,6 +47,7 @@ catalog:
   "@aws-sdk/client-sesv2": 3.1074.0
   "@aws-sdk/credential-providers": 3.1074.0
   "@aws-sdk/lib-storage": 3.1074.0
+  "@aws-sdk/rds-signer": 3.1074.0
   "@aws-sdk/s3-request-presigner": 3.1074.0
   ioredis: ^5.10.1
   # The official TS 6 side-by-side wrapper (resolves to typescript 6.0.3):
