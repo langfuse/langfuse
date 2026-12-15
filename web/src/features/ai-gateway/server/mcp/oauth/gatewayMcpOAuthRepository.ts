@@ -1,17 +1,30 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
+import { z } from "zod/v4";
 
 import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import {
-  type GatewayMcpOAuthTokenPayload,
-  GatewayMcpOAuthTokenPayloadSchema,
-} from "./oauthClient";
 
-export type LoadedUserOAuthContext = {
+const GatewayMcpOAuthTokenPayloadSchema = z.object({
+  v: z.literal(1),
+  kind: z.literal("oauth_token"),
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).nullable(),
+  tokenType: z.string().min(1),
+  expiresAt: z.number().int().positive().nullable(),
+  scope: z.string().nullable(),
+  issuer: z.string().min(1),
+  resource: z.string().min(1).optional(),
+});
+
+export type GatewayMcpOAuthTokenPayload = z.infer<
+  typeof GatewayMcpOAuthTokenPayloadSchema
+>;
+
+type LoadedUserOAuthContext = {
   server: GatewayMcpServerWithCredentialsRecord;
   oauthConfig: GatewayMcpStoredOAuthConfig;
   clientSecret: string | null;
