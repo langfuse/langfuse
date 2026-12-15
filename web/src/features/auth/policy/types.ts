@@ -28,7 +28,7 @@ export type PrincipalOrganization = {
   supportAccess: boolean;
 };
 
-/** Principal is an authorized admin, user, api key, or OAuth access token, discriminated on kind. */
+/** Principal is an authorized admin, user, ephemeral credential, api key, or OAuth access token, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
   | {

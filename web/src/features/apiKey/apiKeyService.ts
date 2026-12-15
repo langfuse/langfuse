@@ -41,7 +41,9 @@ export async function deleteApiKeys({
   });
 }
 
-  if (principal.kind === "user" || principal.kind === "oauth") {
+  if (principal.kind === "oauth") {
+    return { userId: principal.userId, ...params };
+  }
 /** deletionReason is what deleting a user's keys records on each of them */
 function deletionReason(params: apiKeyRepository.DeleteApiKeysParams) {
   if (!("userId" in params)) return undefined;
