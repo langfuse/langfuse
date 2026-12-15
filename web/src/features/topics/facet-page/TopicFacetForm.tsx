@@ -28,6 +28,7 @@ type TopicFacetFormProps = {
     onPick: (facetId: string | null) => void;
   };
   labelError: string | null;
+  nameError: string | null;
 };
 
 const OUTPUTS = [
@@ -56,6 +57,7 @@ export function TopicFacetForm({
   labelsEnabled,
   copyFrom,
   labelError,
+  nameError,
 }: TopicFacetFormProps) {
   const set = (patch: Partial<FacetDraft>) => onChange({ ...draft, ...patch });
   const definitionLocked = editable !== "all";
@@ -262,14 +264,20 @@ export function TopicFacetForm({
 
         <Stepper number={3} size="md" title="Name facet" isCollapsible={false}>
           <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-            <Input
-              aria-label="Facet name"
-              placeholder="Facet name"
-              value={draft.name}
-              maxLength={100}
-              disabled={!isNew || definitionLocked}
-              onChange={(event) => set({ name: event.target.value })}
-            />
+            <div className="flex flex-col gap-1">
+              <Input
+                aria-label="Facet name"
+                placeholder="Facet name"
+                value={draft.name}
+                maxLength={100}
+                disabled={!isNew || definitionLocked}
+                error={nameError !== null}
+                onChange={(event) => set({ name: event.target.value })}
+              />
+              {nameError && (
+                <p className="text-destructive text-xs">{nameError}</p>
+              )}
+            </div>
             <Input
               aria-label="Facet description"
               placeholder="Short description (optional)"

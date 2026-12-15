@@ -660,6 +660,9 @@ function TopicsWorkspaceContent({
     return stored.isBuiltIn ? "built-in" : `custom · v${version}`;
   };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
+  const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
+  const customFacetsOn = customFacets.data === true;
+  const canCreateFacet = canWrite && customFacetsOn;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -727,6 +730,16 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onCreateFacet={
+        canCreateFacet
+          ? () =>
+              window.open(
+                topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+                "_blank",
+                "noopener",
+              )
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
@@ -770,7 +783,7 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                   activeMenu={
-                    storedFacet
+                    storedFacet && customFacetsOn
                       ? {
                           kind: facetKind(storedFacet.id),
                           items: [
@@ -788,7 +801,7 @@ function TopicsWorkspaceContent({
                                   .catch(() => undefined);
                               },
                             },
-                            ...(storedFacet.isBuiltIn && canWrite
+                            ...(storedFacet.isBuiltIn && canCreateFacet
                               ? [
                                   {
                                     type: "item" as const,
@@ -809,7 +822,7 @@ function TopicsWorkspaceContent({
                       : undefined
                   }
                   onNewFacet={
-                    canWrite
+                    canCreateFacet
                       ? () => {
                           router.push(newFacetHref).catch(() => undefined);
                         }

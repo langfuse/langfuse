@@ -31,7 +31,7 @@ function TopicFacetFormStory({
   ...props
 }: Omit<
   ComponentProps<typeof TopicFacetForm>,
-  "draft" | "onChange" | "labelError"
+  "draft" | "onChange" | "labelError" | "nameError"
 > & {
   initialDraft?: FacetDraft;
 }) {
@@ -43,6 +43,7 @@ function TopicFacetFormStory({
         draft={draft}
         onChange={setDraft}
         labelError={labelTableError(draft)}
+        nameError={null}
       />
     </div>
   );

@@ -24,6 +24,7 @@ import {
   type TopicExecution,
   type TopicFacetRef,
 } from "@langfuse/shared/topics";
+import { FACET_NAME_TAKEN } from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
   readTopicExecution,
   getTopicExecutionCosts,
@@ -206,9 +207,12 @@ const costEstimateInput = projectInput.extend({
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
 
-function assertFacetLabelsEnabled(projectId: string) {
+/** Custom facets and facet labels share one gate: on everywhere once they ship, for experimental projects before. */
+function assertCustomFacetsEnabled(projectId: string) {
   if (!facetLabelsEnabled(projectId))
-    throw new InvalidRequestError("Facet labels are not available yet.");
+    throw new InvalidRequestError(
+      "Custom facets and facet labels are not available yet.",
+    );
 }
 
 /** The facets' current versions and the project's stored Topics models; null without a summary model. */
@@ -579,10 +583,21 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input }) => {
-      if (input.outputDefinition?.labels || input.outputConfig)
-        assertFacetLabelsEnabled(input.projectId);
+      if (
+        !input.facetId ||
+        input.outputDefinition?.labels ||
+        input.outputConfig
+      )
+        assertCustomFacetsEnabled(input.projectId);
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
+      const name = input.name.toLowerCase();
+      if (
+        (await listTopicFacets(input.projectId)).some(
+          (facet) => facet.name.trim().toLowerCase() === name,
+        )
+      )
+        throw new InvalidRequestError(FACET_NAME_TAKEN);
       return createTopicFacet(input);
     }),
   /** Summarizes one trace with an unsaved facet; nothing is stored. */
@@ -596,12 +611,11 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => {
-      if (input.outputDefinition?.labels)
-        assertFacetLabelsEnabled(input.projectId);
+      assertCustomFacetsEnabled(input.projectId);
       return testTopicFacet(input);
     }),
-  /** Whether this project can define and configure facet labels. */
-  facetLabelsEnabled: topicsProcedure
+  /** Whether this project can create custom facets and define facet labels. */
+  customFacetsEnabled: topicsProcedure
     .input(projectInput)
     .query(({ input }) => facetLabelsEnabled(input.projectId)),
   /** Clustering and display config; built-in facets accept it too. */
@@ -613,7 +627,7 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => {
-      assertFacetLabelsEnabled(input.projectId);
+      assertCustomFacetsEnabled(input.projectId);
       return updateTopicFacetOutputConfig(input);
     }),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
@@ -679,6 +693,7 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      assertCustomFacetsEnabled(input.projectId);
       const rules = (await listTopicRules(input.projectId)).filter((rule) =>
         input.ruleIds.includes(rule.id),
       );

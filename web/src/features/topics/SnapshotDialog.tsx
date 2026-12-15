@@ -5,10 +5,6 @@ import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { api } from "@/src/utils/api";
-import {
-  NEW_TOPIC_FACET_ID,
-  topicFacetHref,
-} from "./facet-page/TopicFacetPage";
 import { dayWindow, latestFacetRefs } from "./topic-maps";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
@@ -35,11 +31,14 @@ export function SnapshotDialog({
   facets,
   onStarted,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
   facets: TopicFacet[];
   onStarted: (executionId: string) => void;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
   const [now] = useState(Date.now);
   const form = useForm<SnapshotForm>({
@@ -171,13 +170,7 @@ export function SnapshotDialog({
         form.setValue("facetIds", next);
         schedulePreview(previewFields());
       }}
-      onCreateFacet={() =>
-        window.open(
-          topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
-          "_blank",
-          "noopener",
-        )
-      }
+      onCreateFacet={onCreateFacet}
       preview={preview}
       summarize={summarize}
       onSummarizeChange={(next) => form.setValue("summarize", next)}

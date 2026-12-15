@@ -133,6 +133,8 @@ export function labelTableError(draft: FacetDraft): string | null {
   return null;
 }
 
+export const FACET_NAME_TAKEN = "A facet with this name already exists.";
+
 /** Why the draft cannot be saved yet, or null. */
 export function facetDraftError(draft: FacetDraft): string | null {
   if (draft.prompt.trim().length < 10)

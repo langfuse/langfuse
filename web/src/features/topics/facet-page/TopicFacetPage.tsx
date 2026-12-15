@@ -16,6 +16,7 @@ import {
   EMPTY_FACET_DRAFT,
   facetDraftChange,
   facetDraftError,
+  FACET_NAME_TAKEN,
   facetDraftFromFacet,
   facetDraftOutputDefinition,
   facetDraftOutputConfig,
@@ -49,7 +50,8 @@ export default function TopicFacetPage() {
     { projectId },
     { enabled: Boolean(projectId) && canView },
   );
-  const labelsEnabled = api.topics.facetLabelsEnabled.useQuery(
+  // One gate for creating custom facets and for facet labels.
+  const customFacets = api.topics.customFacetsEnabled.useQuery(
     { projectId },
     { enabled: Boolean(projectId) && canView },
   );
@@ -57,12 +59,12 @@ export default function TopicFacetPage() {
     return (
       <ErrorPage title="Not found" message="This page is not available." />
     );
-  if (!facets.data || labelsEnabled.data === undefined)
+  if (!facets.data || customFacets.data === undefined)
     return (
       <Page headerProps={{ title: "Facet" }}>
-        {facets.error || labelsEnabled.error ? (
+        {facets.error || customFacets.error ? (
           <TopicsErrorMessage
-            message={(facets.error ?? labelsEnabled.error)!.message}
+            message={(facets.error ?? customFacets.error)!.message}
           />
         ) : (
           <Spinner message="Loading facet" />
@@ -75,6 +77,10 @@ export default function TopicFacetPage() {
     : facets.data.find((item) => item.id === facetId);
   if (!isNew && !facet)
     return <ErrorPage title="Not found" message="This facet does not exist." />;
+  if (!customFacets.data)
+    return (
+      <ErrorPage title="Not found" message="This page is not available." />
+    );
   const source = isNew
     ? facets.data.find((item) => item.id === from)
     : undefined;
@@ -87,7 +93,7 @@ export default function TopicFacetPage() {
       facets={facets.data}
       source={source}
       ruleId={isNew ? ruleId : null}
-      labelsEnabled={labelsEnabled.data}
+      labelsEnabled={customFacets.data}
     />
   );
 }
@@ -147,7 +153,18 @@ function TopicFacetPageContent({
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
-  const draftError = facetDraftError(draft);
+  const nameTaken =
+    isNew &&
+    facets.some(
+      (item) =>
+        item.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
+    );
+  // The server repeats the check, for a facet created since the list loaded.
+  const nameError =
+    nameTaken || saveFacet.error?.message === FACET_NAME_TAKEN
+      ? FACET_NAME_TAKEN
+      : null;
+  const draftError = facetDraftError(draft) ?? (nameTaken ? nameError : null);
   const editable = facetEditable(builtIn, canWrite, labelsEnabled);
 
   const backToTopics = () =>
@@ -261,7 +278,7 @@ function TopicFacetPageContent({
             ) : undefined,
             actionButtonsRight: facet ? (
               <span className="flex items-center gap-2">
-                {builtIn && (
+                {builtIn && labelsEnabled && (
                   <Button
                     text="Duplicate to customize"
                     variant="outline"
@@ -304,6 +321,7 @@ function TopicFacetPageContent({
                   isNew={isNew}
                   labelsEnabled={labelsEnabled}
                   labelError={labelTableError(draft)}
+                  nameError={nameError}
                   copyFrom={
                     isNew
                       ? {
