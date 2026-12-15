@@ -67,40 +67,45 @@ export const GatewayMcpServerNameSchema = z
     }
   });
 
-export const GatewayMcpServerUrlSchema = z
-  .string()
-  .trim()
-  .max(2048)
-  .superRefine((rawUrl, ctx) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enter a valid http:// or https:// server URL.",
-      });
-      return;
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL must start with https:// or http://.",
-      });
-    }
-    if (parsed.username || parsed.password) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL cannot include embedded credentials.",
-      });
-    }
-    if (parsed.hash || rawUrl.includes("#")) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL cannot include a # fragment.",
-      });
-    }
-  });
+function createHttpUrlSchema(label: string, allowEmpty = false) {
+  return z
+    .string()
+    .trim()
+    .max(2048)
+    .superRefine((rawUrl, ctx) => {
+      if (allowEmpty && rawUrl.length === 0) return;
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: `Enter a valid http:// or https:// ${label.toLowerCase()}.`,
+        });
+        return;
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} must start with https:// or http://.`,
+        });
+      }
+      if (parsed.username || parsed.password) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} cannot include embedded credentials.`,
+        });
+      }
+      if (parsed.hash || rawUrl.includes("#")) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} cannot include a # fragment.`,
+        });
+      }
+    });
+}
+
+export const GatewayMcpServerUrlSchema = createHttpUrlSchema("Server URL");
 
 export const GatewayMcpAuthHeaderNameSchema = z
   .string()
@@ -207,41 +212,10 @@ export const GatewayMcpOAuthScopesSchema = z
     "Scopes must contain only printable ASCII characters with no line breaks.",
   );
 
-export const GatewayMcpOAuthTokenUrlSchema = z
-  .string()
-  .trim()
-  .max(2048)
-  .superRefine((rawUrl, ctx) => {
-    if (rawUrl.length === 0) return;
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enter a valid http:// or https:// token URL.",
-      });
-      return;
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Token URL must start with https:// or http://.",
-      });
-    }
-    if (parsed.username || parsed.password) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Token URL cannot include embedded credentials.",
-      });
-    }
-    if (parsed.hash || rawUrl.includes("#")) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Token URL cannot include a # fragment.",
-      });
-    }
-  });
+export const GatewayMcpOAuthTokenUrlSchema = createHttpUrlSchema(
+  "Token URL",
+  true,
+);
 
 /** Non-secret OAuth configuration and discovered metadata stored in `GatewayMcpServer.oauthConfig`. */
 export const GatewayMcpStoredOAuthConfigSchema = z.object({

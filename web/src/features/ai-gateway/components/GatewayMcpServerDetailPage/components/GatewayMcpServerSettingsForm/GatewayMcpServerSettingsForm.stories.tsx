@@ -95,10 +95,9 @@ export const EditableOAuthPreRegistered = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       oauthRegistrationMode: "static",
-      oauthTokenUrl: "",
       oauthClientId: "Iv1.1234567890abcdef",
-      oauthClientSecret: "",
       oauthScopes: "repo read:user",
       disabledCapabilities: [],
     },
@@ -120,18 +119,13 @@ export const EditableOAuthPreRegistered = meta.story({
 export const EditableSharedOAuthM2M = meta.story({
   args: {
     initialValues: {
+      ...Editable.input.args!.initialValues,
       name: "internal-mcp",
       url: "https://mcp.internal.example.com/mcp",
       authType: "OAUTH_CLIENT_CREDENTIALS",
-      authHeaderName: "Authorization",
-      authHeaderPrefix: "Bearer",
-      authHeaderValue: "",
       oauthRegistrationMode: "static",
-      oauthTokenUrl: "",
       oauthClientId: "m2m-client-id",
-      oauthClientSecret: "",
       oauthScopes: "mcp:read",
-      disabledCapabilities: [],
     },
     existingServer: {
       url: "https://mcp.internal.example.com/mcp",

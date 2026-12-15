@@ -72,8 +72,10 @@ function UserOAuthCredentialSection({
       // Mutation error state is surfaced through `errorMessage`.
     }
   };
-
-  const expiryText = formatOAuthExpiry(expiresAt);
+  const expiryText =
+    expiresAt && !Number.isNaN(expiresAt.getTime())
+      ? `Token expires ${expiresAt.toLocaleString()}`
+      : null;
 
   return (
     <div className="flex max-w-lg flex-col gap-2 pt-1">
@@ -83,24 +85,15 @@ function UserOAuthCredentialSection({
           {expiryText ? (
             <span className="text-muted-foreground text-xs">{expiryText}</span>
           ) : null}
-          {isDeleting ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              icon={ArrowUpRight}
-              text="Reconnect"
-              disabled
-            />
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={ArrowUpRight}
-              text="Reconnect"
-              href={authorizeHref}
-            />
-          )}
+          <Button
+            variant="outline"
+            size="sm"
+            icon={ArrowUpRight}
+            text="Reconnect"
+            {...(isDeleting
+              ? { type: "button" as const, disabled: true }
+              : { href: authorizeHref })}
+          />
           <Button
             type="button"
             variant="outline"
@@ -236,10 +229,4 @@ function formatMaskedCredentialInput(displaySecretKey: string | null): string {
   return suffix
     ? `${MASKED_CREDENTIAL_BULLETS}${suffix}`
     : MASKED_CREDENTIAL_BULLETS;
-}
-
-function formatOAuthExpiry(expiresAt: Date | null): string | null {
-  if (!expiresAt) return null;
-  if (Number.isNaN(expiresAt.getTime())) return null;
-  return `Token expires ${expiresAt.toLocaleString()}`;
 }

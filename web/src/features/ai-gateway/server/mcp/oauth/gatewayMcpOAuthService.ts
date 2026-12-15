@@ -666,13 +666,7 @@ export class GatewayMcpOAuthService {
             expectedIssuer: issuer,
           });
           const tokens = await fetchToken(provider, issuer, {
-            metadata: {
-              issuer,
-              authorization_endpoint: tokenEndpoint,
-              token_endpoint: tokenEndpoint,
-              response_types_supported: ["code"],
-              token_endpoint_auth_methods_supported: authMethods,
-            },
+            metadata: buildTokenMetadata(issuer, tokenEndpoint, authMethods),
             resource: new URL(resource),
             scope: cfg.scopes ?? undefined,
             fetchFn,
@@ -791,19 +785,16 @@ export class GatewayMcpOAuthService {
       resourceUrlFromServerUrl(latest.server.url).toString();
     const updatedAt = latest.server.updatedAt.getTime();
 
+    const metadata = buildTokenMetadata(
+      issuer,
+      oauthConfig.tokenEndpoint,
+      [oauthConfig.tokenEndpointAuthMethod ?? "none"],
+      oauthConfig.authorizationResponseIssParameterSupported,
+    );
+
     try {
       const refreshed = await refreshAuthorization(issuer, {
-        metadata: {
-          issuer,
-          authorization_endpoint: oauthConfig.tokenEndpoint,
-          token_endpoint: oauthConfig.tokenEndpoint,
-          response_types_supported: ["code"],
-          token_endpoint_auth_methods_supported: [
-            oauthConfig.tokenEndpointAuthMethod ?? "none",
-          ],
-          authorization_response_iss_parameter_supported:
-            oauthConfig.authorizationResponseIssParameterSupported,
-        },
+        metadata,
         clientInformation: buildClientInfo(
           oauthConfig.clientId,
           latest.clientSecret,
@@ -902,6 +893,22 @@ async function invalidateUserOAuthCaches(
       userId,
     }),
   ]);
+}
+
+function buildTokenMetadata(
+  issuer: string,
+  tokenEndpoint: string,
+  authMethods: string[],
+  issSupported = false,
+) {
+  return {
+    issuer,
+    authorization_endpoint: tokenEndpoint,
+    token_endpoint: tokenEndpoint,
+    response_types_supported: ["code"],
+    token_endpoint_auth_methods_supported: authMethods,
+    authorization_response_iss_parameter_supported: issSupported,
+  };
 }
 
 function getClientMetadataUrl(): string {

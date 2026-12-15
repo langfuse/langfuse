@@ -63,47 +63,41 @@ export function useGatewayMcpServerForm({
     mode: "onChange",
   });
 
-  const watchedValues = form.watch();
+  const watched = form.watch();
   const isUrlOriginChanged = hasUrlOriginChanged(
     existingServer?.url,
-    watchedValues.url,
+    watched.url,
   );
-  const requiresSharedApiKey = doesRequireSharedApiKey({
-    authType: watchedValues.authType,
+  const requiresSharedApiKey = doesRequireSecret(
+    watched.authType,
+    "API_KEY_SHARED",
     existingServer,
+    Boolean(existingServer?.hasSharedCredential),
     isUrlOriginChanged,
-  });
-  const requiresOAuthClientSecret = doesRequireOAuthClientSecret({
-    authType: watchedValues.authType,
+  );
+  const requiresOAuthClientSecret = doesRequireSecret(
+    watched.authType,
+    "OAUTH_CLIENT_CREDENTIALS",
     existingServer,
+    Boolean(existingServer?.oauthConfig?.hasClientSecret),
     isUrlOriginChanged,
-  });
-  const isOAuthClientChanged = hasOAuthClientChanged(
-    existingServer,
-    watchedValues,
   );
   const willClearUserCredentials =
     (existingServer?.authType === "API_KEY_USER" &&
-      (watchedValues.authType !== "API_KEY_USER" || isUrlOriginChanged)) ||
+      (watched.authType !== "API_KEY_USER" || isUrlOriginChanged)) ||
     (existingServer?.authType === "OAUTH_USER" &&
-      (watchedValues.authType !== "OAUTH_USER" ||
+      (watched.authType !== "OAUTH_USER" ||
         isUrlOriginChanged ||
-        isOAuthClientChanged));
+        hasOAuthClientChanged(existingServer, watched)));
 
-  const endpointUrl = buildGatewayMcpEndpointUrl(
-    gatewayBaseUrl,
-    watchedValues.name,
-  );
-  const parsed = schema.safeParse(watchedValues);
-  const submitDisabledReason = parsed.success
-    ? undefined
-    : (parsed.error.issues[0]?.message ??
-      "Fix the highlighted fields to continue.");
-
+  const parsed = schema.safeParse(watched);
   return {
     form,
-    endpointUrl,
-    submitDisabledReason,
+    endpointUrl: buildGatewayMcpEndpointUrl(gatewayBaseUrl, watched.name),
+    submitDisabledReason: parsed.success
+      ? undefined
+      : (parsed.error.issues[0]?.message ??
+        "Fix the highlighted fields to continue."),
     requiresSharedApiKey,
     requiresOAuthClientSecret,
     willClearUserCredentials,
@@ -147,20 +141,43 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
     .superRefine((values, ctx) => {
       if (values.authType === "NONE") return;
 
-      if (values.authType === "OAUTH_USER") {
-        addSchemaIssues(
+      const originChanged = hasUrlOriginChanged(
+        existingServer?.url,
+        values.url,
+      );
+
+      if (
+        values.authType === "OAUTH_USER" ||
+        values.authType === "OAUTH_CLIENT_CREDENTIALS"
+      ) {
+        const isShared = values.authType === "OAUTH_CLIENT_CREDENTIALS";
+        addIssues(
           GatewayMcpOAuthScopesSchema.safeParse(values.oauthScopes),
           "oauthScopes",
           ctx,
         );
-        if (values.oauthRegistrationMode === "static") {
-          addSchemaIssues(
+        if (isShared) {
+          addIssues(
+            GatewayMcpOAuthTokenUrlSchema.safeParse(values.oauthTokenUrl),
+            "oauthTokenUrl",
+            ctx,
+          );
+        }
+        if (isShared || values.oauthRegistrationMode === "static") {
+          addIssues(
             GatewayMcpOAuthClientIdSchema.safeParse(values.oauthClientId),
             "oauthClientId",
             ctx,
           );
-          if (values.oauthClientSecret.trim().length > 0) {
-            addSchemaIssues(
+          const needsSecret = doesRequireSecret(
+            values.authType,
+            "OAUTH_CLIENT_CREDENTIALS",
+            existingServer,
+            Boolean(existingServer?.oauthConfig?.hasClientSecret),
+            originChanged,
+          );
+          if (needsSecret || values.oauthClientSecret.trim().length > 0) {
+            addIssues(
               GatewayMcpOAuthClientSecretSchema.safeParse(
                 values.oauthClientSecret,
               ),
@@ -172,65 +189,28 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
         return;
       }
 
-      if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
-        addSchemaIssues(
-          GatewayMcpOAuthTokenUrlSchema.safeParse(values.oauthTokenUrl),
-          "oauthTokenUrl",
-          ctx,
-        );
-        addSchemaIssues(
-          GatewayMcpOAuthClientIdSchema.safeParse(values.oauthClientId),
-          "oauthClientId",
-          ctx,
-        );
-        const needsSecret = doesRequireOAuthClientSecret({
-          authType: values.authType,
-          existingServer,
-          isUrlOriginChanged: hasUrlOriginChanged(
-            existingServer?.url,
-            values.url,
-          ),
-        });
-        if (needsSecret || values.oauthClientSecret.trim().length > 0) {
-          addSchemaIssues(
-            GatewayMcpOAuthClientSecretSchema.safeParse(
-              values.oauthClientSecret,
-            ),
-            "oauthClientSecret",
-            ctx,
-          );
-        }
-        addSchemaIssues(
-          GatewayMcpOAuthScopesSchema.safeParse(values.oauthScopes),
-          "oauthScopes",
-          ctx,
-        );
-        return;
-      }
-
-      addSchemaIssues(
+      addIssues(
         GatewayMcpAuthHeaderNameSchema.safeParse(values.authHeaderName),
         "authHeaderName",
         ctx,
       );
-      addSchemaIssues(
+      addIssues(
         GatewayMcpAuthHeaderPrefixSchema.safeParse(values.authHeaderPrefix),
         "authHeaderPrefix",
         ctx,
       );
-
-      if (values.authType !== "API_KEY_SHARED") return;
-
-      const needsKey = doesRequireSharedApiKey({
-        authType: values.authType,
+      const needsKey = doesRequireSecret(
+        values.authType,
+        "API_KEY_SHARED",
         existingServer,
-        isUrlOriginChanged: hasUrlOriginChanged(
-          existingServer?.url,
-          values.url,
-        ),
-      });
-      if (needsKey || values.authHeaderValue.trim().length > 0) {
-        addSchemaIssues(
+        Boolean(existingServer?.hasSharedCredential),
+        originChanged,
+      );
+      if (
+        values.authType === "API_KEY_SHARED" &&
+        (needsKey || values.authHeaderValue.trim().length > 0)
+      ) {
+        addIssues(
           GatewayMcpAuthHeaderValueSchema.safeParse(values.authHeaderValue),
           "authHeaderValue",
           ctx,
@@ -239,18 +219,14 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
     });
 }
 
-function addSchemaIssues(
+function addIssues(
   result: z.ZodSafeParseResult<unknown>,
   field: string,
   ctx: z.RefinementCtx,
 ) {
   if (result.success) return;
   for (const issue of result.error.issues) {
-    ctx.addIssue({
-      code: "custom",
-      path: [field],
-      message: issue.message,
-    });
+    ctx.addIssue({ code: "custom", path: [field], message: issue.message });
   }
 }
 
@@ -270,43 +246,23 @@ function hasOAuthClientChanged(
   existingServer: ExistingGatewayMcpServerAuth | undefined,
   values: GatewayMcpServerFormValues,
 ): boolean {
-  if (!existingServer?.oauthConfig) return false;
-  if (
-    existingServer.oauthConfig.registrationMode !== values.oauthRegistrationMode
-  ) {
-    return true;
-  }
-  if (
-    values.oauthRegistrationMode === "static" &&
-    (existingServer.oauthConfig.clientId ?? "") !== values.oauthClientId.trim()
-  ) {
-    return true;
-  }
-  return false;
+  const cfg = existingServer?.oauthConfig;
+  if (!cfg) return false;
+  return (
+    cfg.registrationMode !== values.oauthRegistrationMode ||
+    (values.oauthRegistrationMode === "static" &&
+      (cfg.clientId ?? "") !== values.oauthClientId.trim())
+  );
 }
 
-function doesRequireSharedApiKey(params: {
-  authType: GatewayMcpAuthType;
-  existingServer?: ExistingGatewayMcpServerAuth;
-  isUrlOriginChanged: boolean;
-}): boolean {
-  if (params.authType !== "API_KEY_SHARED") return false;
-  if (!params.existingServer) return true;
-  if (params.existingServer.authType !== "API_KEY_SHARED") return true;
-  if (!params.existingServer.hasSharedCredential) return true;
-  return params.isUrlOriginChanged;
-}
-
-function doesRequireOAuthClientSecret(params: {
-  authType: GatewayMcpAuthType;
-  existingServer?: ExistingGatewayMcpServerAuth;
-  isUrlOriginChanged: boolean;
-}): boolean {
-  if (params.authType !== "OAUTH_CLIENT_CREDENTIALS") return false;
-  if (!params.existingServer) return true;
-  if (params.existingServer.authType !== "OAUTH_CLIENT_CREDENTIALS") {
-    return true;
-  }
-  if (!params.existingServer.oauthConfig?.hasClientSecret) return true;
-  return params.isUrlOriginChanged;
+function doesRequireSecret(
+  authType: GatewayMcpAuthType,
+  targetType: GatewayMcpAuthType,
+  existingServer: ExistingGatewayMcpServerAuth | undefined,
+  hasExistingSecret: boolean,
+  isUrlOriginChanged: boolean,
+): boolean {
+  if (authType !== targetType) return false;
+  if (!existingServer || existingServer.authType !== targetType) return true;
+  return !hasExistingSecret || isUrlOriginChanged;
 }

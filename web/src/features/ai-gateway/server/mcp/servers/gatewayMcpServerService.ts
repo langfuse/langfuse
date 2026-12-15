@@ -524,184 +524,16 @@ export class GatewayMcpServerService {
       };
     }
 
-    if (nextAuthType === "OAUTH_USER") {
-      if (params.authHeaderValue !== undefined) {
-        throw new InvalidRequestError(
-          "OAuth MCP servers do not store a static API key",
-        );
-      }
-      const wasOAuth = existing?.authType === "OAUTH_USER";
-      const existingOAuth = wasOAuth ? (existing?.oauthConfig ?? null) : null;
-      const nextMode =
-        params.oauthRegistrationMode ??
-        existingOAuth?.registrationMode ??
-        "automatic";
-      const nextScopes =
-        params.oauthScopes !== undefined
-          ? validateOAuthScopes(params.oauthScopes)
-          : (existingOAuth?.scopes ?? null);
-      const isModeChanged =
-        !wasOAuth || existingOAuth?.registrationMode !== nextMode;
-
-      const isStatic = nextMode === "static";
-      const nextClientId = isStatic
-        ? validateOAuthClientId(
-            params.oauthClientId !== undefined
-              ? params.oauthClientId
-              : existingOAuth?.clientId,
-          )
-        : null;
-      const isClientIdChanged =
-        isStatic && (!wasOAuth || existingOAuth?.clientId !== nextClientId);
-      const providedSecret =
-        isStatic && params.oauthClientSecret?.trim()
-          ? validateOAuthClientSecret(params.oauthClientSecret)
-          : undefined;
-      const mustResetTokens =
-        isAuthTypeChanged ||
-        isModeChanged ||
-        isClientIdChanged ||
-        params.isUrlOriginChanged;
-
-      const baseResult = {
-        authType: "OAUTH_USER" as const,
-        authHeaderName: null,
-        authHeaderPrefix: null,
-        clearUserCredentials:
-          wasUserScoped &&
-          (existing?.authType !== "OAUTH_USER" || mustResetTokens),
-        authChanged:
-          isAuthTypeChanged ||
-          isModeChanged ||
-          isClientIdChanged ||
-          providedSecret !== undefined ||
-          nextScopes !== (existingOAuth?.scopes ?? null) ||
-          params.isUrlOriginChanged,
-      };
-
-      if (mustResetTokens) {
-        return {
-          ...baseResult,
-          oauthConfig: {
-            ...defaultStoredOAuthConfig(nextMode),
-            ...(isStatic
-              ? {
-                  clientId: nextClientId,
-                  hasClientSecret: Boolean(providedSecret),
-                }
-              : {}),
-            scopes: nextScopes,
-          },
-          encryptedCredential:
-            isStatic && providedSecret
-              ? encryptOAuthClientSecret(providedSecret)
-              : null,
-        };
-      }
-
-      if (providedSecret !== undefined) {
-        return {
-          ...baseResult,
-          oauthConfig: {
-            ...(existingOAuth ?? defaultStoredOAuthConfig("static")),
-            registrationMode: "static",
-            clientId: nextClientId,
-            hasClientSecret: true,
-            scopes: nextScopes,
-          },
-          encryptedCredential: encryptOAuthClientSecret(providedSecret),
-        };
-      }
-
-      // Neither resetting tokens nor rotating clientSecret: leave encryptedCredential
-      // untouched and only write oauthConfig when scopes/mode/clientId changed.
-      return {
-        ...baseResult,
-        ...(baseResult.authChanged
-          ? {
-              oauthConfig: {
-                ...(existingOAuth ?? defaultStoredOAuthConfig(nextMode)),
-                registrationMode: nextMode,
-                ...(isStatic ? { clientId: nextClientId } : {}),
-                scopes: nextScopes,
-              },
-            }
-          : {}),
-      };
-    }
-
-    if (nextAuthType === "OAUTH_CLIENT_CREDENTIALS") {
-      if (params.authHeaderValue !== undefined) {
-        throw new InvalidRequestError(
-          "OAuth MCP servers do not store a static API key",
-        );
-      }
-      const wasM2m = existing?.authType === "OAUTH_CLIENT_CREDENTIALS";
-      const existingOAuth = wasM2m ? (existing?.oauthConfig ?? null) : null;
-      const nextClientId = validateOAuthClientId(
-        params.oauthClientId !== undefined
-          ? params.oauthClientId
-          : existingOAuth?.clientId,
-      );
-      const nextScopes =
-        params.oauthScopes !== undefined
-          ? validateOAuthScopes(params.oauthScopes)
-          : (existingOAuth?.scopes ?? null);
-      const nextTokenUrlOverride =
-        params.oauthTokenUrl !== undefined
-          ? params.oauthTokenUrl
-          : (existingOAuth?.tokenUrlOverride ?? null);
-      const providedSecret = params.oauthClientSecret?.trim()
-        ? validateOAuthClientSecret(params.oauthClientSecret)
-        : undefined;
-      const needsSecret =
-        !wasM2m || !existing?.encryptedCredential || params.isUrlOriginChanged;
-      if (needsSecret && !providedSecret) {
-        throw new InvalidRequestError(
-          params.isUrlOriginChanged
-            ? "A new OAuth client secret is required when changing the server URL origin"
-            : "Enter an OAuth client secret for shared OAuth authentication",
-        );
-      }
-      const isTokenUrlChanged =
-        nextTokenUrlOverride !== (existingOAuth?.tokenUrlOverride ?? null);
-      const isClientIdChanged =
-        !wasM2m || existingOAuth?.clientId !== nextClientId;
-      const mustResetDiscovery =
-        isAuthTypeChanged ||
-        isClientIdChanged ||
-        isTokenUrlChanged ||
-        params.isUrlOriginChanged;
-      const authChanged =
-        mustResetDiscovery ||
-        providedSecret !== undefined ||
-        nextScopes !== (existingOAuth?.scopes ?? null);
-
-      return {
-        authType: "OAUTH_CLIENT_CREDENTIALS",
-        authHeaderName: null,
-        authHeaderPrefix: null,
-        clearUserCredentials: wasUserScoped,
-        authChanged,
-        ...(authChanged
-          ? {
-              oauthConfig: {
-                ...(mustResetDiscovery
-                  ? defaultStoredOAuthConfig("static")
-                  : (existingOAuth ?? defaultStoredOAuthConfig("static"))),
-                registrationMode: "static",
-                resolvedRegistrationType: "static",
-                clientId: nextClientId,
-                hasClientSecret: true,
-                scopes: nextScopes,
-                tokenUrlOverride: nextTokenUrlOverride,
-              },
-            }
-          : {}),
-        ...(providedSecret !== undefined
-          ? { encryptedCredential: encryptOAuthClientSecret(providedSecret) }
-          : {}),
-      };
+    if (
+      nextAuthType === "OAUTH_USER" ||
+      nextAuthType === "OAUTH_CLIENT_CREDENTIALS"
+    ) {
+      return this.resolveOAuthWriteConfig({
+        ...params,
+        nextAuthType,
+        isAuthTypeChanged,
+        wasUserScoped,
+      });
     }
 
     const nextHeaderName = validateAuthHeaderName(
@@ -758,6 +590,117 @@ export class GatewayMcpServerService {
 
     const exhaustive: never = nextAuthType;
     throw new InvalidRequestError(`Unsupported auth type: ${exhaustive}`);
+  }
+
+  private resolveOAuthWriteConfig(params: {
+    existing?: GatewayMcpServerWithCredentialsRecord;
+    nextAuthType: "OAUTH_USER" | "OAUTH_CLIENT_CREDENTIALS";
+    isAuthTypeChanged: boolean;
+    wasUserScoped: boolean;
+    authHeaderValue?: string;
+    oauthRegistrationMode?: GatewayMcpOAuthRegistrationMode;
+    oauthClientId?: string | null;
+    oauthClientSecret?: string;
+    oauthScopes?: string | null;
+    oauthTokenUrl?: string | null;
+    isUrlOriginChanged: boolean;
+  }): ResolvedAuthWriteConfig {
+    if (params.authHeaderValue !== undefined) {
+      throw new InvalidRequestError(
+        "OAuth MCP servers do not store a static API key",
+      );
+    }
+    const isShared = params.nextAuthType === "OAUTH_CLIENT_CREDENTIALS";
+    const sameType = params.existing?.authType === params.nextAuthType;
+    const prev = sameType ? (params.existing?.oauthConfig ?? null) : null;
+    const nextMode: GatewayMcpOAuthRegistrationMode = isShared
+      ? "static"
+      : (params.oauthRegistrationMode ?? prev?.registrationMode ?? "automatic");
+    const isStatic = nextMode === "static";
+    const nextClientId = isStatic
+      ? validateOAuthClientId(
+          params.oauthClientId !== undefined
+            ? params.oauthClientId
+            : prev?.clientId,
+        )
+      : null;
+    const nextScopes =
+      params.oauthScopes !== undefined
+        ? validateOAuthScopes(params.oauthScopes)
+        : (prev?.scopes ?? null);
+    let nextTokenUrl: string | null = null;
+    if (isShared) {
+      nextTokenUrl =
+        params.oauthTokenUrl !== undefined
+          ? params.oauthTokenUrl
+          : (prev?.tokenUrlOverride ?? null);
+    }
+    const providedSecret =
+      isStatic && params.oauthClientSecret?.trim()
+        ? validateOAuthClientSecret(params.oauthClientSecret)
+        : undefined;
+
+    if (
+      isShared &&
+      (!sameType ||
+        !params.existing?.encryptedCredential ||
+        params.isUrlOriginChanged) &&
+      !providedSecret
+    ) {
+      throw new InvalidRequestError(
+        params.isUrlOriginChanged
+          ? "A new OAuth client secret is required when changing the server URL origin"
+          : "Enter an OAuth client secret for shared OAuth authentication",
+      );
+    }
+
+    const mustReset =
+      params.isAuthTypeChanged ||
+      !sameType ||
+      prev?.registrationMode !== nextMode ||
+      (isStatic && prev?.clientId !== nextClientId) ||
+      (isShared && nextTokenUrl !== (prev?.tokenUrlOverride ?? null)) ||
+      params.isUrlOriginChanged;
+    const authChanged =
+      mustReset ||
+      providedSecret !== undefined ||
+      nextScopes !== (prev?.scopes ?? null);
+
+    let encryptedCredential: string | null | undefined;
+    if (providedSecret !== undefined) {
+      encryptedCredential = encryptOAuthClientSecret(providedSecret);
+    } else if (mustReset && !isShared) {
+      encryptedCredential = null;
+    }
+
+    return {
+      authType: params.nextAuthType,
+      authHeaderName: null,
+      authHeaderPrefix: null,
+      clearUserCredentials:
+        params.wasUserScoped &&
+        (isShared || params.existing?.authType !== "OAUTH_USER" || mustReset),
+      authChanged,
+      ...(authChanged
+        ? {
+            oauthConfig: {
+              ...(mustReset
+                ? defaultStoredOAuthConfig(nextMode)
+                : (prev ?? defaultStoredOAuthConfig(nextMode))),
+              registrationMode: nextMode,
+              ...(isShared ? { resolvedRegistrationType: "static" } : {}),
+              ...(isStatic ? { clientId: nextClientId } : {}),
+              hasClientSecret:
+                isShared ||
+                Boolean(providedSecret) ||
+                (!mustReset && Boolean(prev?.hasClientSecret)),
+              scopes: nextScopes,
+              tokenUrlOverride: nextTokenUrl,
+            },
+          }
+        : {}),
+      ...(encryptedCredential !== undefined ? { encryptedCredential } : {}),
+    };
   }
 
   private resolveSharedCredentialWrite(params: {
