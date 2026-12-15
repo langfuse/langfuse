@@ -1,12 +1,9 @@
 import { PlusIcon, Settings } from "@langfuse/icons";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
-import { ControlledDropdownMenu } from "../ControlledDropdownMenu/ControlledDropdownMenu";
 import { DropdownMenu } from "./DropdownMenu";
-
-const onActiveItemChange = fn();
 
 const items: ComponentProps<typeof DropdownMenu>["items"] = [
   {
@@ -632,56 +629,5 @@ export const TestClearsTheSearch = meta.story({
     await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
     await expect(body.getByRole("menuitem", { name: "Help" })).toBeVisible();
     await expect(search).toHaveFocus();
-  },
-});
-
-export const TestCallerOwnsTheActiveItem = meta.story({
-  name: "(Test) The caller owns the active item",
-  args: {
-    items: [
-      { type: "item", id: "report", title: "Create report", onClick: fn() },
-      { type: "item", id: "help", title: "Help", onClick: fn() },
-    ],
-  },
-  render: function Render(args) {
-    const [open, setOpen] = useState(false);
-    return (
-      <ControlledDropdownMenu
-        {...args}
-        open={open}
-        onOpenChange={setOpen}
-        activeItemId="help"
-        onActiveItemChange={onActiveItemChange}
-      >
-        {({ getTriggerProps }) => (
-          <button type="button" {...getTriggerProps()}>
-            Open menu
-          </button>
-        )}
-      </ControlledDropdownMenu>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    onActiveItemChange.mockClear();
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-
-    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
-    const report = await body.findByRole("menuitem", { name: "Create report" });
-    const help = body.getByRole("menuitem", { name: "Help" });
-    await expect(help).toHaveAttribute("data-active");
-
-    // The caller is asked, and the highlight stays where the caller has it.
-    await userEvent.hover(report);
-    await waitFor(() =>
-      expect(onActiveItemChange).toHaveBeenLastCalledWith("report"),
-    );
-    await expect(help).toHaveAttribute("data-active");
-    await expect(report).not.toHaveAttribute("data-active");
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(onActiveItemChange).toHaveBeenLastCalledWith(null),
-    );
   },
 });

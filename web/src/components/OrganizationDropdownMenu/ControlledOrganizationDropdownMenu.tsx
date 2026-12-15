@@ -1,7 +1,7 @@
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Building, PlusIcon, Settings } from "@langfuse/icons";
 import { type Session } from "next-auth";
-import { type ComponentProps, useMemo, useState } from "react";
+import { type ComponentProps, useMemo } from "react";
 import { env } from "@/src/env.mjs";
 import { createOrganizationRoute } from "@/src/features/setup/setupRoutes";
 import { isCloudPlan, planLabels } from "@langfuse/shared";
@@ -26,7 +26,7 @@ export function ControlledOrganizationDropdownMenu(
   props: OrganizationMenuOptions &
     Pick<
       ComponentProps<typeof ControlledDropdownMenu>,
-      "open" | "onOpenChange"
+      "open" | "onOpenChange" | "activeItemId" | "onActiveItemChange"
     >,
 ) {
   const {
@@ -36,7 +36,6 @@ export function ControlledOrganizationDropdownMenu(
     currentOrganizationId,
   } = props;
   const organizations = props.state === "loaded" ? props.organizations : null;
-  const [activeItemId, onActiveItemChange] = useState<string | null>(null);
 
   const items = useMemo<ComponentProps<typeof ControlledDropdownMenu>["items"]>(
     () => [
@@ -106,8 +105,8 @@ export function ControlledOrganizationDropdownMenu(
   const menuProps: ComponentProps<typeof ControlledDropdownMenu> = {
     open: props.open,
     onOpenChange: props.onOpenChange,
-    activeItemId,
-    onActiveItemChange,
+    activeItemId: props.activeItemId,
+    onActiveItemChange: props.onActiveItemChange,
     ariaLabel: "Organizations",
     items,
     footerItems,
