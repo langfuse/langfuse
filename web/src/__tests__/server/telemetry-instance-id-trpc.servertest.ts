@@ -7,12 +7,16 @@ import { TELEMETRY_CRON_JOB_NAME } from "@/src/features/telemetry";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma } from "@langfuse/shared/src/db";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 
 const originalEnv = {
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
   TELEMETRY_ENABLED: env.TELEMETRY_ENABLED,
   LANGFUSE_EE_LICENSE_KEY: env.LANGFUSE_EE_LICENSE_KEY,
 };
+// The self-hosted plan, which decides whether TELEMETRY_ENABLED=false is
+// honored, is read from the shared package's env.
+const originalSharedLicenseKey = sharedEnv.LANGFUSE_EE_LICENSE_KEY;
 let originalJob: Awaited<ReturnType<typeof prisma.cronJobs.findUnique>>;
 
 const ORG_ID = "telemetry-instance-id-org";
@@ -36,6 +40,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   Object.assign(env, originalEnv);
+  sharedEnv.LANGFUSE_EE_LICENSE_KEY = originalSharedLicenseKey;
   await prisma.cronJobs.deleteMany({
     where: { name: TELEMETRY_CRON_JOB_NAME },
   });
@@ -49,6 +54,7 @@ describe("telemetry.instanceId", () => {
       TELEMETRY_ENABLED: "true",
       LANGFUSE_EE_LICENSE_KEY: undefined,
     });
+    sharedEnv.LANGFUSE_EE_LICENSE_KEY = undefined;
     await prisma.cronJobs.deleteMany({
       where: { name: TELEMETRY_CRON_JOB_NAME },
     });
