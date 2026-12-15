@@ -57,7 +57,6 @@ export type GatewayMcpServerWithCredentialsRecord = GatewayMcpServerRecord & {
 
 /** Snapshot of OAuth credentials removed by a committed write, used for post-commit RFC 7009 revocation. */
 export type RemovedOAuthCredentialsSnapshot = {
-  authType: GatewayMcpAuthType;
   oauthConfig: GatewayMcpStoredOAuthConfig | null;
   encryptedCredential: string | null;
   userEncryptedCredentials: string[];
@@ -453,13 +452,8 @@ function toSafeRecord(
   },
 ): GatewayMcpServerRecord {
   const oauthConfig = parseStoredOAuthConfig(row.oauthConfig);
-  let hasSharedCredential = false;
-  if (row.authType === "API_KEY_SHARED") {
-    hasSharedCredential = row.encryptedCredential !== null;
-  } else if (row.authType === "OAUTH_SHARED") {
-    hasSharedCredential =
-      row.encryptedCredential !== null && Boolean(oauthConfig?.connectedAt);
-  }
+  const hasSharedCredential =
+    row.authType === "API_KEY_SHARED" && row.encryptedCredential !== null;
   const userCredential =
     row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER"
       ? row.userCredentials?.[0]

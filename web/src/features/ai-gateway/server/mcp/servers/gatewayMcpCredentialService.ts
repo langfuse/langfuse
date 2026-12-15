@@ -344,18 +344,15 @@ export class GatewayMcpCredentialService {
       userIds: uniqueUserIds,
     });
 
-    this.oauthService.scheduleRemovedOAuthRevocation({
-      removedOAuth: {
-        authType: server.authType,
+    if (server.authType === "OAUTH_USER") {
+      this.oauthService.scheduleRemovedOAuthRevocation({
         oauthConfig: server.oauthConfig,
         encryptedCredential: server.encryptedCredential,
         userEncryptedCredentials: deletedRows.map(
           (row) => row.encryptedCredential,
         ),
-      },
-      revokeSharedToken: false,
-      revokeUserTokens: true,
-    });
+      });
+    }
 
     await invalidateUserCredentialCaches(
       params.organizationId,

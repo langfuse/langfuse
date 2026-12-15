@@ -88,7 +88,7 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
 }));
 
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { defaultStoredOAuthConfig } from "@/src/features/ai-gateway/server/mcp/oauth/oauthTokenStore";
+import { defaultStoredOAuthConfig } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRepository";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -464,14 +464,11 @@ describe("GatewayMcpOAuthService", () => {
         organizationId: "org-1",
         server: {
           id: "srv-1",
-          name: "linear",
           url: "https://mcp.example.com/mcp",
-          authType: "OAUTH_USER",
           oauthConfig: {
             ...oauthConfig,
             issuer: "https://other-as.example.com",
           },
-          encryptedCredential: null,
         },
         userId: "user-1",
         userEncryptedCredential: expiredToken,
@@ -493,11 +490,8 @@ describe("GatewayMcpOAuthService", () => {
         organizationId: "org-1",
         server: {
           id: "srv-1",
-          name: "linear",
           url: "https://mcp.example.com/mcp",
-          authType: "OAUTH_USER",
           oauthConfig,
-          encryptedCredential: null,
         },
         userId: "user-1",
         userEncryptedCredential: expiredToken,
@@ -523,11 +517,8 @@ describe("GatewayMcpOAuthService", () => {
         organizationId: "org-1",
         server: {
           id: "srv-1",
-          name: "linear",
           url: "https://mcp.example.com/mcp",
-          authType: "OAUTH_USER",
           oauthConfig,
-          encryptedCredential: null,
         },
         userId: "user-1",
         userEncryptedCredential: expiredToken,

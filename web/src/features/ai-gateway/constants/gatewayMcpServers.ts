@@ -14,7 +14,6 @@ export const GATEWAY_MCP_AUTH_TYPES = [
   "NONE",
   "API_KEY_SHARED",
   "API_KEY_USER",
-  "OAUTH_SHARED",
   "OAUTH_USER",
 ] as const;
 

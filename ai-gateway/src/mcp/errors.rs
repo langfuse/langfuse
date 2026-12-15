@@ -229,10 +229,7 @@ fn describe_credential_failure(
 }
 
 fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDetails {
-    let is_oauth = matches!(
-        server.auth_type(),
-        McpAuthType::OauthShared | McpAuthType::OauthUser
-    );
+    let is_oauth = server.auth_type() == McpAuthType::OauthUser;
     match server.credential_status() {
         McpCredentialStatus::MissingUserIdentity => CredentialFailureDetails {
             origin: ErrorOrigin::Client,
@@ -253,22 +250,11 @@ fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDet
         McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
             origin: ErrorOrigin::Client,
             code: "mcp_upstream_credential_required",
-            telemetry_reason: if is_oauth {
-                "Missing shared OAuth connection for MCP server"
-            } else {
-                "Missing shared API key for MCP server"
-            },
-            base_message: if is_oauth {
-                format!(
-                    "OAuth connection required for MCP server \"{}\". Ask an organization admin to connect OAuth in Langfuse",
-                    server.name()
-                )
-            } else {
-                format!(
-                    "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
-                    server.name()
-                )
-            },
+            telemetry_reason: "Missing shared API key for MCP server",
+            base_message: format!(
+                "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                server.name()
+            ),
         },
         McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
             CredentialFailureDetails {
@@ -311,15 +297,6 @@ fn describe_rejected_credential(
                 server.name()
             ),
         },
-        McpAuthType::OauthShared => CredentialFailureDetails {
-            origin: ErrorOrigin::Provider,
-            code: "mcp_upstream_credential_invalid",
-            telemetry_reason,
-            base_message: format!(
-                "Upstream MCP server \"{}\" rejected the organization's OAuth token (HTTP {status_code}). Ask an organization admin to reconnect OAuth in Langfuse",
-                server.name()
-            ),
-        },
         McpAuthType::ApiKeyUser => CredentialFailureDetails {
             origin: ErrorOrigin::Provider,
             code: "mcp_upstream_credential_invalid",
@@ -347,7 +324,7 @@ pub(super) fn upstream_credential_error_response(
 ) -> (&'static str, Response) {
     let auth_scope = match ctx.server.auth_type() {
         McpAuthType::ApiKeyUser | McpAuthType::OauthUser => "user",
-        McpAuthType::ApiKeyShared | McpAuthType::OauthShared => "shared",
+        McpAuthType::ApiKeyShared => "shared",
         McpAuthType::None => "none",
     };
     let setup_url = ctx.server.setup_url();

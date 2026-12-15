@@ -10,7 +10,6 @@ import {
   requireGatewayMcpRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
-import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
@@ -143,17 +142,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         oauthClientSecret: input.oauthClientSecret,
         oauthScopes: input.oauthScopes,
         disabledCapabilities: input.disabledCapabilities,
-        session: ctx.session,
-      });
-    }),
-
-  disconnectSharedOAuth: protectedOrganizationProcedure
-    .input(mcpServerIdInput)
-    .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayMcpOAuthService(ctx.prisma).disconnectSharedOAuth({
-        organizationId: input.orgId,
-        serverId: input.id,
         session: ctx.session,
       });
     }),

@@ -5,7 +5,6 @@ import { env } from "@/src/env.mjs";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayMcpServerFormDialog } from "@/src/features/ai-gateway/components/GatewayMcpServerDialogController/components/GatewayMcpServerFormDialog/GatewayMcpServerFormDialog";
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
@@ -67,9 +66,7 @@ export function GatewayMcpServerDialogController({
             const isApiKeyAuth =
               values.authType === "API_KEY_SHARED" ||
               values.authType === "API_KEY_USER";
-            const isOAuthAuth =
-              values.authType === "OAUTH_SHARED" ||
-              values.authType === "OAUTH_USER";
+            const isOAuthAuth = values.authType === "OAUTH_USER";
             const trimmedPrefix = values.authHeaderPrefix.trim();
             const trimmedScopes = values.oauthScopes.trim();
             const trimmedClientSecret = values.oauthClientSecret.trim();
@@ -108,13 +105,7 @@ export function GatewayMcpServerDialogController({
             closeDialog();
             resetMutation();
             await router.push(
-              buildGatewayMcpServerPath(
-                organizationId,
-                created.id,
-                created.authType === "OAUTH_SHARED"
-                  ? { tab: GATEWAY_MCP_DETAIL_TABS.settings }
-                  : undefined,
-              ),
+              buildGatewayMcpServerPath(organizationId, created.id),
             );
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-mcp-servers");

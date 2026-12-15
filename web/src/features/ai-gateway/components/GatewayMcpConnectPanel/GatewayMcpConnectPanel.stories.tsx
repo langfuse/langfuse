@@ -82,13 +82,3 @@ export const PerUserOAuthConnected = meta.story({
     },
   },
 });
-
-export const SharedOAuthNotConnected = meta.story({
-  args: {
-    serverName: "slack-shared",
-    endpointUrl: "https://gateway.cloud.langfuse.com/mcp/slack-shared",
-    sharedOAuthNotice: {
-      settingsHref: "/organization/org-1/ai-gateway/mcp/srv-2?tab=settings",
-    },
-  },
-});

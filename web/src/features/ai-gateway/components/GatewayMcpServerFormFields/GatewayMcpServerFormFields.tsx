@@ -17,10 +17,7 @@ import {
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import {
-  McpServerAuthSection,
-  type SharedOAuthConnectionControl,
-} from "./components/McpServerAuthSection";
+import { McpServerAuthSection } from "./components/McpServerAuthSection";
 
 type SectionKey = "server" | "capabilities";
 
@@ -39,9 +36,7 @@ export type GatewayMcpServerFormFieldsProps = {
   requiresSharedApiKey?: boolean;
   hasExistingSharedApiKey?: boolean;
   hasExistingOAuthClientSecret?: boolean;
-  sharedOAuthConnection?: SharedOAuthConnectionControl;
   willClearUserCredentials?: boolean;
-  willClearSharedOAuth?: boolean;
   errorMessage: string | null;
 };
 
@@ -54,9 +49,7 @@ export function GatewayMcpServerFormFields({
   requiresSharedApiKey = true,
   hasExistingSharedApiKey = false,
   hasExistingOAuthClientSecret = false,
-  sharedOAuthConnection,
   willClearUserCredentials = false,
-  willClearSharedOAuth = false,
   errorMessage,
 }: GatewayMcpServerFormFieldsProps) {
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
@@ -140,9 +133,7 @@ export function GatewayMcpServerFormFields({
         hasExistingSharedApiKey={hasExistingSharedApiKey}
         hasExistingOAuthClientSecret={hasExistingOAuthClientSecret}
         oauthCallbackUrl={oauthCallbackUrl}
-        sharedOAuthConnection={sharedOAuthConnection}
         willClearUserCredentials={willClearUserCredentials}
-        willClearSharedOAuth={willClearSharedOAuth}
       />
 
       <Stepper

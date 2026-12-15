@@ -1,12 +1,9 @@
 import { useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
-import { ArrowUpRight } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
-import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
@@ -70,21 +67,6 @@ const CREDENTIAL_SCOPE_OPTIONS = [
   },
 ] as const;
 
-const OAUTH_SCOPE_OPTIONS = [
-  {
-    value: "OAUTH_USER",
-    label: "Per user",
-    description:
-      "Each user signs in with their own account in Connect before calling this server.",
-  },
-  {
-    value: "OAUTH_SHARED",
-    label: "Shared",
-    description:
-      "An admin signs in once via OAuth and the gateway injects the access token for all users.",
-  },
-] as const;
-
 const OAUTH_REGISTRATION_OPTIONS = [
   {
     value: "automatic",
@@ -104,16 +86,6 @@ const HEADER_FORMAT_OPTIONS = [
   { value: "custom", label: "Custom header" },
 ] as const;
 
-export type SharedOAuthConnectionControl = {
-  isConnected: boolean;
-  tokenExpiresAt: string | null;
-  authorizeHref: string;
-  isDisconnecting: boolean;
-  isFormDirty: boolean;
-  statusNotice?: { type: "success" | "error"; message: string } | null;
-  onDisconnect: () => Promise<void> | void;
-};
-
 export function McpServerAuthSection({
   form,
   readOnly,
@@ -121,9 +93,7 @@ export function McpServerAuthSection({
   hasExistingSharedApiKey,
   hasExistingOAuthClientSecret,
   oauthCallbackUrl,
-  sharedOAuthConnection,
   willClearUserCredentials,
-  willClearSharedOAuth,
 }: {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   readOnly: boolean;
@@ -131,9 +101,7 @@ export function McpServerAuthSection({
   hasExistingSharedApiKey: boolean;
   hasExistingOAuthClientSecret: boolean;
   oauthCallbackUrl?: string;
-  sharedOAuthConnection?: SharedOAuthConnectionControl;
   willClearUserCredentials: boolean;
-  willClearSharedOAuth: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const authType = form.watch("authType");
@@ -141,7 +109,7 @@ export function McpServerAuthSection({
   const headerPrefix = form.watch("authHeaderPrefix");
 
   const isApiKey = authType === "API_KEY_SHARED" || authType === "API_KEY_USER";
-  const isOAuth = authType === "OAUTH_SHARED" || authType === "OAUTH_USER";
+  const isOAuth = authType === "OAUTH_USER";
   const methodValue = resolveMethodValue(authType);
   const authSummary = GATEWAY_MCP_AUTH_LABELS[authType];
   const isBearerConfig =
@@ -307,11 +275,9 @@ export function McpServerAuthSection({
         {isOAuth ? (
           <OAuthFields
             form={form}
-            authType={authType}
             readOnly={readOnly}
             hasExistingClientSecret={hasExistingOAuthClientSecret}
             oauthCallbackUrl={oauthCallbackUrl}
-            sharedOAuthConnection={sharedOAuthConnection}
           />
         ) : null}
 
@@ -321,13 +287,6 @@ export function McpServerAuthSection({
             removes all stored user credentials for this server.
           </Banner>
         ) : null}
-
-        {willClearSharedOAuth ? (
-          <Banner variant="warning">
-            Changing authentication, the OAuth client, or the server URL origin
-            disconnects the organization&apos;s stored OAuth connection.
-          </Banner>
-        ) : null}
       </div>
     </Stepper>
   );
@@ -335,27 +294,16 @@ export function McpServerAuthSection({
 
 function OAuthFields({
   form,
-  authType,
   readOnly,
   hasExistingClientSecret,
   oauthCallbackUrl,
-  sharedOAuthConnection,
 }: {
   form: UseFormReturn<GatewayMcpServerFormValues>;
-  authType: "OAUTH_SHARED" | "OAUTH_USER";
   readOnly: boolean;
   hasExistingClientSecret: boolean;
   oauthCallbackUrl?: string;
-  sharedOAuthConnection?: SharedOAuthConnectionControl;
 }) {
   const registrationMode = form.watch("oauthRegistrationMode");
-
-  const handleOAuthScopeChange = (value: string) => {
-    const nextAuthType: GatewayMcpAuthType =
-      value === "OAUTH_SHARED" ? "OAUTH_SHARED" : "OAUTH_USER";
-    form.setValue("authType", nextAuthType, { shouldDirty: true });
-    form.clearErrors(["oauthClientId", "oauthClientSecret", "oauthScopes"]);
-  };
 
   const handleRegistrationModeChange = (value: string) => {
     const nextMode: GatewayMcpOAuthRegistrationMode =
@@ -369,15 +317,6 @@ function OAuthFields({
 
   return (
     <>
-      <TabSelectField
-        label="Credentials"
-        ariaLabel="OAuth credential scope"
-        value={authType}
-        options={OAUTH_SCOPE_OPTIONS}
-        disabled={readOnly}
-        onChange={handleOAuthScopeChange}
-      />
-
       <TabSelectField
         label="Client registration"
         ariaLabel="OAuth client registration mode"
@@ -459,97 +398,7 @@ function OAuthFields({
         disabled={readOnly}
         noCapture
       />
-
-      {authType === "OAUTH_SHARED" && sharedOAuthConnection ? (
-        <SharedOAuthConnectionSection
-          connection={sharedOAuthConnection}
-          readOnly={readOnly}
-        />
-      ) : null}
     </>
-  );
-}
-
-function SharedOAuthConnectionSection({
-  connection,
-  readOnly,
-}: {
-  connection: SharedOAuthConnectionControl;
-  readOnly: boolean;
-}) {
-  const expiryLabel = formatExpiryLabel(connection.tokenExpiresAt);
-  const connectLabel = connection.isConnected
-    ? "Reconnect"
-    : "Connect with OAuth";
-  const connectVariant = connection.isConnected ? "outline" : "primary";
-
-  return (
-    <div className="flex flex-col gap-2 rounded-md border p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-foreground text-sm font-bold">
-            Organization OAuth connection
-          </span>
-          <Badge
-            color={connection.isConnected ? "success" : "filled"}
-            size="sm"
-            text={connection.isConnected ? "Connected" : "Not connected"}
-          />
-          {connection.isConnected && expiryLabel ? (
-            <span className="text-muted-foreground text-xs">{expiryLabel}</span>
-          ) : null}
-        </div>
-
-        {!readOnly ? (
-          <div className="flex items-center gap-2">
-            {connection.isFormDirty ? (
-              <DisabledActionTooltip label="Save your changes before connecting OAuth.">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={connectVariant}
-                  icon={ArrowUpRight}
-                  text={connectLabel}
-                  disabled
-                />
-              </DisabledActionTooltip>
-            ) : (
-              <Button
-                size="sm"
-                variant={connectVariant}
-                icon={ArrowUpRight}
-                text={connectLabel}
-                href={connection.authorizeHref}
-              />
-            )}
-
-            {connection.isConnected ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                text="Disconnect"
-                loading={connection.isDisconnecting}
-                disabled={connection.isDisconnecting}
-                onClick={() => {
-                  connection.onDisconnect();
-                }}
-              />
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      {connection.statusNotice ? (
-        <Banner
-          variant={
-            connection.statusNotice.type === "success" ? "info" : "error"
-          }
-        >
-          {connection.statusNotice.message}
-        </Banner>
-      ) : null}
-    </div>
   );
 }
 
@@ -646,17 +495,9 @@ function TabSelectField({
 }
 
 function resolveMethodValue(authType: GatewayMcpAuthType): string {
-  if (authType === "OAUTH_SHARED" || authType === "OAUTH_USER") return "OAUTH";
+  if (authType === "OAUTH_USER") return "OAUTH";
   if (authType === "API_KEY_SHARED" || authType === "API_KEY_USER") {
     return "API_KEY";
   }
   return "NONE";
-}
-
-function formatExpiryLabel(isoTimestamp: string | null): string | null {
-  if (!isoTimestamp) return null;
-  const parsed = new Date(isoTimestamp);
-  return Number.isNaN(parsed.getTime())
-    ? null
-    : `Token expires ${parsed.toLocaleString()}`;
 }

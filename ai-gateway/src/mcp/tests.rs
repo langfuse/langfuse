@@ -1588,7 +1588,7 @@ async fn start_oauth_resolve_web_server(
             let mut payload = mcp_resolve_payload(&upstream_url, &[], "none");
             payload["server"]["setup_url"] = json!(setup_url);
             if auth.contains("lg_oauth_ready") {
-                payload["server"]["auth_type"] = json!("oauth_shared");
+                payload["server"]["auth_type"] = json!("oauth_user");
                 payload["server"]["credential_status"] = json!("ready");
                 payload["server"]["auth_header"] =
                     json!({"name": "Authorization", "value": "Bearer oauth_valid"});
@@ -1645,7 +1645,7 @@ async fn start_oauth_upstream_server(seen_auth: Arc<Mutex<Vec<String>>>) -> Fake
 }
 
 #[tokio::test]
-async fn handles_oauth_shared_and_user_auth_types_and_http_200_reauth_hints() {
+async fn handles_oauth_user_auth_type_and_http_200_reauth_hints() {
     let seen_auth = Arc::new(Mutex::new(Vec::<String>::new()));
     let upstream = start_oauth_upstream_server(Arc::clone(&seen_auth)).await;
 

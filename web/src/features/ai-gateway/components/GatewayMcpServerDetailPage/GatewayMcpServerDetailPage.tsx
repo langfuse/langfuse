@@ -23,7 +23,6 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
-import { buildGatewayMcpOAuthAuthorizeUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpOAuthAuthorizeUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
@@ -70,12 +69,6 @@ export function GatewayMcpServerDetailPage() {
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
   });
-
-  const disconnectSharedOAuthMutation =
-    api.aiGateway.mcp.disconnectSharedOAuth.useMutation({
-      onError: (error) =>
-        reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
-    });
 
   const isServerQueryEnabled =
     organizationId !== undefined &&
@@ -261,17 +254,6 @@ export function GatewayMcpServerDetailPage() {
       canConnect &&
       server.hasUserCredential);
 
-  const sharedOAuthNotice =
-    server.authType === "OAUTH_SHARED" && !server.hasSharedCredential
-      ? {
-          settingsHref: access.canManageGateway
-            ? buildGatewayMcpServerPath(organizationId, server.id, {
-                tab: GATEWAY_MCP_DETAIL_TABS.settings,
-              })
-            : undefined,
-        }
-      : undefined;
-
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
     const trimmedName = values.name.trim();
@@ -317,10 +299,7 @@ export function GatewayMcpServerDetailPage() {
       patch.authHeaderValue = trimmedHeaderValue;
     }
 
-    if (
-      values.authType === "OAUTH_SHARED" ||
-      values.authType === "OAUTH_USER"
-    ) {
+    if (values.authType === "OAUTH_USER") {
       const existingMode = server.oauthConfig?.registrationMode ?? "automatic";
       if (
         values.authType !== server.authType ||
@@ -365,19 +344,6 @@ export function GatewayMcpServerDetailPage() {
     }
   };
 
-  const handleDisconnectSharedOAuth = async () => {
-    try {
-      await disconnectSharedOAuthMutation.mutateAsync({
-        orgId: organizationId,
-        id: server.id,
-      });
-      await invalidateMcpServers({ updatedServerId: server.id });
-      clearOAuthQueryParams(GATEWAY_MCP_DETAIL_TABS.settings);
-    } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-mcp-servers");
-    }
-  };
-
   const handleConfirmDelete = async () => {
     try {
       await deleteMutation.mutateAsync({
@@ -395,22 +361,6 @@ export function GatewayMcpServerDetailPage() {
   const handleDismissDelete = () => {
     if (deleteMutation.status !== "idle") deleteMutation.reset();
   };
-
-  const sharedOAuthError = disconnectSharedOAuthMutation.isError
-    ? {
-        type: "error" as const,
-        message:
-          disconnectSharedOAuthMutation.error?.message ??
-          "Could not disconnect OAuth.",
-      }
-    : null;
-  const matchedSettingsNotice =
-    activeTab === GATEWAY_MCP_DETAIL_TABS.settings &&
-    oauthStatusNotice &&
-    (oauthStatusNotice.type === "error" || server.hasSharedCredential)
-      ? oauthStatusNotice
-      : null;
-  const settingsOAuthNotice = sharedOAuthError ?? matchedSettingsNotice;
 
   return (
     <Page
@@ -458,7 +408,6 @@ export function GatewayMcpServerDetailPage() {
                 GATEWAY_PAGE_SLUGS.apiKeys,
               )}
               userCredential={userCredentialControl}
-              sharedOAuthNotice={sharedOAuthNotice}
             />
           </div>
         </div>
@@ -501,9 +450,7 @@ export function GatewayMcpServerDetailPage() {
                 authHeaderName:
                   server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
                 authHeaderPrefix:
-                  server.authType === "NONE" ||
-                  server.authType === "OAUTH_SHARED" ||
-                  server.authType === "OAUTH_USER"
+                  server.authType === "NONE" || server.authType === "OAUTH_USER"
                     ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
                     : (server.authHeaderPrefix ?? ""),
                 authHeaderValue: "",
@@ -520,23 +467,6 @@ export function GatewayMcpServerDetailPage() {
                 hasSharedCredential: server.hasSharedCredential,
                 oauthConfig: server.oauthConfig,
               }}
-              sharedOAuthConnection={
-                server.authType === "OAUTH_SHARED"
-                  ? {
-                      isConnected: server.hasSharedCredential,
-                      tokenExpiresAt:
-                        server.oauthConfig?.tokenExpiresAt ?? null,
-                      authorizeHref: buildGatewayMcpOAuthAuthorizeUrl({
-                        organizationId,
-                        serverId: server.id,
-                        tab: GATEWAY_MCP_DETAIL_TABS.settings,
-                      }),
-                      isDisconnecting: disconnectSharedOAuthMutation.isPending,
-                      statusNotice: settingsOAuthNotice,
-                      onDisconnect: handleDisconnectSharedOAuth,
-                    }
-                  : undefined
-              }
               readOnly={!access.canManageGateway}
               isSubmitting={updateMutation.isPending}
               errorMessage={

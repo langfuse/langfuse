@@ -226,9 +226,6 @@ export const GatewayMcpStoredOAuthConfigSchema = z.object({
   revocationEndpoint: z.string().min(1).nullable().default(null),
   resource: z.string().min(1).nullable().default(null),
   authorizationResponseIssParameterSupported: z.boolean().default(false),
-  connectedAt: z.string().min(1).nullable().default(null),
-  tokenExpiresAt: z.string().min(1).nullable().default(null),
-  grantedScopes: z.string().min(1).nullable().default(null),
 });
 export type GatewayMcpStoredOAuthConfig = z.infer<
   typeof GatewayMcpStoredOAuthConfigSchema
@@ -239,9 +236,6 @@ export type GatewayMcpPublicOAuthConfig = {
   clientId: string | null;
   hasClientSecret: boolean;
   scopes: string | null;
-  connectedAt: string | null;
-  tokenExpiresAt: string | null;
-  grantedScopes: string | null;
 };
 
 export type GatewayMcpServerRow = {

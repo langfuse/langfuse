@@ -620,7 +620,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
     ).resolves.toEqual({ id: adminCreated.id });
   });
 
-  it("manages OAUTH_SHARED and OAUTH_USER configs without leaking clientSecret to VIEWER reads", async () => {
+  it("manages OAUTH_USER static and automatic configs without leaking clientSecret to VIEWER reads", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -640,37 +640,36 @@ describe("AI Gateway MCP servers tRPC router", () => {
     });
 
     const clientSecret = "super-secret-oauth-client-secret";
-    const sharedServer = await ownerCaller.aiGateway.mcp.create({
+    const staticOAuthServer = await ownerCaller.aiGateway.mcp.create({
       orgId,
-      name: "slack-shared",
+      name: "slack-oauth",
       url: "https://1.1.1.1/mcp",
-      authType: "OAUTH_SHARED",
+      authType: "OAUTH_USER",
       oauthRegistrationMode: "static",
       oauthClientId: "slack-cid-1",
       oauthClientSecret: clientSecret,
       oauthScopes: "channels:read",
     });
 
-    expect(sharedServer.authType).toBe("OAUTH_SHARED");
-    expect(sharedServer.hasSharedCredential).toBe(false);
-    expect(sharedServer.oauthConfig).toMatchObject({
+    expect(staticOAuthServer.authType).toBe("OAUTH_USER");
+    expect(staticOAuthServer.hasSharedCredential).toBe(false);
+    expect(staticOAuthServer.oauthConfig).toMatchObject({
       registrationMode: "static",
       clientId: "slack-cid-1",
       hasClientSecret: true,
       scopes: "channels:read",
-      connectedAt: null,
     });
-    expect(JSON.stringify(sharedServer)).not.toContain(clientSecret);
+    expect(JSON.stringify(staticOAuthServer)).not.toContain(clientSecret);
 
-    const userServer = await ownerCaller.aiGateway.mcp.create({
+    const autoOAuthServer = await ownerCaller.aiGateway.mcp.create({
       orgId,
       name: "linear-oauth",
       url: "https://1.1.1.1/mcp",
       authType: "OAUTH_USER",
       oauthRegistrationMode: "automatic",
     });
-    expect(userServer.authType).toBe("OAUTH_USER");
-    expect(userServer.oauthConfig?.registrationMode).toBe("automatic");
+    expect(autoOAuthServer.authType).toBe("OAUTH_USER");
+    expect(autoOAuthServer.oauthConfig?.registrationMode).toBe("automatic");
 
     // VIEWER read-path secret redaction negative test: neither list nor getById exposes secrets.
     const viewerList = await viewerCaller.aiGateway.mcp.list({ orgId });
@@ -679,47 +678,24 @@ describe("AI Gateway MCP servers tRPC router", () => {
 
     const viewerDetail = await viewerCaller.aiGateway.mcp.getById({
       orgId,
-      id: sharedServer.id,
+      id: staticOAuthServer.id,
     });
     expect(JSON.stringify(viewerDetail)).not.toContain(clientSecret);
     expect(JSON.stringify(viewerDetail)).not.toContain("encryptedCredential");
 
-    // VIEWER cannot disconnect shared OAuth.
-    await expectTrpcError(
-      viewerCaller.aiGateway.mcp.disconnectSharedOAuth({
-        orgId,
-        id: sharedServer.id,
-      }),
-      403,
-      /permission|forbidden|access/i,
-    );
-
-    // Non-auth Settings update must not rewrite encryptedCredential (preserves
-    // concurrent token refresh compare-and-swap) or drop runtime OAuth metadata.
+    // Non-auth Settings update must not rewrite encryptedCredential.
     const rawBefore = await prisma.gatewayMcpServer.findUniqueOrThrow({
-      where: { id: sharedServer.id },
-      select: { encryptedCredential: true, oauthConfig: true },
-    });
-    const connectedAt = "2026-12-14T20:00:00.000Z";
-    await prisma.gatewayMcpServer.update({
-      where: { id: sharedServer.id },
-      data: {
-        oauthConfig: {
-          ...(rawBefore.oauthConfig as Record<string, unknown>),
-          issuer: "https://as.example.com",
-          connectedAt,
-        },
-      },
+      where: { id: staticOAuthServer.id },
+      select: { encryptedCredential: true },
     });
     const updatedNonAuth = await ownerCaller.aiGateway.mcp.update({
       orgId,
-      id: sharedServer.id,
+      id: staticOAuthServer.id,
       disabledCapabilities: ["RESOURCES"],
     });
     expect(updatedNonAuth.disabledCapabilities).toEqual(["RESOURCES"]);
-    expect(updatedNonAuth.oauthConfig?.connectedAt).toBe(connectedAt);
     const rawAfter = await prisma.gatewayMcpServer.findUniqueOrThrow({
-      where: { id: sharedServer.id },
+      where: { id: staticOAuthServer.id },
       select: { encryptedCredential: true },
     });
     expect(rawAfter.encryptedCredential).toBe(rawBefore.encryptedCredential);
@@ -728,7 +704,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
     await expectTrpcError(
       ownerCaller.aiGateway.mcp.update({
         orgId,
-        id: sharedServer.id,
+        id: staticOAuthServer.id,
         name: "linear-oauth",
         url: "https://8.8.8.8/mcp",
       }),
@@ -736,7 +712,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
       /already exists/i,
     );
     const rawAfterConflict = await prisma.gatewayMcpServer.findUniqueOrThrow({
-      where: { id: sharedServer.id },
+      where: { id: staticOAuthServer.id },
       select: { encryptedCredential: true },
     });
     expect(rawAfterConflict.encryptedCredential).toBe(

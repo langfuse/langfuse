@@ -46,7 +46,6 @@ const MISSING_DISCOVERY_AUTH_MESSAGE = {
     "Configure a shared API key in Settings to load tools from this server.",
   API_KEY_USER:
     "Add your API key in the Connect tab to load tools from this server.",
-  OAUTH_SHARED: "Connect OAuth in Settings to load tools from this server.",
   OAUTH_USER:
     "Sign in with OAuth in the Connect tab to load tools from this server.",
 } as const;
@@ -215,7 +214,7 @@ export class GatewayMcpToolCatalogService {
       const tools = await this.fetchUpstreamTools(
         server.url,
         authResolution.header,
-        server.authType === "OAUTH_SHARED" || server.authType === "OAUTH_USER",
+        server.authType === "OAUTH_USER",
       );
       const syncedAt = new Date().toISOString();
 
@@ -299,10 +298,10 @@ export class GatewayMcpToolCatalogService {
         : null;
 
     const header =
-      server.authType === "OAUTH_SHARED" || server.authType === "OAUTH_USER"
+      server.authType === "OAUTH_USER" && userId
         ? await this.oauthService.resolveBearerHeader({
             organizationId,
-            server: { ...server, authType: server.authType },
+            server,
             userId,
             userEncryptedCredential,
             isResolvePath: false,

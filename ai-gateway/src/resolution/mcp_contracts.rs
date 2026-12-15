@@ -36,7 +36,6 @@ pub(crate) enum McpAuthType {
     None,
     ApiKeyShared,
     ApiKeyUser,
-    OauthShared,
     OauthUser,
 }
 

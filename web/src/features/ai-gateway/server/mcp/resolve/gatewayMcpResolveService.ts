@@ -35,7 +35,6 @@ const GatewayMcpAuthTypeWireSchema = z.enum([
   "none",
   "api_key_shared",
   "api_key_user",
-  "oauth_shared",
   "oauth_user",
 ]);
 
@@ -51,12 +50,6 @@ const MCP_AUTH_TYPE_META = {
     scope: "user" as const,
     setupTab: GATEWAY_MCP_DETAIL_TABS.connect,
     missingStatus: "missing_user_credential" as const,
-  },
-  OAUTH_SHARED: {
-    wireAuthType: "oauth_shared" as const,
-    scope: "shared" as const,
-    setupTab: GATEWAY_MCP_DETAIL_TABS.settings,
-    missingStatus: "missing_shared_credential" as const,
   },
   OAUTH_USER: {
     wireAuthType: "oauth_user" as const,
@@ -322,11 +315,11 @@ export class GatewayMcpResolveService {
         : null;
 
     const authHeader =
-      server.authType === "OAUTH_SHARED" || server.authType === "OAUTH_USER"
+      server.authType === "OAUTH_USER" && userId
         ? await this.oauthService.resolveBearerHeader({
             organizationId,
-            server: { ...server, authType: server.authType },
-            userId: userId ?? undefined,
+            server,
+            userId,
             userEncryptedCredential,
             isResolvePath: true,
           })

@@ -82,12 +82,6 @@ export function useGatewayMcpServerForm({
       (watchedValues.authType !== "OAUTH_USER" ||
         isUrlOriginChanged ||
         isOAuthClientChanged));
-  const willClearSharedOAuth =
-    existingServer?.authType === "OAUTH_SHARED" &&
-    existingServer.hasSharedCredential &&
-    (watchedValues.authType !== "OAUTH_SHARED" ||
-      isUrlOriginChanged ||
-      isOAuthClientChanged);
 
   const endpointUrl = buildGatewayMcpEndpointUrl(
     gatewayBaseUrl,
@@ -105,7 +99,6 @@ export function useGatewayMcpServerForm({
     submitDisabledReason,
     requiresSharedApiKey,
     willClearUserCredentials,
-    willClearSharedOAuth,
     isDirty: form.formState.isDirty,
   };
 }
@@ -144,10 +137,7 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
     .superRefine((values, ctx) => {
       if (values.authType === "NONE") return;
 
-      if (
-        values.authType === "OAUTH_SHARED" ||
-        values.authType === "OAUTH_USER"
-      ) {
+      if (values.authType === "OAUTH_USER") {
         addSchemaIssues(
           GatewayMcpOAuthScopesSchema.safeParse(values.oauthScopes),
           "oauthScopes",

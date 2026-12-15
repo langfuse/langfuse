@@ -34,7 +34,6 @@ const AUTH_BADGE_VARIANTS: Record<
   NONE: "green",
   API_KEY_SHARED: "blue",
   API_KEY_USER: "violet",
-  OAUTH_SHARED: "blue",
   OAUTH_USER: "violet",
 };
 

@@ -1,4 +1,3 @@
-ALTER TYPE "GatewayMcpAuthType" ADD VALUE IF NOT EXISTS 'OAUTH_SHARED';
 ALTER TYPE "GatewayMcpAuthType" ADD VALUE IF NOT EXISTS 'OAUTH_USER';
 
 ALTER TABLE "gateway_mcp_servers"

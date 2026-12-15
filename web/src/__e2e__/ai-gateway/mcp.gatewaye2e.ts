@@ -780,16 +780,6 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
       let orgGatewayKeyId: string | null = null;
 
       try {
-        const sharedName = `e2e-oauth-shared-${randomBytes(3).toString("hex")}`;
-        const sharedServer = await suite.admin.caller.aiGateway.mcp.create({
-          orgId: ORGANIZATION_ID,
-          name: sharedName,
-          url: mockOAuth.mcpUrl,
-          authType: "OAUTH_SHARED",
-          oauthRegistrationMode: "automatic",
-        });
-        createdServerIds.push(sharedServer.id);
-
         const userName = `e2e-oauth-user-${randomBytes(3).toString("hex")}`;
         const userServer = await suite.admin.caller.aiGateway.mcp.create({
           orgId: ORGANIZATION_ID,
@@ -832,153 +822,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             }),
           });
 
-        // 1) Shared OAuth before admin connects -> HTTP 200 JSON-RPC -32603 + settings setupUrl (never 401).
-        const sharedBefore = await callGateway(
-          sharedName,
-          memberGatewayKey.secretKey,
-        );
-        expect(sharedBefore.status).toBe(200);
-        expect(sharedBefore.headers.get("www-authenticate")).toBeNull();
-        const sharedBeforeBody = (await sharedBefore.json()) as {
-          error?: {
-            code?: number;
-            data?: { code?: string; setupUrl?: string; authScope?: string };
-          };
-        };
-        expect(sharedBeforeBody.error?.code).toBe(-32603);
-        expect(sharedBeforeBody.error?.data?.code).toBe(
-          "mcp_upstream_credential_required",
-        );
-        expect(sharedBeforeBody.error?.data?.authScope).toBe("shared");
-        expect(sharedBeforeBody.error?.data?.setupUrl).toContain(
-          "tab=settings",
-        );
-
-        // 2) Admin completes OAuth DCR + PKCE + RFC 8707 + RFC 9207 for OAUTH_SHARED.
-        const adminSession = createSession({
-          user: { id: suite.admin.userId, name: "E2E Admin" },
-          organizations: [
-            {
-              id: ORGANIZATION_ID,
-              role: Role.OWNER,
-              name: "Seed Org",
-              plan: "oss",
-            },
-          ],
-        });
-        const adminStarted = await oauthService.startAuthorization({
-          organizationId: ORGANIZATION_ID,
-          serverId: sharedServer.id,
-          session: {
-            ...adminSession,
-            user: adminSession.user,
-            orgId: ORGANIZATION_ID,
-          },
-        });
-        const adminCode = mockOAuth.issueCodeForAuthUrl(
-          adminStarted.authorizationUrl,
-          "shared-admin",
-        );
-        const adminCallback = await oauthService.completeCallback({
-          stateParam: adminCode.state,
-          codeParam: adminCode.code,
-          errorParam: null,
-          issParam: mockOAuth.issuer,
-          browserNonce: adminStarted.browserNonce,
-          session: {
-            ...adminSession,
-            user: adminSession.user,
-            orgId: ORGANIZATION_ID,
-          },
-        });
-        expect(adminCallback.redirectPath).toContain("oauth_status=connected");
-
-        // 3) Member calls OAUTH_SHARED through Rust gateway -> receives admin's OAuth token.
-        const sharedAfter = await callGateway(
-          sharedName,
-          memberGatewayKey.secretKey,
-        );
-        expect(sharedAfter.status).toBe(200);
-        const sharedBody = (await sharedAfter.json()) as {
-          result?: { tools?: Array<{ name?: string }> };
-        };
-        expect(sharedBody.result?.tools?.[0]?.name).toBe(
-          "tool-for-shared-admin",
-        );
-
-        // 4) Refresh rotates the shared token and subsequent Rust proxy calls use the new token.
-        const storedShared = await prisma.gatewayMcpServer.findUniqueOrThrow({
-          where: { id: sharedServer.id },
-          select: {
-            id: true,
-            name: true,
-            url: true,
-            oauthConfig: true,
-            encryptedCredential: true,
-          },
-        });
-        const decryptedShared =
-          GatewayMcpOAuthService.decryptServerSecretPayload(
-            storedShared.encryptedCredential,
-          )!;
-        const expiredSharedEncrypted =
-          GatewayMcpOAuthService.encryptServerSecretPayload({
-            ...decryptedShared,
-            token: {
-              ...decryptedShared.token!,
-              expiresAt: Date.now() - 5_000,
-            },
-          });
-        await prisma.gatewayMcpServer.update({
-          where: { id: sharedServer.id },
-          data: { encryptedCredential: expiredSharedEncrypted },
-        });
-        const refreshed = await oauthService.resolveAccessToken({
-          organizationId: ORGANIZATION_ID,
-          server: {
-            id: storedShared.id,
-            name: storedShared.name,
-            url: storedShared.url,
-            authType: "OAUTH_SHARED",
-            oauthConfig: storedShared.oauthConfig as never,
-            encryptedCredential: expiredSharedEncrypted,
-          },
-          isResolvePath: true,
-        });
-        expect(refreshed.status).toBe("ready");
-        expect(mockOAuth.refreshCount).toBe(1);
-
-        const sharedAfterRefresh = await callGateway(
-          sharedName,
-          memberGatewayKey.secretKey,
-        );
-        expect(sharedAfterRefresh.status).toBe(200);
-
-        // 5) Admin disconnects shared OAuth -> upstream /revoke called off request path, next call returns HTTP 200 JSON-RPC -32603.
-        await suite.admin.caller.aiGateway.mcp.disconnectSharedOAuth({
-          orgId: ORGANIZATION_ID,
-          id: sharedServer.id,
-        });
-        await waitForExpect(() => {
-          expect(mockOAuth.revokedTokens.length).toBeGreaterThanOrEqual(1);
-        });
-        const sharedAfterDisconnect = await callGateway(
-          sharedName,
-          memberGatewayKey.secretKey,
-        );
-        expect(sharedAfterDisconnect.status).toBe(200);
-        const sharedAfterDisconnectBody =
-          (await sharedAfterDisconnect.json()) as {
-            error?: { code?: number; data?: { code?: string } };
-          };
-        expect(sharedAfterDisconnectBody.error?.code).toBe(-32603);
-        expect(sharedAfterDisconnectBody.error?.data?.code).toBe(
-          "mcp_upstream_credential_required",
-        );
-
-        // 6) Per-user OAuth: org key -> HTTP 200 -32603 mcp_user_gateway_key_required; unconnected member -> HTTP 200 -32603 + tab=connect.
+        // 1) Per-user OAuth: org key -> HTTP 200 -32603 mcp_user_gateway_key_required; unconnected member -> HTTP 200 -32603 + tab=connect.
         const orgKeyRes = await callGateway(userName, orgGatewayKey.secretKey);
         expect(orgKeyRes.status).toBe(200);
+        expect(orgKeyRes.headers.get("www-authenticate")).toBeNull();
         const orgKeyBody = (await orgKeyRes.json()) as {
           error?: { code?: number; data?: { code?: string } };
         };
@@ -998,7 +845,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
         expect(memberBeforeBody.error?.code).toBe(-32603);
         expect(memberBeforeBody.error?.data?.setupUrl).toContain("tab=connect");
 
-        // 7) Member connects OAUTH_USER -> member succeeds, admin still gets 401 (per-user isolation).
+        // 2) Member completes OAuth DCR + PKCE + RFC 8707 + RFC 9207 -> member succeeds, admin remains isolated.
         const memberSession = createSession({
           user: { id: memberUser.id, name: memberUser.name },
           organizations: [
@@ -1064,14 +911,69 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           );
         });
 
-        // 8) Admin revokes member's OAuth credential -> upstream revoke called, member returns to HTTP 200 -32603.
+        // 3) Refresh rotates the member's expired token and subsequent Rust proxy calls succeed.
+        const storedServer = await prisma.gatewayMcpServer.findUniqueOrThrow({
+          where: { id: userServer.id },
+          select: { id: true, url: true, oauthConfig: true },
+        });
+        const storedUserCred =
+          await prisma.gatewayMcpUserCredential.findUniqueOrThrow({
+            where: {
+              organizationId_serverId_userId: {
+                organizationId: ORGANIZATION_ID,
+                serverId: userServer.id,
+                userId: memberUser.id,
+              },
+            },
+            select: { encryptedCredential: true },
+          });
+        const expiredMemberToken =
+          GatewayMcpOAuthService.encryptUserTokenPayload({
+            ...GatewayMcpOAuthService.decryptUserTokenPayload(
+              storedUserCred.encryptedCredential,
+            )!,
+            expiresAt: Date.now() - 5_000,
+          });
+        await prisma.gatewayMcpUserCredential.update({
+          where: {
+            organizationId_serverId_userId: {
+              organizationId: ORGANIZATION_ID,
+              serverId: userServer.id,
+              userId: memberUser.id,
+            },
+          },
+          data: { encryptedCredential: expiredMemberToken },
+        });
+        const refreshed = await oauthService.resolveAccessToken({
+          organizationId: ORGANIZATION_ID,
+          server: {
+            id: storedServer.id,
+            url: storedServer.url,
+            oauthConfig: storedServer.oauthConfig as never,
+          },
+          userId: memberUser.id,
+          userEncryptedCredential: expiredMemberToken,
+          isResolvePath: true,
+        });
+        expect(refreshed.status).toBe("ready");
+        expect(mockOAuth.refreshCount).toBe(1);
+
+        const memberAfterRefresh = await callGateway(
+          userName,
+          memberGatewayKey.secretKey,
+        );
+        expect(memberAfterRefresh.status).toBe(200);
+
+        // 4) Admin revokes member's OAuth credential -> upstream /revoke called off request path, member returns to HTTP 200 -32603.
         const revokesBefore = mockOAuth.revokedTokens.length;
         await suite.admin.caller.aiGateway.mcp.revokeUserCredentials({
           orgId: ORGANIZATION_ID,
           id: userServer.id,
           userIds: [memberUser.id],
         });
-        expect(mockOAuth.revokedTokens.length).toBeGreaterThan(revokesBefore);
+        await waitForExpect(() => {
+          expect(mockOAuth.revokedTokens.length).toBeGreaterThan(revokesBefore);
+        });
         const memberAfterRevoke = await callGateway(
           userName,
           memberGatewayKey.secretKey,

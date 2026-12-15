@@ -85,43 +85,31 @@ export const EditablePerUserCustomHeader = meta.story({
   },
 });
 
-export const EditableSharedOAuthConnected = meta.story({
+export const EditableOAuthPreRegistered = meta.story({
   args: {
     initialValues: {
-      name: "slack-shared",
-      url: "https://mcp.slack.com/mcp",
-      authType: "OAUTH_SHARED",
+      name: "github",
+      url: "https://api.githubcopilot.com/mcp/",
+      authType: "OAUTH_USER",
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
       oauthRegistrationMode: "static",
-      oauthClientId: "slack-client-123",
+      oauthClientId: "Iv1.1234567890abcdef",
       oauthClientSecret: "",
-      oauthScopes: "channels:read",
+      oauthScopes: "repo read:user",
       disabledCapabilities: [],
     },
     existingServer: {
-      url: "https://mcp.slack.com/mcp",
-      authType: "OAUTH_SHARED",
-      hasSharedCredential: true,
+      url: "https://api.githubcopilot.com/mcp/",
+      authType: "OAUTH_USER",
+      hasSharedCredential: false,
       oauthConfig: {
         registrationMode: "static",
-        clientId: "slack-client-123",
+        clientId: "Iv1.1234567890abcdef",
         hasClientSecret: true,
-        scopes: "channels:read",
-        connectedAt: "2026-12-14T12:00:00.000Z",
-        tokenExpiresAt: "2026-12-15T12:00:00.000Z",
-        grantedScopes: "channels:read",
+        scopes: "repo read:user",
       },
-    },
-    sharedOAuthConnection: {
-      isConnected: true,
-      tokenExpiresAt: "2026-12-15T12:00:00.000Z",
-      authorizeHref:
-        "/api/ai-gateway/mcp/oauth/authorize?orgId=org-1&serverId=srv-2&tab=settings",
-      isDisconnecting: false,
-      statusNotice: { type: "success", message: "Connected via OAuth." },
-      onDisconnect: fn(),
     },
   },
 });

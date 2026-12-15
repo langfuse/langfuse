@@ -5,7 +5,6 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
-import type { SharedOAuthConnectionControl } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/components/McpServerAuthSection";
 import {
   type ExistingGatewayMcpServerAuth,
   useGatewayMcpServerForm,
@@ -17,7 +16,6 @@ export type GatewayMcpServerSettingsFormProps = {
   oauthCallbackUrl?: string;
   initialValues: GatewayMcpServerFormValues;
   existingServer?: ExistingGatewayMcpServerAuth;
-  sharedOAuthConnection?: Omit<SharedOAuthConnectionControl, "isFormDirty">;
   readOnly: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -31,7 +29,6 @@ export function GatewayMcpServerSettingsForm({
   oauthCallbackUrl,
   initialValues,
   existingServer,
-  sharedOAuthConnection,
   readOnly,
   isSubmitting,
   errorMessage,
@@ -46,7 +43,6 @@ export function GatewayMcpServerSettingsForm({
     submitDisabledReason,
     requiresSharedApiKey,
     willClearUserCredentials,
-    willClearSharedOAuth,
     isDirty,
   } = useGatewayMcpServerForm({
     initialValues,
@@ -84,13 +80,7 @@ export function GatewayMcpServerSettingsForm({
               hasExistingOAuthClientSecret={
                 existingServer?.oauthConfig?.hasClientSecret ?? false
               }
-              sharedOAuthConnection={
-                sharedOAuthConnection
-                  ? { ...sharedOAuthConnection, isFormDirty: isDirty }
-                  : undefined
-              }
               willClearUserCredentials={willClearUserCredentials}
-              willClearSharedOAuth={willClearSharedOAuth}
               errorMessage={errorMessage}
             />
           </Form>

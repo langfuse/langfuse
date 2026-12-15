@@ -110,7 +110,6 @@ export function ConnectedGatewayMcpServersTable({
             server={liveServer}
             gatewayBaseUrl={resolvedGatewayBaseUrl}
             canConnect={canConnect}
-            canManage={canManage}
           />
         );
       }}
@@ -163,28 +162,16 @@ function ConnectedServerConnectDialog({
   server,
   gatewayBaseUrl,
   canConnect,
-  canManage,
 }: {
   organizationId: string;
   server: GatewayMcpServerRow;
   gatewayBaseUrl: string;
   canConnect: boolean;
-  canManage: boolean;
 }) {
   const userCredential = useGatewayMcpUserCredentialControl({
     organizationId,
     server,
   });
-  const sharedOAuthNotice =
-    server.authType === "OAUTH_SHARED" && !server.hasSharedCredential
-      ? {
-          settingsHref: canManage
-            ? buildGatewayMcpServerPath(organizationId, server.id, {
-                tab: GATEWAY_MCP_DETAIL_TABS.settings,
-              })
-            : undefined,
-        }
-      : undefined;
 
   return (
     <GatewayMcpConnectDialog
@@ -196,7 +183,6 @@ function ConnectedServerConnectDialog({
           : undefined
       }
       userCredential={userCredential}
-      sharedOAuthNotice={sharedOAuthNotice}
     />
   );
 }

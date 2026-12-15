@@ -166,7 +166,7 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "oauth-with-api-key",
         url: "https://1.1.1.1/mcp",
-        authType: "OAUTH_SHARED",
+        authType: "OAUTH_USER",
         authHeaderValue: "secret",
         session: testSession,
       }),
