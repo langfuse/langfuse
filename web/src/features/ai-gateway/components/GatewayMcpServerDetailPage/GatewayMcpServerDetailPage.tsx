@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { type ReactNode, useEffect, useState } from "react";
 
 import Page from "@/src/components/layouts/Page";
+import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -25,22 +26,25 @@ import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayP
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import {
+  type GatewayMcpServerFormValues,
+  toGatewayMcpAuthInput,
+} from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpCapability,
+  GatewayMcpServerAuthInput,
+  GatewayMcpServerRow,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
-import {
-  buildDetailTabs,
-  buildServerUpdatePatch,
-  getRequiredAuthMode,
-  toDetailTab,
-} from "./gatewayMcpServerDetailFns";
 
 export function GatewayMcpServerDetailPage() {
   const router = useRouter();
@@ -443,6 +447,70 @@ export function GatewayMcpServerDetailPage() {
   );
 }
 
+function buildServerUpdatePatch(
+  values: GatewayMcpServerFormValues,
+  server: GatewayMcpServerRow,
+) {
+  const patch: {
+    auth?: GatewayMcpServerAuthInput;
+    disabledCapabilities?: GatewayMcpCapability[];
+  } = {};
+
+  if (hasAuthChanged(values, server)) {
+    patch.auth = toGatewayMcpAuthInput(values);
+  }
+  if (
+    !haveSameCapabilities(
+      values.disabledCapabilities,
+      server.disabledCapabilities,
+    )
+  ) {
+    patch.disabledCapabilities = values.disabledCapabilities;
+  }
+  return patch;
+}
+
+function hasAuthChanged(
+  values: GatewayMcpServerFormValues,
+  server: GatewayMcpServerRow,
+): boolean {
+  if (values.authType !== server.authType) return true;
+  if (
+    values.authType === "API_KEY_SHARED" ||
+    values.authType === "API_KEY_USER"
+  ) {
+    return (
+      values.authHeaderName.trim() !== (server.authHeaderName ?? "") ||
+      (values.authHeaderPrefix.trim() || null) !==
+        (server.authHeaderPrefix ?? null) ||
+      (values.authType === "API_KEY_SHARED" &&
+        values.authHeaderValue.trim().length > 0)
+    );
+  }
+  if (values.authType === "OAUTH_USER") {
+    return (
+      values.oauthRegistrationMode !==
+        (server.oauthConfig?.registrationMode ?? "automatic") ||
+      (values.oauthRegistrationMode === "static" &&
+        (values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
+          values.oauthClientSecret.trim().length > 0)) ||
+      (values.oauthScopes.trim() || null) !==
+        (server.oauthConfig?.scopes ?? null)
+    );
+  }
+  return false;
+}
+
+function getRequiredAuthMode(
+  authType: GatewayMcpAuthType,
+  hasUserCredential: boolean,
+): "oauth" | "api_key" | null {
+  if (hasUserCredential) return null;
+  if (authType === "OAUTH_USER") return "oauth";
+  if (authType === "API_KEY_USER") return "api_key";
+  return null;
+}
+
 function renderHeaderAuthAction({
   organizationId,
   serverId,
@@ -487,4 +555,70 @@ function ServerDetailSkeleton() {
       <div className="bg-skeleton h-64 rounded-lg" />
     </div>
   );
+}
+
+function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {
+  if (tab === GATEWAY_MCP_DETAIL_TABS.connect) {
+    return GATEWAY_MCP_DETAIL_TABS.connect;
+  }
+  if (tab === GATEWAY_MCP_DETAIL_TABS.credentials) {
+    return GATEWAY_MCP_DETAIL_TABS.credentials;
+  }
+  if (tab === GATEWAY_MCP_DETAIL_TABS.settings) {
+    return GATEWAY_MCP_DETAIL_TABS.settings;
+  }
+  return GATEWAY_MCP_DETAIL_TABS.tools;
+}
+
+function haveSameCapabilities(
+  left: readonly GatewayMcpCapability[],
+  right: readonly GatewayMcpCapability[],
+) {
+  if (left.length !== right.length) return false;
+  const rightSet = new Set(right);
+  return left.every((capability) => rightSet.has(capability));
+}
+
+function buildDetailTabs(
+  organizationId: string,
+  serverId: string,
+  activeTab: GatewayMcpDetailTab,
+  canConnect: boolean,
+  canManageCredentials: boolean,
+): PageTabsProps {
+  const href = buildGatewayMcpServerPath(organizationId, serverId);
+  return {
+    activeTab,
+    tabs: [
+      { value: GATEWAY_MCP_DETAIL_TABS.tools, label: "Tools", href },
+      ...(canConnect
+        ? [
+            {
+              value: GATEWAY_MCP_DETAIL_TABS.connect,
+              label: "Connect",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
+            },
+          ]
+        : []),
+      ...(canManageCredentials
+        ? [
+            {
+              value: GATEWAY_MCP_DETAIL_TABS.credentials,
+              label: "User credentials",
+              href,
+              querySelector: () => ({
+                tab: GATEWAY_MCP_DETAIL_TABS.credentials,
+              }),
+            },
+          ]
+        : []),
+      {
+        value: GATEWAY_MCP_DETAIL_TABS.settings,
+        label: "Settings",
+        href,
+        querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.settings }),
+      },
+    ],
+  };
 }

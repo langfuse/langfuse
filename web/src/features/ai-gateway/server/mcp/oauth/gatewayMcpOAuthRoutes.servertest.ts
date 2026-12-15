@@ -67,8 +67,8 @@ vi.mock(
 
 import {
   getFlowCookieName,
-  serializeFlowCookieEntries,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRouteUtils";
+  serializeFlowCookie,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import authorizeHandler from "@/src/pages/api/ai-gateway/mcp/oauth/authorize";
 import callbackHandler from "@/src/pages/api/ai-gateway/mcp/oauth/callback";
 import clientMetadataHandler from "@/src/pages/api/ai-gateway/mcp/oauth/client-metadata.json";
@@ -253,21 +253,19 @@ describe("MCP OAuth HTTP routes", () => {
       expect(setCookie).toContain("HttpOnly");
       expect(setCookie).toContain("SameSite=Lax");
       expect(setCookie).toContain("Secure");
-      expect(setCookie).toContain("Path=/api/ai-gateway/mcp/oauth");
+      expect(setCookie).toContain("Path=/api/ai-gateway/mcp/oauth/callback");
     });
   });
 
   describe("GET /api/ai-gateway/mcp/oauth/callback", () => {
     it('rejects duplicate iss and preserves empty iss="" for RFC 9207 validation', async () => {
-      const cookieHeader = serializeFlowCookieEntries([
-        {
-          state: "state-1",
-          nonce: "nonce-1",
-          orgId: "org-1",
-          serverId: "srv-1",
-          tab: "connect",
-        },
-      ]);
+      const cookieHeader = serializeFlowCookie({
+        state: "state-1",
+        nonce: "nonce-1",
+        orgId: "org-1",
+        serverId: "srv-1",
+        tab: "connect",
+      });
       const rawCookieVal = decodeURIComponent(
         cookieHeader.split(";")[0]!.split("=").slice(1).join("="),
       );

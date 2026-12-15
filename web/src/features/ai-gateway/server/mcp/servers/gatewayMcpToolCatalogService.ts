@@ -25,7 +25,6 @@ import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
-import { GatewayMcpUserCredentialRepository } from "./gatewayMcpUserCredentialRepository";
 
 const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v4";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
@@ -130,7 +129,6 @@ export async function invalidateGatewayMcpToolsCache(
 
 export class GatewayMcpToolCatalogService {
   private readonly repo: GatewayMcpServerRepository;
-  private readonly credentialRepo: GatewayMcpUserCredentialRepository;
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
   private readonly customFetchFn?: typeof fetch;
@@ -141,7 +139,6 @@ export class GatewayMcpToolCatalogService {
     fetchFn?: typeof fetch,
   ) {
     this.repo = new GatewayMcpServerRepository(prisma);
-    this.credentialRepo = new GatewayMcpUserCredentialRepository(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
     this.customFetchFn = fetchFn;
@@ -322,7 +319,7 @@ export class GatewayMcpToolCatalogService {
       server.authType === "OAUTH_USER"
     ) {
       if (!userId) return false;
-      const encrypted = await this.credentialRepo.findEncryptedCredential({
+      const encrypted = await this.repo.findUserEncryptedCredential({
         organizationId,
         serverId: server.id,
         userId,
@@ -354,7 +351,7 @@ export class GatewayMcpToolCatalogService {
 
     const userEncryptedCredential =
       isUserScoped && userId
-        ? await this.credentialRepo.findEncryptedCredential({
+        ? await this.repo.findUserEncryptedCredential({
             organizationId,
             serverId: server.id,
             userId,

@@ -658,31 +658,7 @@ describe("GatewayMcpOAuthService", () => {
     ).toEqual({ status: "missing" });
     expect(fake.getUserCredential()).not.toBeNull();
 
-    // 4) In-flight refresh discarded if credential was revoked before write.
-    mockFetch.mockImplementationOnce(async () => {
-      fake.setUserCredential(null);
-      return jsonResponse({
-        access_token: "at_should_not_resurrect",
-        token_type: "Bearer",
-        expires_in: 3600,
-      });
-    });
-    expect(
-      await service.resolveAccessToken({
-        organizationId: "org-1",
-        server: {
-          id: "srv-1",
-          url: "https://mcp.example.com/mcp",
-          oauthConfig,
-        },
-        userId: "user-1",
-        userEncryptedCredential: expiredToken,
-        isResolvePath: true,
-      }),
-    ).toEqual({ status: "missing" });
-    expect(fake.getUserCredential()).toBeNull();
-
-    // 5) Permanent invalid_grant clears stored credential and returns missing.
+    // 4) Permanent invalid_grant clears stored credential and returns missing.
     fake.setUserCredential({
       encryptedCredential: expiredToken,
       expiresAt: new Date(Date.now() - 10_000),

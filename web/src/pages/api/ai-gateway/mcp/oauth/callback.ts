@@ -8,11 +8,11 @@ import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gateway
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import {
   isForbiddenError,
-  type OAuthFlowCookieEntry,
+  type OAuthFlowCookie,
   parseSingleQueryParam,
-  readFlowCookieEntries,
-  serializeFlowCookieEntries,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRouteUtils";
+  readFlowCookie,
+  serializeFlowCookie,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
@@ -41,17 +41,18 @@ export default async function handler(
   const parsedError = parseSingleQueryParam(req.query.error);
   const parsedIss = parseSingleQueryParam(req.query.iss);
 
-  const entries = readFlowCookieEntries(req);
+  const flowCookie = readFlowCookie(req);
   const stateParam =
     parsedState.ok && parsedState.value && parsedState.value.length > 0
       ? parsedState.value
       : null;
-  const matchedEntry = stateParam
-    ? (entries.find((entry) => entry.state === stateParam) ?? null)
-    : null;
+  const matchedCookie =
+    flowCookie && stateParam && flowCookie.state === stateParam
+      ? flowCookie
+      : null;
 
-  const matchedOrg = matchedEntry
-    ? session.user.organizations.find((o) => o.id === matchedEntry.orgId)
+  const matchedOrg = matchedCookie
+    ? session.user.organizations.find((o) => o.id === matchedCookie.orgId)
     : undefined;
   const rateLimitScope = matchedOrg ?? {
     id: `user:${session.user.id}`,
@@ -62,23 +63,20 @@ export default async function handler(
     return;
   }
 
-  if (matchedEntry) {
-    res.setHeader(
-      "Set-Cookie",
-      serializeFlowCookieEntries(
-        entries.filter((entry) => entry.state !== matchedEntry.state),
-      ),
-    );
-  }
+  res.setHeader("Set-Cookie", serializeFlowCookie(null));
 
   // RFC 6749 §3.1 / RFC 9207 §2.4: reject duplicate query parameters.
   if (!parsedState.ok || !parsedCode.ok || !parsedError.ok || !parsedIss.ok) {
-    const fallbackPath = buildErrorRedirectPath({
-      entry: matchedEntry,
-      userOrganizations: session.user.organizations ?? [],
-      errorCode: !parsedIss.ok ? "issuer_mismatch" : "state_invalid",
-    });
-    res.redirect(302, getSafeRedirectPath(fallbackPath));
+    res.redirect(
+      302,
+      getSafeRedirectPath(
+        buildErrorRedirectPath({
+          cookie: matchedCookie ?? flowCookie,
+          userOrganizations: session.user.organizations ?? [],
+          errorCode: !parsedIss.ok ? "issuer_mismatch" : "state_invalid",
+        }),
+      ),
+    );
     return;
   }
 
@@ -88,7 +86,6 @@ export default async function handler(
     parsedError.value && parsedError.value.length > 0
       ? parsedError.value
       : null;
-  // Preserve empty `iss=""` as `""` (not undefined) so RFC 9207 rejects it.
   const issParam = parsedIss.present ? (parsedIss.value ?? "") : undefined;
 
   try {
@@ -99,7 +96,7 @@ export default async function handler(
       codeParam,
       errorParam,
       issParam,
-      browserNonce: matchedEntry?.nonce ?? null,
+      browserNonce: matchedCookie?.nonce ?? null,
       session: { ...session, user: session.user, orgId: "" },
     });
 
@@ -110,12 +107,16 @@ export default async function handler(
       return;
     }
     if (error instanceof InvalidRequestError) {
-      const fallbackPath = buildErrorRedirectPath({
-        entry: matchedEntry,
-        userOrganizations: session.user.organizations ?? [],
-        errorCode: "state_invalid",
-      });
-      res.redirect(302, getSafeRedirectPath(fallbackPath));
+      res.redirect(
+        302,
+        getSafeRedirectPath(
+          buildErrorRedirectPath({
+            cookie: matchedCookie ?? flowCookie,
+            userOrganizations: session.user.organizations ?? [],
+            errorCode: "state_invalid",
+          }),
+        ),
+      );
       return;
     }
     logger.error("MCP OAuth callback failed unexpectedly", {
@@ -126,16 +127,16 @@ export default async function handler(
 }
 
 function buildErrorRedirectPath(params: {
-  entry: OAuthFlowCookieEntry | null;
+  cookie: OAuthFlowCookie | null;
   userOrganizations: ReadonlyArray<{ id: string }>;
   errorCode: string;
 }): string {
   const memberOrgIds = new Set(params.userOrganizations.map((org) => org.id));
-  if (params.entry && memberOrgIds.has(params.entry.orgId)) {
+  if (params.cookie && memberOrgIds.has(params.cookie.orgId)) {
     const serverPath = buildGatewayMcpServerPath(
-      params.entry.orgId,
-      params.entry.serverId,
-      { tab: params.entry.tab },
+      params.cookie.orgId,
+      params.cookie.serverId,
+      { tab: params.cookie.tab },
     );
     const separator = serverPath.includes("?") ? "&" : "?";
     return `${serverPath}${separator}oauth_status=error&oauth_error=${params.errorCode}`;

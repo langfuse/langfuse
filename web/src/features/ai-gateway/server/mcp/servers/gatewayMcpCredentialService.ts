@@ -19,7 +19,6 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
-import { GatewayMcpUserCredentialRepository } from "./gatewayMcpUserCredentialRepository";
 import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
@@ -83,12 +82,10 @@ export async function postGatewayMcpToolsListRequest(params: {
 
 export class GatewayMcpCredentialService {
   private readonly repo: GatewayMcpServerRepository;
-  private readonly credentialRepo: GatewayMcpUserCredentialRepository;
   private readonly oauthService: GatewayMcpOAuthService;
 
   constructor(prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
-    this.credentialRepo = new GatewayMcpUserCredentialRepository(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
   }
 
@@ -222,7 +219,7 @@ export class GatewayMcpCredentialService {
         ? "..."
         : redactApiKey(validSecret);
     const userId = params.session.user.id;
-    const saved = await this.credentialRepo.upsert({
+    const saved = await this.repo.upsertUserCredential({
       organizationId: params.organizationId,
       serverId: server.id,
       userId,
@@ -289,7 +286,7 @@ export class GatewayMcpCredentialService {
     ) {
       return { credentials: [], totalCount: 0 };
     }
-    const { credentials, totalCount } = await this.credentialRepo.list({
+    const { credentials, totalCount } = await this.repo.listUserCredentials({
       organizationId: params.organizationId,
       serverId: server.id,
       searchQuery: params.searchQuery,
@@ -347,12 +344,11 @@ export class GatewayMcpCredentialService {
     }
 
     const uniqueUserIds = [...new Set(params.userIds)];
-    const { deleted: deletedRows, serverUpdatedAt } =
-      await this.credentialRepo.deleteForUsers({
-        organizationId: params.organizationId,
-        serverId: server.id,
-        userIds: uniqueUserIds,
-      });
+    const deletedRows = await this.repo.deleteUserCredentials({
+      organizationId: params.organizationId,
+      serverId: server.id,
+      userIds: uniqueUserIds,
+    });
 
     if (server.authType === "OAUTH_USER" && deletedRows.length > 0) {
       this.oauthService.scheduleRemovedOAuthRevocation({
@@ -366,7 +362,7 @@ export class GatewayMcpCredentialService {
 
     await invalidateUserCredentialCaches(
       params.organizationId,
-      { id: server.id, updatedAt: serverUpdatedAt ?? server.updatedAt },
+      server,
       uniqueUserIds,
     );
 
@@ -395,12 +391,11 @@ export class GatewayMcpCredentialService {
     headerName: string | null;
     headerPrefix: string | null;
   }): Promise<DecryptedMcpAuthHeader | null> {
-    const encryptedCredential =
-      await this.credentialRepo.findEncryptedCredential({
-        organizationId: params.organizationId,
-        serverId: params.serverId,
-        userId: params.userId,
-      });
+    const encryptedCredential = await this.repo.findUserEncryptedCredential({
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      userId: params.userId,
+    });
     return this.decryptHeader({
       encryptedCredential,
       headerName: params.headerName,

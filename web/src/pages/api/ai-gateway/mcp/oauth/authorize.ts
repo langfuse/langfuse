@@ -12,9 +12,8 @@ import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewa
 import {
   isForbiddenError,
   isSameOriginJsonPost,
-  readFlowCookieEntries,
-  serializeFlowCookieEntries,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRouteUtils";
+  serializeFlowCookie,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
@@ -86,19 +85,15 @@ export default async function handler(
         session: orgSession,
       });
 
-    const existingEntries = readFlowCookieEntries(req);
     res.setHeader(
       "Set-Cookie",
-      serializeFlowCookieEntries([
-        ...existingEntries,
-        {
-          state,
-          nonce: browserNonce,
-          orgId,
-          serverId,
-          tab: returnTab,
-        },
-      ]),
+      serializeFlowCookie({
+        state,
+        nonce: browserNonce,
+        orgId,
+        serverId,
+        tab: returnTab,
+      }),
     );
     res.status(200).json({ authorizationUrl });
   } catch (error) {

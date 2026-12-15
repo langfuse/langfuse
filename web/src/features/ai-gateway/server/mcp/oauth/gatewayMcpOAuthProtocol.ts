@@ -12,17 +12,23 @@ import {
   resourceUrlFromServerUrl,
   validateClientMetadataUrl,
 } from "@modelcontextprotocol/client";
-import { InvalidRequestError } from "@langfuse/shared";
+import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import {
   createSecureLlmFetch,
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
+import type { NextApiRequest } from "next";
 import { z } from "zod/v4";
 
 import { env } from "@/src/env.mjs";
 import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
-import { GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import {
+  GATEWAY_MCP_OAUTH_CALLBACK_PATH,
+  GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
@@ -115,11 +121,6 @@ export type ValidatedOAuthDiscovery = {
   revocationEndpoint: string | null;
 };
 
-/**
- * Returns an SSRF-hardened, redirect-manual, size-bounded fetch whose calls
- * share a single cumulative `timeoutMs` deadline so multi-hop discovery and
- * same-origin redirects cannot amplify wall-clock latency or overrun Redis locks.
- */
 export function createOAuthFetch(timeoutMs: number): typeof fetch {
   const secureFetch = createSecureLlmFetch({
     logContext: "ai-gateway-mcp-oauth",
@@ -132,11 +133,7 @@ export function createOAuthFetch(timeoutMs: number): typeof fetch {
       : deadlineSignal;
     const response = await secureFetch(
       input instanceof URL ? input.toString() : input,
-      {
-        ...init,
-        redirect: "manual",
-        signal,
-      },
+      { ...init, redirect: "manual", signal },
     );
     return withBoundedResponseBody(response, MAX_OAUTH_RESPONSE_BYTES);
   };
@@ -177,7 +174,7 @@ function withBoundedResponseBody(
   });
 }
 
-export function buildProductUrl(path: string): string {
+function buildProductUrl(path: string): string {
   const productUrl = getProductBaseUrl();
   const base = productUrl.toString().replace(/\/$/, "");
   const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
@@ -187,6 +184,10 @@ export function buildProductUrl(path: string): string {
       ? basePath
       : "";
   return `${base}${suffix}${path}`;
+}
+
+export function getCallbackUrl(): string {
+  return buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
 }
 
 export function getClientMetadataUrl(): string {
@@ -278,10 +279,8 @@ export function matchesServerResource(
 ): boolean {
   if (!tokenResource) return false;
   try {
-    const parsedToken = new URL(tokenResource);
-    const parsedServer = new URL(serverUrl);
     return (
-      parsedToken.origin === parsedServer.origin &&
+      new URL(tokenResource).origin === new URL(serverUrl).origin &&
       checkResourceAllowed({
         requestedResource: resourceUrlFromServerUrl(serverUrl),
         configuredResource: tokenResource,
@@ -380,8 +379,11 @@ export async function discoverOAuthServerMetadata(
   options?: { requirePkce?: boolean; timeoutMs?: number },
 ): Promise<ValidatedOAuthDiscovery & { issuer: string }> {
   const fetchFn = createOAuthFetch(options?.timeoutMs ?? 10_000);
-  const serverOrigin = new URL(serverUrl).origin;
-  const challenge = await probeMcpChallenge(serverUrl, fetchFn, serverOrigin);
+  const challenge = await probeMcpChallenge(
+    serverUrl,
+    fetchFn,
+    new URL(serverUrl).origin,
+  );
   let info;
   try {
     info = await discoverOAuthServerInfo(serverUrl, {
@@ -591,4 +593,95 @@ async function assertSafeOAuthEndpointUrl(
       `Discovered OAuth ${label} is blocked or invalid.`,
     );
   });
+}
+
+// --- HTTP Route Helpers (CSRF, Query Parsing, Single Flow Cookie) ---
+
+const FLOW_COOKIE_MAX_AGE_SECONDS = 10 * 60;
+
+const OAuthFlowCookieSchema = z.object({
+  state: z.string().min(1),
+  nonce: z.string().min(1),
+  orgId: z.string().min(1),
+  serverId: z.string().min(1),
+  tab: z.enum([
+    GATEWAY_MCP_DETAIL_TABS.connect,
+    GATEWAY_MCP_DETAIL_TABS.settings,
+  ]),
+});
+export type OAuthFlowCookie = z.infer<typeof OAuthFlowCookieSchema>;
+
+export function isForbiddenError(error: unknown): error is Error {
+  return (
+    error instanceof ForbiddenError ||
+    (error instanceof TRPCError && error.code === "FORBIDDEN")
+  );
+}
+
+export function isSameOriginJsonPost(req: NextApiRequest): boolean {
+  const contentType = req.headers["content-type"];
+  if (
+    typeof contentType !== "string" ||
+    !contentType.toLowerCase().startsWith("application/json")
+  ) {
+    return false;
+  }
+  const secFetchSite = req.headers["sec-fetch-site"];
+  if (
+    typeof secFetchSite === "string" &&
+    secFetchSite !== "same-origin" &&
+    secFetchSite !== "none"
+  ) {
+    return false;
+  }
+  const originHeader = req.headers.origin;
+  if (typeof originHeader !== "string" || originHeader.length === 0) {
+    return false;
+  }
+  try {
+    return new URL(originHeader).origin === getProductBaseUrl().origin;
+  } catch {
+    return false;
+  }
+}
+
+export function parseSingleQueryParam(
+  value: string | string[] | undefined,
+): { ok: true; present: boolean; value: string | undefined } | { ok: false } {
+  if (Array.isArray(value)) return { ok: false };
+  return value === undefined
+    ? { ok: true, present: false, value: undefined }
+    : { ok: true, present: true, value };
+}
+
+/** @internal */
+export function getFlowCookieName(): string {
+  const isHttps = new URL(getCallbackUrl()).protocol === "https:";
+  return isHttps ? "__Secure-lf_gw_mcp_flow" : "lf_gw_mcp_flow";
+}
+
+export function readFlowCookie(req: NextApiRequest): OAuthFlowCookie | null {
+  const raw = req.cookies[getFlowCookieName()];
+  if (!raw) return null;
+  try {
+    const parsed = OAuthFlowCookieSchema.safeParse(JSON.parse(decrypt(raw)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeFlowCookie(entry: OAuthFlowCookie | null): string {
+  const callbackUrl = new URL(getCallbackUrl());
+  const isHttps = callbackUrl.protocol === "https:";
+  const value = entry ? encodeURIComponent(encrypt(JSON.stringify(entry))) : "";
+  const maxAge = entry ? FLOW_COOKIE_MAX_AGE_SECONDS : 0;
+  return [
+    `${getFlowCookieName()}=${value}`,
+    `Path=${callbackUrl.pathname}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAge}`,
+    ...(isHttps ? ["Secure"] : []),
+  ].join("; ");
 }
