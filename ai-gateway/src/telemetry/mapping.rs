@@ -12,8 +12,7 @@ use crate::{
 pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
-const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str =
-    "langfuse.gateway.spend.uncharged_reason";
+const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str = "langfuse.gateway.spend.uncharged_reason";
 
 pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value {
     let full = facts.metadata.get("ingestion_mode").and_then(Value::as_str) == Some("full");
