@@ -138,9 +138,6 @@ export function McpServerAuthSection({
     if (next !== "API_KEY_SHARED") {
       form.setValue("authHeaderValue", "", { shouldDirty: true });
     }
-    if (next === "OAUTH_CLIENT_CREDENTIALS") {
-      form.setValue("oauthRegistrationMode", "static", { shouldDirty: true });
-    }
     form.clearErrors([...AUTH_FIELD_NAMES]);
   };
 

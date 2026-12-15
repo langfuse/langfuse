@@ -411,7 +411,9 @@ export function GatewayMcpServerDetailPage() {
                     : (server.authHeaderPrefix ?? ""),
                 authHeaderValue: "",
                 oauthRegistrationMode:
-                  server.oauthConfig?.registrationMode ?? "automatic",
+                  server.authType === "OAUTH_USER"
+                    ? (server.oauthConfig?.registrationMode ?? "automatic")
+                    : "automatic",
                 oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
                 oauthClientId: server.oauthConfig?.clientId ?? "",
                 oauthClientSecret: "",
