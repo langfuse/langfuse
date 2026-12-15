@@ -91,4 +91,35 @@ describe("transformCategoricalScoresToChartData", () => {
 
     expect(chartData).toEqual([{ binLabel: "7/1/26", good: 7, bad: 3 }]);
   });
+
+  it("counts categories named like Object.prototype members", () => {
+    // Score values are user-defined, so a label can be "constructor". Reading
+    // the running total must not pick up the inherited member of that name.
+    const row = (hour: number, scoreValue: string, count: number) =>
+      ({
+        time_dimension: new Date(2026, 6, 1, hour).toISOString(),
+        scoreValue,
+        count,
+      }) as unknown as DatabaseRow;
+    const data = [
+      row(9, "constructor", 3),
+      row(10, "constructor", 4),
+      row(9, "__proto__", 2),
+      row(10, "__proto__", 5),
+    ];
+
+    for (const agg of ["last1Day", undefined] as const) {
+      const { chartData } = transformCategoricalScoresToChartData(
+        data,
+        "time_dimension",
+        agg,
+      );
+      // Entries list own keys only; an object literal would set the prototype.
+      expect(Object.entries(chartData[0])).toEqual([
+        ["constructor", 7],
+        ["__proto__", 7],
+        ["binLabel", agg ? "7/1/26" : "Aggregation"],
+      ]);
+    }
+  });
 });

@@ -118,7 +118,9 @@ function aggregateCategoricalScoreData(data: DatabaseRow[]): {
       // Rows sharing a label can come from several time buckets of one bar
       // (e.g. hourly buckets under a day label), so their counts add up.
       const rowCount = Number(row["count"] ?? 0);
-      return { ...acc, [label]: (acc[label] ?? 0) + rowCount };
+      // Own keys only: a label like "constructor" would read an inherited member.
+      const previous = Object.hasOwn(acc, label) ? acc[label] : 0;
+      return { ...acc, [label]: previous + rowCount };
     }
     return acc;
   }, {} as CategoryCounts);
