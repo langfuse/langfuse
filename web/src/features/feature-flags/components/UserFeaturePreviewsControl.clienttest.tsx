@@ -14,6 +14,11 @@ import {
   isFeaturePreviewAvailable,
 } from "../available-flags";
 
+vi.mock("../available-flags", async (importOriginal) => {
+  const flags = await importOriginal<typeof import("../available-flags")>();
+  return { ...flags, activeFeaturePreviewFlags: flags.featurePreviewFlags };
+});
+
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   showErrorToast: vi.fn(),

@@ -28,6 +28,7 @@ import AIFeatureSwitch from "@/src/features/organizations/components/AIFeatureSw
 import { PublicSharingSettings } from "@/src/ee/features/public-sharing/components/PublicSharingSettings";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
+import { activeFeaturePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
@@ -111,7 +112,9 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showOrganizationLlmConnections: canReadOrganizationLlmConnections,
     showOrganizationModels: canReadOrganizationModels,
     showFeaturePreviews:
-      canUpdateOrganization && organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID,
+      activeFeaturePreviewFlags.length > 0 &&
+      canUpdateOrganization &&
+      organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID,
   });
 }
 

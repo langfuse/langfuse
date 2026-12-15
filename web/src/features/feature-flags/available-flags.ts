@@ -16,6 +16,16 @@ export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
+// Keep retired keys readable for stored preferences and older API clients.
+const retiredFeaturePreviewFlags: readonly FeaturePreviewFlag[] = [
+  "sessionViewV2",
+  "sessionViewV2Timeline",
+];
+
+export const activeFeaturePreviewFlags = featurePreviewFlags.filter(
+  (flag) => !retiredFeaturePreviewFlags.includes(flag),
+);
+
 const internalFeaturePreviewFlags = [] as const;
 
 export const personalFeaturePreviewFlags = [

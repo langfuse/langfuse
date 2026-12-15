@@ -154,6 +154,7 @@ export default function SessionsTable({
       preserveOnDetailNavigation: [
         "traceView",
         "traceFilter",
+        "legacySessionFilter",
         "tracesWithoutMatches",
         "sessionView",
         "traceTab",
@@ -166,6 +167,7 @@ export default function SessionsTable({
         "observation",
         "traceView",
         "traceFilter",
+        "legacySessionFilter",
         "tracesWithoutMatches",
         "sessionView",
         "traceTab",

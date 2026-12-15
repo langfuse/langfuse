@@ -19,7 +19,7 @@ import {
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Card } from "@/src/components/ui/card";
 import {
-  featurePreviewFlags,
+  activeFeaturePreviewFlags,
   featurePreviewLabels,
   isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
@@ -35,7 +35,7 @@ import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 // Organization administrators manage preferences independently of each user's read path.
-const visiblePreviewFlags = featurePreviewFlags.filter((flag) =>
+const visiblePreviewFlags = activeFeaturePreviewFlags.filter((flag) =>
   isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
 );
 

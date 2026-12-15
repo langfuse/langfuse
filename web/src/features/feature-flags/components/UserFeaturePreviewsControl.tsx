@@ -11,7 +11,7 @@ import {
   featurePreviewLabels,
   isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
-  userFeaturePreviewFlags,
+  activeFeaturePreviewFlags,
   type FeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -19,7 +19,7 @@ import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 // Organization administrators manage preferences independently of each user's read path.
-const visiblePreviewFlags = userFeaturePreviewFlags.filter((flag) =>
+const visiblePreviewFlags = activeFeaturePreviewFlags.filter((flag) =>
   isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
 );
 
