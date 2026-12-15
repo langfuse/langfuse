@@ -166,8 +166,6 @@ export function HomeBannerCarouselView({
           }}
         />
       )}
-      {/* TODO: if the banner can be dismissed, its close button goes in the
-          card's top right corner, next to the link and not inside it. */}
       {slides.length > 1 ? (
         <div className="flex gap-2">
           {slides.map((slide, index) => (

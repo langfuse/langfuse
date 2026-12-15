@@ -338,10 +338,14 @@ function ControlledDropdownMenu(
     onOpenChange: (open: boolean) => void;
     /**
      * The highlighted item: the one under the pointer or keyboard focus, null
-     * for none. A submenu keeps its own.
+     * for none. The header action is `dropdown-menu-header-action`. A submenu
+     * keeps its own.
      */
     activeItemId: string | null;
-    /** Called when the user moves the highlight to another item. */
+    /**
+     * Called when the user moves the highlight to another item, and with null
+     * when the menu closes.
+     */
     onActiveItemChange: (itemId: string | null) => void;
   },
 ) {
