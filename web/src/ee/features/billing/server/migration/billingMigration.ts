@@ -94,8 +94,10 @@ type OrgInspection = {
   check: BillingMigrationCheck;
   // The Stripe ids the migration records; null when the org cannot migrate.
   fromStripe: StripeIds | null;
-  // The subscription already ends at its period end, or earlier.
+  // Stripe already ends the subscription at its period end.
   cancellationSet: boolean;
+  // When Stripe ends the subscription instead, if at another time.
+  otherCancelAt: string | null;
 };
 
 function requireStripeClient(): Stripe {
@@ -133,6 +135,7 @@ const refused = (orgId: string, problems: string[]): OrgInspection => ({
   check: { orgId, problems, warnings: [], migrate: null },
   fromStripe: null,
   cancellationSet: false,
+  otherCancelAt: null,
 });
 
 function billingStateProblems(
@@ -290,6 +293,26 @@ function openInvoiceWarnings(
 }
 
 /**
+ * Whether Stripe already ends the subscription at its period end, and when it
+ * ends it otherwise, e.g. at a date set by hand in the Stripe dashboard.
+ */
+function readCancellation(
+  subscription: Stripe.Subscription,
+  periodEnd: Date | null,
+): Pick<OrgInspection, "cancellationSet" | "otherCancelAt"> {
+  const cancelAt = subscription.cancel_at;
+  const atPeriodEnd =
+    subscription.cancel_at_period_end ||
+    (cancelAt != null && cancelAt * 1000 === periodEnd?.getTime());
+  if (atPeriodEnd) return { cancellationSet: true, otherCancelAt: null };
+  return {
+    cancellationSet: false,
+    otherCancelAt:
+      cancelAt == null ? null : new Date(cancelAt * 1000).toISOString(),
+  };
+}
+
+/**
  * Every check of the org against Stripe that holds whatever the org's
  * migration and the clock say.
  */
@@ -354,8 +377,7 @@ async function inspectOrg(
   return {
     check: { orgId: parsedOrg.id, problems, warnings, migrate },
     fromStripe: stored,
-    cancellationSet:
-      subscription.cancel_at_period_end || subscription.cancel_at != null,
+    ...readCancellation(subscription, period.startDate),
   };
 }
 
@@ -376,7 +398,7 @@ const existingMigrationProblem = (existing: Migration) =>
 function newMigrationProblems(inspection: OrgInspection): string[] {
   return [
     ...leadTimeProblems(inspection.check.migrate),
-    ...(inspection.cancellationSet
+    ...(inspection.cancellationSet || inspection.otherCancelAt
       ? ["The Stripe subscription is already set to cancel."]
       : []),
   ];
@@ -406,6 +428,11 @@ function driftProblems(
   if (migrate && migrate.planCode !== existing.planCode) {
     problems.push(
       `The stored migration attached ${existing.planCode}, but the org's plan is ${migrate.planCode}.`,
+    );
+  }
+  if (inspection.otherCancelAt) {
+    problems.push(
+      `The Stripe subscription ends at ${inspection.otherCancelAt}, not at the migration's start ${existing.startDate}. Clear that date in Stripe, then repeat schedule.`,
     );
   }
   return problems;

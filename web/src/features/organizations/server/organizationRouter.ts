@@ -387,6 +387,10 @@ export const organizationsRouter = createTRPCRouter({
           const { service } = await resolveBillingService(ctx, input.orgId);
           await service.cancelImmediatelyAndInvoice(input.orgId);
         } catch (e) {
+          // A billing state that forbids the cancellation keeps its own reason.
+          if (e instanceof TRPCError && e.code === "PRECONDITION_FAILED") {
+            throw e;
+          }
           // If billing cancellation fails for reasons other than no subscription, abort deletion
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",

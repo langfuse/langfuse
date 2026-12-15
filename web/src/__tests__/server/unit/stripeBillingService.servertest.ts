@@ -122,6 +122,10 @@ describe("stripeBillingService", () => {
         "createCheckoutSession",
         (s: BillingService) => s.createCheckoutSession(ORG_ID, "prod_unknown"),
       ],
+      [
+        "cancelImmediatelyAndInvoice",
+        (s: BillingService) => s.cancelImmediatelyAndInvoice(ORG_ID),
+      ],
     ])(
       "refuses %s with PRECONDITION_FAILED and does not call Stripe",
       async (_label, call) => {

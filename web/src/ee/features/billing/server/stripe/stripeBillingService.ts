@@ -122,7 +122,7 @@ export class BillingService {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message:
-        "Billing for this organization is being migrated. Contact support to change the subscription.",
+        "Billing for this organization is being migrated. Contact support to change the subscription or delete the organization.",
     });
   }
 
@@ -1413,6 +1413,9 @@ export class BillingService {
         const client = this.stripe;
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
+        // Deleting the org would leave CHB billing the customer from the
+        // migration's start.
+        this.refuseDuringBillingMigration(parsedOrg);
 
         const subscriptionId =
           parsedOrg.cloudConfig?.stripe?.activeSubscriptionId;

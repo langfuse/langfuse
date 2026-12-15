@@ -86,7 +86,11 @@ describe("billing migration admin steps", () => {
   const periodEnd = Math.floor(Date.now() / 1000) + 3 * 24 * 60 * 60;
   const startDate = new Date(periodEnd * 1000).toISOString();
 
-  const subscription = (cancelAtPeriodEnd: boolean, end = periodEnd) =>
+  const subscription = (
+    cancelAtPeriodEnd: boolean,
+    end = periodEnd,
+    cancelAt: number | null = null,
+  ) =>
     ({
       id: subscriptionId,
       status: "active",
@@ -97,7 +101,7 @@ describe("billing migration admin steps", () => {
       },
       schedule: null,
       cancel_at_period_end: cancelAtPeriodEnd,
-      cancel_at: null,
+      cancel_at: cancelAt,
       discounts: [],
       metadata: { orgId },
       items: {
@@ -279,14 +283,12 @@ describe("billing migration admin steps", () => {
     expect(await storedMigration()).toBeFalsy();
   });
 
-  it("finishes the cancellation of a stored migration inside its last hour", async () => {
-    // An earlier call stored the migration, then failed to reach Stripe.
-    const soonEnd = Math.floor(Date.now() / 1000) + 30 * 60;
+  const storeScheduledMigration = async (end: number) => {
     const migration = CloudConfigMigrationSchema.parse({
       status: "scheduled",
       chbOrganizationId,
       planCode: proPlanCode,
-      startDate: new Date(soonEnd * 1000).toISOString(),
+      startDate: new Date(end * 1000).toISOString(),
       scheduledAt: new Date().toISOString(),
       fromStripe: { customerId, subscriptionId, productId: proProductId },
     });
@@ -294,6 +296,12 @@ describe("billing migration admin steps", () => {
       where: { id: orgId },
       data: { cloudConfig: { stripe: stripeState(), migration } },
     });
+  };
+
+  it("finishes the cancellation of a stored migration inside its last hour", async () => {
+    // An earlier call stored the migration, then failed to reach Stripe.
+    const soonEnd = Math.floor(Date.now() / 1000) + 30 * 60;
+    await storeScheduledMigration(soonEnd);
     mocks.retrieveSubscription.mockResolvedValue(subscription(false, soonEnd));
 
     const result = await scheduleBillingMigration(orgId);
@@ -303,6 +311,25 @@ describe("billing migration admin steps", () => {
     expect(mocks.updateSubscription).toHaveBeenCalledWith(subscriptionId, {
       cancel_at_period_end: true,
     });
+  });
+
+  it("refuses a repeat while Stripe ends the subscription at another date", async () => {
+    // A cancellation date set by hand after the migration was stored.
+    await storeScheduledMigration(periodEnd);
+    const laterEnd = periodEnd + 7 * 24 * 60 * 60;
+    mocks.retrieveSubscription.mockResolvedValue(
+      subscription(false, periodEnd, laterEnd),
+    );
+
+    const result = await scheduleBillingMigration(orgId);
+
+    expect(result?.scheduled).toBe(false);
+    expect(result?.problems).toEqual([
+      expect.stringContaining(
+        `ends at ${new Date(laterEnd * 1000).toISOString()}`,
+      ),
+    ]);
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
   });
 
   it("keeps a billing write that lands while schedule checks the org", async () => {
