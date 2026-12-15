@@ -11,494 +11,22 @@ import {
   type InAppAgentToolApprovalSource,
 } from "../approvalEvents";
 import type { AgUiCustomEvent, AgUiEvent } from "../schema";
-import { isInAppAgentAutoModeTool } from "../autoModeTools";
+import {
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  isInAppAgentAutoModeTool,
+  type InAppAgentLangfuseMcpToolName,
+} from "../toolPolicies";
 
-type InAppAgentMcpToolApproval = "auto" | "approval";
+export {
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  type InAppAgentLangfuseMcpToolName,
+};
 
 export type InAppAgentUserAccess = {
   projectRole?: Role;
   // Topics visibility from canViewTopics (`topics:read`).
   topicsAvailable?: boolean;
 };
-
-type InAppAgentMcpToolPolicy = {
-  approval: InAppAgentMcpToolApproval;
-  availability: {
-    scope: ProjectScope;
-  };
-};
-
-// Exhaustive approval policy for Langfuse MCP tools. Keys use the unprefixed
-// MCP registry names and are the source of truth for the tool-name type below.
-// Exhaustiveness against web's MCP tool registry is enforced by type and runtime
-// assertions in web's in-app-agent stream servertest, so new MCP tools must be
-// classified before the in-app agent can auto/approval-gate them.
-export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
-  listAnnotationQueues: {
-    approval: "auto",
-    availability: { scope: "annotationQueues:read" },
-  },
-  createAnnotationQueue: {
-    approval: "approval",
-    availability: { scope: "annotationQueues:CUD" },
-  },
-  getAnnotationQueue: {
-    approval: "auto",
-    availability: { scope: "annotationQueues:read" },
-  },
-  listAnnotationQueueItems: {
-    approval: "auto",
-    availability: { scope: "annotationQueues:read" },
-  },
-  getAnnotationQueueItem: {
-    approval: "auto",
-    availability: { scope: "annotationQueues:read" },
-  },
-  createAnnotationQueueItem: {
-    approval: "approval",
-    availability: { scope: "annotationQueues:CUD" },
-  },
-  batchCreateQueueItems: {
-    approval: "approval",
-    availability: { scope: "annotationQueues:CUD" },
-  },
-  updateAnnotationQueueItem: {
-    approval: "approval",
-    availability: { scope: "annotationQueues:CUD" },
-  },
-  deleteAnnotationQueueItem: {
-    approval: "approval",
-    availability: { scope: "annotationQueues:CUD" },
-  },
-  createQueueAssignment: {
-    approval: "approval",
-    availability: { scope: "annotationQueueAssignments:CUD" },
-  },
-  deleteQueueAssignment: {
-    approval: "approval",
-    availability: { scope: "annotationQueueAssignments:CUD" },
-  },
-  createComment: {
-    approval: "approval",
-    availability: { scope: "comments:CUD" },
-  },
-  listComments: {
-    approval: "auto",
-    availability: { scope: "comments:read" },
-  },
-  getComment: {
-    approval: "auto",
-    availability: { scope: "comments:read" },
-  },
-  upsertDataset: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  listDatasets: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  getDataset: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  upsertDatasetItem: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  batchUpsertDatasetItems: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  listDatasetItems: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  getDatasetItem: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  deleteDatasetItem: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  createDatasetRunItem: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  listDatasetRunItems: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  listDatasetRuns: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  getDatasetRun: {
-    approval: "auto",
-    availability: { scope: "datasets:read" },
-  },
-  deleteDatasetRun: {
-    approval: "approval",
-    availability: { scope: "datasets:CUD" },
-  },
-  listEvaluators: {
-    approval: "auto",
-    availability: { scope: "evaluator:read" },
-  },
-  listEvaluatorTemplates: {
-    approval: "auto",
-    availability: { scope: "evaluator:read" },
-  },
-  getEvaluator: {
-    approval: "auto",
-    availability: { scope: "evaluator:read" },
-  },
-  testEvaluator: {
-    approval: "approval",
-    availability: { scope: "evaluator:CUD" },
-  },
-  createEvaluator: {
-    approval: "approval",
-    availability: { scope: "evaluator:CUD" },
-  },
-  updateEvaluator: {
-    approval: "approval",
-    availability: { scope: "evaluator:CUD" },
-  },
-  deleteEvaluator: {
-    approval: "approval",
-    availability: { scope: "evaluator:CUD" },
-  },
-  listEvaluationRules: {
-    approval: "auto",
-    availability: { scope: "evaluationRule:read" },
-  },
-  getEvaluationRule: {
-    approval: "auto",
-    availability: { scope: "evaluationRule:read" },
-  },
-  createEvaluationRule: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  updateEvaluationRule: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  attachEvaluatorToRule: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  detachEvaluatorFromRule: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  deleteEvaluationRule: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  runBatchEvaluation: {
-    approval: "approval",
-    availability: { scope: "evaluationRule:CUD" },
-  },
-  getDefaultEvaluationModel: {
-    approval: "auto",
-    availability: { scope: "evalDefaultModel:read" },
-  },
-  setDefaultEvaluationModel: {
-    approval: "approval",
-    availability: { scope: "evalDefaultModel:CUD" },
-  },
-  deleteDefaultEvaluationModel: {
-    approval: "approval",
-    availability: { scope: "evalDefaultModel:CUD" },
-  },
-  listExperiments: {
-    approval: "auto",
-    availability: { scope: "promptExperiments:read" },
-  },
-  listExperimentItems: {
-    approval: "auto",
-    availability: { scope: "promptExperiments:read" },
-  },
-  submitFeedback: {
-    approval: "approval",
-    availability: { scope: "project:read" },
-  },
-  getHealth: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getMedia: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getExternalMediaStorage: {
-    approval: "auto",
-    availability: { scope: "integrations:CRUD" },
-  },
-  configureMediaStorage: {
-    approval: "approval",
-    availability: { scope: "integrations:CRUD" },
-  },
-  deleteExternalMediaStorage: {
-    approval: "approval",
-    availability: { scope: "integrations:CRUD" },
-  },
-  testExternalMediaStorage: {
-    approval: "auto",
-    availability: { scope: "integrations:CRUD" },
-  },
-  queryMetrics: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getMetricsSchema: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  renderWidget: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  listModels: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  createModel: {
-    approval: "approval",
-    availability: { scope: "models:CUD" },
-  },
-  getModel: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  deleteModel: {
-    approval: "approval",
-    availability: { scope: "models:CUD" },
-  },
-  listLlmConnections: {
-    approval: "auto",
-    availability: { scope: "llmApiKeys:read" },
-  },
-  listObservations: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getObservation: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getObservationFieldSchema: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getObservationFilterSchema: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getObservationFilterValues: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getPrompt: {
-    approval: "auto",
-    availability: { scope: "prompts:read" },
-  },
-  getPromptUnresolved: {
-    approval: "auto",
-    availability: { scope: "prompts:read" },
-  },
-  listAlerts: {
-    approval: "auto",
-    availability: { scope: "alerts:read" },
-  },
-  getAlert: {
-    approval: "auto",
-    availability: { scope: "alerts:read" },
-  },
-  listPrompts: {
-    approval: "auto",
-    availability: { scope: "prompts:read" },
-  },
-  createTextPrompt: {
-    approval: "approval",
-    availability: { scope: "prompts:CUD" },
-  },
-  createChatPrompt: {
-    approval: "approval",
-    availability: { scope: "prompts:CUD" },
-  },
-  updatePromptLabels: {
-    approval: "approval",
-    availability: { scope: "prompts:CUD" },
-  },
-  listSkills: {
-    approval: "auto",
-    availability: { scope: "skills:read" },
-  },
-  getSkill: {
-    approval: "auto",
-    availability: { scope: "skills:read" },
-  },
-  loadSkill: {
-    approval: "auto",
-    availability: { scope: "skills:read" },
-  },
-  loadSkillResource: {
-    approval: "auto",
-    availability: { scope: "skills:read" },
-  },
-  createSkillVersion: {
-    approval: "approval",
-    availability: { scope: "skills:CUD" },
-  },
-  updateSkillLabels: {
-    approval: "approval",
-    availability: { scope: "skills:CUD" },
-  },
-  updateSkillTags: {
-    approval: "approval",
-    availability: { scope: "skills:CUD" },
-  },
-  listScores: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  getScore: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-  createScore: {
-    approval: "approval",
-    availability: { scope: "scores:save" },
-  },
-  batchCreateScores: {
-    approval: "approval",
-    availability: { scope: "scores:save" },
-  },
-  listScoreConfigs: {
-    approval: "auto",
-    availability: { scope: "scoreConfigs:read" },
-  },
-  getScoreConfig: {
-    approval: "auto",
-    availability: { scope: "scoreConfigs:read" },
-  },
-  createScoreConfig: {
-    approval: "approval",
-    availability: { scope: "scoreConfigs:CUD" },
-  },
-  updateScoreConfig: {
-    approval: "approval",
-    availability: { scope: "scoreConfigs:CUD" },
-  },
-  deleteScoreConfig: {
-    approval: "approval",
-    availability: { scope: "scoreConfigs:CUD" },
-  },
-  createDashboardWidget: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  convertDashboardPlacement: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  saveDashboardWidget: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  getDashboardWidgetGuide: {
-    approval: "auto",
-    availability: { scope: "dashboards:read" },
-  },
-  listDashboardWidgets: {
-    approval: "auto",
-    availability: { scope: "dashboards:read" },
-  },
-  getDashboardWidget: {
-    approval: "auto",
-    availability: { scope: "dashboards:read" },
-  },
-  updateDashboardWidget: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  deleteDashboardWidget: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  listDashboards: {
-    approval: "auto",
-    availability: { scope: "dashboards:read" },
-  },
-  getDashboard: {
-    approval: "auto",
-    availability: { scope: "dashboards:read" },
-  },
-  createDashboard: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  updateDashboard: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  deleteDashboard: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  addDashboardPlacement: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  updateDashboardPlacement: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  deleteDashboardPlacement: {
-    approval: "approval",
-    availability: { scope: "dashboards:CUD" },
-  },
-  listTopicFacets: {
-    approval: "auto",
-    availability: { scope: "topics:read" },
-  },
-  listTopics: {
-    approval: "auto",
-    availability: { scope: "topics:read" },
-  },
-  listTopicMaps: {
-    approval: "auto",
-    availability: { scope: "topics:read" },
-  },
-  listTopicSummaries: {
-    approval: "auto",
-    availability: { scope: "topics:read" },
-  },
-  listTopicAssignments: {
-    approval: "auto",
-    availability: { scope: "topics:read" },
-  },
-  getV4MigrationData: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
-} satisfies Record<string, InAppAgentMcpToolPolicy>;
-
-export type InAppAgentLangfuseMcpToolName =
-  keyof typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES;
-
-/** Tools that ask before running; each needs an auto mode entry. */
-export type InAppAgentApprovalGatedToolName = {
-  [
-    K in InAppAgentLangfuseMcpToolName
-  ]: (typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES)[K]["approval"] extends "approval"
-    ? K
-    : never;
-}[InAppAgentLangfuseMcpToolName];
 
 /** Durable grants retain the MCP surface prefix to avoid cross-surface collisions. */
 export type InAppAgentPrefixedLangfuseMcpToolName =
@@ -601,7 +129,7 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
   }
 
   if (
-    policy.availability.scope === "topics:read" &&
+    policy.scope === "topics:read" &&
     params.userAccess.topicsAvailable !== true
   ) {
     return false;
@@ -609,13 +137,13 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
 
   return hasProjectAccessByRole({
     role: params.userAccess.projectRole ?? Role.MEMBER,
-    scope: policy.availability.scope,
+    scope: policy.scope,
   });
 }
 
 /**
- * Stored in `alwaysAllowedTools` to turn on auto mode: approval-gated tools
- * marked in the auto mode map run without asking. It is not a tool name, so older
+ * Stored in `alwaysAllowedTools` to turn on auto mode: tools whose approval is
+ * `ask` run without asking. It is not a tool name, so older
  * code ignores it.
  */
 export const IN_APP_AGENT_AUTO_MODE_GRANT = "halo:auto";
@@ -639,8 +167,8 @@ export function createHaloAutomationToolPolicy(
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
       const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
-      const { scope } = policy.availability;
-      return policy.approval === "auto" && scopes.includes(scope);
+      const { scope } = policy;
+      return policy.approval === "none" && scopes.includes(scope);
     }),
   );
   return { available: allowed, autoApproved: allowed };
@@ -665,7 +193,7 @@ export function createInAppAgentToolPolicy(params: {
 
     available.add(toolName);
 
-    if (IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName].approval === "auto") {
+    if (IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName].approval === "none") {
       autoApproved.add(toolName);
     }
   }
@@ -702,9 +230,7 @@ export function getInAppAgentMcpAllowedToolNames(
   }
 
   for (const toolName of policy.autoApproved) {
-    if (
-      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName].approval === "approval"
-    ) {
+    if (IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName].approval !== "none") {
       allowed.add(toolName);
     }
   }
@@ -795,7 +321,7 @@ export function getInAppAgentToolApprovalSource(params: {
   }
 
   return IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName].approval ===
-    "auto"
+    "none"
     ? "auto"
     : "conversation_grant";
 }

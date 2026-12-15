@@ -48,8 +48,8 @@ describe("Topics MCP tools", () => {
     for (const { definition } of topicsFeature.tools) {
       expect(definition.annotations?.readOnlyHint).toBe(true);
       expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[definition.name]).toEqual({
-        approval: "auto",
-        availability: { scope: "topics:read" },
+        approval: "none",
+        scope: "topics:read",
       });
       expect([...withTopics.autoApproved]).toContain(definition.name);
       expect([...withoutTopics.available]).not.toContain(definition.name);

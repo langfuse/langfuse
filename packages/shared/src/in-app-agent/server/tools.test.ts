@@ -9,12 +9,12 @@ import {
 
 describe("createInAppAgentToolPolicy", () => {
   it("lists experiments with promptExperiments:read", () => {
+    expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperiments.scope).toBe(
+      "promptExperiments:read",
+    );
     expect(
-      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperiments.availability,
-    ).toEqual({ scope: "promptExperiments:read" });
-    expect(
-      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperimentItems.availability,
-    ).toEqual({ scope: "promptExperiments:read" });
+      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperimentItems.scope,
+    ).toBe("promptExperiments:read");
   });
 
   it("keeps listExperiments available to members", () => {
