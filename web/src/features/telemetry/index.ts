@@ -78,7 +78,6 @@ export function startTelemetryScheduler() {
   setInterval(check, CHECK_INTERVAL_MS).unref();
 }
 
-/** @internal */
 export async function telemetry() {
   try {
     // Only run in prod
