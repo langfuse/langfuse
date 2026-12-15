@@ -84,6 +84,7 @@ pub struct ControlPlaneConfig {
     web_url: Url,
     plain_http: bool,
     service_key: SecretString,
+    hop_token: Box<str>,
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
     spend_usage_limits: ControlPlaneLimits,
@@ -141,6 +142,7 @@ impl ControlPlaneConfig {
         Ok(Self {
             web_url: url,
             plain_http,
+            hop_token: signing::hop_token(service_key).into_boxed_str(),
             service_key: service_key.into(),
             resolve_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(5),
@@ -176,6 +178,10 @@ impl ControlPlaneConfig {
     pub(crate) fn service_key(&self) -> &SecretString {
         &self.service_key
     }
+
+    pub(crate) fn hop_token(&self) -> &str {
+        &self.hop_token
+    }
 }
 
 /// Reuses the HTTP connection pool; credentials belong exclusively to each request.
@@ -206,6 +212,10 @@ impl ControlPlaneClient {
             client: crate::observability::instrument_client(client, "resolver"),
             config,
         })
+    }
+
+    pub(crate) fn hop_token(&self) -> &str {
+        self.config.hop_token()
     }
 
     /// Open a pooled connection to Web so the first resolution skips connection setup.
@@ -258,7 +268,7 @@ impl ControlPlaneClient {
         request_id: &str,
         reserve: &mut (dyn FnMut(usize) -> Result<(), ResolutionError> + Send),
     ) -> Result<Vec<u8>, ResolutionError> {
-        self.models_with_hop(gateway_key, api_format, 0, request_id, reserve)
+        self.models_with_hop(gateway_key, api_format, None, request_id, reserve)
             .await
     }
 
@@ -266,7 +276,7 @@ impl ControlPlaneClient {
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
-        incoming_hop: u8,
+        incoming_hops: Option<&str>,
         request_id: &str,
         reserve: &mut (dyn FnMut(usize) -> Result<(), ResolutionError> + Send),
     ) -> Result<Vec<u8>, ResolutionError> {
@@ -284,8 +294,8 @@ impl ControlPlaneClient {
             timestamp.as_secs(),
             request_id,
         )?;
-        if incoming_hop > 0 {
-            request = request.header(crate::http::GATEWAY_HOP_HEADER, incoming_hop.to_string());
+        if let Some(hops) = incoming_hops {
+            request = request.header(crate::http::GATEWAY_HOP_HEADER, hops);
         }
         self.execute(request, self.config.models_limits, reserve)
             .await

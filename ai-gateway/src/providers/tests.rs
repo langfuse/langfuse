@@ -229,7 +229,8 @@ async fn custom_base_url_forwarding_sets_gateway_hop_header() {
             whitelisted_hosts: vec!["localhost".to_owned()],
             ..OutboundPolicy::default()
         },
-    );
+    )
+    .with_hop_token("fedcba9876543210");
     custom_relay
         .forward(
             custom_relay.admit(None),
@@ -239,7 +240,8 @@ async fn custom_base_url_forwarding_sets_gateway_hop_header() {
         )
         .await
         .unwrap();
-    let official_relay = provider_with_policy(hop_server.url.clone(), OutboundPolicy::default());
+    let official_relay = provider_with_policy(hop_server.url.clone(), OutboundPolicy::default())
+        .with_hop_token("fedcba9876543210");
     official_relay
         .forward(
             official_relay.admit(None),
@@ -252,7 +254,7 @@ async fn custom_base_url_forwarding_sets_gateway_hop_header() {
     let mut chained_headers = HeaderMap::new();
     chained_headers.insert(
         axum::http::HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-        HeaderValue::from_static("1"),
+        HeaderValue::from_static("0123456789abcdef"),
     );
     custom_relay
         .forward(
@@ -265,7 +267,11 @@ async fn custom_base_url_forwarding_sets_gateway_hop_header() {
         .unwrap();
     assert_eq!(
         *hop_seen.lock().unwrap(),
-        vec![Some("1".to_owned()), None, Some("2".to_owned())]
+        vec![
+            Some("fedcba9876543210".to_owned()),
+            None,
+            Some("0123456789abcdef,fedcba9876543210".to_owned())
+        ]
     );
 }
 

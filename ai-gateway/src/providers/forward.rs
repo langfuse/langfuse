@@ -135,7 +135,7 @@ pub(super) async fn forward(
         destinations: transport.destinations.clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
-        next_hop: crate::http::next_gateway_hop(headers),
+        next_hop: crate::http::next_gateway_hop_header(headers, &transport.hop_token),
         body_prefix,
         body_suffix,
         streaming,

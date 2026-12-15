@@ -30,32 +30,59 @@ use crate::{
 
 const MAX_GATEWAY_KEY_BYTES: usize = 8192;
 pub(crate) const GATEWAY_HOP_HEADER: &str = "langfuse-gateway-hop";
-/// Allows one legitimate gateway-to-gateway chain (e.g., self-hosted to Cloud or
-/// cross-region) while still terminating A->A and A->B->A loops on the second hop.
-pub(crate) const MAX_GATEWAY_HOPS: u8 = 1;
+/// Maximum number of distinct prior gateway deployments allowed in a hop chain.
+const MAX_GATEWAY_HOPS: usize = 2;
 
-pub(crate) fn parse_gateway_hop(headers: &HeaderMap) -> Result<u8, InferenceHttpError> {
+/// Validates the incoming `langfuse-gateway-hop` chain against this deployment's
+/// `own_token`. Self-loops (same deployment token) reject on hop 1, while chains
+/// across distinct deployments pass up to `MAX_GATEWAY_HOPS`.
+pub(crate) fn validate_gateway_hops(
+    headers: &HeaderMap,
+    own_token: &str,
+) -> Result<Option<String>, InferenceHttpError> {
     let mut values = headers.get_all(GATEWAY_HOP_HEADER).iter();
     let Some(first) = values.next() else {
-        return Ok(0);
+        return Ok(None);
     };
     if values.next().is_some() {
         return Err(InferenceHttpError::LoopDetected);
     }
-    let hop = first
+    let raw = first
         .to_str()
-        .ok()
-        .and_then(|value| value.trim().parse::<u8>().ok())
-        .ok_or(InferenceHttpError::LoopDetected)?;
-    if hop > MAX_GATEWAY_HOPS {
+        .map_err(|_| InferenceHttpError::LoopDetected)?;
+    let mut tokens = Vec::new();
+    for part in raw.split(',') {
+        let token = part.trim();
+        if token.len() != 16
+            || !token
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+            || token == own_token
+            || tokens.contains(&token)
+        {
+            return Err(InferenceHttpError::LoopDetected);
+        }
+        tokens.push(token);
+        if tokens.len() > MAX_GATEWAY_HOPS {
+            return Err(InferenceHttpError::LoopDetected);
+        }
+    }
+    if tokens.is_empty() {
         return Err(InferenceHttpError::LoopDetected);
     }
-    Ok(hop)
+    Ok(Some(tokens.join(",")))
 }
 
-pub(crate) fn next_gateway_hop(headers: &HeaderMap) -> header::HeaderValue {
-    let hop = parse_gateway_hop(headers).unwrap_or(MAX_GATEWAY_HOPS);
-    header::HeaderValue::from(u16::from(hop.saturating_add(1)))
+pub(crate) fn next_gateway_hop_header(headers: &HeaderMap, own_token: &str) -> header::HeaderValue {
+    let next = match validate_gateway_hops(headers, own_token) {
+        Ok(Some(existing)) => format!("{existing},{own_token}"),
+        Ok(None) | Err(_) => own_token.to_owned(),
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "hex deployment tokens and commas are always valid HTTP header bytes"
+    )]
+    header::HeaderValue::from_str(&next).expect("valid hop header")
 }
 
 #[derive(Clone)]
@@ -191,12 +218,12 @@ async fn handle_models(
         .observation()
         .record_provider(api_format.provider().as_str());
     let result = match prepare_request(&state, request.headers(), api_format) {
-        Ok((inference, gateway_key, incoming_hop)) => {
+        Ok((inference, gateway_key, incoming_hops)) => {
             models(
                 &inference,
                 &gateway_key,
                 api_format,
-                incoming_hop,
+                incoming_hops.as_deref(),
                 &correlation,
             )
             .await
@@ -210,16 +237,16 @@ fn prepare_request(
     state: &InferenceRouteState,
     headers: &HeaderMap,
     api_format: ApiFormat,
-) -> Result<(Arc<InferenceService>, String, u8), InferenceHttpError> {
-    let incoming_hop = parse_gateway_hop(headers)?;
+) -> Result<(Arc<InferenceService>, String, Option<String>), InferenceHttpError> {
     let inference = state
         .inference
         .as_ref()
         .filter(|_| state.lifecycle.is_ready())
         .cloned()
         .ok_or(InferenceHttpError::Unavailable)?;
+    let incoming_hops = validate_gateway_hops(headers, inference.hop_token())?;
     let gateway_key = gateway_key(headers, api_format)?.to_owned();
-    Ok((inference, gateway_key, incoming_hop))
+    Ok((inference, gateway_key, incoming_hops))
 }
 
 fn finish_response(
@@ -244,11 +271,11 @@ async fn models(
     inference: &InferenceService,
     gateway_key: &str,
     api_format: ApiFormat,
-    incoming_hop: u8,
+    incoming_hops: Option<&str>,
     correlation: &RequestCorrelation,
 ) -> Result<Response, InferenceHttpError> {
     let body = inference
-        .fetch_model_catalog(gateway_key, api_format, incoming_hop, correlation)
+        .fetch_model_catalog(gateway_key, api_format, incoming_hops, correlation)
         .await
         .map_err(InferenceHttpError::Resolution)?;
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())

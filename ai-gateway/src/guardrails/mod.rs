@@ -71,6 +71,11 @@ impl Guardrails {
         })
     }
 
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.external = self.external.with_hop_token(hop_token);
+        self
+    }
+
     pub(crate) fn memory_budget(&self) -> &Arc<Semaphore> {
         &self.memory_budget
     }

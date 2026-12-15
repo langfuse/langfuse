@@ -31,7 +31,7 @@ export async function gatewayModelsApiHandler({
     const result = await new GatewayModelsService(prisma).list({
       context,
       apiFormat,
-      hop: parseNextGatewayHop(req.headers["langfuse-gateway-hop"]),
+      hopChain: parseIncomingHopChain(req.headers["langfuse-gateway-hop"]),
     });
     return res.status(200).json(GatewayModelsResponseSchema.parse(result));
   } catch (error) {
@@ -43,8 +43,8 @@ export async function gatewayModelsApiHandler({
   }
 }
 
-function parseNextGatewayHop(header: string | string[] | undefined) {
-  if (typeof header !== "string") return 1;
-  const parsed = Number.parseInt(header.trim(), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed + 1 : 1;
+function parseIncomingHopChain(header: string | string[] | undefined) {
+  if (typeof header !== "string") return undefined;
+  const trimmed = header.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }

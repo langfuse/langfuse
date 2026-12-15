@@ -3803,10 +3803,14 @@ async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400
 }
 
 #[tokio::test]
-async fn rejects_requests_exceeding_gateway_hop_limit_while_allowing_single_hop_chain() {
-    let web = FakeServer::start(|request| async move {
+async fn rejects_self_loops_on_hop_one_while_allowing_distinct_deployment_chain() {
+    let other_token = "0123456789abcdef";
+    let web = FakeServer::start(move |request| async move {
         if request.uri().path() == "/api/internal/ai-gateway/v1/models" {
-            assert_eq!(request.headers().get(GATEWAY_HOP_HEADER).unwrap(), "1");
+            assert_eq!(
+                request.headers().get(GATEWAY_HOP_HEADER).unwrap(),
+                other_token
+            );
             return Response::builder()
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"data":[]}"#))
@@ -3819,24 +3823,43 @@ async fn rejects_requests_exceeding_gateway_hop_limit_while_allowing_single_hop_
         panic!("looped request must not reach provider: {}", request.uri())
     })
     .await;
-    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let service = inference(&web, &provider);
+    let own_token = service.hop_token().to_owned();
+    let gateway = Gateway::start(Some(service)).await;
 
-    // A single gateway-to-gateway hop (hop=1) is allowed and forwarded to Web.
-    let single_hop = reqwest::Client::new()
+    // A hop from a distinct gateway deployment is allowed and forwarded to Web.
+    let cross_deployment = reqwest::Client::new()
         .get(format!("{}/openai/v1/models", gateway.url))
         .header("authorization", "Bearer gateway-key")
-        .header(GATEWAY_HOP_HEADER, "1")
+        .header(GATEWAY_HOP_HEADER, other_token)
         .send()
         .await
         .unwrap();
-    assert_eq!(single_hop.status(), StatusCode::OK);
+    assert_eq!(cross_deployment.status(), StatusCode::OK);
     assert_eq!(web.calls(), 1);
 
-    // Hop > 1 or malformed values are rejected immediately before hitting Web or providers.
+    // Same deployment token (hop 1 self-loop), A->B->A cycle, >MAX_GATEWAY_HOPS,
+    // and malformed headers are all rejected immediately before hitting Web or providers.
+    let cycle = format!("{other_token},{own_token}");
+    let too_deep = "aaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbb,cccccccccccccccc";
     for (method, path, hop_value) in [
-        (axum::http::Method::GET, "openai/v1/models", "2"),
-        (axum::http::Method::POST, "openai/v1/chat/completions", "2"),
-        (axum::http::Method::POST, "mcp/test-server", "2"),
+        (
+            axum::http::Method::GET,
+            "openai/v1/models",
+            own_token.as_str(),
+        ),
+        (
+            axum::http::Method::POST,
+            "openai/v1/chat/completions",
+            own_token.as_str(),
+        ),
+        (
+            axum::http::Method::POST,
+            "mcp/test-server",
+            own_token.as_str(),
+        ),
+        (axum::http::Method::GET, "openai/v1/models", cycle.as_str()),
+        (axum::http::Method::GET, "openai/v1/models", too_deep),
         (axum::http::Method::GET, "openai/v1/models", "invalid"),
     ] {
         let response = reqwest::Client::new()

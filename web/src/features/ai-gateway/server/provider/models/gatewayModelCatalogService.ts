@@ -224,7 +224,7 @@ export class GatewayModelCatalogService {
   async getModelCatalog(params: {
     organizationId: string;
     connectionId: string;
-    hop?: number;
+    hopChain?: string;
   }): Promise<ModelCatalogRefreshResult> {
     return this.refreshConnectionModelCatalog({
       ...params,
@@ -348,13 +348,6 @@ export class GatewayModelCatalogService {
         };
       }
 
-      // Hop > 1 means this request already traversed a gateway; do not join an
-      // existing in-flight discovery from hop 1, or a proxied self-loop on the
-      // same pod would deadlock waiting on itself until the 10s fetch timeout.
-      if ((params.hop ?? 1) > 1) {
-        return this.loadAndDiscoverModels(params);
-      }
-
       const flightKey = `${params.organizationId}:${params.connectionId}`;
       const existing = inFlightDiscoveries.get(flightKey);
       if (existing) return existing;
@@ -447,7 +440,7 @@ export class GatewayModelCatalogService {
         baseURL: connection.baseURL,
         extraHeaders,
         logContext: "AI Gateway model discovery",
-        hop: params.hop,
+        hopChain: params.hopChain,
       }),
     });
     if (!models.success) {
@@ -779,7 +772,7 @@ type CatalogRefreshParams = {
   forceRefresh: boolean;
   explicitRetry: boolean;
   readOnly: boolean;
-  hop?: number;
+  hopChain?: string;
 };
 
 type ConnectionWithCredential = NonNullable<

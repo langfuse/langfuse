@@ -454,6 +454,7 @@ pub(crate) struct ExternalGuardrailClient {
     custom_base_url_http: ClientWithMiddleware,
     pub(super) policy: Arc<OutboundPolicy>,
     pub(super) timeout: Duration,
+    hop_token: Arc<str>,
     #[cfg(test)]
     pub(super) origin_override: Option<String>,
 }
@@ -476,9 +477,15 @@ impl ExternalGuardrailClient {
             ),
             policy,
             timeout,
+            hop_token: Arc::from("0000000000000000"),
             #[cfg(test)]
             origin_override: None,
         })
+    }
+
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.hop_token = Arc::from(hop_token);
+        self
     }
 
     /// Evaluates every external guardrail concurrently using its pre-serialized
@@ -609,10 +616,12 @@ impl ExternalGuardrailClient {
             header_value.set_sensitive(true);
             request = request.header(header_name, header_value);
         }
-        if matches!(destination, DestinationKind::Custom) {
+        if matches!(destination, DestinationKind::Custom)
+            && let Ok(hop_value) = HeaderValue::from_str(&self.hop_token)
+        {
             request = request.header(
                 HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-                HeaderValue::from(u16::from(crate::http::MAX_GATEWAY_HOPS.saturating_add(1))),
+                hop_value,
             );
         }
         let request = request

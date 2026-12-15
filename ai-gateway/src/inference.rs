@@ -220,7 +220,8 @@ impl InferenceService {
             config.guardrail_max_scan_bytes,
             cpu.clone(),
             Arc::clone(&memory_budget),
-        )?;
+        )?
+        .with_hop_token(control_plane.hop_token());
         Ok(Self {
             control_plane: Arc::clone(&control_plane),
             provider: ProviderTransport::new(
@@ -229,7 +230,8 @@ impl InferenceService {
             )
             .map_err(|_| ResolutionError::Configuration)?
             .with_telemetry(telemetry.clone())
-            .with_cpu(cpu.clone()),
+            .with_cpu(cpu.clone())
+            .with_hop_token(control_plane.hop_token()),
             guardrails,
             request_limits: config.request_limits,
             memory_budget,
@@ -368,11 +370,15 @@ impl InferenceService {
             .max(MIN_REQUEST_READ_TIMEOUT)
     }
 
+    pub(crate) fn hop_token(&self) -> &str {
+        self.control_plane.hop_token()
+    }
+
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
-        incoming_hop: u8,
+        incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
     ) -> Result<Body, ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
@@ -382,7 +388,7 @@ impl InferenceService {
             .models_with_hop(
                 gateway_key,
                 api_format,
-                incoming_hop,
+                incoming_hops,
                 correlation.id(),
                 &mut |capacity| reservation.try_reserve_body(capacity, "model_catalog"),
             )
@@ -652,7 +658,9 @@ impl InferenceService {
             cpu.clone(),
             Arc::clone(&memory_budget),
         )
-        .unwrap();
+        .unwrap()
+        .with_hop_token(control_plane.hop_token());
+        let provider = provider.with_hop_token(control_plane.hop_token());
         Self {
             control_plane: Arc::new(control_plane),
             provider,

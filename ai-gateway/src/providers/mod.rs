@@ -181,6 +181,7 @@ pub struct ProviderTransport {
     limits: ProviderLimits,
     telemetry: Option<crate::telemetry::Telemetry>,
     cpu: CpuWork,
+    pub(super) hop_token: Arc<str>,
 }
 
 impl ProviderTransport {
@@ -212,6 +213,7 @@ impl ProviderTransport {
             limits,
             telemetry: None,
             cpu: CpuWork::new(),
+            hop_token: Arc::from("0000000000000000"),
         })
     }
 
@@ -222,6 +224,11 @@ impl ProviderTransport {
 
     pub(crate) fn with_cpu(mut self, cpu: CpuWork) -> Self {
         self.cpu = cpu;
+        self
+    }
+
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.hop_token = Arc::from(hop_token);
         self
     }
 
