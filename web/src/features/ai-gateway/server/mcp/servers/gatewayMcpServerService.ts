@@ -353,19 +353,13 @@ export class GatewayMcpServerService {
       }
     }
 
-    const userCredentialsToRevoke =
-      authConfig.clearUserCredentials && existing.authType === "OAUTH_USER"
-        ? await this.repo.listUserEncryptedCredentials({
-            organizationId: params.organizationId,
-            serverId: existing.id,
-          })
-        : [];
-
     let updated: GatewayMcpServerRecord;
+    let userCredentialsToRevoke: string[] = [];
     try {
-      updated = await this.repo.update({
+      const result = await this.repo.update({
         organizationId: params.organizationId,
         id: params.id,
+        expectedUpdatedAt: existing.updatedAt,
         name: normalizedName,
         url: normalizedUrl,
         authType: authConfig.authType,
@@ -377,6 +371,14 @@ export class GatewayMcpServerService {
         clearUserCredentials: authConfig.clearUserCredentials,
         userId: params.session.user.id,
       });
+      if (!result) {
+        throw new LangfuseConflictError(
+          "This MCP server was updated concurrently. Reload and try again.",
+        );
+      }
+      updated = result.record;
+      userCredentialsToRevoke =
+        existing.authType === "OAUTH_USER" ? result.removedUserCredentials : [];
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
@@ -422,18 +424,12 @@ export class GatewayMcpServerService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
 
-    const userCredentialsToRevoke =
-      existing.authType === "OAUTH_USER"
-        ? await this.repo.listUserEncryptedCredentials({
-            organizationId: params.organizationId,
-            serverId: existing.id,
-          })
-        : [];
-
-    await this.repo.delete({
+    const { removedUserCredentials } = await this.repo.delete({
       organizationId: params.organizationId,
       id: params.id,
     });
+    const userCredentialsToRevoke =
+      existing.authType === "OAUTH_USER" ? removedUserCredentials : [];
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,

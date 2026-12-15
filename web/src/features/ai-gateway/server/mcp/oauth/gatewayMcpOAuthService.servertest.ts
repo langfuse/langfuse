@@ -143,6 +143,9 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn(prisma),
     ),
+    $queryRaw: vi.fn(async () => [
+      { id: String(storedServer.id), updated_at: storedServer.updatedAt },
+    ]),
     gatewayMcpServer: {
       findFirst: vi.fn(
         async (args?: { where?: { authType?: unknown; updatedAt?: Date } }) => {

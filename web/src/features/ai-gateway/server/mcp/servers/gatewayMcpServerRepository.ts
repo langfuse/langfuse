@@ -211,6 +211,7 @@ export class GatewayMcpServerRepository {
   async update(params: {
     organizationId: string;
     id: string;
+    expectedUpdatedAt: Date;
     name?: string;
     url?: string;
     authType?: GatewayMcpAuthType;
@@ -221,8 +222,11 @@ export class GatewayMcpServerRepository {
     disabledCapabilities?: GatewayMcpCapability[];
     clearUserCredentials?: boolean;
     userId?: string;
-  }): Promise<GatewayMcpServerRecord> {
-    const updateData: Prisma.GatewayMcpServerUpdateInput = {
+  }): Promise<{
+    record: GatewayMcpServerRecord;
+    removedUserCredentials: string[];
+  } | null> {
+    const updateData: Prisma.GatewayMcpServerUpdateManyMutationInput = {
       ...(params.name !== undefined ? { name: params.name } : {}),
       ...(params.url !== undefined ? { url: params.url } : {}),
       ...(params.authType !== undefined ? { authType: params.authType } : {}),
@@ -241,38 +245,72 @@ export class GatewayMcpServerRepository {
       ...(params.disabledCapabilities !== undefined
         ? { disabledCapabilities: params.disabledCapabilities }
         : {}),
+      updatedAt: new Date(),
     };
 
-    const row = await this.prisma.gatewayMcpServer.update({
-      where: {
-        id: params.id,
-        organizationId: params.organizationId,
-      },
-      data: {
-        ...updateData,
-        ...(params.clearUserCredentials
-          ? { userCredentials: { deleteMany: {} } }
-          : {}),
-      },
-      select: params.clearUserCredentials
-        ? mcpServerSelectWithCredentials
-        : selectWithUserCredentialHint(params.userId),
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.gatewayMcpServer.updateMany({
+        where: {
+          id: params.id,
+          organizationId: params.organizationId,
+          updatedAt: params.expectedUpdatedAt,
+        },
+        data: updateData,
+      });
+      if (updated.count === 0) return null;
+
+      let removedUserCredentials: string[] = [];
+      if (params.clearUserCredentials) {
+        const rows = await tx.gatewayMcpUserCredential.findMany({
+          where: {
+            organizationId: params.organizationId,
+            serverId: params.id,
+          },
+          select: { encryptedCredential: true },
+        });
+        removedUserCredentials = rows.map((r) => r.encryptedCredential);
+        await tx.gatewayMcpUserCredential.deleteMany({
+          where: {
+            organizationId: params.organizationId,
+            serverId: params.id,
+          },
+        });
+      }
+
+      const row = await tx.gatewayMcpServer.findFirstOrThrow({
+        where: { id: params.id, organizationId: params.organizationId },
+        select: params.clearUserCredentials
+          ? mcpServerSelectWithCredentials
+          : selectWithUserCredentialHint(params.userId),
+      });
+      return { record: toSafeRecord(row), removedUserCredentials };
     });
-    return toSafeRecord(row);
   }
 
-  async delete(params: {
-    organizationId: string;
-    id: string;
-  }): Promise<GatewayMcpServerRecord> {
-    const row = await this.prisma.gatewayMcpServer.delete({
-      where: {
-        id: params.id,
-        organizationId: params.organizationId,
-      },
-      select: mcpServerSelectWithCredentials,
+  async delete(params: { organizationId: string; id: string }): Promise<{
+    record: GatewayMcpServerRecord;
+    removedUserCredentials: string[];
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.gatewayMcpUserCredential.findMany({
+        where: {
+          organizationId: params.organizationId,
+          serverId: params.id,
+        },
+        select: { encryptedCredential: true },
+      });
+      const row = await tx.gatewayMcpServer.delete({
+        where: {
+          id: params.id,
+          organizationId: params.organizationId,
+        },
+        select: mcpServerSelectWithCredentials,
+      });
+      return {
+        record: toSafeRecord(row),
+        removedUserCredentials: rows.map((r) => r.encryptedCredential),
+      };
     });
-    return toSafeRecord(row);
   }
 
   async findUserEncryptedCredential(params: {
@@ -393,15 +431,20 @@ export class GatewayMcpServerRepository {
     expiresAt: Date | null;
   }): Promise<{ id: string; serverUpdatedAt: Date } | null> {
     return this.prisma.$transaction(async (tx) => {
-      const server = await tx.gatewayMcpServer.findFirst({
-        where: {
-          id: params.serverId,
-          organizationId: params.organizationId,
-          authType: params.expectedAuthType,
-          updatedAt: params.expectedUpdatedAt,
-        },
-        select: { id: true, updatedAt: true },
-      });
+      // Lock the parent server row FOR SHARE so concurrent server updates that
+      // wipe user credentials serialize cleanly under Postgres READ COMMITTED.
+      const matched = await tx.$queryRaw<
+        Array<{ id: string; updated_at: Date }>
+      >`
+        SELECT id, updated_at
+        FROM gateway_mcp_servers
+        WHERE id = ${params.serverId}
+          AND organization_id = ${params.organizationId}
+          AND auth_type = ${params.expectedAuthType}::"GatewayMcpAuthType"
+          AND updated_at = ${params.expectedUpdatedAt}
+        FOR SHARE
+      `;
+      const server = matched[0];
       if (!server) return null;
 
       const row = await tx.gatewayMcpUserCredential.upsert({
@@ -427,7 +470,7 @@ export class GatewayMcpServerRepository {
         },
         select: { id: true },
       });
-      return { id: row.id, serverUpdatedAt: server.updatedAt };
+      return { id: row.id, serverUpdatedAt: server.updated_at };
     });
   }
 

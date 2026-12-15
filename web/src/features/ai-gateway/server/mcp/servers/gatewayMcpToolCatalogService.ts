@@ -162,6 +162,42 @@ export class GatewayMcpToolCatalogService {
     }
     params.authorize?.(server);
 
+    const serverUpdatedAt = server.updatedAt.getTime();
+    const isUserScoped =
+      server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
+    const cacheUserId = isUserScoped ? params.userId : undefined;
+
+    if (!params.forceRefresh) {
+      const hasConfiguredAuth = await this.hasConfiguredDiscoveryAuth(
+        server,
+        params.organizationId,
+        params.userId,
+      );
+      if (!hasConfiguredAuth) {
+        return {
+          tools: [],
+          syncedAt: null,
+          error:
+            server.authType === "NONE"
+              ? null
+              : MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+        };
+      }
+      const cached = await this.readCache(
+        params.organizationId,
+        server.id,
+        serverUpdatedAt,
+        cacheUserId,
+      );
+      if (cached) {
+        return {
+          tools: cached.tools,
+          syncedAt: cached.syncedAt,
+          error: null,
+        };
+      }
+    }
+
     const authResolution = await this.resolveDiscoveryAuth(
       server,
       params.organizationId,
@@ -175,25 +211,14 @@ export class GatewayMcpToolCatalogService {
       };
     }
 
-    const serverUpdatedAt = server.updatedAt.getTime();
-    const cacheUserId =
-      server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER"
-        ? params.userId
-        : undefined;
-    const cached = await this.readCache(
-      params.organizationId,
-      server.id,
-      serverUpdatedAt,
-      cacheUserId,
-    );
-
-    if (cached && !params.forceRefresh) {
-      return {
-        tools: cached.tools,
-        syncedAt: cached.syncedAt,
-        error: null,
-      };
-    }
+    const cached = params.forceRefresh
+      ? await this.readCache(
+          params.organizationId,
+          server.id,
+          serverUpdatedAt,
+          cacheUserId,
+        )
+      : null;
 
     if (!params.forceRefresh) {
       const claimed = await this.claimRefresh(
@@ -269,6 +294,27 @@ export class GatewayMcpToolCatalogService {
         error: formatDiscoveryError(error),
       };
     }
+  }
+
+  private async hasConfiguredDiscoveryAuth(
+    server: GatewayMcpServerWithCredentialsRecord,
+    organizationId: string,
+    userId?: string,
+  ): Promise<boolean> {
+    if (server.authType === "NONE") return true;
+    if (
+      server.authType === "API_KEY_USER" ||
+      server.authType === "OAUTH_USER"
+    ) {
+      if (!userId) return false;
+      const encrypted = await this.repo.findUserEncryptedCredential({
+        organizationId,
+        serverId: server.id,
+        userId,
+      });
+      return Boolean(encrypted);
+    }
+    return Boolean(server.encryptedCredential);
   }
 
   private async resolveDiscoveryAuth(
