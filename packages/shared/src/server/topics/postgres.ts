@@ -29,7 +29,7 @@ import {
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
@@ -37,6 +37,7 @@ import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
+import { facetLabelsEnabled } from "./facet-labels";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{
@@ -329,7 +330,10 @@ export async function ensureDefaultTopicFacets(
       select: { name: true },
     });
     for (const preset of presets) {
-      const latest = latestReleasedBuiltInTopicFacetVersion(preset);
+      const latest = latestReleasedBuiltInTopicFacetVersion(
+        preset,
+        facetLabelsEnabled(projectId),
+      );
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
@@ -537,7 +541,7 @@ export async function writeTopicRule(
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,
     sampling: config.sampling,
     delay: 0,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     timeScope: ["NEW"],
   };
   const assignments = facetIds.map((evaluatorId) => ({

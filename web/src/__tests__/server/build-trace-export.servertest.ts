@@ -194,6 +194,8 @@ describe("buildTraceExport", () => {
     expect(mockGetTraceByIdFromEventsTable).toHaveBeenCalledWith({
       traceId,
       projectId,
+      excludeInputOutput: true,
+      excludeMetadata: true,
       renderingProps: {
         truncated: true,
         shouldJsonParse: false,

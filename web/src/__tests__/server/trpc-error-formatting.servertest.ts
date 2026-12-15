@@ -14,7 +14,7 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
   return { ...actual, env: { ...actual.env } };
 });
 
-import type { Session } from "next-auth";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { TRPCError } from "@trpc/server";
 import * as z from "zod";
 import {
@@ -42,7 +42,7 @@ const throwClickHouseResourceError = async (message: string) => {
   });
   const caller = router.createCaller(
     createInnerTRPCContext({
-      session: { user: { id: "user-1" } } as Session,
+      session: createSession(),
       headers: {},
     }),
   );
@@ -225,7 +225,7 @@ describe("tRPC error formatting", () => {
         router,
         createContext: () =>
           createInnerTRPCContext({
-            session: { user: { id: "user-1" } } as Session,
+            session: createSession(),
             headers: {},
           }),
         onError: reportTRPCError,

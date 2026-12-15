@@ -91,10 +91,11 @@ const UNAUTHENTICATED_REQUESTS = [
     body: { model: "gpt-6-sol", input: "hello" },
     error: {
       error: {
-        message: "Invalid gateway credential",
+        message:
+          "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
         type: "authentication_error",
         param: null,
-        code: "invalid_api_key",
+        code: "missing_api_key",
       },
     },
   },
@@ -109,7 +110,8 @@ const UNAUTHENTICATED_REQUESTS = [
       type: "error",
       error: {
         type: "authentication_error",
-        message: "Invalid gateway credential",
+        message:
+          "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
       },
     },
   },

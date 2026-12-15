@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type FilterState, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 import { type TopicFacetOutputDefinition } from "@langfuse/shared/topics";
 import { Clock } from "@langfuse/icons";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
@@ -120,7 +120,7 @@ export function TopicFacetTestPanel({
           }
           mapObservedOptions={preserveObservedOptions}
           samplePresentation="detail"
-          targetObject={TopicsTargetObject}
+          targetObject={EvalTargetObject.TRACE_TRANSCRIPT}
         />
         <section className="flex shrink-0 flex-col gap-2">
           <SectionHeader

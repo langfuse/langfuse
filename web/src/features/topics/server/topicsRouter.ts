@@ -11,7 +11,6 @@ import {
   topicIdSchema,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
-  topicFacetLabels,
   TOPICS_MAX_RULES,
   topicFacetRefSchema,
   topicRuleConfigSchema,
@@ -70,6 +69,7 @@ import {
   listTopicFacetUpdates,
   listTopicRules,
   readTopicFacetBackfill,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -205,8 +205,8 @@ const costEstimateInput = projectInput.extend({
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
 
-function assertFacetLabelsEnabled() {
-  if (!topicFacetLabels.enabled)
+function assertFacetLabelsEnabled(projectId: string) {
+  if (!facetLabelsEnabled(projectId))
     throw new InvalidRequestError("Facet labels are not available yet.");
 }
 
@@ -579,7 +579,7 @@ export const topicsRouter = createTRPCRouter({
     )
     .mutation(async ({ input }) => {
       if (input.outputDefinition?.labels || input.outputConfig)
-        assertFacetLabelsEnabled();
+        assertFacetLabelsEnabled(input.projectId);
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
@@ -595,9 +595,14 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => {
-      if (input.outputDefinition?.labels) assertFacetLabelsEnabled();
+      if (input.outputDefinition?.labels)
+        assertFacetLabelsEnabled(input.projectId);
       return testTopicFacet(input);
     }),
+  /** Whether this project can define and configure facet labels. */
+  facetLabelsEnabled: topicsProcedure
+    .input(projectInput)
+    .query(({ input }) => facetLabelsEnabled(input.projectId)),
   /** Clustering and display config; built-in facets accept it too. */
   saveFacetOutputConfig: topicsWriteProcedure
     .input(
@@ -607,7 +612,7 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => {
-      assertFacetLabelsEnabled();
+      assertFacetLabelsEnabled(input.projectId);
       return updateTopicFacetOutputConfig(input);
     }),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */

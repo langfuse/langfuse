@@ -5,7 +5,6 @@ import {
   evalVariableMappingListSchema,
   getEvalVariableColumnIds,
   InvalidRequestError,
-  TopicsTargetObject,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import {
@@ -131,7 +130,7 @@ function assertSingleTargetVariableMapping(
       .filter(({ selectedColumnId }) => columnIds.includes(selectedColumnId))
       .map(({ templateVariable }) => `"${templateVariable}"`);
   };
-  const traceVariables = variablesReadableBy(TopicsTargetObject);
+  const traceVariables = variablesReadableBy(EvalTargetObject.TRACE_TRANSCRIPT);
   const observationVariables = variablesReadableBy(EvalTargetObject.EVENT);
   if (traceVariables.length > 0 && observationVariables.length > 0) {
     throw new InvalidRequestError(

@@ -6,7 +6,7 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{any, get, post},
 };
 use http_body_util::BodyExt;
 use serde::Serialize;
@@ -31,9 +31,18 @@ use crate::{
 const MAX_GATEWAY_KEY_BYTES: usize = 8192;
 
 #[derive(Clone)]
-struct InferenceRouteState {
+pub(crate) struct InferenceRouteState {
     inference: Option<Arc<InferenceService>>,
     lifecycle: GatewayLifecycleState,
+}
+
+impl InferenceRouteState {
+    pub(crate) fn ready_inference(&self) -> Option<Arc<InferenceService>> {
+        self.inference
+            .as_ref()
+            .filter(|_| self.lifecycle.is_ready())
+            .cloned()
+    }
 }
 
 /// Build inference routes. An unconfigured or draining service returns 503.
@@ -57,6 +66,7 @@ pub fn router(inference: Option<InferenceService>, lifecycle: GatewayLifecycleSt
             post(handle_count_tokens),
         )
         .route("/anthropic/v1/models", get(handle_anthropic_models))
+        .route("/mcp/{server_name}", any(crate::mcp::handle_mcp))
         .with_state(InferenceRouteState {
             inference: inference.map(Arc::new),
             lifecycle,
@@ -488,7 +498,7 @@ fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
 /// what it actually sent. The router's body deadline bounds the read. The wait is mostly
 /// the caller's upload, so it gets its own span and the measured size lands on the server
 /// span for aggregation.
-async fn read_request_body(
+pub(crate) async fn read_request_body(
     body: Body,
     headers: &HeaderMap,
     max_bytes: usize,
@@ -555,31 +565,30 @@ fn byte_count(len: usize) -> i64 {
 }
 
 fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, InferenceHttpError> {
+    extract_gateway_key(headers, api_format == ApiFormat::AnthropicMessages)
+}
+
+pub(crate) fn extract_gateway_key(
+    headers: &HeaderMap,
+    allow_x_api_key: bool,
+) -> Result<&str, InferenceHttpError> {
     let bearer = single_header(headers, header::AUTHORIZATION.as_str())?
-        .map(|value| {
-            value
-                .split_once(' ')
-                .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
-                .map(|(_, token)| token)
-                .ok_or(InferenceHttpError::Credential)
-        })
-        .transpose()?;
-    let api_key = match api_format {
-        ApiFormat::OpenAiResponses
-        | ApiFormat::OpenAiChatCompletions
-        | ApiFormat::OpenAiDecisions
-        | ApiFormat::OpenAiEmbeddings => None,
-        ApiFormat::AnthropicMessages => single_header(headers, "x-api-key")?,
+        .map(extract_bearer_token)
+        .transpose()?
+        .flatten();
+    let api_key = if allow_x_api_key {
+        single_header(headers, "x-api-key")?.filter(|value| !value.trim().is_empty())
+    } else {
+        None
     };
     let key = match (api_key, bearer) {
         (Some(api_key), Some(bearer)) if api_key != bearer => {
             return Err(InferenceHttpError::AmbiguousCredential);
         }
         (Some(key), _) | (None, Some(key)) => key,
-        (None, None) => return Err(InferenceHttpError::Credential),
+        (None, None) => return Err(InferenceHttpError::MissingCredential),
     };
-    if key.is_empty()
-        || key.len() > MAX_GATEWAY_KEY_BYTES
+    if key.len() > MAX_GATEWAY_KEY_BYTES
         || !key
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && byte != b',')
@@ -587,6 +596,18 @@ fn gateway_key(headers: &HeaderMap, api_format: ApiFormat) -> Result<&str, Infer
         return Err(InferenceHttpError::Credential);
     }
     Ok(key)
+}
+
+fn extract_bearer_token(value: &str) -> Result<Option<&str>, InferenceHttpError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("Bearer") {
+        return Ok(None);
+    }
+    value
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+        .map(|(_, token)| Some(token))
+        .ok_or(InferenceHttpError::Credential)
 }
 
 fn single_header<'a>(
@@ -606,8 +627,9 @@ fn single_header<'a>(
         .map_err(|_| InferenceHttpError::Credential)
 }
 
-enum InferenceHttpError {
+pub(crate) enum InferenceHttpError {
     Unavailable,
+    MissingCredential,
     Credential,
     AmbiguousCredential,
     TooLarge,
@@ -651,6 +673,7 @@ impl InferenceHttpError {
         use ResolutionError as R;
         match self {
             Self::Unavailable => ("admission", "unavailable"),
+            Self::MissingCredential => ("authentication", "missing_credential"),
             Self::Credential => ("authentication", "invalid_credential"),
             Self::AmbiguousCredential => ("authentication", "ambiguous_credential"),
             Self::TooLarge => ("request", "body_too_large"),
@@ -667,6 +690,8 @@ impl InferenceHttpError {
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
+                    R::McpNotEnabled => "mcp_not_enabled",
+                    R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
                     R::SpendLimitUnavailable => "spend_limit_unavailable",
@@ -692,8 +717,14 @@ impl InferenceHttpError {
         }
     }
 
-    fn classify(&self) -> Classification {
+    pub(crate) fn classify(&self) -> Classification {
         match self {
+            Self::MissingCredential => (
+                StatusCode::UNAUTHORIZED,
+                "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
+                "authentication_error",
+                "missing_api_key",
+            ),
             Self::Credential => (
                 StatusCode::UNAUTHORIZED,
                 "Invalid gateway credential",
@@ -752,9 +783,10 @@ impl InferenceHttpError {
         }
     }
 
-    fn origin(&self) -> (ErrorOrigin, &'static str) {
+    pub(crate) fn origin(&self) -> (ErrorOrigin, &'static str) {
         match self {
             Self::Unavailable => (ErrorOrigin::Gateway, "unavailable"),
+            Self::MissingCredential => (ErrorOrigin::Client, "missing_credential"),
             Self::Credential => (ErrorOrigin::Client, "invalid_credential"),
             Self::AmbiguousCredential => (ErrorOrigin::Client, "ambiguous_credential"),
             Self::TooLarge => (ErrorOrigin::Client, "body_too_large"),
@@ -948,6 +980,18 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "No eligible provider connection",
             "invalid_request_error",
             "no_route",
+        ),
+        R::McpNotEnabled => (
+            StatusCode::FORBIDDEN,
+            "MCP gateway is not enabled in this environment",
+            "permission_error",
+            "mcp_not_enabled",
+        ),
+        R::McpServerNotFound => (
+            StatusCode::NOT_FOUND,
+            "MCP server not found",
+            "invalid_request_error",
+            "mcp_server_not_found",
         ),
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (

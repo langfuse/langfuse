@@ -22,7 +22,8 @@ const generateTopicText = vi.hoisted(() =>
     usage: {},
   })),
 );
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText,
 }));
 
@@ -534,6 +535,7 @@ describe("Topics tRPC access", () => {
       "filterOptions",
       "maps",
       "facets",
+      "facetLabelsEnabled",
       "previewTraces",
       "modelSettings",
       "hasCurrentEmbeddings",

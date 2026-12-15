@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import {
@@ -99,31 +99,23 @@ export function ConnectedMembersSettingsTable({
   const [rolesParam, setRolesParam] = useQueryParam("roles", ArrayParam);
   const roles = (rolesParam ?? []).filter(isRole);
   const rolesKey = roles.toSorted().join(",");
+  const searchKey = searchQuery ?? "";
+  const filterKey = `${rolesKey}\0${searchKey}`;
 
-  const [storedPagination, setPaginationState] = useSessionStorage<{
-    pageIndex: number;
-    pageSize: number;
-    rolesKey?: string;
-  }>(
+  const [pageSize, setPageSize] = useSessionStorage(
     project
-      ? `projectMembers_${project.id}_pagination`
-      : `orgMembers_${orgId}_pagination`,
-    { pageIndex: 0, pageSize: 10 },
+      ? `projectMembers_${project.id}_pageSize`
+      : `orgMembers_${orgId}_pageSize`,
+    10,
   );
-  // The stored page belongs to the role filter it was paged under; any other
-  // filter (dropdown, URL, or history navigation) starts on the first page.
-  const paginationState = {
-    pageIndex:
-      (storedPagination.rolesKey ?? "") === rolesKey
-        ? storedPagination.pageIndex
-        : 0,
-    pageSize: storedPagination.pageSize,
-  };
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageIndexFilterKey, setPageIndexFilterKey] = useState(filterKey);
+  if (pageIndexFilterKey !== filterKey) {
+    setPageIndexFilterKey(filterKey);
+    setPageIndex(0);
+  }
 
-  useEffect(() => {
-    setPaginationState((previous) => ({ ...previous, pageIndex: 0 }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery]);
+  const paginationState = { pageIndex, pageSize };
 
   const membersViaOrg = api.members.allFromOrg.useQuery(
     {
@@ -356,7 +348,10 @@ export function ConnectedMembersSettingsTable({
           pagination={{
             mode: "offset",
             totalCount: members.data?.totalCount ?? null,
-            onChange: (state) => setPaginationState({ ...state, rolesKey }),
+            onChange: (state) => {
+              setPageIndex(state.pageIndex);
+              setPageSize(state.pageSize);
+            },
             state: paginationState,
           }}
         />

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useRouter } from "next/router";
 import { Sparkles } from "@langfuse/icons";
-import { topicFacetLabels, type TopicFacet } from "@langfuse/shared/topics";
+import { type TopicFacet } from "@langfuse/shared/topics";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -52,15 +52,21 @@ export default function TopicFacetPage() {
     { projectId },
     { enabled: Boolean(projectId) && canView },
   );
+  const labelsEnabled = api.topics.facetLabelsEnabled.useQuery(
+    { projectId },
+    { enabled: Boolean(projectId) && canView },
+  );
   if (!canView)
     return (
       <ErrorPage title="Not found" message="This page is not available." />
     );
-  if (!facets.data)
+  if (!facets.data || labelsEnabled.data === undefined)
     return (
       <Page headerProps={{ title: "Facet" }}>
-        {facets.error ? (
-          <TopicsErrorMessage message={facets.error.message} />
+        {facets.error || labelsEnabled.error ? (
+          <TopicsErrorMessage
+            message={(facets.error ?? labelsEnabled.error)!.message}
+          />
         ) : (
           <Spinner message="Loading facet" />
         )}
@@ -84,17 +90,18 @@ export default function TopicFacetPage() {
       facets={facets.data}
       source={source}
       ruleId={isNew ? ruleId : null}
+      labelsEnabled={labelsEnabled.data}
     />
   );
 }
 
 /** A copy of another facet; its labels only while labels are available. */
-function copiedDraft(source: TopicFacet): FacetDraft {
+function copiedDraft(source: TopicFacet, labelsEnabled: boolean): FacetDraft {
   const copy = facetDraftFromFacet(source);
   return {
     ...copy,
     name: `${source.name} (custom)`,
-    withLabels: copy.withLabels && topicFacetLabels.enabled,
+    withLabels: copy.withLabels && labelsEnabled,
   };
 }
 
@@ -112,6 +119,7 @@ function TopicFacetPageContent({
   facets,
   source,
   ruleId,
+  labelsEnabled,
 }: {
   projectId: string;
   facet: TopicFacet | undefined;
@@ -119,14 +127,15 @@ function TopicFacetPageContent({
   source: TopicFacet | undefined;
   /** The live map the page was opened from; a new facet can join it. */
   ruleId: string | null;
+  /** Facet labels are on for this project. */
+  labelsEnabled: boolean;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
   const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
-  const labelsEnabled = topicFacetLabels.enabled;
   const [initialDraft, setInitialDraft] = useState<FacetDraft>(() => {
     if (facet) return facetDraftFromFacet(facet);
-    return source ? copiedDraft(source) : EMPTY_FACET_DRAFT;
+    return source ? copiedDraft(source, labelsEnabled) : EMPTY_FACET_DRAFT;
   });
   const [draft, setDraft] = useState(initialDraft);
   const [copiedFrom, setCopiedFrom] = useState(source?.name ?? null);
@@ -312,7 +321,9 @@ function TopicFacetPageContent({
                             );
                             setCopiedFrom(picked?.name ?? null);
                             setDraft(
-                              picked ? copiedDraft(picked) : EMPTY_FACET_DRAFT,
+                              picked
+                                ? copiedDraft(picked, labelsEnabled)
+                                : EMPTY_FACET_DRAFT,
                             );
                           },
                         }

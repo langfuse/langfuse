@@ -15,6 +15,7 @@ import {
 
 export const topicsFeature = {
   name: "topics",
+  toolset: "topics",
   description:
     "Read topic maps (live maps and snapshots), facets, topics, and per-trace summaries and assignments in the current Langfuse project",
   tools: [
