@@ -431,6 +431,7 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
     headers: {
       authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
     },
+    allowInAppAgentKey: true,
   });
   if (!authenticated.success) throw authenticated.error;
   const context: AuthorizedServerContext = {
