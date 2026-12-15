@@ -168,9 +168,6 @@ const GatewayMcpOAuthResolvedRegistrationTypeSchema = z.enum(
 const GatewayMcpOAuthTokenAuthMethodSchema = z.enum(
   GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
 );
-export type GatewayMcpOAuthTokenAuthMethod = z.infer<
-  typeof GatewayMcpOAuthTokenAuthMethodSchema
->;
 
 export const GatewayMcpOAuthClientIdSchema = z
   .string()

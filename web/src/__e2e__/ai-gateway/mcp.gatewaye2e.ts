@@ -1073,11 +1073,15 @@ async function startMockOAuthMcpServer(hostname: string) {
 
       if (url.pathname === "/register" && req.method === "POST") {
         const clientId = `dcr-${randomBytes(6).toString("hex")}`;
+        const submitted = JSON.parse(rawBody || "{}") as {
+          redirect_uris?: string[];
+        };
         registeredClients.add(clientId);
         res.writeHead(201, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
             client_id: clientId,
+            redirect_uris: submitted.redirect_uris ?? [],
             token_endpoint_auth_method: "none",
           }),
         );

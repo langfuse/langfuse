@@ -604,7 +604,11 @@ describe("GatewayMcpOAuthService", () => {
     mockFetch
       .mockResolvedValueOnce(
         jsonResponse(
-          { client_id: "dcr-fallback-2", token_endpoint_auth_method: "none" },
+          {
+            client_id: "dcr-fallback-2",
+            redirect_uris: [GatewayMcpOAuthService.getCallbackUrl()],
+            token_endpoint_auth_method: "none",
+          },
           201,
         ),
       )
