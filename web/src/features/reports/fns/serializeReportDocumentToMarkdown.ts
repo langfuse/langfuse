@@ -445,9 +445,7 @@ function serializeParsedBlock({
         block.props.columns,
         block.props.rows.map((row) => row.cells),
       );
-      return block.props.rows.length > 0
-        ? table
-        : `${table}\n\n_No observations found._`;
+      return block.props.rows.length > 0 ? table : `${table}\n\n_No rows._`;
     }
     const resolved = resolvedBlocks[block.id];
     if (!resolved || resolved.kind !== "liveTable") {

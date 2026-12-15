@@ -26,6 +26,7 @@ import { queryReportChart, queryReportTable } from "./reportBlockService";
 import { readRevisionDocuments } from "./reportDocuments";
 
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
+const MAX_EXPORT_LIVE_BLOCKS = 50;
 
 type LiveBlockTask = {
   documentIndex: number;
@@ -214,8 +215,26 @@ export async function resolveReportExportSnapshot({
     },
   });
 
+  const runnableTasks = tasks.slice(0, MAX_EXPORT_LIVE_BLOCKS);
+  for (const { documentIndex, block } of tasks.slice(MAX_EXPORT_LIVE_BLOCKS)) {
+    const target = exportDocuments[documentIndex]!;
+    if (block.schema === "chart@1") {
+      target.resolvedBlocks[block.id] = {
+        kind: "chart",
+        status: "unavailable",
+        reason: "Chart unavailable (export live-block limit reached).",
+      };
+    } else {
+      target.resolvedBlocks[block.id] = {
+        kind: "liveTable",
+        status: "unavailable",
+        reason: "Observations unavailable (export live-block limit reached).",
+      };
+    }
+  }
+
   await runBounded(
-    tasks,
+    runnableTasks,
     MAX_LIVE_BLOCK_CONCURRENCY,
     async ({ documentIndex, block }) => {
       const target = exportDocuments[documentIndex]!;

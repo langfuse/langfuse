@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -65,7 +66,7 @@ function buildReportExportUrl({
   });
   if (revision !== undefined) params.set("revision", String(revision));
   if (mode === "copy" && documentId) params.set("documentId", documentId);
-  return `/api/reports/${encodeURIComponent(reportId)}/export?${params.toString()}`;
+  return `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/reports/${encodeURIComponent(reportId)}/export?${params.toString()}`;
 }
 
 async function readErrorMessage(response: Response, fallback: string) {

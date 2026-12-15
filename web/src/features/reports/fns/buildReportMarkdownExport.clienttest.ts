@@ -131,6 +131,14 @@ function makeBaseSnapshot(
             },
           },
           {
+            id: "table-static-empty",
+            schema: "table@1",
+            props: {
+              columns: ["Item", "Owner"],
+              rows: [],
+            },
+          },
+          {
             id: "table-live-err",
             schema: "table@1",
             props: {
@@ -200,6 +208,10 @@ describe("buildReportMarkdownExport", () => {
     expect(result.markdown).toContain(
       "| /api/chat | pipe \\| and \\\\ slash |",
     );
+    expect(result.markdown).toContain(
+      "| Item | Owner |\n| --- | --- |\n\n_No rows._",
+    );
+    expect(result.markdown).not.toContain("_No observations found._");
     expect(result.markdown).toContain(
       "_Live trace tables require traces:read permission._",
     );
