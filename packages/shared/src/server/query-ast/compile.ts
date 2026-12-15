@@ -19,7 +19,10 @@ import {
   type WhereNode,
 } from "kysely";
 
-import { ClickHouseQueryCompiler } from "./compiler";
+import {
+  ClickHouseQueryCompiler,
+  type ClickhouseCompileOptions,
+} from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
 import { QueryCompileError } from "./errors";
@@ -36,6 +39,8 @@ import {
   assertRelationFree,
   requireProjectId,
 } from "./tenancy";
+
+export type { ClickhouseCompileOptions } from "./compiler";
 
 export type CompiledClickhouseQuery = {
   sql: string;
@@ -79,15 +84,19 @@ export type ClickhouseCompilable = {
  * - Merge the params of the spliced parts with {@link mergeClickhouseParams}.
  * - The rules of {@link compileClickhouseCondition} apply: a plain
  *   identifier not ending in a digit.
+ *
+ * `options` holds opt-ins that are off by default
+ * ({@link ClickhouseCompileOptions}).
  */
 export function compileClickhouseQuery(
   query: ClickhouseCompilable,
   projectId: string,
   paramPrefix = "p",
+  options: ClickhouseCompileOptions = {},
 ): CompiledClickhouseQuery {
   assertParamPrefix(paramPrefix);
   const stamped = applyCompilerPasses(query, projectId);
-  const compiler = new ClickHouseQueryCompiler(paramPrefix);
+  const compiler = new ClickHouseQueryCompiler(paramPrefix, options);
   const compiled = compiler.compileQuery(stamped, createQueryId());
   return {
     sql: compiled.sql,

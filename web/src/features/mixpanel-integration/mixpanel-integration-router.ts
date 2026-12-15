@@ -156,6 +156,8 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
             ...(config.enabled && !existingIntegration?.enabled
               ? { backfill: true }
               : {}),
+            // lastError is deliberately left intact so the last fault stays
+            // visible until a successful run clears it.
           },
         });
 

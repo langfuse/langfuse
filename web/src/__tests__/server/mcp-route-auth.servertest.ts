@@ -31,7 +31,11 @@ import { createPromptInDb } from "./mcp-helpers";
 
 type KeyPair = { publicKey: string; secretKey: string };
 type McpToolResponse = {
-  result?: { content: { type: string; text: string }[]; isError?: boolean };
+  result?: {
+    content: { type: string; text: string }[];
+    isError?: boolean;
+    tools?: { name: string }[];
+  };
   error?: { code: number; message: string };
 };
 
@@ -77,50 +81,21 @@ async function callMcp(authorization: Record<string, string>): Promise<number> {
   return res._getStatusCode();
 }
 
-/** listMcpToolNames invokes tools/list on the real MCP route with a secret key. */
-async function listMcpToolNames(key: KeyPair): Promise<string[]> {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
-    method: "POST",
-    body: {
-      jsonrpc: "2.0",
-      method: "tools/list",
-      params: {
-        _meta: {
-          [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
-          [CLIENT_CAPABILITIES_META_KEY]: {},
-        },
-      },
-      id: 1,
-    },
-    headers: {
-      ...baseHeaders,
-      "mcp-protocol-version": modernProtocolVersion,
-      "mcp-method": "tools/list",
-      authorization: `Bearer ${key.secretKey}`,
-    },
-  });
-  await mcpHandler(req, res);
-  expect(res._getStatusCode()).toBe(200);
-  const body = JSON.parse(res._getData()) as {
-    result: { tools: { name: string }[] };
-  };
-  return body.result.tools.map((tool) => tool.name);
-}
-
-/** callMcpTool invokes tools/call on the real MCP route with a secret key. */
-async function callMcpTool(
+/** callMcpMethod invokes a JSON-RPC method on the real MCP route with a secret key and optional URL query. */
+async function callMcpMethod(
   key: KeyPair,
-  name: string,
-  args: Record<string, unknown>,
+  method: string,
+  params: Record<string, unknown>,
+  query: Record<string, string> = {},
 ) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
     method: "POST",
+    query,
     body: {
       jsonrpc: "2.0",
-      method: "tools/call",
+      method,
       params: {
-        name,
-        arguments: args,
+        ...params,
         _meta: {
           [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
           [CLIENT_CAPABILITIES_META_KEY]: {},
@@ -131,8 +106,8 @@ async function callMcpTool(
     headers: {
       ...baseHeaders,
       "mcp-protocol-version": modernProtocolVersion,
-      "mcp-method": "tools/call",
-      "mcp-name": name,
+      "mcp-method": method,
+      ...(typeof params.name === "string" ? { "mcp-name": params.name } : {}),
       authorization: `Bearer ${key.secretKey}`,
     },
   });
@@ -141,6 +116,15 @@ async function callMcpTool(
     status: res._getStatusCode(),
     body: JSON.parse(res._getData()) as McpToolResponse,
   };
+}
+
+/** callMcpTool invokes tools/call on the real MCP route with a secret key. */
+function callMcpTool(
+  key: KeyPair,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  return callMcpMethod(key, "tools/call", { name, arguments: args });
 }
 
 /** parseToolJson parses the JSON text returned by a successful MCP tool call. */
@@ -299,9 +283,29 @@ describe("MCP route auth", () => {
     await expect(toolNames(projectKey)).resolves.not.toContain("listProjects");
   });
 
+  it("lists only the toolsets the connection URL selects", async () => {
+    const listed = await callMcpMethod(
+      projectKey,
+      "tools/list",
+      {},
+      {
+        toolsets: "prompts,unknown",
+      },
+    );
+    expect(listed.body.result?.tools?.map((tool) => tool.name).sort()).toEqual([
+      "createChatPrompt",
+      "createTextPrompt",
+      "getPrompt",
+      "getPromptUnresolved",
+      "listPrompts",
+      "updatePromptLabels",
+    ]);
+  });
+
   it("lists only the tools a viewer key can call", async () => {
     const viewerKey = await createKey({ orgId, projectId, role: "VIEWER" });
-    const names = await listMcpToolNames(viewerKey);
+    const listed = await callMcpMethod(viewerKey, "tools/list", {});
+    const names = listed.body.result?.tools?.map((tool) => tool.name);
     expect(names).toContain("listPrompts");
     expect(names).not.toContain("createTextPrompt");
   });
