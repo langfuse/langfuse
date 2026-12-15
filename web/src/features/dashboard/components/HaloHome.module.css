@@ -18,7 +18,8 @@
 }
 
 /* The dots fade out before they reach an edge: two edge fades cut into the
-   patches, which add up. Without mask-composite the patches stand alone. */
+   patches, which add up. mask-composite is positional: one `add` per patch.
+   Without mask-composite the patches stand alone. */
 @supports (mask-composite: intersect) {
   .dots {
     --dot-edge-clear: calc(var(--spacing) * 4);
@@ -37,8 +38,6 @@
       #000 calc(100% - var(--dot-edge-full)),
       transparent calc(100% - var(--dot-edge-clear))
     );
-    -webkit-mask-image:
-      var(--dot-edge-x), var(--dot-edge-y), var(--dot-patches);
     mask-image: var(--dot-edge-x), var(--dot-edge-y), var(--dot-patches);
     mask-composite: intersect, intersect, add, add, add, add, add, add, add;
   }
