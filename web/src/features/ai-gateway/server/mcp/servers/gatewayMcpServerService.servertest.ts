@@ -146,4 +146,30 @@ describe("GatewayMcpServerService", () => {
       }),
     ).rejects.toThrow(InvalidRequestError);
   });
+
+  it("enforces OAuth configuration rules for shared and per-user modes", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "oauth-static-missing-id",
+        url: "https://1.1.1.1/mcp",
+        authType: "OAUTH_USER",
+        oauthRegistrationMode: "static",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "oauth-with-api-key",
+        url: "https://1.1.1.1/mcp",
+        authType: "OAUTH_SHARED",
+        authHeaderValue: "secret",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+  });
 });

@@ -3,10 +3,19 @@ import { fn } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { GatewayMcpServerSettingsForm } from "./GatewayMcpServerSettingsForm";
 
+const BASE_OAUTH_FORM_FIELDS = {
+  oauthRegistrationMode: "automatic" as const,
+  oauthClientId: "",
+  oauthClientSecret: "",
+  oauthScopes: "",
+};
+
 const meta = preview.meta({
   component: GatewayMcpServerSettingsForm,
   args: {
     gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
+    oauthCallbackUrl:
+      "https://cloud.langfuse.com/api/ai-gateway/mcp/oauth/callback",
     readOnly: false,
     isSubmitting: false,
     errorMessage: null,
@@ -25,6 +34,7 @@ export const Editable = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
     existingServer: {
@@ -44,6 +54,7 @@ export const EditableSharedApiKey = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: ["PROMPTS", "RESOURCES"],
     },
     existingServer: {
@@ -63,12 +74,54 @@ export const EditablePerUserCustomHeader = meta.story({
       authHeaderName: "X-API-Key",
       authHeaderPrefix: "",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
     existingServer: {
       url: "https://mcp.linear.app/mcp",
       authType: "API_KEY_USER",
       hasSharedCredential: false,
+    },
+  },
+});
+
+export const EditableSharedOAuthConnected = meta.story({
+  args: {
+    initialValues: {
+      name: "slack-shared",
+      url: "https://mcp.slack.com/mcp",
+      authType: "OAUTH_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+      oauthRegistrationMode: "static",
+      oauthClientId: "slack-client-123",
+      oauthClientSecret: "",
+      oauthScopes: "channels:read",
+      disabledCapabilities: [],
+    },
+    existingServer: {
+      url: "https://mcp.slack.com/mcp",
+      authType: "OAUTH_SHARED",
+      hasSharedCredential: true,
+      oauthConfig: {
+        registrationMode: "static",
+        clientId: "slack-client-123",
+        hasClientSecret: true,
+        scopes: "channels:read",
+        connectedAt: "2026-12-14T12:00:00.000Z",
+        tokenExpiresAt: "2026-12-15T12:00:00.000Z",
+        grantedScopes: "channels:read",
+      },
+    },
+    sharedOAuthConnection: {
+      isConnected: true,
+      tokenExpiresAt: "2026-12-15T12:00:00.000Z",
+      authorizeHref:
+        "/api/ai-gateway/mcp/oauth/authorize?orgId=org-1&serverId=srv-2&tab=settings",
+      isDisconnecting: false,
+      statusNotice: { type: "success", message: "Connected via OAuth." },
+      onDisconnect: fn(),
     },
   },
 });
@@ -84,6 +137,7 @@ export const ReadOnlyMember = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: ["RESOURCES"],
     },
     existingServer: {
@@ -104,6 +158,7 @@ export const SavedState = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },
@@ -119,6 +174,7 @@ export const WithSaveError = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },

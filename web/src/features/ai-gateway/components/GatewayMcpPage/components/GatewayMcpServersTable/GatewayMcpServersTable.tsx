@@ -34,6 +34,8 @@ const AUTH_BADGE_VARIANTS: Record<
   NONE: "green",
   API_KEY_SHARED: "blue",
   API_KEY_USER: "violet",
+  OAUTH_SHARED: "blue",
+  OAUTH_USER: "violet",
 };
 
 const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
@@ -92,7 +94,8 @@ export function GatewayMcpServersTable({
       onRowClick={onRowClick}
       primaryAction={(row) => {
         const needsUserAuth =
-          row.authType === "API_KEY_USER" && !row.hasUserCredential;
+          (row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER") &&
+          !row.hasUserCredential;
         return {
           text: needsUserAuth ? "Authenticate" : "Connect",
           disabled: !canConnect,

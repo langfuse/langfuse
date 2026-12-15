@@ -1,8 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Trash } from "@langfuse/icons";
+import { ArrowUpRight, Trash } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
@@ -18,7 +19,8 @@ const userCredentialFormSchema = z.object({
 
 type UserCredentialFormValues = z.infer<typeof userCredentialFormSchema>;
 
-export type GatewayMcpUserCredentialSectionProps = {
+type GatewayMcpUserApiKeyCredentialSectionProps = {
+  mode: "api_key";
   hasCredential: boolean;
   displaySecretKey: string | null;
   isSaving: boolean;
@@ -28,7 +30,105 @@ export type GatewayMcpUserCredentialSectionProps = {
   onDelete: () => Promise<void> | void;
 };
 
-export function GatewayMcpUserCredentialSection({
+type GatewayMcpUserOAuthCredentialSectionProps = {
+  mode: "oauth";
+  hasCredential: boolean;
+  expiresAt: Date | null;
+  authorizeHref: string;
+  isDeleting: boolean;
+  errorMessage: string | null;
+  successMessage?: string | null;
+  onDelete: () => Promise<void> | void;
+};
+
+export type GatewayMcpUserCredentialSectionProps =
+  | GatewayMcpUserApiKeyCredentialSectionProps
+  | GatewayMcpUserOAuthCredentialSectionProps;
+
+export function GatewayMcpUserCredentialSection(
+  props: GatewayMcpUserCredentialSectionProps,
+) {
+  if (props.mode === "oauth") {
+    const { mode: _oauthMode, ...oauthProps } = props;
+    return <UserOAuthCredentialSection {...oauthProps} />;
+  }
+  const { mode: _apiKeyMode, ...apiKeyProps } = props;
+  return <UserApiKeyCredentialSection {...apiKeyProps} />;
+}
+
+function UserOAuthCredentialSection({
+  hasCredential,
+  expiresAt,
+  authorizeHref,
+  isDeleting,
+  errorMessage,
+  successMessage,
+  onDelete,
+}: Omit<GatewayMcpUserOAuthCredentialSectionProps, "mode">) {
+  const handleDisconnect = async () => {
+    try {
+      await onDelete();
+    } catch {
+      // Mutation error state is surfaced through `errorMessage`.
+    }
+  };
+
+  const expiryText = formatOAuthExpiry(expiresAt);
+
+  return (
+    <div className="flex max-w-lg flex-col gap-2 pt-1">
+      {hasCredential ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge color="success" size="sm" text="Connected" />
+          {expiryText ? (
+            <span className="text-muted-foreground text-xs">{expiryText}</span>
+          ) : null}
+          {isDeleting ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              icon={ArrowUpRight}
+              text="Reconnect"
+              disabled
+            />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={ArrowUpRight}
+              text="Reconnect"
+              href={authorizeHref}
+            />
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            text="Disconnect"
+            loading={isDeleting}
+            disabled={isDeleting}
+            onClick={handleDisconnect}
+          />
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            icon={ArrowUpRight}
+            text="Sign in with OAuth"
+            href={authorizeHref}
+          />
+        </div>
+      )}
+
+      {successMessage ? <Banner variant="info">{successMessage}</Banner> : null}
+      {errorMessage ? <Banner variant="error">{errorMessage}</Banner> : null}
+    </div>
+  );
+}
+
+function UserApiKeyCredentialSection({
   hasCredential,
   displaySecretKey,
   isSaving,
@@ -36,7 +136,7 @@ export function GatewayMcpUserCredentialSection({
   errorMessage,
   onSave,
   onDelete,
-}: GatewayMcpUserCredentialSectionProps) {
+}: Omit<GatewayMcpUserApiKeyCredentialSectionProps, "mode">) {
   const form = useForm<UserCredentialFormValues>({
     resolver: zodResolver(userCredentialFormSchema),
     defaultValues: { apiKey: "" },
@@ -136,4 +236,10 @@ function formatMaskedCredentialInput(displaySecretKey: string | null): string {
   return suffix
     ? `${MASKED_CREDENTIAL_BULLETS}${suffix}`
     : MASKED_CREDENTIAL_BULLETS;
+}
+
+function formatOAuthExpiry(expiresAt: Date | null): string | null {
+  if (!expiresAt) return null;
+  if (Number.isNaN(expiresAt.getTime())) return null;
+  return `Token expires ${expiresAt.toLocaleString()}`;
 }

@@ -9,6 +9,8 @@ export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
   NONE: "Public",
   API_KEY_SHARED: "Shared API key",
   API_KEY_USER: "Per-user API key",
+  OAUTH_SHARED: "Shared OAuth",
+  OAUTH_USER: "Per-user OAuth",
 };
 
 export const GATEWAY_MCP_CAPABILITY_LABELS: Record<

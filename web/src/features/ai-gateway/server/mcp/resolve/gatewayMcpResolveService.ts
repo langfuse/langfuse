@@ -7,6 +7,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
@@ -34,6 +35,8 @@ const GatewayMcpAuthTypeWireSchema = z.enum([
   "none",
   "api_key_shared",
   "api_key_user",
+  "oauth_shared",
+  "oauth_user",
 ]);
 
 const GatewayMcpCredentialStatusWireSchema = z.enum([
@@ -86,12 +89,14 @@ export class GatewayMcpResolveService {
   private readonly cache: GatewayResolveCache;
   private readonly repo: GatewayMcpServerRepository;
   private readonly credentialService: GatewayMcpCredentialService;
+  private readonly oauthService: GatewayMcpOAuthService;
 
   constructor(prisma: PrismaClient) {
     this.authenticator = new GatewayApiKeyAuthenticator(prisma);
     this.cache = new GatewayResolveCache();
     this.repo = new GatewayMcpServerRepository(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
+    this.oauthService = new GatewayMcpOAuthService(prisma);
   }
 
   async resolve(params: {
@@ -213,6 +218,7 @@ export class GatewayMcpResolveService {
       authType: loaded.authType,
       authHeaderName: loaded.authHeaderName,
       authHeaderPrefix: loaded.authHeaderPrefix,
+      oauthConfig: loaded.oauthConfig,
       encryptedCredential: loaded.encryptedCredential,
       disabledCapabilities: loaded.disabledCapabilities,
       updatedAt: loaded.updatedAt.getTime(),
@@ -224,7 +230,11 @@ export class GatewayMcpResolveService {
         server: cacheEntry,
       }),
     ];
-    if (loaded.authType === "API_KEY_USER" && params.userId) {
+    if (
+      (loaded.authType === "API_KEY_USER" ||
+        loaded.authType === "OAUTH_USER") &&
+      params.userId
+    ) {
       cacheWrites.push(
         this.cache.setMcpUserCredential({
           organizationId: params.organizationId,
@@ -325,6 +335,94 @@ export class GatewayMcpResolveService {
           auth_type: "api_key_user",
           credential_status: "ready",
           auth_header: authHeader,
+          setup_url: setupUrl,
+        };
+      }
+      case "OAUTH_SHARED": {
+        const setupUrl = buildSetupUrl(
+          organizationId,
+          server.id,
+          GATEWAY_MCP_DETAIL_TABS.settings,
+        );
+        const token = await this.oauthService.resolveAccessToken({
+          organizationId,
+          server: {
+            id: server.id,
+            name: server.name,
+            url: server.url,
+            authType: "OAUTH_SHARED",
+            oauthConfig: server.oauthConfig,
+            encryptedCredential: server.encryptedCredential,
+          },
+          isResolvePath: true,
+        });
+        if (token.status !== "ready") {
+          return {
+            auth_type: "oauth_shared",
+            credential_status: "missing_shared_credential",
+            auth_header: null,
+            setup_url: setupUrl,
+          };
+        }
+        return {
+          auth_type: "oauth_shared",
+          credential_status: "ready",
+          auth_header: {
+            name: "Authorization",
+            value: `Bearer ${token.accessToken}`,
+          },
+          setup_url: setupUrl,
+        };
+      }
+      case "OAUTH_USER": {
+        const setupUrl = buildSetupUrl(
+          organizationId,
+          server.id,
+          GATEWAY_MCP_DETAIL_TABS.connect,
+        );
+        if (!userId) {
+          return {
+            auth_type: "oauth_user",
+            credential_status: "missing_user_identity",
+            auth_header: null,
+            setup_url: setupUrl,
+          };
+        }
+        const encryptedCredential = await this.resolveUserEncryptedCredential({
+          organizationId,
+          server,
+          userId,
+          loadedUserCredential: params.loadedUserCredential,
+        });
+        const token = await this.oauthService.resolveAccessToken({
+          organizationId,
+          server: {
+            id: server.id,
+            name: server.name,
+            url: server.url,
+            authType: "OAUTH_USER",
+            oauthConfig: server.oauthConfig,
+            encryptedCredential: server.encryptedCredential,
+          },
+          userId,
+          userEncryptedCredential: encryptedCredential,
+          isResolvePath: true,
+        });
+        if (token.status !== "ready") {
+          return {
+            auth_type: "oauth_user",
+            credential_status: "missing_user_credential",
+            auth_header: null,
+            setup_url: setupUrl,
+          };
+        }
+        return {
+          auth_type: "oauth_user",
+          credential_status: "ready",
+          auth_header: {
+            name: "Authorization",
+            value: `Bearer ${token.accessToken}`,
+          },
           setup_url: setupUrl,
         };
       }

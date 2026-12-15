@@ -10,6 +10,7 @@ import {
   requireGatewayMcpRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
@@ -18,6 +19,10 @@ import {
   GatewayMcpAuthHeaderValueSchema,
   GatewayMcpAuthTypeSchema,
   GatewayMcpCapabilitySchema,
+  GatewayMcpOAuthClientIdSchema,
+  GatewayMcpOAuthClientSecretSchema,
+  GatewayMcpOAuthRegistrationModeSchema,
+  GatewayMcpOAuthScopesSchema,
   GatewayMcpServerNameSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -79,6 +84,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         authHeaderPrefix:
           GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
         authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
+        oauthRegistrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
+        oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
+        oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+        oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -92,6 +101,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         authHeaderName: input.authHeaderName,
         authHeaderPrefix: input.authHeaderPrefix,
         authHeaderValue: input.authHeaderValue,
+        oauthRegistrationMode: input.oauthRegistrationMode,
+        oauthClientId: input.oauthClientId,
+        oauthClientSecret: input.oauthClientSecret,
+        oauthScopes: input.oauthScopes,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });
@@ -107,6 +120,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         authHeaderPrefix:
           GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
         authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
+        oauthRegistrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
+        oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
+        oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+        oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -121,7 +138,22 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         authHeaderName: input.authHeaderName,
         authHeaderPrefix: input.authHeaderPrefix,
         authHeaderValue: input.authHeaderValue,
+        oauthRegistrationMode: input.oauthRegistrationMode,
+        oauthClientId: input.oauthClientId,
+        oauthClientSecret: input.oauthClientSecret,
+        oauthScopes: input.oauthScopes,
         disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  disconnectSharedOAuth: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpOAuthService(ctx.prisma).disconnectSharedOAuth({
+        organizationId: input.orgId,
+        serverId: input.id,
         session: ctx.session,
       });
     }),
@@ -228,7 +260,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         userId: ctx.session.user.id,
         forceRefresh: true,
         authorize: (server) => {
-          if (server.authType !== "API_KEY_USER") {
+          if (
+            server.authType !== "API_KEY_USER" &&
+            server.authType !== "OAUTH_USER"
+          ) {
             requireGatewayMcpAdmin({
               session: ctx.session,
               orgId: input.orgId,

@@ -6,6 +6,12 @@ import {
   GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH,
   GATEWAY_MCP_AUTH_TYPES,
   GATEWAY_MCP_CAPABILITIES,
+  GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_REGISTRATION_MODES,
+  GATEWAY_MCP_OAUTH_RESOLVED_REGISTRATION_TYPES,
+  GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
@@ -148,6 +154,96 @@ export const GatewayMcpAuthHeaderValueSchema = z
     "API key must contain only printable ASCII characters with no line breaks.",
   );
 
+export const GatewayMcpOAuthRegistrationModeSchema = z.enum(
+  GATEWAY_MCP_OAUTH_REGISTRATION_MODES,
+);
+export type GatewayMcpOAuthRegistrationMode = z.infer<
+  typeof GatewayMcpOAuthRegistrationModeSchema
+>;
+
+const GatewayMcpOAuthResolvedRegistrationTypeSchema = z.enum(
+  GATEWAY_MCP_OAUTH_RESOLVED_REGISTRATION_TYPES,
+);
+
+const GatewayMcpOAuthTokenAuthMethodSchema = z.enum(
+  GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
+);
+export type GatewayMcpOAuthTokenAuthMethod = z.infer<
+  typeof GatewayMcpOAuthTokenAuthMethodSchema
+>;
+
+export const GatewayMcpOAuthClientIdSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter an OAuth client ID.")
+  .max(
+    GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH,
+    `Client ID can be at most ${GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    PRINTABLE_ASCII_PATTERN,
+    "Client ID must contain only printable ASCII characters with no line breaks.",
+  );
+
+export const GatewayMcpOAuthClientSecretSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter an OAuth client secret.")
+  .max(
+    GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH,
+    `Client secret can be at most ${GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    PRINTABLE_ASCII_PATTERN,
+    "Client secret must contain only printable ASCII characters with no line breaks.",
+  );
+
+export const GatewayMcpOAuthScopesSchema = z
+  .string()
+  .trim()
+  .max(
+    GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH,
+    `Scopes can be at most ${GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    /^[\x20-\x7E]*$/,
+    "Scopes must contain only printable ASCII characters with no line breaks.",
+  );
+
+/** Non-secret OAuth configuration and discovered metadata stored in `GatewayMcpServer.oauthConfig`. */
+export const GatewayMcpStoredOAuthConfigSchema = z.object({
+  registrationMode: GatewayMcpOAuthRegistrationModeSchema,
+  clientId: z.string().min(1).nullable().default(null),
+  hasClientSecret: z.boolean().default(false),
+  scopes: z.string().min(1).nullable().default(null),
+  tokenEndpointAuthMethod:
+    GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
+  resolvedRegistrationType:
+    GatewayMcpOAuthResolvedRegistrationTypeSchema.nullable().default(null),
+  issuer: z.string().min(1).nullable().default(null),
+  authorizationEndpoint: z.string().min(1).nullable().default(null),
+  tokenEndpoint: z.string().min(1).nullable().default(null),
+  revocationEndpoint: z.string().min(1).nullable().default(null),
+  resource: z.string().min(1).nullable().default(null),
+  authorizationResponseIssParameterSupported: z.boolean().default(false),
+  connectedAt: z.string().min(1).nullable().default(null),
+  tokenExpiresAt: z.string().min(1).nullable().default(null),
+  grantedScopes: z.string().min(1).nullable().default(null),
+});
+export type GatewayMcpStoredOAuthConfig = z.infer<
+  typeof GatewayMcpStoredOAuthConfigSchema
+>;
+
+export type GatewayMcpPublicOAuthConfig = {
+  registrationMode: GatewayMcpOAuthRegistrationMode;
+  clientId: string | null;
+  hasClientSecret: boolean;
+  scopes: string | null;
+  connectedAt: string | null;
+  tokenExpiresAt: string | null;
+  grantedScopes: string | null;
+};
+
 export type GatewayMcpServerRow = {
   id: string;
   name: string;
@@ -155,9 +251,11 @@ export type GatewayMcpServerRow = {
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
+  oauthConfig: GatewayMcpPublicOAuthConfig | null;
   hasSharedCredential: boolean;
   hasUserCredential: boolean;
   userCredentialDisplayKey: string | null;
+  userCredentialExpiresAt: Date | null;
   disabledCapabilities: GatewayMcpCapability[];
   createdBy: string | null;
   createdAt: Date;
@@ -174,6 +272,7 @@ export type GatewayMcpUserCredentialRow = {
     image: string | null;
   };
   displaySecretKey: string | null;
+  expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };

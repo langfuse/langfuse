@@ -1,5 +1,8 @@
 import { useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight } from "@langfuse/icons";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import {
   Stepper,
@@ -19,11 +22,16 @@ import {
 export type GatewayMcpUserCredentialControl =
   GatewayMcpUserCredentialSectionProps;
 
+type GatewayMcpSharedOAuthNotice = {
+  settingsHref?: string;
+};
+
 export type GatewayMcpConnectPanelProps = {
   serverName: string;
   endpointUrl: string;
   manageApiKeysHref?: string;
   userCredential?: GatewayMcpUserCredentialControl;
+  sharedOAuthNotice?: GatewayMcpSharedOAuthNotice;
 };
 
 const DEFAULT_CLIENT: GatewayMcpConnectClient = "claude-code";
@@ -37,6 +45,7 @@ export function GatewayMcpConnectPanel({
   endpointUrl,
   manageApiKeysHref,
   userCredential,
+  sharedOAuthNotice,
 }: GatewayMcpConnectPanelProps) {
   const [selectedClient, setSelectedClient] =
     useState<GatewayMcpConnectClient>(DEFAULT_CLIENT);
@@ -71,10 +80,39 @@ export function GatewayMcpConnectPanel({
 
   return (
     <div className="flex flex-col">
+      {sharedOAuthNotice ? (
+        <div className="pb-4">
+          <Banner variant="warning">
+            <div className="flex flex-wrap items-center gap-1">
+              <span>
+                This server uses shared OAuth and is not connected yet.
+              </span>
+              {sharedOAuthNotice.settingsHref ? (
+                <Link
+                  href={sharedOAuthNotice.settingsHref}
+                  className="inline-flex items-center gap-0.5 font-bold underline"
+                >
+                  <span>Connect OAuth in Settings</span>
+                  <ArrowUpRight size="sm" />
+                </Link>
+              ) : (
+                <span>
+                  Ask an organization admin to connect OAuth in Settings.
+                </span>
+              )}
+            </div>
+          </Banner>
+        </div>
+      ) : null}
+
       {userCredential ? (
         <Stepper
           number={1}
-          title="Add your credentials"
+          title={
+            userCredential.mode === "oauth"
+              ? "Sign in with your account"
+              : "Add your credentials"
+          }
           isCollapsible={false}
           variant="outline"
           size="sm"

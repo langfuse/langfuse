@@ -17,7 +17,10 @@ import {
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import { McpServerAuthSection } from "./components/McpServerAuthSection";
+import {
+  McpServerAuthSection,
+  type SharedOAuthConnectionControl,
+} from "./components/McpServerAuthSection";
 
 type SectionKey = "server" | "capabilities";
 
@@ -31,10 +34,14 @@ const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
 export type GatewayMcpServerFormFieldsProps = {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   endpointUrl: string;
+  oauthCallbackUrl?: string;
   readOnly?: boolean;
   requiresSharedApiKey?: boolean;
   hasExistingSharedApiKey?: boolean;
+  hasExistingOAuthClientSecret?: boolean;
+  sharedOAuthConnection?: SharedOAuthConnectionControl;
   willClearUserCredentials?: boolean;
+  willClearSharedOAuth?: boolean;
   errorMessage: string | null;
 };
 
@@ -42,10 +49,14 @@ export type GatewayMcpServerFormFieldsProps = {
 export function GatewayMcpServerFormFields({
   form,
   endpointUrl,
+  oauthCallbackUrl,
   readOnly = false,
   requiresSharedApiKey = true,
   hasExistingSharedApiKey = false,
+  hasExistingOAuthClientSecret = false,
+  sharedOAuthConnection,
   willClearUserCredentials = false,
+  willClearSharedOAuth = false,
   errorMessage,
 }: GatewayMcpServerFormFieldsProps) {
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
@@ -127,7 +138,11 @@ export function GatewayMcpServerFormFields({
         readOnly={readOnly}
         requiresSharedApiKey={requiresSharedApiKey}
         hasExistingSharedApiKey={hasExistingSharedApiKey}
+        hasExistingOAuthClientSecret={hasExistingOAuthClientSecret}
+        oauthCallbackUrl={oauthCallbackUrl}
+        sharedOAuthConnection={sharedOAuthConnection}
         willClearUserCredentials={willClearUserCredentials}
+        willClearSharedOAuth={willClearSharedOAuth}
       />
 
       <Stepper

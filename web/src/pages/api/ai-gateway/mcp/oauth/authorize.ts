@@ -1,0 +1,142 @@
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
+import type { NextApiRequest, NextApiResponse } from "next";
+
+import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
+import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
+import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
+import { getServerAuthSession } from "@/src/server/auth";
+import { getSafeRedirectPath } from "@/src/utils/redirect";
+
+const COOKIE_MAX_AGE_SECONDS = 10 * 60;
+
+export default async function handler(
+  req: NextApiRequest,
+  res: NextApiResponse,
+) {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  res.setHeader("Cache-Control", "no-store");
+
+  const orgId = firstQueryParam(req.query.orgId);
+  const serverId = firstQueryParam(req.query.serverId);
+  const returnTab =
+    firstQueryParam(req.query.tab) === GATEWAY_MCP_DETAIL_TABS.settings
+      ? GATEWAY_MCP_DETAIL_TABS.settings
+      : GATEWAY_MCP_DETAIL_TABS.connect;
+
+  if (!orgId || !serverId) {
+    res.status(400).json({ error: "Missing orgId or serverId parameter" });
+    return;
+  }
+
+  const session = await getServerAuthSession({ req, res });
+  if (!session?.user) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+
+  try {
+    requireGatewayMcpEnabledForOrganization(orgId);
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+
+  const orgSession = { ...session, user: session.user, orgId };
+
+  try {
+    const { authorizationUrl, browserNonce } = await new GatewayMcpOAuthService(
+      prisma,
+    ).startAuthorization({
+      organizationId: orgId,
+      serverId,
+      session: orgSession,
+    });
+
+    const cookiePayload = Buffer.from(
+      JSON.stringify({
+        nonce: browserNonce,
+        orgId,
+        serverId,
+        tab: returnTab,
+      }),
+      "utf8",
+    ).toString("base64url");
+    res.setHeader(
+      "Set-Cookie",
+      GatewayMcpOAuthService.formatOAuthCookieHeader(
+        cookiePayload,
+        COOKIE_MAX_AGE_SECONDS,
+      ),
+    );
+    res.redirect(302, authorizationUrl);
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof LangfuseNotFoundError) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+
+    logger.warn("MCP OAuth authorization initiation failed", {
+      organizationId: orgId,
+      serverId,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+
+    const errorCode = classifyStartError(error);
+    const serverPath = buildGatewayMcpServerPath(orgId, serverId, {
+      tab: returnTab,
+    });
+    const separator = serverPath.includes("?") ? "&" : "?";
+    res.redirect(
+      302,
+      getSafeRedirectPath(
+        `${serverPath}${separator}oauth_status=error&oauth_error=${errorCode}`,
+      ),
+    );
+  }
+}
+
+function firstQueryParam(value: string | string[] | undefined): string | null {
+  if (typeof value === "string" && value.trim().length > 0) {
+    return value.trim();
+  }
+  return null;
+}
+
+function classifyStartError(error: unknown): GatewayMcpOAuthErrorCode {
+  if (!(error instanceof InvalidRequestError)) {
+    return "oauth_failed";
+  }
+  const msg = error.message.toLowerCase();
+  if (msg.includes("pkce")) return "pkce_unsupported";
+  if (msg.includes("does not support client id metadata")) {
+    return "registration_unsupported";
+  }
+  if (msg.includes("dynamic client registration")) {
+    return "registration_failed";
+  }
+  if (msg.includes("issuer")) return "issuer_mismatch";
+  if (msg.includes("discover") || msg.includes("metadata")) {
+    return "discovery_failed";
+  }
+  return "oauth_failed";
+}
