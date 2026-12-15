@@ -83,16 +83,40 @@ process.stdin.on("end", () => {
 });
 `;
 
-export async function runTopicClustering(
-  embeddings: number[][],
-  settings: TopicClusteringSettings,
-): Promise<NumericResult & { profile: TopicFitProfile }> {
+function packEmbeddings(embeddings: number[][]) {
   const dimensions = embeddings[0]?.length ?? 0;
   if (embeddings.some((row) => row.length !== dimensions || dimensions === 0))
     throw new Error("Expected an embedding matrix with equal dimensions");
   // Stored embeddings are BFloat16, so float32 carries them exactly.
   const values = new Float32Array(embeddings.length * dimensions);
   embeddings.forEach((row, index) => values.set(row, index * dimensions));
+  return { dimensions, values };
+}
+
+/** Reads the child's status index, int32 labels, then float32 x, y pairs. */
+function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
+  const status = bytes.length >= 4 ? STATUSES[bytes.readInt32LE(0)] : null;
+  const members = status === "insufficient_data" ? 0 : count;
+  if (!status || bytes.length !== 4 + members * 12)
+    throw new Error("Numeric result population mismatch");
+  const labels: number[] = [];
+  const coordinates: [number, number][] = [];
+  for (let index = 0; index < members; index++) {
+    labels.push(bytes.readInt32LE(4 + index * 4));
+    const offset = 4 + members * 4 + index * 8;
+    coordinates.push([
+      bytes.readFloatLE(offset),
+      bytes.readFloatLE(offset + 4),
+    ]);
+  }
+  return { status, labels, coordinates };
+}
+
+export async function runTopicClustering(
+  embeddings: number[][],
+  settings: TopicClusteringSettings,
+): Promise<NumericResult & { profile: TopicFitProfile }> {
+  const { dimensions, values } = packEmbeddings(embeddings);
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,
@@ -168,24 +192,15 @@ export async function runTopicClustering(
         );
         return;
       }
-      const bytes = Buffer.concat(output);
-      const status = bytes.length >= 4 ? STATUSES[bytes.readInt32LE(0)] : null;
-      const members = status === "insufficient_data" ? 0 : embeddings.length;
-      if (!status || bytes.length !== 4 + members * 12) {
-        reject(new Error("Numeric result population mismatch"));
-        return;
+      try {
+        const result = decodeNumericResult(
+          Buffer.concat(output),
+          embeddings.length,
+        );
+        resolveResult({ ...result, profile });
+      } catch (error) {
+        reject(error);
       }
-      const labels: number[] = [];
-      const coordinates: [number, number][] = [];
-      for (let index = 0; index < members; index++) {
-        labels.push(bytes.readInt32LE(4 + index * 4));
-        const offset = 4 + members * 4 + index * 8;
-        coordinates.push([
-          bytes.readFloatLE(offset),
-          bytes.readFloatLE(offset + 4),
-        ]);
-      }
-      resolveResult({ status, labels, coordinates, profile });
     });
     child.stdin.on("error", () => {
       /* Process errors are reported by close/error. */
