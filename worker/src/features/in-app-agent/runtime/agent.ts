@@ -1470,7 +1470,9 @@ function withLangfuseMcpRateLimitWait<TTool>(params: {
           ...tool,
           execute: (inputData: unknown, context: unknown) =>
             withMcpRateLimitWait({
-              signal: params.signal,
+              // A per-call signal (such as a batch's time limit) also ends the
+              // wait, so no retry is sent after the caller has given up.
+              signal: withCallAbortSignal(params.signal, context),
               logContext: {
                 operation: "tools/call",
                 toolName,
@@ -1483,6 +1485,23 @@ function withLangfuseMcpRateLimitWait<TTool>(params: {
       ];
     }),
   );
+}
+
+function withCallAbortSignal(
+  runSignal: AbortSignal,
+  context: unknown,
+): AbortSignal {
+  const callSignal =
+    typeof context === "object" &&
+    context !== null &&
+    "abortSignal" in context &&
+    context.abortSignal instanceof AbortSignal
+      ? context.abortSignal
+      : undefined;
+
+  return callSignal && callSignal !== runSignal
+    ? AbortSignal.any([runSignal, callSignal])
+    : runSignal;
 }
 
 type MastraChunkProcessor = {
