@@ -34,19 +34,19 @@ function Key({ children }: { children: ReactNode }) {
 }
 
 function statusLine(billing: Billing): ReactNode {
-  if (billing.migration?.status === "scheduled") {
-    return (
-      <>
-        Moves to <Key>ClickHouse billing</Key> on{" "}
-        <Key>{formatBillingDate(billing.migration.startDate)}</Key>
-      </>
-    );
-  }
   if (billing.cancellation?.date) {
     return (
       <>
         Ends <Key>{formatBillingDate(billing.cancellation.date)}</Key>, then{" "}
         <Key>Hobby</Key>
+      </>
+    );
+  }
+  if (billing.migration?.status === "scheduled") {
+    return (
+      <>
+        Moves to <Key>ClickHouse billing</Key> on{" "}
+        <Key>{formatBillingDate(billing.migration.startDate)}</Key>
       </>
     );
   }
@@ -166,7 +166,9 @@ export function BillingPlanCard({
           ) : null}
           {paymentNotice === "payment-method-invalid" ? (
             <p className="text-sm text-red-600">
-              You do not have a valid payment method. Update billing details.
+              {isBillingFrozen
+                ? "You do not have a valid payment method. Contact support to update it."
+                : "You do not have a valid payment method. Update billing details."}
             </p>
           ) : null}
           {paymentNotice === "details-unavailable" ? (

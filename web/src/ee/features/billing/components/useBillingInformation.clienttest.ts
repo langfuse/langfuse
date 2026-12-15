@@ -65,9 +65,20 @@ describe("useBillingInformation", () => {
     );
   });
 
-  it("reads the end of a subscription moving to ClickHouse billing as the move, not a cancellation", () => {
+  // Stripe timestamps, and so a migration's start, fall on whole seconds.
+  const inDays = (days: number) =>
+    new Date(
+      Math.floor((Date.now() + days * 24 * 60 * 60 * 1000) / 1000) * 1000,
+    );
+
+  const scheduleMove = ({
+    startDate,
+    cancelAt,
+  }: {
+    startDate: Date;
+    cancelAt: Date;
+  }) => {
     vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
-    const startDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     vi.mocked(useQueryOrganization).mockReturnValue({
       id: "org-1",
       name: "Seed Org",
@@ -94,7 +105,7 @@ describe("useBillingInformation", () => {
     } as ReturnType<typeof useQueryOrganization>);
     mockGetSubscriptionInfo.mockReturnValue({
       data: {
-        cancellation: { cancelAt: Math.floor(startDate.getTime() / 1000) },
+        cancellation: { cancelAt: cancelAt.getTime() / 1000 },
         scheduledChange: null,
         billingPeriod: null,
         hasValidPaymentMethod: true,
@@ -102,6 +113,11 @@ describe("useBillingInformation", () => {
       },
       isLoading: false,
     });
+  };
+
+  it("reads the end of a subscription moving to ClickHouse billing as the move, not a cancellation", () => {
+    const startDate = inDays(7);
+    scheduleMove({ startDate, cancelAt: startDate });
 
     const { result } = renderHook(() => useBillingInformation());
 
@@ -110,5 +126,14 @@ describe("useBillingInformation", () => {
       status: "scheduled",
       startDate,
     });
+  });
+
+  it("keeps a cancellation that ends the subscription before a scheduled move", () => {
+    const cancelAt = inDays(2);
+    scheduleMove({ startDate: inDays(7), cancelAt });
+
+    const { result } = renderHook(() => useBillingInformation());
+
+    expect(result.current.cancellation?.date).toEqual(cancelAt);
   });
 });

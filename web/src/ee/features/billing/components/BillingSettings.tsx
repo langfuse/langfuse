@@ -94,7 +94,8 @@ export const BillingSettings = () => {
           planLabel={planLabel}
           onContactSupport={() => openSupport("migration_notice")}
         />
-      ) : cancellation ? (
+      ) : null}
+      {cancellation ? (
         <BillingScheduleNotification
           type="cancellation"
           planLabel={planLabel}
