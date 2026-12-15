@@ -100,6 +100,7 @@ declare module "next-auth" {
       // LANGFUSE_DISABLE_PUBLIC_SHARING, applied only with an enterprise
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
+      batchExportsDisabledByInstance?: boolean;
     };
   }
 
