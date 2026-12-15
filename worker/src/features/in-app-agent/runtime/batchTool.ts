@@ -6,7 +6,6 @@ import {
   IN_APP_AGENT_BATCH_TIMEOUT_MS,
   IN_APP_AGENT_BATCH_TOOL_NAME,
   InAppAgentBatchArgsSchema,
-  isInAppAgentBatchRef,
   toBareToolName,
   type InAppAgentBatchArgs,
   type InAppAgentBatchResult,
@@ -35,8 +34,8 @@ const PREVIEW_ITEMS = 2;
 
 const BATCH_TOOL_DESCRIPTION = [
   `Run up to ${IN_APP_AGENT_BATCH_MAX_STEPS} Langfuse tool calls in order, in a single step, without waiting for you between calls.`,
-  'Use it when you already know the sequence: reading a long list across pages (set "paginate" on a cursor-paginated list tool such as listObservations, listScores, listPrompts, listExperiments, or listExperimentItems), or a chain of writes where later calls need ids from earlier ones, such as saving several widgets with saveDashboardWidget, creating a dashboard with createDashboard, then placing each widget with addDashboardPlacement.',
-  'Use an earlier step\'s result as an argument value with { "$ref": "<stepId>.<path>" }: a dot path into that step\'s JSON result, array indexes allowed, for example "w1.widget.id", "dash.id", or "obs.data.0.traceId". A ref replaces the whole value; it is not interpolated into strings.',
+  'Use it when you already know every call: reading a long list across pages (set "paginate" on a cursor-paginated list tool such as listObservations, listScores, listPrompts, listExperiments, or listExperimentItems), several independent reads, or several writes you have already decided on, such as saving the widgets for a dashboard with saveDashboardWidget.',
+  "Steps cannot use each other's results: when a call needs an id from another result, such as createDashboard needing the saved widget ids, make it after the batch returns.",
   `The batch stops at the first failing step and skips the rest. The whole batch has a ${IN_APP_AGENT_BATCH_TIMEOUT_MS / 1000} second limit; steps not reached in time are reported as timeout.`,
   `Pagination follows meta.cursor for at most maxPages pages (default 4, max ${IN_APP_AGENT_BATCH_MAX_PAGES}) and merges all pages into one data array; when more pages remain, nextCursor is returned so you can continue.`,
   "If any step needs approval, the user approves the whole batch once, so the steps must already be final. Small results come back inline. Large results are saved to a JSON file under /workspace/batch and only a preview is returned: process those files with bash and jq instead of fetching the data again.",
@@ -61,7 +60,7 @@ export type InAppAgentBatchTracedCall = {
   page?: number;
   /** Prefixed (`langfuse_*`) tool name, as direct calls are traced. */
   toolName: string;
-  /** Args as sent, with refs and cursors resolved. */
+  /** Args as sent, including the cursor of a paginated step. */
   args: unknown;
   startTime: Date;
   endTime: Date;
@@ -191,7 +190,6 @@ async function runBatch(params: {
     toolCallId && params.onToolCall
       ? reportSafely(toolCallId, params.onToolCall)
       : undefined;
-  const values = new Map<string, unknown>();
   const steps: InAppAgentBatchStepResult[] = [];
   const pendingFiles: { stepId: string; value: unknown }[] = [];
   let stoppedBy: "error" | "timeout" | undefined;
@@ -212,13 +210,11 @@ async function runBatch(params: {
     try {
       const outcome = await runStep({
         step,
-        values,
         tools: params.tools,
         context: params.context,
         deadline,
         onToolCall,
       });
-      values.set(step.id, outcome.value);
 
       const serialized = safeStringify(outcome.value);
       const isInline = serialized.length <= INLINE_RESULT_MAX_CHARS;
@@ -300,7 +296,6 @@ function getBatchStatus(
 
 async function runStep(params: {
   step: InAppAgentBatchStep;
-  values: ReadonlyMap<string, unknown>;
   tools: Record<string, unknown>;
   context: unknown;
   deadline: number;
@@ -321,11 +316,7 @@ async function runStep(params: {
     );
   }
 
-  const args = resolveRefs(params.step.args, params.values);
-
-  if (!isRecord(args)) {
-    throw new BatchStepError("Step args must be an object.");
-  }
+  const { args } = params.step;
 
   const call = async (callArgs: Record<string, unknown>, page?: number) => {
     const startTime = new Date();
@@ -484,78 +475,6 @@ function parseToolResult(result: unknown): unknown {
   } catch {
     return text;
   }
-}
-
-function resolveRefs(
-  value: unknown,
-  values: ReadonlyMap<string, unknown>,
-): unknown {
-  if (isInAppAgentBatchRef(value)) {
-    return resolveRef(value.$ref, values);
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveRefs(item, values));
-  }
-
-  if (isRecord(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        resolveRefs(item, values),
-      ]),
-    );
-  }
-
-  return value;
-}
-
-function resolveRef(ref: string, values: ReadonlyMap<string, unknown>) {
-  const [stepId, ...path] = ref.split(".");
-
-  if (!stepId || !values.has(stepId)) {
-    throw new BatchStepError(
-      `Reference "${ref}" points to step "${stepId}", which has no result.`,
-    );
-  }
-
-  let current: unknown = values.get(stepId);
-  const walked = [stepId];
-
-  for (const segment of path) {
-    const next = getChild(current, segment);
-
-    if (next === undefined) {
-      throw new BatchStepError(
-        `Reference "${ref}" did not resolve: "${walked.join(".")}" has no "${segment}" (it is ${describeValue(current)}).`,
-      );
-    }
-
-    current = next;
-    walked.push(segment);
-  }
-
-  return current;
-}
-
-function getChild(value: unknown, segment: string): unknown {
-  if (Array.isArray(value)) {
-    return /^\d+$/.test(segment) ? value[Number(segment)] : undefined;
-  }
-
-  return isRecord(value) ? value[segment] : undefined;
-}
-
-function describeValue(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `an array of ${value.length}; use a numeric index`;
-  }
-
-  if (isRecord(value)) {
-    return `an object with keys ${Object.keys(value).slice(0, 12).join(", ")}`;
-  }
-
-  return `a ${value === null ? "null" : typeof value} value`;
 }
 
 function buildPreview(value: unknown): string {

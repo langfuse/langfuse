@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  collectInAppAgentBatchRefs,
   InAppAgentBatchArgsSchema,
   InAppAgentBatchResultSchema,
   toBareToolName,
@@ -84,13 +83,8 @@ function BatchStepRow({
   maxPages: number | undefined;
   result: InAppAgentBatchStepResult | undefined;
 }) {
-  const refs = collectInAppAgentBatchRefs(args);
-  const details = [
-    maxPages !== undefined ? `up to ${maxPages} pages` : null,
-    refs.length > 0
-      ? `uses ${[...new Set(refs.map((ref) => ref.split(".")[0]))].join(", ")}`
-      : null,
-  ].filter(Boolean);
+  const pagesLabel =
+    maxPages !== undefined ? `up to ${maxPages} pages` : undefined;
 
   return (
     <li>
@@ -101,15 +95,12 @@ function BatchStepRow({
           </span>
           <span
             className="min-w-0 flex-1 truncate"
-            title={[toolName, id, ...details].join(" · ")}
+            title={[toolName, id, pagesLabel].filter(Boolean).join(" · ")}
           >
             <span className="font-bold">{toolName}</span>
             <span className="text-muted-foreground"> · {id}</span>
-            {details.length > 0 ? (
-              <span className="text-muted-foreground">
-                {" "}
-                · {details.join(" · ")}
-              </span>
+            {pagesLabel ? (
+              <span className="text-muted-foreground"> · {pagesLabel}</span>
             ) : null}
           </span>
           {result ? <StepOutcome result={result} /> : null}

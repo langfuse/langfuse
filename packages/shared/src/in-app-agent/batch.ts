@@ -17,7 +17,7 @@ export const InAppAgentBatchStepSchema = z.object({
       "Step ids start with a letter and use letters, digits, or underscores (max 32 characters).",
     )
     .describe(
-      'Short step id such as "obs" or "w1"; later steps reference this step\'s result as { "$ref": "<id>.<path>" }.',
+      'Short step id such as "obs" or "w1". It labels the step\'s result and names its saved file.',
     ),
   tool: z
     .string()
@@ -28,9 +28,7 @@ export const InAppAgentBatchStepSchema = z.object({
   args: z
     .record(z.string(), z.unknown())
     .default({})
-    .describe(
-      'Arguments for the tool. Any value may be { "$ref": "<stepId>.<path>" } to use an earlier step\'s result, for example { "$ref": "w1.widget.id" } or { "$ref": "obs.data.0.traceId" }.',
-    ),
+    .describe("Arguments for the tool, exactly as for a direct call."),
   paginate: z
     .object({
       maxPages: z
@@ -63,17 +61,6 @@ export const InAppAgentBatchArgsSchema = z
           path: ["steps", index, "id"],
           message: `Duplicate step id "${step.id}".`,
         });
-      }
-
-      for (const ref of collectInAppAgentBatchRefs(step.args)) {
-        const target = ref.split(".")[0];
-        if (!target || !seen.has(target)) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["steps", index, "args"],
-            message: `Reference "${ref}" must start with the id of an earlier step.`,
-          });
-        }
       }
 
       seen.add(step.id);
@@ -111,34 +98,6 @@ export type InAppAgentBatchResult = z.infer<typeof InAppAgentBatchResultSchema>;
 
 export function isInAppAgentBatchToolName(toolName: string | undefined) {
   return toolName === IN_APP_AGENT_BATCH_TOOL_NAME;
-}
-
-export function isInAppAgentBatchRef(
-  value: unknown,
-): value is { $ref: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === 1 &&
-    typeof (value as { $ref?: unknown }).$ref === "string"
-  );
-}
-
-export function collectInAppAgentBatchRefs(value: unknown): string[] {
-  if (isInAppAgentBatchRef(value)) {
-    return [value.$ref];
-  }
-
-  if (Array.isArray(value)) {
-    return value.flatMap(collectInAppAgentBatchRefs);
-  }
-
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).flatMap(collectInAppAgentBatchRefs);
-  }
-
-  return [];
 }
 
 /** Step tool names as written by the model, for display and approval scoping. */

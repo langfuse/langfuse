@@ -208,8 +208,8 @@
   interrupt parsing, and the questionnaire tool contract (`questionnaire.ts`:
   args, positional answers carried on `approvalDecision` requests, result, and
   the shared resolver web and worker both validate with), and the batch tool
-  contract (`batch.ts`: step args with `$ref` references, limits, and the
-  result the drawer renders). Never re-export server code here.
+  contract (`batch.ts`: steps, limits, and the result the drawer
+  renders). Never re-export server code here.
 - `mcpPolicy` also decides what a human approval unlocks:
   `getInAppAgentApprovedMcpToolNames` expands an approved `langfuse_batch` call
   into every step tool for that continuation's MCP run override.
