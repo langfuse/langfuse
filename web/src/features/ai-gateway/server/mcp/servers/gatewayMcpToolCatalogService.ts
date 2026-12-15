@@ -48,6 +48,8 @@ const MISSING_DISCOVERY_AUTH_MESSAGE = {
     "Add your API key in the Connect tab to load tools from this server.",
   OAUTH_USER:
     "Sign in with OAuth in the Connect tab to load tools from this server.",
+  OAUTH_CLIENT_CREDENTIALS:
+    "Configure OAuth client credentials in Settings to load tools from this server.",
 } as const;
 
 const cachedToolsEntrySchema = z.object({
@@ -149,6 +151,7 @@ export class GatewayMcpToolCatalogService {
     serverId: string;
     userId?: string;
     forceRefresh?: boolean;
+    canManage?: boolean;
     canInvoke?: boolean;
     authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
@@ -166,6 +169,7 @@ export class GatewayMcpToolCatalogService {
       server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
     const cacheUserId = isUserScoped ? params.userId : undefined;
     const canInvoke = params.canInvoke ?? true;
+    const canManage = params.canManage ?? true;
 
     // Prevent downgraded VIEWER users from using/refreshing leftover user credentials.
     if (
@@ -208,6 +212,9 @@ export class GatewayMcpToolCatalogService {
           syncedAt: cached.syncedAt,
           error: null,
         };
+      }
+      if (server.authType === "OAUTH_CLIENT_CREDENTIALS" && !canManage) {
+        return { tools: [], syncedAt: null, error: null };
       }
     }
 
@@ -254,7 +261,7 @@ export class GatewayMcpToolCatalogService {
       const tools = await this.fetchUpstreamTools(
         server.url,
         authResolution.header,
-        server.authType === "OAUTH_USER",
+        server.authType,
       );
       const syncedAt = new Date().toISOString();
 
@@ -367,6 +374,16 @@ export class GatewayMcpToolCatalogService {
         userEncryptedCredential,
         isResolvePath: false,
       });
+    } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
+      const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
+        organizationId,
+        server: { ...server, updatedAt: server.updatedAt.getTime() },
+        isResolvePath: false,
+      });
+      if (m2m.status === "error") {
+        return { status: "missing", message: m2m.message };
+      }
+      header = m2m.status === "ready" ? m2m.header : null;
     } else {
       header = this.credentialService.decryptHeader({
         encryptedCredential: isUserScoped
@@ -383,7 +400,7 @@ export class GatewayMcpToolCatalogService {
   private async fetchUpstreamTools(
     url: string,
     authHeader: DecryptedMcpAuthHeader | null,
-    isOAuth: boolean,
+    authType: GatewayMcpServerWithCredentialsRecord["authType"],
   ): Promise<GatewayMcpTool[]> {
     const tools: GatewayMcpTool[] = [];
     const seenToolNames = new Set<string>();
@@ -406,12 +423,15 @@ export class GatewayMcpToolCatalogService {
           (response.status === 401 || response.status === 403) &&
           authHeader
         ) {
-          throw new McpToolDiscoveryError(
-            isOAuth
-              ? `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`
-              : `Upstream MCP server rejected the configured API key (HTTP ${response.status})`,
-            { isAuthError: true },
-          );
+          let authErrorMessage = `Upstream MCP server rejected the configured API key (HTTP ${response.status})`;
+          if (authType === "OAUTH_USER") {
+            authErrorMessage = `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`;
+          } else if (authType === "OAUTH_CLIENT_CREDENTIALS") {
+            authErrorMessage = `Upstream MCP server rejected the organization's OAuth token (HTTP ${response.status}). Check OAuth client credentials in Settings.`;
+          }
+          throw new McpToolDiscoveryError(authErrorMessage, {
+            isAuthError: true,
+          });
         }
         throw new McpToolDiscoveryError(
           `Upstream MCP server returned HTTP ${response.status}`,

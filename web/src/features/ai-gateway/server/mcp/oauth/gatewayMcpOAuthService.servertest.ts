@@ -625,4 +625,103 @@ describe("GatewayMcpOAuthService", () => {
     );
     expect(typeof getGatewayMcpOAuthErrorMessage("__proto__")).toBe("string");
   });
+
+  it("mints and caches M2M client_credentials tokens from required tokenUrl and distinguishes missing vs failed mints", async () => {
+    const encryptedSecret = encrypt("m2m-secret-123");
+    const m2mConfig = {
+      ...defaultStoredOAuthConfig("static"),
+      resolvedRegistrationType: "static" as const,
+      clientId: "m2m-client-1",
+      hasClientSecret: true,
+      tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
+      tokenEndpoint: "https://custom-idp.example.com/oauth/token",
+      scopes: "mcp:read",
+    };
+    const fake = createFakeOAuthPrisma({
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      oauthConfig: m2mConfig,
+      encryptedCredential: encryptedSecret,
+    });
+    const service = new GatewayMcpOAuthService(fake.prisma);
+
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp.example.com/mcp",
+          oauthConfig: {
+            ...m2mConfig,
+            tokenUrlOverride: null,
+            tokenEndpoint: null,
+          },
+          encryptedCredential: encryptedSecret,
+          updatedAt: 1000,
+        },
+        isResolvePath: true,
+      }),
+    ).toEqual({ status: "missing" });
+
+    mockFetch.mockImplementationOnce(async (url, init) => {
+      expect(String(url)).toBe("https://custom-idp.example.com/oauth/token");
+      const form = new URLSearchParams(String(init?.body ?? ""));
+      expect(form.get("grant_type")).toBe("client_credentials");
+      expect(form.get("scope")).toBe("mcp:read");
+      return jsonResponse({
+        access_token: "at_m2m",
+        token_type: "Bearer",
+        expires_in: 30,
+      });
+    });
+    const server = {
+      id: "srv-1",
+      url: "https://mcp.example.com/mcp",
+      oauthConfig: m2mConfig,
+      encryptedCredential: encryptedSecret,
+      updatedAt: 2000,
+    };
+    const minted = await service.resolveClientCredentialsBearerHeader({
+      organizationId: "org-1",
+      server,
+      isResolvePath: false,
+    });
+    expect(minted).toEqual({
+      status: "ready",
+      header: { name: "Authorization", value: "Bearer at_m2m" },
+    });
+    const callsAfterMint = mockFetch.mock.calls.length;
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server,
+        isResolvePath: true,
+      }),
+    ).toEqual(minted);
+    expect(mockFetch).toHaveBeenCalledTimes(callsAfterMint);
+
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ error: "invalid_client" }, 401),
+    );
+    const failedServer = { ...server, updatedAt: 3000 };
+    expect(
+      (
+        await service.resolveClientCredentialsBearerHeader({
+          organizationId: "org-1",
+          server: failedServer,
+          isResolvePath: true,
+        })
+      ).status,
+    ).toBe("error");
+    const callsAfterFail = mockFetch.mock.calls.length;
+    expect(
+      (
+        await service.resolveClientCredentialsBearerHeader({
+          organizationId: "org-1",
+          server: failedServer,
+          isResolvePath: true,
+        })
+      ).status,
+    ).toBe("error");
+    expect(mockFetch).toHaveBeenCalledTimes(callsAfterFail);
+  });
 });

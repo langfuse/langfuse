@@ -21,7 +21,10 @@ import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/get
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
-import { defaultStoredOAuthConfig } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import {
+  assertSafeOAuthEndpointUrl,
+  defaultStoredOAuthConfig,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -33,6 +36,7 @@ import {
   GatewayMcpOAuthClientSecretSchema,
   type GatewayMcpOAuthRegistrationMode,
   GatewayMcpOAuthScopesSchema,
+  GatewayMcpOAuthTokenUrlSchema,
   type GatewayMcpServerAuthInput,
   type GatewayMcpServerRow,
   GatewayMcpServerUrlSchema,
@@ -200,10 +204,17 @@ export class GatewayMcpServerService {
     const normalizedName = validateServerName(params.name);
     const normalizedUrl = await validateMcpServerUrl(params.url);
     const authInput = params.auth ?? { type: "NONE" };
+    const normalizedTokenUrl =
+      authInput.type === "OAUTH_CLIENT_CREDENTIALS"
+        ? await validateRequiredOAuthTokenUrl(authInput.tokenUrl)
+        : undefined;
     const disabledCapabilities = dedupeCapabilities(
       params.disabledCapabilities ?? [],
     );
-    const authConfig = this.resolveAuthWriteConfig({ auth: authInput });
+    const authConfig = this.resolveAuthWriteConfig({
+      auth: authInput,
+      normalizedTokenUrl,
+    });
 
     if (
       authConfig.authType === "API_KEY_SHARED" &&
@@ -282,6 +293,16 @@ export class GatewayMcpServerService {
     if (params.auth && params.auth.type !== existing.authType) {
       throw new InvalidRequestError(
         "Authentication method cannot be changed after creation. Delete and recreate the server instead.",
+      );
+    }
+    if (
+      params.auth?.type === "OAUTH_CLIENT_CREDENTIALS" &&
+      params.auth.tokenUrl !== undefined &&
+      (params.auth.tokenUrl?.trim() || null) !==
+        (existing.oauthConfig?.tokenUrlOverride ?? null)
+    ) {
+      throw new InvalidRequestError(
+        "Token URL cannot be changed after creation. Delete and recreate the server instead.",
       );
     }
 
@@ -404,6 +425,7 @@ export class GatewayMcpServerService {
   private resolveAuthWriteConfig(params: {
     existing?: GatewayMcpServerWithCredentialsRecord;
     auth?: GatewayMcpServerAuthInput;
+    normalizedTokenUrl?: string | null;
   }): ResolvedAuthWriteConfig {
     const existing = params.existing;
     const isCreate = !existing;
@@ -423,10 +445,15 @@ export class GatewayMcpServerService {
       };
     }
 
-    if (auth.type === "OAUTH_USER") {
+    if (
+      auth.type === "OAUTH_USER" ||
+      auth.type === "OAUTH_CLIENT_CREDENTIALS"
+    ) {
+      const isShared = auth.type === "OAUTH_CLIENT_CREDENTIALS";
       const prev = existing?.oauthConfig ?? null;
-      const nextMode: GatewayMcpOAuthRegistrationMode =
-        auth.registrationMode ?? prev?.registrationMode ?? "automatic";
+      const nextMode: GatewayMcpOAuthRegistrationMode = isShared
+        ? "static"
+        : (auth.registrationMode ?? prev?.registrationMode ?? "automatic");
       const isStatic = nextMode === "static";
       const nextClientId = isStatic
         ? validateWithSchema(
@@ -443,6 +470,14 @@ export class GatewayMcpServerService {
               "Invalid OAuth scopes.",
             )
           : (prev?.scopes ?? null);
+      const nextTokenUrl = isShared
+        ? (params.normalizedTokenUrl ?? prev?.tokenUrlOverride ?? null)
+        : null;
+      if (isShared && !nextTokenUrl) {
+        throw new InvalidRequestError(
+          "Enter a Token URL for shared OAuth authentication.",
+        );
+      }
       const providedSecret =
         isStatic && auth.clientSecret?.trim()
           ? validateWithSchema(
@@ -451,6 +486,18 @@ export class GatewayMcpServerService {
               "Invalid OAuth client secret.",
             )
           : undefined;
+      if (isShared && !providedSecret) {
+        if (!isCreate && prev?.clientId !== nextClientId) {
+          throw new InvalidRequestError(
+            "A new OAuth client secret is required when changing the client ID",
+          );
+        }
+        if (!existing?.encryptedCredential) {
+          throw new InvalidRequestError(
+            "Enter an OAuth client secret for shared OAuth authentication",
+          );
+        }
+      }
       const mustReset =
         isCreate ||
         prev?.registrationMode !== nextMode ||
@@ -462,15 +509,16 @@ export class GatewayMcpServerService {
       let encryptedCredential: string | null | undefined;
       if (providedSecret !== undefined) {
         encryptedCredential = encrypt(providedSecret);
-      } else if (mustReset) {
+      } else if (mustReset && !isShared) {
         encryptedCredential = null;
       }
 
       return {
-        authType: "OAUTH_USER",
+        authType: auth.type,
         authHeaderName: null,
         authHeaderPrefix: null,
-        clearUserCredentials: !isCreate && (mustReset || scopesChanged),
+        clearUserCredentials:
+          !isCreate && !isShared && (mustReset || scopesChanged),
         authChanged,
         ...(authChanged
           ? {
@@ -479,11 +527,19 @@ export class GatewayMcpServerService {
                   ? defaultStoredOAuthConfig(nextMode)
                   : (prev ?? defaultStoredOAuthConfig(nextMode))),
                 registrationMode: nextMode,
+                ...(isShared
+                  ? {
+                      resolvedRegistrationType: "static",
+                      tokenEndpoint: nextTokenUrl,
+                    }
+                  : {}),
                 ...(isStatic ? { clientId: nextClientId } : {}),
                 hasClientSecret:
+                  isShared ||
                   Boolean(providedSecret) ||
                   (!mustReset && Boolean(prev?.hasClientSecret)),
                 scopes: nextScopes,
+                tokenUrlOverride: nextTokenUrl,
               },
             }
           : {}),
@@ -569,6 +625,25 @@ async function validateMcpServerUrl(rawUrl: string): Promise<string> {
       `Invalid MCP server URL: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
   }
+  return parsed.data;
+}
+
+async function validateRequiredOAuthTokenUrl(
+  rawUrl: string | null | undefined,
+): Promise<string> {
+  const parsed = GatewayMcpOAuthTokenUrlSchema.safeParse(rawUrl ?? "");
+  if (!parsed.success || parsed.data.length === 0) {
+    throw new InvalidRequestError(
+      parsed.success
+        ? "Enter a Token URL for shared OAuth authentication."
+        : (parsed.error.issues[0]?.message ?? "Invalid OAuth token URL."),
+    );
+  }
+  assertNotGatewayOrigin(
+    parsed.data,
+    "AI Gateway URL cannot be used as an OAuth token URL",
+  );
+  await assertSafeOAuthEndpointUrl(parsed.data, "Token URL", "OAuth");
   return parsed.data;
 }
 
