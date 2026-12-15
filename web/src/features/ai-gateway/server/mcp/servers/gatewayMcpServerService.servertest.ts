@@ -1,7 +1,8 @@
 import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { env } from "@/src/env.mjs";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import {
   GatewayMcpAuthHeaderNameSchema,
@@ -105,6 +106,54 @@ describe("GatewayMcpServerService", () => {
           session: testSession,
         }),
       ).rejects.toThrow(InvalidRequestError);
+    }
+  });
+
+  it("rejects create and update URLs matching the gateway's own public origin", async () => {
+    const prisma = {
+      gatewayMcpServer: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "srv-1",
+          organizationId: "org-1",
+          name: "docs",
+          url: "https://mcp.example.com/mcp",
+          authType: "NONE",
+          authHeaderName: null,
+          authHeaderPrefix: null,
+          encryptedCredential: null,
+          disabledCapabilities: [],
+          createdBy: "user-1",
+          createdAt: new Date("2026-12-10T00:00:00.000Z"),
+          updatedAt: new Date("2026-12-10T00:00:00.000Z"),
+        }),
+      },
+    } as unknown as PrismaClient;
+    const service = new GatewayMcpServerService(prisma);
+
+    const mutableEnv = env as { LANGFUSE_AI_GATEWAY_PUBLIC_URL?: string };
+    const originalPublicUrl = mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL;
+    mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL =
+      "https://gateway.cloud.langfuse.com";
+    try {
+      await expect(
+        service.create({
+          organizationId: "org-1",
+          name: "self-loop",
+          url: "https://gateway.cloud.langfuse.com/mcp/docs",
+          session: testSession,
+        }),
+      ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
+
+      await expect(
+        service.update({
+          organizationId: "org-1",
+          id: "srv-1",
+          url: "https://gateway.cloud.langfuse.com/mcp/docs",
+          session: testSession,
+        }),
+      ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
+    } finally {
+      mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL = originalPublicUrl;
     }
   });
 
