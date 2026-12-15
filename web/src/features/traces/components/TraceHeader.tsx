@@ -266,7 +266,7 @@ function LoadedTraceHeader({
       searchText: topicFacets
         .map(
           (facet) =>
-            `${facet.name} ${facet.topicName ?? ""} ${facet.summary ?? ""}`,
+            `${facet.name} ${facet.label ?? ""} ${facet.topicName ?? ""} ${facet.summary ?? ""}`,
         )
         .join(" "),
       rows: traceTopicRows(topicFacets),
