@@ -97,6 +97,7 @@ import {
   matchTopicContinuity,
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
+import { mergeDuplicateLeaves, type MergeVerdict } from "./mergeJudge";
 import {
   TopicMetrics,
   type TopicClaimSkipReason,
@@ -381,12 +382,21 @@ function resolveClaim(input: {
   if (!eligibility.applied || previous === null)
     return { claim: eligibility, claimBase: freshBase };
 
+  // A merge-judged map is compared by its topics before merging, so merges don't read as granularity lag.
+  // A per-label map keeps that count per label; its config is the whole map's.
+  const merge = previous.config.merge as
+    | { topicsBefore?: number; topicsBeforeByLabel?: Record<string, number> }
+    | undefined;
+  const previousTopics =
+    (label !== null
+      ? merge?.topicsBeforeByLabel?.[label]
+      : merge?.topicsBefore) ?? previous.topics.length;
   const decision = evaluateClaimBase({
     previousRunId: previous.id,
     previousConfig: previous.config,
     fittedRows,
     numericVersion,
-    previousTopics: previous.topics.length,
+    previousTopics,
     freshTopics,
   });
   if (decision.carry) return { claim: eligibility, claimBase: decision.base };
@@ -407,7 +417,7 @@ function resolveClaim(input: {
     ...(label !== null ? { label } : {}),
     reason: decision.reason,
     fittedRows,
-    previousTopics: previous.topics.length,
+    previousTopics,
     freshTopics,
     baseCohort: decision.previousBase?.cohort ?? null,
     baseRunId: decision.previousBase?.runId ?? null,
@@ -1141,7 +1151,7 @@ async function clusterFacet(
         )),
       );
     await scope.save("naming");
-    const topics: TopicDefinition[] = [];
+    let topics: TopicDefinition[] = [];
     const named: NamedTopics = new Map();
     for (const { name, description } of absentTopics)
       named.set(name.toLowerCase(), { name, description, summaries: [] });
@@ -1315,6 +1325,41 @@ async function clusterFacet(
       if (label) metrics.result("naming", "generated");
       if (label && label.name === renamedFrom.get(group.id)?.name)
         metrics.result("naming", "name_kept");
+    }
+    // Topics of labels absent from this window have no members to judge; they join after merging.
+    if (
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
+        scope.projectId,
+      )
+    ) {
+      const merged = await mergeDuplicateLeaves({
+        models,
+        runId: run.id,
+        createdAt: run.createdAt,
+        facetName,
+        topics,
+        perLabel,
+        members: new Map(
+          topics.map((topic) => [
+            topic.topicId,
+            evidence.find((group) => group.id === topic.topicVersionId)
+              ?.members ?? [],
+          ]),
+        ),
+        previousVerdicts:
+          (previous?.config.mergeVerdicts as
+            | Record<string, MergeVerdict>
+            | undefined) ?? {},
+      });
+      topics = merged.topics;
+      run = {
+        ...run,
+        config: {
+          ...run.config,
+          mergeVerdicts: merged.verdicts,
+          merge: merged.stats,
+        },
+      };
     }
     topics.push(...absentTopics);
     run = await saveTopicRun({

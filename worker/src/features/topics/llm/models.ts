@@ -661,6 +661,29 @@ async function prepareNamingConflict(conflict: NamingConflict) {
   }
 }
 
+/** A structured call on the project's clustering model for the merge judge. */
+export async function mergeJudgeCall<T>(
+  models: TopicsModels,
+  system: string,
+  input: string,
+  schema: z.ZodType<T>,
+  outputLimit: number,
+  onCost?: (costDetails: Record<string, number>) => void,
+) {
+  return structuredCall(
+    [{ text: system }],
+    input,
+    schema,
+    outputLimit,
+    "naming",
+    models.clustering,
+    models.projectId,
+    undefined,
+    "topics-merge-judge",
+    onCost,
+  );
+}
+
 export async function nameTopicGroup(
   models: TopicsModels,
   group: PreparedTopicNamingGroup & {
