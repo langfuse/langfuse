@@ -96,7 +96,7 @@ async function readDocument(
   key: { reportId: string; version: number; documentId: string },
   owner: { projectId: string; ownerId: string },
 ) {
-  const document = await db.reportRevisionDocument.findUnique({
+  const document = await db.reportVersionDocument.findUnique({
     where: {
       reportId_version_documentId: key,
       reportVersion: {

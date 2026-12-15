@@ -2885,16 +2885,16 @@ model ReportVersion {
   authorId    String?                    @map("author_id")
   editedAt    DateTime?                  @map("edited_at")
   layout      Json                       @default("{\"kind\":\"default\"}")
-  documents   ReportRevisionDocument[]
+  documents   ReportVersionDocument[]
 
   @@id([reportId, version])
   @@map("report_versions")
 }
 
-model ReportRevisionDocument {
+model ReportVersionDocument {
   reportId   String         @map("report_id")
   documentId String         @map("document_id")
-  version    Int
+  version    Int            @map("report_version")
   reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
   title      String
   properties Json           @default("{}")

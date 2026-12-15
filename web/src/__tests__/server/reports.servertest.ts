@@ -114,7 +114,7 @@ it("stores only changed documents and deletion markers", async () => {
   });
   await save({ projectId, reportId, baseRevision: 2, draft });
 
-  const rows = await prisma.reportRevisionDocument.findMany({
+  const rows = await prisma.reportVersionDocument.findMany({
     where: { reportId, version: { gt: 1 } },
     orderBy: { version: "asc" },
     select: { documentId: true, version: true, deleted: true },
@@ -278,7 +278,7 @@ it("rejects unsupported live table filters when validating an existing draft", a
     draft,
   });
   // Simulate a draft stored before live-table filters were validated.
-  await prisma.reportRevisionDocument.updateMany({
+  await prisma.reportVersionDocument.updateMany({
     where: { reportId, version: 1 },
     data: {
       blocks: [
@@ -321,7 +321,7 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
     title: "Report",
     draft,
   });
-  await prisma.reportRevisionDocument.updateMany({
+  await prisma.reportVersionDocument.updateMany({
     where: { reportId, version: revision },
     data: {
       blocks: [
