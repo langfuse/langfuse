@@ -114,7 +114,7 @@ type LazyFilterOptionResult = {
   data: FilterOptionsData | undefined;
   isFetching: boolean;
   isError: boolean;
-  errorUpdateCount?: number;
+  isPlaceholderData?: boolean;
   refetch?: () => Promise<unknown>;
 };
 
@@ -270,34 +270,76 @@ export function useEventsFilterOptions({
   // Eager bulk query: one ClickHouse scan for the plan's shared columns. Only
   // this query carries includeApproxCount, so the approximate total ("Total ≈
   // X") is computed once here (riding this scan), not per lazy per-column facet.
-  const eagerQuery = api.events.filterOptions.useQuery(
-    {
+  const eagerInput = useMemo(
+    () => ({
       ...baseInput,
       filter: plan.bulk.filter,
       columns: plan.bulk.columns,
       includeApproxCount,
-    },
-    {
-      enabled,
-      trpc: { context: { skipBatch: true } },
-      ...FILTER_OPTION_QUERY_OPTIONS,
-      meta: silence422
+    }),
+    [baseInput, plan.bulk.filter, plan.bulk.columns, includeApproxCount],
+  );
+  const eagerQueryKey = useMemo(() => JSON.stringify(eagerInput), [eagerInput]);
+
+  const eagerQuery = api.events.filterOptions.useQuery(eagerInput, {
+    enabled,
+    trpc: { context: { skipBatch: true } },
+    ...FILTER_OPTION_QUERY_OPTIONS,
+    meta: silence422
+      ? {
+          ...countPlaceholderOptions.meta,
+          silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
+        }
+      : countPlaceholderOptions.meta,
+    // Facets remain visible across scopes; counts also require matching scope.
+    placeholderData: (previousData, previousQuery) =>
+      countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
+      (previousData
         ? {
-            ...countPlaceholderOptions.meta,
-            silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
+            ...previousData,
+            approxTotalCount: null,
+            approxTotalCountIsPartial: false,
           }
-        : countPlaceholderOptions.meta,
-      // Facets remain visible across scopes; counts also require matching scope.
-      placeholderData: (previousData, previousQuery) =>
-        countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
-        (previousData
-          ? {
-              ...previousData,
-              approxTotalCount: null,
-              approxTotalCountIsPartial: false,
+        : undefined),
+  });
+
+  // Track active user-started retries per serialized query key so only an
+  // explicit Retry click on the current key shows the retrying state, and
+  // navigating to another scope — or returning to a key that errored earlier —
+  // keeps normal loading/placeholder behavior.
+  const [retryingKeys, setRetryingKeys] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+
+  const trackRetry = useCallback(
+    (retryKey: string, refetch: () => Promise<unknown>) => {
+      setRetryingKeys((prev) => {
+        const next = new Map(prev);
+        next.set(retryKey, (next.get(retryKey) ?? 0) + 1);
+        return next;
+      });
+      const runRefetch = async () => {
+        try {
+          await refetch();
+        } catch {
+          // React Query surfaces query errors through hook state.
+        } finally {
+          setRetryingKeys((prev) => {
+            const count = prev.get(retryKey) ?? 0;
+            if (count <= 0) return prev;
+            const next = new Map(prev);
+            if (count === 1) {
+              next.delete(retryKey);
+            } else {
+              next.set(retryKey, count - 1);
             }
-          : undefined),
+            return next;
+          });
+        }
+      };
+      runRefetch();
     },
+    [],
   );
 
   // One independently-cached query per plan.perColumn entry. `combine` merges
@@ -305,6 +347,23 @@ export function useEventsFilterOptions({
   // errored, and react-query memoizes the result so identity is stable between
   // changes.
   const perColumnPlan = plan.perColumn;
+  const perColumnKeys = useMemo(
+    () =>
+      perColumnPlan.map(({ column, filter }) =>
+        JSON.stringify({ ...baseInput, filter, columns: [column] }),
+      ),
+    [baseInput, perColumnPlan],
+  );
+  const perColumnKeyByColumn = useMemo(
+    () =>
+      new Map<string, string>(
+        perColumnPlan.map(
+          ({ column }, i) => [column, perColumnKeys[i]!] as const,
+        ),
+      ),
+    [perColumnPlan, perColumnKeys],
+  );
+
   const combineLazy = useCallback(
     (results: readonly LazyFilterOptionResult[]) => {
       // approxTotalCount / partial-scope are read from the eager query only;
@@ -323,25 +382,30 @@ export function useEventsFilterOptions({
         if (r.refetch) {
           refetchByColumn.set(column, r.refetch);
         }
+        const columnKey = perColumnKeys[i];
+        const isUserRetrying =
+          columnKey !== undefined &&
+          (retryingKeys.get(columnKey) ?? 0) > 0 &&
+          r.isFetching;
+        const resultData =
+          isUserRetrying && r.isPlaceholderData ? undefined : r.data;
         // Publish data first: a post-success refetch error keeps placeholderData,
         // so an already-loaded facet retains its values instead of blanking out —
         // symmetric with the (combine-free) eager query.
-        if (r.data) {
-          Object.assign(data, r.data);
+        if (resultData) {
+          Object.assign(data, resultData);
           return;
         }
-        // No data: a terminal error settles this column to empty; an in-flight
-        // fetch after a prior error on this query key (`errorUpdateCount > 0`)
-        // is a retry; otherwise it is a normal load. Tracked PER COLUMN so one
-        // facet's error never blocks loading the others.
-        if (r.isError) {
+        // No data: an in-flight fetch started by Retry for this query key is a
+        // retry; a terminal error settles this column to empty; otherwise it is
+        // a normal load. Tracked PER COLUMN so one facet's error never blocks
+        // loading the others.
+        if (isUserRetrying) {
+          retryingColumns.push(column);
+        } else if (r.isError) {
           erroredColumns.push(column);
         } else if (r.isFetching) {
-          if ((r.errorUpdateCount ?? 0) > 0) {
-            retryingColumns.push(column);
-          } else {
-            pendingColumns.push(column);
-          }
+          pendingColumns.push(column);
         }
       });
       return {
@@ -352,7 +416,7 @@ export function useEventsFilterOptions({
         refetchByColumn,
       };
     },
-    [perColumnPlan],
+    [perColumnPlan, perColumnKeys, retryingKeys],
   );
 
   const lazyResult = api.useQueries(
@@ -372,13 +436,18 @@ export function useEventsFilterOptions({
     { combine: combineLazy },
   );
 
-  const hasEagerError = (eagerQuery.errorUpdateCount ?? 0) > 0;
-  // During a refetch of an errored key, `placeholderData` hands back the last
-  // successful key's payload. Treat placeholder data as absent once this key
-  // has errored so retrying keeps the inline error + spinner instead of
-  // flashing stale options from the previous scope.
+  const isEagerPending = enabled && eagerQuery.isPending;
+  const isEagerFetching = eagerQuery.isFetching;
+  const isUserRetryingEager =
+    (retryingKeys.get(eagerQueryKey) ?? 0) > 0 && isEagerFetching;
+  // During a user-started retry of an errored key, `placeholderData` hands back
+  // the last successful key's payload. Ignore placeholder data only while that
+  // retry is in flight so returning to a previously errored key keeps normal
+  // placeholder/loading behavior.
   const eagerData =
-    hasEagerError && eagerQuery.isPlaceholderData ? undefined : eagerQuery.data;
+    isUserRetryingEager && eagerQuery.isPlaceholderData
+      ? undefined
+      : eagerQuery.data;
 
   // Merge the eager payload with every loaded on-demand column.
   const rawData = useMemo<FilterOptionsData>(
@@ -473,10 +542,8 @@ export function useEventsFilterOptions({
   // facet renders its empty state instead of skeletoning forever).
   // A disabled query never leaves `pending`, so report it as settled-empty
   // rather than letting consumers skeleton forever.
-  const isEagerPending = enabled && eagerQuery.isPending;
-  const isEagerFetching = eagerQuery.isFetching;
   const isEagerError = eagerQuery.isError && !eagerData;
-  const isEagerRetrying = !eagerData && isEagerFetching && hasEagerError;
+  const isEagerRetrying = !eagerData && isUserRetryingEager;
   const bulkColumns = plan.bulk.columns;
   const loadingColumns = useMemo<ReadonlySet<string> | undefined>(() => {
     if (!lazy) return undefined;
@@ -519,9 +586,9 @@ export function useEventsFilterOptions({
     return errored;
   }, [lazyErroredColumns, isEagerError, bulkColumnList]);
 
-  // Derived directly from the active query observer's `errorUpdateCount > 0`
-  // so changing filters or time range (a new query key with `errorUpdateCount: 0`)
-  // immediately resets to normal loading even if an old refetch is still in flight.
+  // Scoped to user-started retries for the current query key, so changing
+  // filters or time range — or returning to a key that errored earlier —
+  // immediately shows normal loading/placeholder state instead of a retry spinner.
   const retryingColumns = useMemo<ReadonlySet<string>>(() => {
     const retrying = new Set<string>(lazyRetryingColumns);
     if (isEagerRetrying) {
@@ -535,15 +602,23 @@ export function useEventsFilterOptions({
   const retryColumn = useCallback(
     (column: string) => {
       const perColumnRefetch = lazyRefetchByColumn.get(column);
-      if (perColumnRefetch) {
-        perColumnRefetch();
+      const perColumnKey = perColumnKeyByColumn.get(column);
+      if (perColumnRefetch && perColumnKey !== undefined) {
+        trackRetry(perColumnKey, perColumnRefetch);
         return;
       }
-      if (bulkColumnList.includes(column)) {
-        eagerRefetch?.();
+      if (bulkColumnList.includes(column) && eagerRefetch) {
+        trackRetry(eagerQueryKey, eagerRefetch);
       }
     },
-    [lazyRefetchByColumn, bulkColumnList, eagerRefetch],
+    [
+      lazyRefetchByColumn,
+      perColumnKeyByColumn,
+      bulkColumnList,
+      eagerRefetch,
+      eagerQueryKey,
+      trackRetry,
+    ],
   );
 
   // Approximate total observation count ("Total ≈ X"). Read from the eager
@@ -557,7 +632,7 @@ export function useEventsFilterOptions({
   // active. Full-text search isn't part of this query — callers OR in their
   // own searchQuery signal.
   const approxTotalCountIsPartialScope =
-    eagerQuery.data?.approxTotalCountIsPartial ?? false;
+    eagerData?.approxTotalCountIsPartial ?? false;
 
   return {
     filterOptions: newFilterOptions,
@@ -572,7 +647,7 @@ export function useEventsFilterOptions({
     /** Columns whose fetch terminally errored (per column). Consumers settle these
      *  to the empty state; other columns keep loading normally. */
     erroredColumns,
-    /** Columns currently refetching after an error. */
+    /** Columns currently retrying after a user-started Retry click. */
     retryingColumns,
     /** Retry loading options for one errored column. */
     retryColumn,

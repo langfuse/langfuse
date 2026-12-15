@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     {
       isError?: boolean;
       isFetching?: boolean;
+      isPlaceholderData?: boolean;
       errorUpdateCount?: number;
       noData?: boolean;
       refetch?: ReturnType<typeof vi.fn>;
@@ -108,6 +109,7 @@ vi.mock("@/src/utils/api", () => ({
               ? undefined
               : (mocks.perColumnData[column] ?? {}),
           isFetching: state?.isFetching ?? false,
+          isPlaceholderData: state?.isPlaceholderData ?? false,
           isError: state?.isError ?? false,
           errorUpdateCount: state?.errorUpdateCount ?? 0,
           refetch: state?.refetch ?? vi.fn(),
@@ -321,9 +323,26 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     });
   });
 
-  it("silences 422 errors while preserving scope meta and derives retry state from errorUpdateCount", () => {
-    const userIdRefetch = vi.fn();
-    const bulkRefetch = vi.fn();
+  it("silences 422 errors while preserving scope meta and scopes retry state to user-started retries", async () => {
+    let resolveUserIdRetry!: () => void;
+    const userIdRefetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveUserIdRetry = resolve;
+        }),
+    );
+    let resolveBulkRetry!: () => void;
+    const bulkRefetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveBulkRetry = resolve;
+        }),
+    );
+
+    const rangeB: TimeFilter = {
+      ...START_TIME,
+      value: new Date("2026-01-15T00:00:00.000Z"),
+    };
 
     mocks.bulkData = undefined;
     mocks.bulkState = {
@@ -336,20 +355,27 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.perColumnState.userId = {
       isError: true,
       isFetching: false,
+      isPlaceholderData: false,
       errorUpdateCount: 1,
       refetch: userIdRefetch,
     };
 
     const { result, rerender } = renderHook(
-      ({ silence422 }: { silence422?: boolean }) =>
+      ({
+        silence422,
+        startTime,
+      }: {
+        silence422?: boolean;
+        startTime: TimeFilter;
+      }) =>
         useEventsFilterOptions({
           projectId: "p",
-          startTimeFilter: [START_TIME],
+          startTimeFilter: [startTime],
           refiningFilter: [],
           lazy: true,
           silence422,
         }),
-      { initialProps: { silence422: false } },
+      { initialProps: { silence422: false, startTime: START_TIME } },
     );
 
     act(() => result.current.requestColumns(["userId"]));
@@ -360,7 +386,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(mocks.bulkOptions.at(-1)?.meta?.silentHttpCodes).toBeUndefined();
     expect(mocks.perColumnOptions.at(-1)?.meta).toBeUndefined();
 
-    rerender({ silence422: true });
+    rerender({ silence422: true, startTime: START_TIME });
 
     expect(mocks.bulkOptions.at(-1)?.meta).toMatchObject({
       tableDataScope: expect.objectContaining({ projectId: "p" }),
@@ -374,44 +400,53 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.retryingColumns.has("userId")).toBe(false);
     expect(result.current.retryingColumns.has("level")).toBe(false);
 
-    // Retry same query key: React Query v5 sets status="pending" (isError=false,
-    // isFetching=true) while preserving errorUpdateCount > 0.
-    act(() => result.current.retryColumn("userId"));
-    expect(userIdRefetch).toHaveBeenCalledTimes(1);
-    expect(bulkRefetch).not.toHaveBeenCalled();
-
+    // User clicks Retry on userId: while that refetch is in flight for the
+    // current query key, userId stays retrying (even if placeholderData returns
+    // a prior scope's options).
+    const previousScopeUsers = [{ value: "old-user", count: 2 }];
+    mocks.perColumnData.userId = { userId: previousScopeUsers };
     mocks.perColumnState.userId = {
       isError: false,
       isFetching: true,
+      isPlaceholderData: true,
+      errorUpdateCount: 1,
+      refetch: userIdRefetch,
+    };
+    act(() => result.current.retryColumn("userId"));
+    expect(userIdRefetch).toHaveBeenCalledTimes(1);
+    expect(bulkRefetch).not.toHaveBeenCalled();
+    expect(result.current.retryingColumns.has("userId")).toBe(true);
+    expect(result.current.loadingColumns?.has("userId")).toBe(false);
+    expect(result.current.filterOptions.userId).toBeUndefined();
+    expect(result.current.retryingColumns.has("level")).toBe(false);
+
+    // Changing time range while that retry is still in flight switches to a
+    // different query key: reports normal loading/placeholder state instead of
+    // keeping the old retry spinner.
+    rerender({ silence422: true, startTime: rangeB });
+    expect(result.current.retryingColumns.has("userId")).toBe(false);
+    expect(result.current.filterOptions.userId).toEqual(previousScopeUsers);
+
+    // Settle the old retry, then navigate back to the originally errored key
+    // (where cached errorUpdateCount is still > 0 and React Query starts an
+    // automatic refetch): must show normal loading/placeholder state, not Retry.
+    await act(async () => {
+      resolveUserIdRetry();
+    });
+    mocks.perColumnState.userId = {
+      isError: false,
+      isFetching: true,
+      isPlaceholderData: false,
       errorUpdateCount: 1,
       noData: true,
       refetch: userIdRefetch,
     };
-    rerender({ silence422: true });
-    expect(result.current.retryingColumns.has("userId")).toBe(true);
-    expect(result.current.loadingColumns?.has("userId")).toBe(false);
-    expect(result.current.retryingColumns.has("level")).toBe(false);
-
-    // New query key (e.g. filter/time-range change) starts with errorUpdateCount=0:
-    // reports normal loading instead of errored retry.
-    mocks.perColumnState.userId = {
-      isError: false,
-      isFetching: true,
-      errorUpdateCount: 0,
-      noData: true,
-      refetch: userIdRefetch,
-    };
-    rerender({ silence422: true });
+    rerender({ silence422: true, startTime: START_TIME });
     expect(result.current.retryingColumns.has("userId")).toBe(false);
     expect(result.current.loadingColumns?.has("userId")).toBe(true);
 
-    act(() => result.current.retryColumn("level"));
-    expect(bulkRefetch).toHaveBeenCalledTimes(1);
-
-    // Retrying an errored eager key after an earlier scope succeeded makes
-    // placeholderData hand back the previous scope's payload. Treat that
-    // placeholder as absent while errorUpdateCount > 0 so the inline error +
-    // spinner stays up instead of flashing stale options.
+    // Eager bulk query: clicking Retry hides previous scope's placeholderData
+    // and keeps the bulk columns retrying until the user-started retry settles.
     const previousScopeLevel = [{ value: "DEFAULT", count: 5 }];
     mocks.bulkData = { level: previousScopeLevel };
     mocks.bulkState = {
@@ -421,23 +456,23 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
-    rerender({ silence422: true });
+    act(() => result.current.retryColumn("level"));
+    expect(bulkRefetch).toHaveBeenCalledTimes(1);
     expect(result.current.retryingColumns.has("level")).toBe(true);
     expect(result.current.loadingColumns?.has("level")).toBe(false);
     expect(result.current.filterOptions.level).toBeUndefined();
 
-    // Normal scope change (errorUpdateCount === 0) keeps placeholderData visible.
-    mocks.bulkState = {
-      isError: false,
-      isFetching: true,
-      isPlaceholderData: true,
-      errorUpdateCount: 0,
-      refetch: bulkRefetch,
-    };
-    rerender({ silence422: true });
+    // Once the retry settles, returning to that previously errored key triggers
+    // an automatic refetch with cached errorUpdateCount > 0 and placeholderData:
+    // keep the previous scope's placeholder values and normal loading state.
+    await act(async () => {
+      resolveBulkRetry();
+    });
+    rerender({ silence422: true, startTime: START_TIME });
     expect(result.current.retryingColumns.has("level")).toBe(false);
     expect(result.current.filterOptions.level).toEqual(previousScopeLevel);
 
+    // Normal scope change with no data shows normal loading.
     mocks.bulkData = undefined;
     mocks.bulkState = {
       isError: false,
@@ -446,7 +481,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       errorUpdateCount: 0,
       refetch: bulkRefetch,
     };
-    rerender({ silence422: true });
+    rerender({ silence422: true, startTime: rangeB });
     expect(result.current.retryingColumns.has("level")).toBe(false);
     expect(result.current.loadingColumns?.has("level")).toBe(true);
   });

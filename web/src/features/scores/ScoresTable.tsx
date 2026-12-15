@@ -460,22 +460,65 @@ export default function ScoresTable({
     ? filterOptionsV4
     : filterOptionsV3;
 
+  const filterOptionsQueryKey = useMemo(
+    () =>
+      JSON.stringify({
+        useEventsBackedScores,
+        projectId,
+        timestampFilter: filterOptionsTimestampInput.timestampFilter,
+      }),
+    [
+      useEventsBackedScores,
+      projectId,
+      filterOptionsTimestampInput.timestampFilter,
+    ],
+  );
+  const [retryingFilterOptionKeys, setRetryingFilterOptionKeys] = useState<
+    ReadonlyMap<string, number>
+  >(() => new Map());
+
   const filterOptionsRefetch = filterOptions.refetch;
   const retryFilterOptions = useCallback(
     (column: string) => {
       if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
-      filterOptionsRefetch();
+      const retryKey = filterOptionsQueryKey;
+      setRetryingFilterOptionKeys((prev) => {
+        const next = new Map(prev);
+        next.set(retryKey, (next.get(retryKey) ?? 0) + 1);
+        return next;
+      });
+      const runRefetch = async () => {
+        try {
+          await filterOptionsRefetch();
+        } catch {
+          // React Query surfaces query errors through hook state.
+        } finally {
+          setRetryingFilterOptionKeys((prev) => {
+            const count = prev.get(retryKey) ?? 0;
+            if (count <= 0) return prev;
+            const next = new Map(prev);
+            if (count === 1) {
+              next.delete(retryKey);
+            } else {
+              next.set(retryKey, count - 1);
+            }
+            return next;
+          });
+        }
+      };
+      runRefetch();
     },
-    [filterOptionsRefetch],
+    [filterOptionsQueryKey, filterOptionsRefetch],
   );
   const filterOptionErroredColumns =
     filterOptions.isError && !filterOptions.data
       ? SCORES_FILTER_OPTION_COLUMNS
       : EMPTY_COLUMN_SET;
+  const isFilterOptionsUserRetrying =
+    (retryingFilterOptionKeys.get(filterOptionsQueryKey) ?? 0) > 0 &&
+    filterOptions.isFetching;
   const filterOptionRetryingColumns =
-    !filterOptions.data &&
-    filterOptions.isFetching &&
-    filterOptions.errorUpdateCount > 0
+    !filterOptions.data && isFilterOptionsUserRetrying
       ? SCORES_FILTER_OPTION_COLUMNS
       : EMPTY_COLUMN_SET;
 
